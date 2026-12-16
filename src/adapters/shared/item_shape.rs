@@ -19,6 +19,9 @@ pub(crate) fn item_ident(item: &syn::Item) -> Option<&syn::Ident> {
     item_ident_and_vis(item).map(|(ident, _)| ident)
 }
 
+// qual:allow(dry, duplicate) reason: "exhaustive `Variant(x) => &x.attrs` tables
+// over different syn enums (this one and `pat_attrs`); syn has no shared
+// accessor, so only the enum differs."
 /// The attributes of an item, whatever its kind. `syn` gives every variant its
 /// own `attrs` field with no shared accessor, so the match lives here rather
 /// than in each visitor that needs to scope on them.

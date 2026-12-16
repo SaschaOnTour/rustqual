@@ -29,6 +29,7 @@ fn participant(file: &str, line: usize) -> DuplicateParticipant {
         function_name: "p".into(),
         file: file.into(),
         line,
+        side: None,
     }
 }
 
@@ -50,7 +51,7 @@ fn duplicate_keeps_same_file_different_line_partner() {
         common: dry_common(),
         kind: DryFindingKind::DuplicateExact,
         details: DryFindingDetails::Duplicate {
-            participants: vec![participant("src/a.rs", 10), participant("src/a.rs", 99)],
+            participants: vec![participant("src/a.rs", 10), participant("src/a.rs", 99)].into(),
             similarity: None,
         },
     });
@@ -73,7 +74,8 @@ fn fragment_excludes_self_and_keeps_other_partners() {
                 frag_participant("src/a.rs", 10),
                 frag_participant("src/a.rs", 99),
                 frag_participant("src/b.rs", 20),
-            ],
+            ]
+            .into(),
             statement_count: 4,
         },
     });
@@ -111,6 +113,7 @@ fn srp_module_cluster_clause_pins_greater_than_max() {
         details: SrpFindingDetails::ModuleLength {
             module: "m".into(),
             production_lines: 900,
+            length_limit: 300,
             independent_clusters: clusters,
             cluster_names: vec![],
             length_score: 0.0,
@@ -139,14 +142,9 @@ fn iosp_function_name_requires_exact_line_match() {
     // A function record at lib.rs:40 must NOT resolve an IOSP finding at
     // lib.rs:99 (same file, different line). Pins `fr.file == file && fr.line ==
     // line` against `&&`→`||`, which would mis-resolve on file alone.
-    let mut data = crate::domain::AnalysisData::default();
-    data.functions.push(violation_record("src/lib.rs", 40));
-    let f = iosp_finding("src/lib.rs", 99);
-    let config = Config::default();
-    let rows = make_reporter(&config, &data).build_iosp(&[f]);
-    let entries: Vec<Value> = rows.into_iter().map(format_iosp_entry).collect();
     assert_ne!(
-        entries[0]["fn"], "MyType::bad_fn",
+        resolved_iosp_fn(99),
+        "MyType::bad_fn",
         "line mismatch must not resolve the function name"
     );
 }

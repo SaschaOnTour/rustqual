@@ -66,7 +66,9 @@ fn all_dry() -> Vec<DryFinding> {
                     function_name: "d".into(),
                     file: "lib.rs".into(),
                     line: 1,
-                }],
+                    side: None,
+                }]
+                .into(),
                 similarity: None,
             },
         ),
@@ -99,7 +101,8 @@ fn all_dry() -> Vec<DryFinding> {
                     file: "lib.rs".into(),
                     line: 2,
                     end_line: 6,
-                }],
+                }]
+                .into(),
                 statement_count: 4,
             },
         ),

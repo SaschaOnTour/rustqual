@@ -1,15 +1,21 @@
 use crate::adapters::source::filesystem::*;
 
-#[test]
-fn test_collect_rust_files_dot_prefix_path() {
-    // Simulates `./src/` — the "." component should not be filtered as hidden
+/// A fresh, non-hidden temp directory holding one file `subdir/file`.
+fn tempdir_with_file(subdir: &str, file: &str, contents: &str) -> tempfile::TempDir {
     let dir = tempfile::Builder::new()
         .prefix("rustqual_test_")
         .tempdir()
         .unwrap();
-    let sub = dir.path().join("src");
+    let sub = dir.path().join(subdir);
     std::fs::create_dir_all(&sub).unwrap();
-    std::fs::write(sub.join("main.rs"), "fn main() {}").unwrap();
+    std::fs::write(sub.join(file), contents).unwrap();
+    dir
+}
+
+#[test]
+fn test_collect_rust_files_dot_prefix_path() {
+    // Simulates `./src/` — the "." component should not be filtered as hidden
+    let dir = tempdir_with_file("src", "main.rs", "fn main() {}");
 
     // Access via ./src by using the parent with a "." prefix
     let dot_path = dir.path().join(".");
@@ -56,13 +62,7 @@ fn collect_rust_files_excludes_hidden_and_target_dirs() {
 
 #[test]
 fn test_display_path_uses_forward_slashes() {
-    let dir = tempfile::Builder::new()
-        .prefix("rustqual_test_")
-        .tempdir()
-        .unwrap();
-    let sub = dir.path().join("sub");
-    std::fs::create_dir_all(&sub).unwrap();
-    std::fs::write(sub.join("mod.rs"), "fn f() {}").unwrap();
+    let dir = tempdir_with_file("sub", "mod.rs", "fn f() {}");
 
     let parsed = read_and_parse_files(&collect_rust_files(dir.path()), dir.path());
     assert!(!parsed.is_empty());
@@ -77,13 +77,7 @@ fn test_display_path_uses_forward_slashes() {
 #[test]
 fn test_collect_rust_files_dotdot_path() {
     // Simulates `../other/src` — the ".." component should not be filtered as hidden
-    let dir = tempfile::Builder::new()
-        .prefix("rustqual_test_")
-        .tempdir()
-        .unwrap();
-    let sub = dir.path().join("sub");
-    std::fs::create_dir_all(&sub).unwrap();
-    std::fs::write(sub.join("lib.rs"), "fn f() {}").unwrap();
+    let dir = tempdir_with_file("sub", "lib.rs", "fn f() {}");
 
     // Access via parent/../sub
     let dotdot_path = dir.path().join("sub").join("..").join("sub");

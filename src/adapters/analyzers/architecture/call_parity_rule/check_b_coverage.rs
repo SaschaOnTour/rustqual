@@ -71,8 +71,7 @@ pub(super) fn build_adapter_reachable_targets(
         adapter_layers,
     };
     while let Some(node) = queue.pop_front() {
-        propagate_anchor_impls(&probe, &node, &mut reachable, &mut queue);
-        propagate_callees(&probe, &node, &mut reachable, &mut queue);
+        propagate_node(&probe, &node, &mut reachable, &mut queue);
     }
     reachable
 }
@@ -85,56 +84,38 @@ struct ReachProbe<'a> {
     adapter_layers: &'a [String],
 }
 
+/// One BFS step: enqueue every target-capability successor of `node`
+/// not already in the reachable set. Successors are the impl methods
+/// behind a trait-method anchor, then the forward-edge callees.
+///
 /// Trait-method anchors are synthetic — no fn body to walk, but
 /// `AnchorInfo` lists every impl method that satisfies the anchor.
 /// A reaching adapter dispatches into those impls at runtime via the
 /// trait, so they (and their own target-internal callees) must
-/// propagate too. Without this step, generic-fn dispatch chains like
+/// propagate too. Without this, generic-fn dispatch chains like
 /// `record_query::<Q> → Q::execute → impl_method → helper` would
 /// surface `helper` as a false orphan even though the adapter reaches
-/// it via the impl. Operation: per-impl enqueue.
-fn propagate_anchor_impls(
+/// it via the impl. Operation: per-successor enqueue.
+fn propagate_node(
     probe: &ReachProbe<'_>,
     node: &str,
     reachable: &mut HashSet<String>,
     queue: &mut VecDeque<String>,
 ) {
-    let Some(info) = probe.graph.trait_method_anchors.get(node) else {
-        return;
-    };
-    for impl_canonical in &info.impl_method_canonicals {
-        if is_target_capability_node(
-            impl_canonical,
+    let anchor = probe.graph.trait_method_anchors.get(node).into_iter();
+    let impls = anchor.flat_map(|info| info.impl_method_canonicals.iter());
+    let callees = probe.graph.forward.get(node).into_iter().flatten();
+    let is_capability = |canonical: &str| {
+        is_target_capability_node(
+            canonical,
             probe.graph,
             probe.target_layer,
             probe.adapter_layers,
-        ) && reachable.insert(impl_canonical.clone())
-        {
-            queue.push_back(impl_canonical.clone());
-        }
-    }
-}
-
-/// Forward-edge fan-out: enqueue every target-capability callee not
-/// already in the reachable set. Operation: per-callee enqueue.
-fn propagate_callees(
-    probe: &ReachProbe<'_>,
-    node: &str,
-    reachable: &mut HashSet<String>,
-    queue: &mut VecDeque<String>,
-) {
-    let Some(callees) = probe.graph.forward.get(node) else {
-        return;
+        )
     };
-    for callee in callees {
-        if is_target_capability_node(
-            callee,
-            probe.graph,
-            probe.target_layer,
-            probe.adapter_layers,
-        ) && reachable.insert(callee.clone())
-        {
-            queue.push_back(callee.clone());
+    for next in impls.chain(callees) {
+        if is_capability(next) && reachable.insert(next.clone()) {
+            queue.push_back(next.clone());
         }
     }
 }

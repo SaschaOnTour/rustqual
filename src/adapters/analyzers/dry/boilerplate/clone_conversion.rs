@@ -17,29 +17,13 @@ pub(super) fn check_clone_heavy_conversion(
             syntax
                 .items
                 .iter()
-                .flat_map(item_fn_bodies)
-                .filter_map(|(block, line)| clone_heavy_find(block, file, line))
+                .flat_map(super::item_fns)
+                .filter_map(|(sig, block)| {
+                    clone_heavy_find(block, file, sig.ident.span().start().line)
+                })
                 .collect::<Vec<_>>()
         })
         .collect()
-}
-
-/// Yield each `(body, decl-line)` for an item: a free fn, or every method of an
-/// impl block. Other items contribute nothing.
-/// Operation: item match + impl-method filter in a closure.
-fn item_fn_bodies(item: &syn::Item) -> Vec<(&syn::Block, usize)> {
-    match item {
-        syn::Item::Fn(f) => vec![(&f.block, f.sig.ident.span().start().line)],
-        syn::Item::Impl(imp) => imp
-            .items
-            .iter()
-            .filter_map(|sub| match sub {
-                syn::ImplItem::Fn(m) => Some((&m.block, m.sig.ident.span().start().line)),
-                _ => None,
-            })
-            .collect(),
-        _ => vec![],
-    }
 }
 
 /// Find the first statement in `block` whose value is a struct construction with

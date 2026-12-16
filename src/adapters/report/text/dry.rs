@@ -104,11 +104,11 @@ fn push_dead_code_entries(out: &mut String, rows: &[DeadCodeRow]) {
 
 fn push_boilerplate_entries(out: &mut String, rows: &[BoilerplateRow]) {
     rows.iter().for_each(|r| {
-        let name = if r.struct_name.is_empty() {
-            "(anonymous)"
-        } else {
-            r.struct_name.as_str()
-        };
+        let name = r
+            .struct_name
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("(anonymous)");
         let _ = writeln!(
             out,
             "  {} [{}] {} ({}:{}) — {}",

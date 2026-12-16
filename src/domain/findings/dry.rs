@@ -69,6 +69,10 @@ pub struct DuplicateParticipant {
     pub function_name: String,
     pub file: String,
     pub line: usize,
+    /// Which side of a near-duplicate finding this function is on (1 or 2);
+    /// functions on the same side are exact copies of each other. `None` in
+    /// an exact group.
+    pub side: Option<u8>,
 }
 
 /// One participant in a fragment group.
@@ -94,13 +98,13 @@ pub struct RepeatedMatchParticipant {
 #[derive(Debug, Clone, PartialEq)]
 pub enum DryFindingDetails {
     Duplicate {
-        participants: Vec<DuplicateParticipant>,
+        participants: std::sync::Arc<[DuplicateParticipant]>,
         /// Similarity score for near-duplicate groups (0.0..=1.0).
         /// `None` for exact duplicates — they don't need a score.
         similarity: Option<f64>,
     },
     Fragment {
-        participants: Vec<FragmentParticipant>,
+        participants: std::sync::Arc<[FragmentParticipant]>,
         statement_count: usize,
     },
     DeadCode {

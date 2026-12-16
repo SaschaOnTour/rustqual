@@ -2,6 +2,13 @@ use crate::adapters::config::*;
 use std::fs;
 use tempfile::TempDir;
 
+/// Load the config from a fresh directory whose `rustqual.toml` is `content`.
+fn load_toml(content: &str) -> Result<Config, String> {
+    let tmp = TempDir::new().unwrap();
+    fs::write(tmp.path().join("rustqual.toml"), content).unwrap();
+    Config::load(tmp.path())
+}
+
 // ── exclude_files ─────────────────────────────────────────────────
 
 #[test]
@@ -19,15 +26,14 @@ fn test_excluded_file_compiled() {
 
 #[test]
 fn test_config_loads_rustqual_toml() {
-    let tmp = TempDir::new().unwrap();
-    let toml_content = r#"
+    let mut cfg = load_toml(
+        r#"
 exclude_files = ["generated/**"]
 strict_closures = true
 strict_iterator_chains = true
-"#;
-    fs::write(tmp.path().join("rustqual.toml"), toml_content).unwrap();
-
-    let mut cfg = Config::load(tmp.path()).unwrap();
+"#,
+    )
+    .unwrap();
     assert_eq!(cfg.exclude_files, vec!["generated/**"]);
     assert!(cfg.strict_closures);
     assert!(cfg.strict_iterator_chains);
@@ -46,25 +52,18 @@ fn test_load_missing_file() {
 
 #[test]
 fn test_load_invalid_file_returns_error() {
-    let tmp = TempDir::new().unwrap();
-    fs::write(
-        tmp.path().join("rustqual.toml"),
-        "this is not valid toml {{{",
-    )
-    .unwrap();
-    let result = Config::load(tmp.path());
+    let result = load_toml("this is not valid toml {{{");
     assert!(result.is_err(), "Invalid TOML should produce an error");
 }
 
 #[test]
 fn test_load_unknown_field_returns_error() {
-    let tmp = TempDir::new().unwrap();
-    let toml_content = r#"
+    let result = load_toml(
+        r#"
 strict_closures = false
 unknown_field = true
-"#;
-    fs::write(tmp.path().join("rustqual.toml"), toml_content).unwrap();
-    let result = Config::load(tmp.path());
+"#,
+    );
     assert!(
         result.is_err(),
         "Unknown fields should produce an error with deny_unknown_fields"
@@ -93,8 +92,8 @@ fn test_default_sub_configs() {
 
 #[test]
 fn test_load_with_sub_configs() {
-    let tmp = TempDir::new().unwrap();
-    let toml_content = r#"
+    let cfg = load_toml(
+        r#"
 [complexity]
 enabled = false
 max_cognitive = 20
@@ -102,9 +101,9 @@ max_cognitive = 20
 [duplicates]
 enabled = true
 similarity_threshold = 0.90
-"#;
-    fs::write(tmp.path().join("rustqual.toml"), toml_content).unwrap();
-    let cfg = Config::load(tmp.path()).unwrap();
+"#,
+    )
+    .unwrap();
     assert!(!cfg.complexity.enabled);
     assert_eq!(cfg.complexity.max_cognitive, 20);
     assert!(cfg.duplicates.enabled);
@@ -113,12 +112,12 @@ similarity_threshold = 0.90
 
 #[test]
 fn test_new_fields_default_false() {
-    let tmp = TempDir::new().unwrap();
-    let toml_content = r#"
+    let cfg = load_toml(
+        r#"
 strict_closures = false
-"#;
-    fs::write(tmp.path().join("rustqual.toml"), toml_content).unwrap();
-    let cfg = Config::load(tmp.path()).unwrap();
+"#,
+    )
+    .unwrap();
     assert!(!cfg.allow_recursion);
     assert!(!cfg.strict_error_propagation);
 }

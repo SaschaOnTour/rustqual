@@ -129,11 +129,13 @@ fn test_total_findings_dry_duplicate_per_participant() {
             function_name: "fn_a".into(),
             file: "src/a.rs".into(),
             line: 10,
+            side: None,
         },
         DuplicateParticipant {
             function_name: "fn_b".into(),
             file: "src/b.rs".into(),
             line: 20,
+            side: None,
         },
     ];
     analysis.findings.dry = vec![
@@ -141,7 +143,7 @@ fn test_total_findings_dry_duplicate_per_participant() {
             common: common("src/a.rs", 10, crate::findings::Dimension::Dry),
             kind: DryFindingKind::DuplicateExact,
             details: DryFindingDetails::Duplicate {
-                participants: participants.clone(),
+                participants: participants.clone().into(),
                 similarity: None,
             },
         },
@@ -149,7 +151,7 @@ fn test_total_findings_dry_duplicate_per_participant() {
             common: common("src/b.rs", 20, crate::findings::Dimension::Dry),
             kind: DryFindingKind::DuplicateExact,
             details: DryFindingDetails::Duplicate {
-                participants: participants.clone(),
+                participants: participants.clone().into(),
                 similarity: None,
             },
         },

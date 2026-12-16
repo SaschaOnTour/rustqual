@@ -191,6 +191,7 @@ enabled = true
 [tests]
 # max_function_lines   = 60      # overrides [complexity].max_function_lines
 # file_length          = 300     # overrides [srp].file_length
+# min_tokens           = 100     # overrides [duplicates].min_tokens (duplicates and fragments)
 
 # ── Quality Score Weights ──────────────────────────────────────────────
 # Weights for each dimension in the overall quality score.
@@ -315,6 +316,7 @@ enabled = true
 [tests]
 # max_function_lines   = 60      # overrides [complexity].max_function_lines
 # file_length          = 300     # overrides [srp].file_length
+# min_tokens           = 100     # overrides [duplicates].min_tokens (duplicates and fragments)
 
 # ── Quality Score Weights ──────────────────────────────────────────────
 # Must sum to approximately 1.0.

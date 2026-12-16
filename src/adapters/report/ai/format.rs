@@ -2,12 +2,15 @@
 
 use serde_json::{json, Value};
 
-use super::details::{coupling_category_detail, dry_category_detail, srp_category_detail};
+use super::details::{
+    complexity_category_detail, coupling_category_detail, dry_category_detail, srp_category_detail,
+    tq_category_detail,
+};
 use super::rows::{
     AiArchRow, AiComplexityRow, AiCouplingRow, AiDryRow, AiIospRow, AiSrpRow, AiTqRow,
 };
 use crate::config::Config;
-use crate::domain::findings::{ComplexityFindingKind, TqFindingKind};
+use crate::domain::Finding;
 
 pub(crate) fn format_iosp_entry(r: AiIospRow) -> Value {
     let logic_lines: Vec<String> = r
@@ -27,102 +30,37 @@ pub(crate) fn format_iosp_entry(r: AiIospRow) -> Value {
         logic_lines.join(","),
         call_lines.join(","),
     );
-    build_value_entry(
-        &r.finding.common.file,
-        r.finding.common.line,
-        &r.function_name,
-        "violation",
-        detail,
-    )
+    build_value_entry(&r.finding.common, &r.function_name, "violation", detail)
 }
 
 pub(crate) fn format_complexity_entry(r: AiComplexityRow) -> Value {
-    let category = r.finding.kind.meta().ai_category;
-    let detail = match r.finding.kind {
-        ComplexityFindingKind::Cognitive
-        | ComplexityFindingKind::Cyclomatic
-        | ComplexityFindingKind::NestingDepth
-        | ComplexityFindingKind::FunctionLength => {
-            format!("{} (max {})", r.finding.metric_value, r.finding.threshold)
-        }
-        ComplexityFindingKind::MagicNumber
-        | ComplexityFindingKind::Unsafe
-        | ComplexityFindingKind::ErrorHandling => r.finding.common.message.clone(),
-    };
-    build_value_entry(
-        &r.finding.common.file,
-        r.finding.common.line,
-        &r.function_name,
-        category,
-        detail,
-    )
+    let (category, detail) = complexity_category_detail(&r.finding);
+    build_value_entry(&r.finding.common, &r.function_name, category, detail)
 }
 
 pub(crate) fn format_dry_entry(r: AiDryRow) -> Value {
     let (category, detail) = dry_category_detail(&r.finding);
-    build_value_entry(
-        &r.finding.common.file,
-        r.finding.common.line,
-        &r.function_name,
-        category,
-        detail,
-    )
+    build_value_entry(&r.finding.common, &r.function_name, category, detail)
 }
 
 pub(crate) fn format_srp_entry(r: AiSrpRow, config: &Config) -> Value {
     let (category, detail) = srp_category_detail(&r.finding, config);
-    build_value_entry(
-        &r.finding.common.file,
-        r.finding.common.line,
-        &r.function_name,
-        category,
-        detail,
-    )
+    build_value_entry(&r.finding.common, &r.function_name, category, detail)
 }
 
 pub(crate) fn format_coupling_entry(r: AiCouplingRow) -> Value {
     let (category, detail) = coupling_category_detail(&r.finding);
-    build_value_entry(
-        &r.finding.common.file,
-        r.finding.common.line,
-        &r.function_name,
-        category,
-        detail,
-    )
+    build_value_entry(&r.finding.common, &r.function_name, category, detail)
 }
 
 pub(crate) fn format_tq_entry(r: AiTqRow) -> Value {
-    let category = r.finding.kind.meta().ai_category;
-    // In `detail` rather than as its own key: every entry of every dimension
-    // shares one shape here, and a key only TQ carries would drop the whole
-    // findings table into the per-entry fallback. `--format json` has the
-    // structured field.
-    let detail = match r.finding.kind {
-        TqFindingKind::Untested => format!(
-            "{} [{}]",
-            r.finding.common.message,
-            r.finding.coverage.json()
-        ),
-        _ => r.finding.common.message.clone(),
-    };
-    build_value_entry(
-        &r.finding.common.file,
-        r.finding.common.line,
-        &r.function_name,
-        category,
-        detail,
-    )
+    let (category, detail) = tq_category_detail(&r.finding);
+    build_value_entry(&r.finding.common, &r.function_name, category, detail)
 }
 
 pub(crate) fn format_arch_entry(r: AiArchRow) -> Value {
     let detail = format!("{}: {}", r.finding.common.rule_id, r.finding.common.message);
-    build_value_entry(
-        &r.finding.common.file,
-        r.finding.common.line,
-        "",
-        "architecture",
-        detail,
-    )
+    build_value_entry(&r.finding.common, "", "architecture", detail)
 }
 
 /// One row of the AI envelope. `kind` is empty for everything but an orphan
@@ -133,17 +71,16 @@ pub(crate) fn format_arch_entry(r: AiArchRow) -> Value {
 /// rest, so the shape stays uniform even where a column has nothing to say.
 /// Operation: struct construction, no own calls.
 fn build_value_entry(
-    file: &str,
-    line: usize,
+    finding: &Finding,
     function_name: &str,
     category: &str,
     detail: String,
 ) -> Value {
     json!({
-        "file": file,
+        "file": finding.file,
         "category": category,
         "kind": "",
-        "line": line,
+        "line": finding.line,
         "fn": function_name,
         "detail": detail,
     })

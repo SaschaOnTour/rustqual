@@ -83,20 +83,14 @@ fn test_normalized_paths() {
 
 #[test]
 fn test_disabled_check() {
-    let syntax = syn::parse_file("pub fn a() -> Result<(), String> { Ok(()) } pub fn b() -> Result<i32, std::io::Error> { Ok(1) }").expect("test source");
-    let parsed = vec![("lib.rs".to_string(), String::new(), syntax)];
-    let config = StructuralConfig {
-        check_iet: false,
-        ..StructuralConfig::default()
-    };
-    let mut warnings = Vec::new();
-    detect_iet(
-        &mut warnings,
-        &parsed,
-        &config,
-        &std::collections::HashSet::new(),
+    super::assert_single_check_disabled(
+        "pub fn a() -> Result<(), String> { Ok(()) } pub fn b() -> Result<i32, std::io::Error> { Ok(1) }",
+        StructuralConfig {
+            check_iet: false,
+            ..StructuralConfig::default()
+        },
+        detect_iet,
     );
-    assert!(warnings.is_empty());
 }
 
 #[test]

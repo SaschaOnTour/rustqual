@@ -7,6 +7,7 @@
 //! shared across reporters; the View aggregators that bundle them
 //! into a per-section payload remain per-reporter.
 
+pub(crate) mod architecture;
 pub(crate) mod coupling;
 pub(crate) mod dry;
 pub(crate) mod srp;

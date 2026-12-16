@@ -1,0 +1,100 @@
+mod basics;
+mod call_forms;
+mod call_through_macros;
+mod called_positions;
+mod indirect_calls;
+mod lint_exemptions;
+mod markers;
+mod name_resolution;
+mod serde_attrs;
+mod test_scope;
+mod use_exposure;
+
+use crate::adapters::analyzers::dry::dead_code::*;
+use crate::config::Config;
+use std::collections::HashSet;
+
+fn parse(code: &str) -> Vec<(String, String, syn::File)> {
+    let syntax = syn::parse_file(code).expect("parse failed");
+    vec![("test.rs".to_string(), code.to_string(), syntax)]
+}
+
+/// Parse a two-file workspace (`parent` + `child`) into a `parsed` vec.
+fn parse2(
+    parent_path: &str,
+    parent_code: &str,
+    child_path: &str,
+    child_code: &str,
+) -> Vec<(String, String, syn::File)> {
+    vec![
+        (
+            parent_path.to_string(),
+            parent_code.to_string(),
+            syn::parse_file(parent_code).expect("parse parent"),
+        ),
+        (
+            child_path.to_string(),
+            child_code.to_string(),
+            syn::parse_file(child_code).expect("parse child"),
+        ),
+    ]
+}
+
+/// `(production_calls, test_calls)` collected from `code` (single file).
+fn collected_calls(code: &str) -> (HashSet<String>, HashSet<String>) {
+    let parsed = parse(code);
+    let cfg_test_files =
+        crate::adapters::shared::cfg_test_files::collect_cfg_test_file_paths(&parsed);
+    let calls = collect_all_calls(&parsed, &cfg_test_files);
+    (calls.refs.production, calls.refs.tests)
+}
+
+/// Run dead-code detection over `parsed` with the default config and no
+/// api/test-helper line markers.
+fn dead_code_warnings(parsed: &[(String, String, syn::File)]) -> Vec<DeadCodeWarning> {
+    let cfg_test_files =
+        crate::adapters::shared::cfg_test_files::collect_cfg_test_file_paths(parsed);
+    detect_dead_code(
+        parsed,
+        &std::collections::HashMap::new(),
+        &std::collections::HashMap::new(),
+        &cfg_test_files,
+    )
+}
+
+/// Run dead-code detection over `code` with no markers and no file classified
+/// as test code — only inline `#[cfg(test)]` scopes count as tests.
+fn detect_unmarked(code: &str) -> Vec<DeadCodeWarning> {
+    detect_marked(code, &[], &[], &HashSet::new())
+}
+
+/// Run dead-code detection over `code` with `qual:api` and `qual:test_helper`
+/// markers on the given lines.
+fn detect_marked(
+    code: &str,
+    api_lines: &[usize],
+    test_helper_lines: &[usize],
+    cfg_test_files: &HashSet<String>,
+) -> Vec<DeadCodeWarning> {
+    let markers = |lines: &[usize]| {
+        std::collections::HashMap::from([(
+            "test.rs".to_string(),
+            lines.iter().copied().collect::<HashSet<usize>>(),
+        )])
+    };
+    detect_dead_code(
+        &parse(code),
+        &markers(api_lines),
+        &markers(test_helper_lines),
+        cfg_test_files,
+    )
+}
+
+/// The names of the functions reported with verdict `kind`.
+fn names_of_kind(warnings: &[DeadCodeWarning], kind: DeadCodeKind) -> Vec<&str> {
+    warnings
+        .iter()
+        .filter(|w| w.kind == kind)
+        .map(|w| w.function_name.as_str())
+        .collect()
+}

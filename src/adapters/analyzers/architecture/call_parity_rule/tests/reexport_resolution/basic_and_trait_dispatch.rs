@@ -5,37 +5,33 @@ fn non_pub_helper_resolves_after_v122_fix() {
     // Smoke-test mirroring repro `01-pass-non-pub-helper`: a non-pub
     // helper in `application/` is called by a pub fn in the same
     // module. The walker must canonicalise both and emit the edge.
-    let ws = build_workspace(&[
-        (
-            "src/lib.rs",
-            r#"
+    assert_call_edge(
+        &[
+            (
+                "src/lib.rs",
+                r#"
             pub mod application;
             pub mod cli;
             "#,
-        ),
-        (
-            "src/application/mod.rs",
-            r#"
+            ),
+            (
+                "src/application/mod.rs",
+                r#"
             pub fn dispatch() -> u32 { helper() }
             fn helper() -> u32 { 42 }
             "#,
-        ),
-        (
-            "src/cli/mod.rs",
-            r#"
+            ),
+            (
+                "src/cli/mod.rs",
+                r#"
             use crate::application::dispatch;
             pub fn run() -> u32 { dispatch() }
             "#,
-        ),
-    ]);
-    let graph = build_graph_only(&ws, &three_layer(), &empty_cfg_test(), &HashSet::new());
-    let dispatch = "crate::application::dispatch";
-    let helper = "crate::application::helper";
-    assert!(
-        graph_contains_edge(&graph, dispatch, helper),
-        "non-pub helper edge `{dispatch}` → `{helper}` must be \
-         emitted. dispatch callees: {:?}",
-        callees_of(&graph, dispatch),
+            ),
+        ],
+        "crate::application::dispatch",
+        "crate::application::helper",
+        "non-pub helper edge must be emitted",
     );
 }
 
@@ -45,7 +41,8 @@ fn pub_use_free_fn_resolves_after_v124_fix() {
     // re-exported via `pub use` is callable through the re-export path.
     // The post-pass `rewrite_reexport_edges` already handles this since
     // v1.2.4 (exact-match on free-fn callees).
-    let ws = build_workspace(&[
+    assert_call_edge(
+        &[
         (
             "src/lib.rs",
             r#"
@@ -73,16 +70,10 @@ fn pub_use_free_fn_resolves_after_v124_fix() {
             pub fn run() -> u32 { record_op() }
             "#,
         ),
-    ]);
-    let graph = build_graph_only(&ws, &three_layer(), &empty_cfg_test(), &HashSet::new());
-    let run = "crate::cli::run";
-    let target = "crate::application::helpers::record_op";
-    assert!(
-        graph_contains_edge(&graph, run, target),
-        "`pub use helpers::record_op;` must let `run` → `{target}` \
-         resolve via the decl path, not the re-export path. \
-         run callees: {:?}",
-        callees_of(&graph, run),
+        ],
+        "crate::cli::run",
+        "crate::application::helpers::record_op",
+        "`pub use helpers::record_op;` must let `run` resolve via the decl path, not the re-export path",
     );
 }
 

@@ -158,32 +158,28 @@ fn test_record_logic_normal() {
     assert_eq!(visitor.logic[0].kind, "if");
 }
 
-#[test]
-fn test_record_logic_skipped_in_closure() {
+/// Record one `kind` occurrence on a default-config visitor that `enter` has
+/// put into the context under test, and assert it was not counted as logic.
+fn assert_logic_not_recorded(kind: &str, enter: fn(&mut BodyVisitor<'_>)) {
     let config = Config::default();
     let scope = empty_scope();
     let mut visitor = BodyVisitor::new(&config, &scope, None, None, HashMap::new());
-    visitor.closure_depth = 1;
-    visitor.record_logic("if", proc_macro2::Span::call_site());
+    enter(&mut visitor);
+    visitor.record_logic(kind, proc_macro2::Span::call_site());
     assert!(visitor.logic.is_empty());
+}
+
+#[test]
+fn test_record_logic_skipped_in_closure() {
+    assert_logic_not_recorded("if", |v| v.closure_depth = 1);
 }
 
 #[test]
 fn test_record_logic_in_for_iter() {
-    let config = Config::default();
-    let scope = empty_scope();
-    let mut visitor = BodyVisitor::new(&config, &scope, None, None, HashMap::new());
-    visitor.in_for_iter = true;
-    visitor.record_logic("comparison", proc_macro2::Span::call_site());
-    assert!(visitor.logic.is_empty());
+    assert_logic_not_recorded("comparison", |v| v.in_for_iter = true);
 }
 
 #[test]
 fn test_record_logic_in_async_block_lenient() {
-    let config = Config::default();
-    let scope = empty_scope();
-    let mut visitor = BodyVisitor::new(&config, &scope, None, None, HashMap::new());
-    visitor.async_block_depth = 1;
-    visitor.record_logic("if", proc_macro2::Span::call_site());
-    assert!(visitor.logic.is_empty());
+    assert_logic_not_recorded("if", |v| v.async_block_depth = 1);
 }

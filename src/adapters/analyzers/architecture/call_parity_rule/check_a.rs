@@ -13,7 +13,7 @@
 //! Deprecated handlers are filtered upstream (absent from the cache)
 //! and silently skipped here.
 
-use super::pub_fns::PubFnInfo;
+use super::pub_fns::{collect_handler_hits, PubFnInfo};
 use super::workspace_graph::canonical_name_for_pub_fn;
 use super::HandlerTouchpoints;
 use crate::adapters::analyzers::architecture::compiled::CompiledCallParity;
@@ -28,18 +28,9 @@ pub(crate) fn check_no_delegation<'ast>(
     touchpoints: &HandlerTouchpoints,
     cp: &CompiledCallParity,
 ) -> Vec<MatchLocation> {
-    let mut out = Vec::new();
-    for adapter_layer in &cp.adapters {
-        let Some(fns) = pub_fns_by_layer.get(adapter_layer) else {
-            continue;
-        };
-        for info in fns {
-            if let Some(hit) = inspect_handler(info, adapter_layer, touchpoints, cp) {
-                out.push(hit);
-            }
-        }
-    }
-    out
+    let inspect =
+        |info: &PubFnInfo<'ast>, layer: &str| inspect_handler(info, layer, touchpoints, cp);
+    collect_handler_hits(pub_fns_by_layer, &cp.adapters, inspect)
 }
 
 /// Decide whether one adapter pub-fn produces a Check A finding.

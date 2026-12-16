@@ -87,6 +87,7 @@ fn project_module(w: &ModuleSrpWarning) -> SrpFinding {
         details: SrpFindingDetails::ModuleLength {
             module: w.module.clone(),
             production_lines: w.production_lines,
+            length_limit: w.length_limit,
             independent_clusters: w.independent_clusters,
             cluster_names: w.cluster_names.clone(),
             length_score: w.length_score,

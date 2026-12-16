@@ -37,17 +37,11 @@ fn matches_use_statement() {
         use tokio::spawn;
     "#;
     let hits = find(src, &["tokio::"]);
-    assert_eq!(hits.len(), 1, "expected exactly one hit: {hits:?}");
-    match &hits[0].kind {
-        ViolationKind::PathPrefix {
-            prefix,
-            rendered_path,
-        } => {
-            assert_eq!(prefix, "tokio::");
-            assert!(rendered_path.starts_with("tokio::"));
-        }
-        other => panic!("unexpected kind: {other:?}"),
-    }
+    let expected = ViolationKind::PathPrefix {
+        prefix: "tokio::".to_string(),
+        rendered_path: "tokio::spawn".to_string(),
+    };
+    super::assert_one_kind(&hits, expected);
 }
 
 #[test]

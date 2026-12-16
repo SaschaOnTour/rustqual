@@ -5,6 +5,73 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.0] - 2026-12-16
+
+Near-duplicate detection is exhaustive, test code can have its own token
+threshold, and `file_length` counts whole files.
+
+**Upgrading:** expect new findings on code that has not changed: `DRY-001`
+near-duplicates, most of them in tests (`[tests].min_tokens` raises the floor
+for test code alone), and `SRP-002` on files that were longer than they were
+counted.
+
+### Fixed
+- **`file_length` stopped counting too early (SRP-002).** Counting ended at the
+  first line starting with `#[cfg(test)]`, so a `#[cfg(test)] mod x;` near the
+  top or a single test-only method hid all production code below it. Only the
+  marked item is left out now. And a `/*` inside a string literal
+  (`"/sections/*/anchor"`) opened a block comment that swallowed the following
+  lines; string, raw-string and character literals are now told apart from
+  comments.
+- **Near-duplicates were silently missed (DRY-001).** Functions were bucketed
+  by token count in steps of 10, and a bucket with more than 50 functions was
+  skipped without a message — in a large workspace that is every bucket, so no
+  near-duplicate was reported at all. Pairs on either side of a bucket border
+  (59 and 60 tokens) were never compared, and a function in an exact group was
+  never compared with anything, so a slightly changed third copy of two
+  identical functions was missed. Every pair at or above
+  `similarity_threshold` is now found: functions are sorted by token count and
+  compared up to the size ratio beyond which the Jaccard similarity cannot
+  reach the threshold. On a workspace with 23k functions this took the run
+  from 5.4 s to 6.0 s.
+
+- **A fragment shared by more than 50 functions was not reported (DRY-003).**
+  The same kind of cap: windows with more than 50 matches were skipped, so 50
+  copies gave 1225 pairwise findings and the 51st copy removed all of them,
+  including those between production functions. Fragments are now grouped: one
+  finding names every place that shares it, however many there are.
+- **AI output called near-duplicates exact copies.** `--format ai` and
+  `ai-json` now say `similar (95%) to …` and name identical partners
+  separately.
+- **AI output named the production `file_length` for test files** that were
+  measured against `[tests].file_length`.
+- **A `qual:inverse` marker could silence too much:** naming its own function
+  silenced an exact group, and a name shared by several functions silenced all
+  of them. A target now has to fit exactly one other function in the finding.
+- **Out-of-range thresholds were accepted.** `similarity_threshold = 85` turned
+  near-duplicate detection off without a word, and `min_statements = 0` could
+  panic. `similarity_threshold` outside 0.0–1.0, `min_statements = 0` and
+  `file_length = 0` are config errors now.
+
+### Changed
+- A fragment shared by three or more functions is one finding with all of them
+  instead of one per pair. `// qual:allow(dry, fragment)` silences it once all
+  but at most one of those functions are marked.
+- Text and HTML reports mark the two sides of a near-duplicate finding `[A]`
+  and `[B]`; JSON entries carry the side as `side: 1 | 2`.
+- A near-duplicate finding has two sides and names every exact copy on each,
+  so it can have more than two entries.
+- A suppression marker silences a near-duplicate finding only if it excuses
+  every pair across the two sides, each by a `// qual:allow(dry, duplicate)` on
+  one of its functions or a `// qual:inverse(fn)` linking them. An allow or inverse marker for two identical
+  twins does not hide a third function that resembles both.
+
+### Added
+- **`[tests].min_tokens`** overrides `[duplicates].min_tokens` for test code,
+  for duplicate functions (DRY-001) and fragments (DRY-003). Unset keeps the
+  previous behaviour. A production/test pair is reported only if each side
+  meets its own threshold.
+
 ## [1.8.3] - 2026-09-24
 
 A `use` is exposure, not consumption — with a written contract for what the

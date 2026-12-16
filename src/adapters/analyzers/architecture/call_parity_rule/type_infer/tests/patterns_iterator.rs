@@ -1,6 +1,6 @@
 //! Tests for `patterns::extract_for_bindings`.
 
-use super::support::{parse_pat, TypeInferFixture};
+use super::support::{assert_binds_indexed_field, parse_pat, TypeInferFixture};
 use crate::adapters::analyzers::architecture::call_parity_rule::type_infer::{
     extract_for_bindings, CanonicalType,
 };
@@ -46,17 +46,9 @@ fn test_for_over_opaque_binds_opaque() {
 
 #[test]
 fn test_for_with_destructuring_pattern() {
-    let mut f = TypeInferFixture::new();
-    f.index.insert_struct_field(
-        "crate::app::Handler",
-        "id",
-        CanonicalType::path(["crate", "app", "Id"]),
-    );
-    let vec_type = CanonicalType::Slice(Box::new(CanonicalType::path(["crate", "app", "Handler"])));
-    let b = for_bindings(&f, "Handler { id }", vec_type);
-    assert_eq!(b.len(), 1);
-    assert_eq!(b[0].0, "id");
-    assert_eq!(b[0].1, CanonicalType::path(["crate", "app", "Id"]));
+    let handlers = CanonicalType::Slice(Box::new(CanonicalType::path(["crate", "app", "Handler"])));
+    let field = ("Handler", "id", "Id");
+    assert_binds_indexed_field(extract_for_bindings, field, "Handler { id }", handlers);
 }
 
 #[test]

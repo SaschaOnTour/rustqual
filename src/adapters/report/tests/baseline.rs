@@ -1,6 +1,5 @@
-use crate::adapters::analyzers::iosp::{
-    CallOccurrence, Classification, FunctionAnalysis, LogicOccurrence,
-};
+use super::fixtures::suppressed_violation;
+use crate::adapters::analyzers::iosp::{Classification, FunctionAnalysis};
 use crate::adapters::report::test_support::{make_result, violation};
 use crate::report::baseline::{create_baseline, print_comparison};
 use crate::report::Summary;
@@ -35,37 +34,17 @@ fn ab(b_class: Classification) -> Vec<FunctionAnalysis> {
 
 #[test]
 fn test_create_baseline_empty() {
-    let results: Vec<FunctionAnalysis> = vec![];
-    let summary = make_summary(&results);
-    let json = create_baseline(&results, &summary);
-    let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let parsed = baseline_json(&[]);
     assert_eq!(parsed["violations"].as_u64().unwrap(), 0);
     assert!(parsed["violation_details"].as_array().unwrap().is_empty());
 }
 
 #[test]
 fn test_create_baseline_with_violations() {
-    let results = vec![
+    let parsed = baseline_json(&[
         make_result("good_fn", Classification::Integration),
-        make_result(
-            "bad_fn",
-            Classification::Violation {
-                has_logic: true,
-                has_own_calls: true,
-                logic_locations: vec![LogicOccurrence {
-                    kind: "if".into(),
-                    line: 1,
-                }],
-                call_locations: vec![CallOccurrence {
-                    name: "helper".into(),
-                    line: 2,
-                }],
-            },
-        ),
-    ];
-    let summary = make_summary(&results);
-    let json = create_baseline(&results, &summary);
-    let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        make_result("bad_fn", violation("if", "helper")),
+    ]);
     assert_eq!(parsed["violations"].as_u64().unwrap(), 1);
     assert_eq!(parsed["violation_details"].as_array().unwrap().len(), 1);
 }
@@ -94,26 +73,7 @@ fn test_create_baseline_is_valid_json() {
 
 #[test]
 fn test_create_baseline_suppressed_excluded() {
-    let mut func = make_result(
-        "suppressed_fn",
-        Classification::Violation {
-            has_logic: true,
-            has_own_calls: true,
-            logic_locations: vec![LogicOccurrence {
-                kind: "if".into(),
-                line: 1,
-            }],
-            call_locations: vec![CallOccurrence {
-                name: "f".into(),
-                line: 2,
-            }],
-        },
-    );
-    func.suppressed = true;
-    let results = vec![func];
-    let summary = make_summary(&results);
-    let json = create_baseline(&results, &summary);
-    let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let parsed = baseline_json(&[suppressed_violation("f")]);
     assert!(
         parsed["violation_details"].as_array().unwrap().is_empty(),
         "Suppressed violations should not appear in baseline"
@@ -162,10 +122,7 @@ fn test_print_comparison_invalid_json() {
 
 #[test]
 fn test_create_baseline_v2_has_version() {
-    let results = vec![make_result("f", Classification::Operation)];
-    let summary = make_summary(&results);
-    let json = create_baseline(&results, &summary);
-    let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let parsed = baseline_json(&[make_result("f", Classification::Operation)]);
     assert_eq!(parsed["version"].as_u64().unwrap(), 2);
 }
 

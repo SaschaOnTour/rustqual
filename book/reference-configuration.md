@@ -52,7 +52,16 @@ max_suppression_ratio = 0.05
 enabled = true
 ```
 
-`DRY-001` similarity threshold (95% by default) and `DRY-003` minimum-fragment-length (6 lines) are currently fixed.
+| Key | Default | Meaning |
+|---|---|---|
+| `similarity_threshold` | `0.85` | `DRY-001`: similarity from which two functions are near-duplicates |
+| `min_tokens` | `30` | Smaller functions (`DRY-001`) and statement windows (`DRY-003`) are not compared |
+| `min_lines` | `5` | `DRY-001`: shorter function bodies are not compared |
+| `min_statements` | `3` | `DRY-003`: statements per compared window |
+
+Test code can have its own `min_tokens`, see [`[tests]`](#tests).
+
+`similarity_threshold` must lie between 0.0 and 1.0 and `min_statements` must be at least 1; other values are a config error. So is a `file_length` of 0, in `[srp]` or `[tests]`.
 
 ## `[boilerplate]`
 
@@ -160,6 +169,11 @@ by the same limits as production. Field names mirror `[complexity]` and
 |---|---|---|
 | `max_function_lines` | `[complexity].max_function_lines` | `LONG_FN` limit for test fns |
 | `file_length` | `[srp].file_length` | `SRP_MODULE` file-length limit for test files |
+| `min_tokens` | `[duplicates].min_tokens` | Tokens a test fn needs for `DRY-001`, and a statement window in one for `DRY-003` |
+
+With `min_tokens` set, a production/test pair is reported only if each side
+meets its own threshold. Test code is recognised as everywhere else in
+rustqual (`#[cfg(test)]`, test attributes, test-only files), not by path.
 
 ```toml
 [tests]

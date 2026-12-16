@@ -89,3 +89,43 @@ fn wildcard_detection_skipped_when_duplicates_disabled() {
         dry.wildcard_warnings
     );
 }
+
+/// (duplicate groups, fragment groups) from the real DRY pass over one file
+/// holding two identical functions, classified as test code or not.
+fn dry_groups_with_test_min_tokens(min_tokens: Option<usize>, is_test: bool) -> (usize, usize) {
+    let body = "{\n let a = 1;\n let b = a + 2;\n let c = b * a;\n }";
+    let code = format!("fn first() {body}\nfn second() {body}\n");
+    let parsed = vec![(
+        "src/helpers.rs".to_string(),
+        code.clone(),
+        syn::parse_file(&code).unwrap(),
+    )];
+    let mut config = crate::config::Config::default();
+    config.duplicates.min_tokens = 1000;
+    config.duplicates.min_lines = 1;
+    config.tests.min_tokens = min_tokens;
+    let cfg_test_files = is_test
+        .then(|| "src/helpers.rs".to_string())
+        .into_iter()
+        .collect();
+    let empty = std::collections::HashMap::new();
+    let annotations = AnnotationLines {
+        api: &empty,
+        test_helper: &empty,
+    };
+    let dry = run_dry_detection(
+        &parsed,
+        &config,
+        &std::collections::HashMap::new(),
+        &annotations,
+        &cfg_test_files,
+    );
+    (dry.duplicates.len(), dry.fragments.len())
+}
+
+#[test]
+fn tests_min_tokens_reaches_duplicates_and_fragments() {
+    assert_eq!(dry_groups_with_test_min_tokens(Some(5), true), (1, 1));
+    assert_eq!(dry_groups_with_test_min_tokens(Some(5), false), (0, 0));
+    assert_eq!(dry_groups_with_test_min_tokens(None, true), (0, 0));
+}

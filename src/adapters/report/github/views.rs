@@ -3,8 +3,9 @@
 //! annotation; `publish` formats them into the final block.
 //!
 //! `GithubDetailRow<D>` + `GithubDetailListView<D>` is the shared shape
-//! for the three details-bearing dimensions (DRY, SRP, Coupling) — the
-//! payload is just the dim-specific `details` enum. Type aliases
+//! for DRY, SRP, Coupling, Test Quality and Architecture — the payload is
+//! whatever the dimension needs beyond the common fields (a `details`
+//! enum, nothing, or the rule id). Type aliases
 //! preserve the public per-dim names while collapsing the redundant
 //! row-struct definitions.
 
@@ -57,25 +58,8 @@ pub type GithubSrpView = GithubDetailListView<SrpFindingDetails>;
 pub type GithubCouplingRow = GithubDetailRow<CouplingFindingDetails>;
 pub type GithubCouplingView = GithubDetailListView<CouplingFindingDetails>;
 
-pub struct GithubTqView {
-    pub(crate) rows: Vec<GithubTqRow>,
-}
+/// Test-quality rows need nothing beyond the finding's message.
+pub type GithubTqView = GithubDetailListView<()>;
 
-pub struct GithubTqRow {
-    pub(crate) file: String,
-    pub(crate) line: usize,
-    pub(crate) severity: Severity,
-    pub(crate) message: String,
-}
-
-pub struct GithubArchitectureView {
-    pub(crate) rows: Vec<GithubArchitectureRow>,
-}
-
-pub struct GithubArchitectureRow {
-    pub(crate) file: String,
-    pub(crate) line: usize,
-    pub(crate) severity: Severity,
-    pub(crate) rule_id: String,
-    pub(crate) message: String,
-}
+/// Architecture rows carry the rule id as their details payload.
+pub type GithubArchitectureView = GithubDetailListView<String>;

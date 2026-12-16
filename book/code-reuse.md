@@ -20,10 +20,10 @@ rustqual covers four families:
 
 | Rule | Meaning |
 |---|---|
-| `DRY-001` | Two functions are duplicates (95%+ token similarity, one is suggested for removal) |
+| `DRY-001` | Two functions are duplicates (identical, or at least 85% token similarity by default) |
 | `DRY-002` | Dead code — function defined but never called |
 | `DRY-006` | Dead type or constant — declared but nothing refers to it |
-| `DRY-003` | Duplicate code fragment (≥6 lines repeated across functions) |
+| `DRY-003` | Duplicate code fragment (the same run of at least 3 statements in several functions) |
 | `DRY-004` | Wildcard import (`use module::*;`) |
 | `DRY-005` | Repeated match pattern across functions (≥3 arms identical, ≥3 instances) |
 | `BP-001` | Trivial `From` impl (derivable) |
@@ -39,11 +39,16 @@ rustqual covers four families:
 
 ## Duplicates
 
-`DRY-001` uses token-based similarity with a 95% threshold by default. It's deliberately strict — finding fewer, higher-confidence duplicates is more useful than spamming "these two functions both call `.unwrap()`". When it fires, it tells you:
+`DRY-001` reports functions with identical normalized bodies as exact duplicates, and functions whose token similarity is at least `similarity_threshold` (default 0.85) as near-duplicates. Similarity is the Jaccard index of the two bodies' token counts, so it ignores token order.
 
-- The two functions involved.
-- Which one to keep (typically the older / more public).
-- The token-level diff between them.
+Every pair at or above the threshold is found, however large the project. Exact copies are compared once: if `a` and `b` are identical and `c` is a slightly changed third copy, you get the exact finding for `a`, `b` and one near-duplicate finding naming `a`, `b` and `c`. Markers silence a near-duplicate finding only if they excuse every pair across the two sides: `qual:allow(dry, duplicate)` on `c`, or on both `a` and `b`, or an allow on `a` together with a `qual:inverse` linking `b` and `c`. A marker for the twins `a` and `b` alone leaves `c` reported.
+
+Tests often share their arrange block while testing different things. If that is noisy, give test code a higher floor:
+
+```toml
+[tests]
+min_tokens = 100
+```
 
 For inverse-method pairs (encode/decode, serialize/deserialize) where structural duplication is intentional:
 
@@ -55,7 +60,7 @@ pub fn encode(input: &Value) -> String { /* … */ }
 pub fn decode(input: &str) -> Value { /* … */ }
 ```
 
-This suppresses the DRY-001 finding without counting against the suppression ratio.
+This suppresses the DRY-001 finding without counting against the suppression ratio. One of the two markers is enough; the rules are in the [suppression reference](./reference-suppression.md#qualinversefn--inverse-method-pairs).
 
 ## Dead code
 
@@ -118,7 +123,7 @@ the `.rs` set at all; mark what it consumes with `// qual:api`.
 
 ## Code fragments and repeated matches
 
-`DRY-003` finds ≥6-line blocks repeated across functions — usually setup boilerplate that should be a helper, or assertion patterns that should be a test utility.
+`DRY-003` finds runs of statements repeated across functions — usually setup boilerplate that should be a helper, or assertion patterns that should be a test utility. Bodies are compared in windows of `min_statements` statements (default 3) that reach `min_tokens`; `min_lines` plays no part. A fragment shared by many functions is one finding naming all of them, and `qual:allow(dry, fragment)` silences it once all but at most one of those functions are marked.
 
 `DRY-005` finds repeated `match` blocks: identical arms, ≥3 of them, in ≥3 different functions. Classic case is dispatching the same enum to slightly different methods in five places — extract a helper.
 
@@ -157,8 +162,8 @@ enabled = false
 ```toml
 [duplicates]
 enabled = true
-# similarity_threshold = 0.95
-# min_function_lines = 6
+# similarity_threshold = 0.85
+# min_tokens = 30
 
 [boilerplate]
 enabled = true

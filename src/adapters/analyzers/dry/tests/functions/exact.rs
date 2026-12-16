@@ -1,0 +1,170 @@
+use super::*;
+
+#[test]
+fn test_detect_duplicates_no_functions() {
+    let parsed = parse("");
+    let config = low_threshold_config();
+    let groups = duplicates(&parsed, &config);
+    assert!(groups.is_empty());
+}
+
+#[test]
+fn test_detect_duplicates_no_duplicates() {
+    let code = r#"
+        fn foo() { let x = 1; let y = x + 2; let z = y * x; }
+        fn bar() { let a = "hello"; let b = a.len(); if b > 0 { return; } }
+    "#;
+    let parsed = parse(code);
+    let config = low_threshold_config();
+    let groups = duplicates(&parsed, &config);
+    assert!(
+        groups.is_empty(),
+        "Different functions should not be duplicates"
+    );
+}
+
+#[test]
+fn test_detect_exact_duplicates_same_structure() {
+    // Two functions with identical structure but different variable names
+    let groups = duplicates_in(&[
+        (
+            "a.rs",
+            "fn process_a() { let x = 1; let y = x + 2; let z = y * x; }",
+        ),
+        (
+            "b.rs",
+            "fn process_b() { let a = 1; let b = a + 2; let c = b * a; }",
+        ),
+    ]);
+    assert_eq!(groups.len(), 1, "Should detect one exact duplicate group");
+    assert!(matches!(groups[0].kind, DuplicateKind::Exact));
+    assert_eq!(groups[0].entries.len(), 2);
+}
+
+#[test]
+fn test_detect_duplicates_different_structure() {
+    let groups = duplicates_in(&[
+        (
+            "a.rs",
+            "fn add() { let x = 1; let y = x + 2; let z = y + x; }",
+        ),
+        (
+            "b.rs",
+            "fn mul() { let a = 1; let b = a * 2; let c = b * a; }",
+        ),
+    ]);
+    // Different operators → different hash → no exact duplicate
+    let exact_groups: Vec<_> = groups
+        .iter()
+        .filter(|g| matches!(g.kind, DuplicateKind::Exact))
+        .collect();
+    assert!(
+        exact_groups.is_empty(),
+        "Different operators should not be exact duplicates"
+    );
+}
+
+#[test]
+fn test_detect_duplicates_below_min_tokens_excluded() {
+    let parsed = parse_multi(&[
+        ("a.rs", "fn tiny_a() { let x = 1; }"),
+        ("b.rs", "fn tiny_b() { let y = 1; }"),
+    ]);
+    let config = DuplicatesConfig::default(); // min_tokens = 30
+    let groups = duplicates(&parsed, &config);
+    assert!(
+        groups.is_empty(),
+        "Small functions below min_tokens should be excluded"
+    );
+}
+
+#[test]
+fn test_detect_duplicates_includes_test_functions() {
+    // Duplicate detection always runs on test code (the `ignore_tests`
+    // toggle was removed in v1.4.0) — duplicate `#[cfg(test)]` helpers are
+    // flagged just like production duplicates.
+    let code = r#"
+        #[cfg(test)]
+        mod tests {
+            fn helper_a() { let x = 1; let y = x + 2; let z = y * x; }
+            fn helper_b() { let a = 1; let b = a + 2; let c = b * a; }
+        }
+    "#;
+    let parsed = parse(code);
+    let groups = duplicates(&parsed, &low_threshold_config());
+    assert_eq!(groups.len(), 1, "test functions must be included");
+}
+
+#[test]
+fn duplicates_in_cfg_test_companion_file_flagged() {
+    // A `#![cfg(test)]` companion file is test code even though its path
+    // has no `tests/` segment. Since v1.4.0 duplicate detection runs on
+    // tests too, so its duplicate helpers ARE flagged.
+    let code = r#"
+        #![cfg(test)]
+        fn helper_one() { let x = 1; let y = x + 2; let z = y * x; }
+        fn helper_two() { let a = 1; let b = a + 2; let c = b * a; }
+    "#;
+    let parsed = vec![(
+        "src/foo_tests.rs".to_string(),
+        code.to_string(),
+        syn::parse_file(code).expect("parse failed"),
+    )];
+    let groups = duplicates(&parsed, &low_threshold_config());
+    assert_eq!(
+        groups.len(),
+        1,
+        "duplicates in a #![cfg(test)] file must be flagged: {groups:?}"
+    );
+}
+
+#[test]
+fn duplicates_in_production_file_under_nested_tests_dir_still_flagged() {
+    // Inverse of the review fix: a `src/**/tests/` directory that is NOT
+    // reached via `#[cfg(test)] mod` is production code and its
+    // duplicates must still be flagged (the old broad path heuristic
+    // wrongly skipped anything containing `/tests/`).
+    let groups = duplicates_in(&[
+        (
+            "src/database/tests/conn_a.rs",
+            "pub fn conn_a() { let x = 1; let y = x + 2; let z = y * x; }",
+        ),
+        (
+            "src/database/tests/conn_b.rs",
+            "pub fn conn_b() { let a = 1; let b = a + 2; let c = b * a; }",
+        ),
+    ]);
+    assert_eq!(
+        groups.len(),
+        1,
+        "duplicates in a non-cfg-test src/**/tests/ file must be flagged: {groups:?}"
+    );
+}
+
+#[test]
+fn test_detect_duplicates_three_way() {
+    let parsed = super::super::three_matching_funcs();
+    let groups = duplicates(&parsed, &low_threshold_config());
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].entries.len(), 3, "Should detect 3-way duplicate");
+}
+
+#[test]
+fn test_detect_duplicates_config_disabled() {
+    let parsed = parse_multi(&[
+        (
+            "a.rs",
+            "fn func_a() { let x = 1; let y = x + 2; let z = y * x; }",
+        ),
+        (
+            "b.rs",
+            "fn func_b() { let a = 1; let b = a + 2; let c = b * a; }",
+        ),
+    ]);
+    let mut config = low_threshold_config();
+    config.enabled = false;
+    // detect_duplicates doesn't check enabled — pipeline does.
+    // But we can test it still works.
+    let groups = duplicates(&parsed, &config);
+    assert!(!groups.is_empty());
+}

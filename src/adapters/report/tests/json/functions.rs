@@ -2,6 +2,7 @@
 //! an IOSP finding's logic/call locations to a function record only when both
 //! file AND line match — pins the `file == … && line == …` lookup.
 use super::*;
+use crate::adapters::report::tests::fixtures::function_record;
 use crate::domain::analysis_data::{FunctionClassification, FunctionRecord};
 use crate::domain::findings::{IospFinding, LogicLocation};
 use crate::domain::{AnalysisData, AnalysisFindings, Dimension, Finding, Severity};
@@ -22,21 +23,8 @@ fn finding_at(file: &str, line: usize) -> Finding {
 
 fn violation_record(file: &str, line: usize, name: &str) -> FunctionRecord {
     FunctionRecord {
-        name: name.into(),
-        file: file.into(),
-        line,
-        qualified_name: name.into(),
-        parent_type: None,
-        classification: FunctionClassification::Violation,
         severity: Some(Severity::High),
-        complexity: None,
-        parameter_count: 0,
-        own_calls: vec![],
-        is_trait_impl: false,
-        is_test: false,
-        effort_score: None,
-        suppressed: false,
-        complexity_suppressed: false,
+        ..function_record(file, line, name, FunctionClassification::Violation)
     }
 }
 

@@ -25,7 +25,9 @@ pub(super) const CARDS: &[RuleCard] = &[
     RuleCard {
         id: "SRP-002",
         title: "Module has excessive production code length",
-        detects: "A file longer than file_length (default 300 lines). Test \
+        detects: "A file longer than file_length (default 300 lines). Blank \
+            lines, comments and items marked #[cfg(test)] do not count; code \
+            after such an item does. Test \
             files are checked too, at [tests].file_length (defaults to the \
             production value). Production files additionally fire when they \
             contain more than max_independent_clusters unrelated \

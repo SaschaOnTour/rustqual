@@ -12,9 +12,7 @@ pub(super) use crate::adapters::analyzers::dry::functions::{
 pub(super) use crate::adapters::analyzers::dry::match_patterns::{
     RepeatedMatchEntry, RepeatedMatchGroup,
 };
-pub(super) use crate::adapters::analyzers::iosp::{
-    compute_severity, Classification, FunctionAnalysis,
-};
+pub(super) use crate::adapters::analyzers::iosp::{Classification, FunctionAnalysis};
 pub(super) use crate::app::dry_suppressions::{mark_dry_suppressions, mark_inverse_suppressions};
 pub(super) use crate::app::metrics::*;
 pub(super) use crate::app::srp_suppressions::mark_srp_suppressions;
@@ -24,35 +22,17 @@ pub(super) use crate::report::Summary;
 
 mod counters;
 mod dry_detection;
+mod inverse_sides;
 mod param_warnings;
 mod srp_suppression;
 mod srp_targeted;
 mod suppression;
 
 pub(super) fn make_func(name: &str, param_count: usize, trait_impl: bool) -> FunctionAnalysis {
-    let severity = compute_severity(&Classification::Operation);
     FunctionAnalysis {
-        name: name.to_string(),
-        file: "test.rs".to_string(),
-        line: 1,
-        classification: Classification::Operation,
-        parent_type: None,
-        suppressed: false,
-        complexity: None,
-        qualified_name: name.to_string(),
-        severity,
-        cognitive_warning: false,
-        cyclomatic_warning: false,
-        nesting_depth_warning: false,
-        function_length_warning: false,
-        unsafe_warning: false,
-        error_handling_warning: false,
-        complexity_suppressed: false,
-        own_calls: vec![],
         parameter_count: param_count,
         is_trait_impl: trait_impl,
-        is_test: false,
-        effort_score: None,
+        ..crate::report::test_support::make_result(name, Classification::Operation)
     }
 }
 
@@ -97,7 +77,10 @@ pub(super) fn dry_group_fixtures() -> DryFixtures {
                 file: "test.rs".to_string(),
                 line: 5,
             }],
-            kind: DuplicateKind::NearDuplicate { similarity: 0.91 },
+            kind: DuplicateKind::NearDuplicate {
+                similarity: 0.91,
+                first_side: 1,
+            },
             suppressed: false,
         },
         RepeatedMatchGroup {
@@ -112,6 +95,7 @@ pub(super) fn dry_group_fixtures() -> DryFixtures {
         },
         FragmentGroup {
             entries: vec![FragmentEntry {
+                function: 1,
                 qualified_name: "foo".to_string(),
                 file: "test.rs".to_string(),
                 start_line: 5,

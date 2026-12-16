@@ -84,13 +84,7 @@ fn api_marker_on_unreachable_uncalled_item_says_wire_or_delete() {
 
 #[test]
 fn test_helper_marker_is_spent_when_production_calls_it() {
-    let out = detect_stale_marker_orphans(
-        &[declared("h", 10, false, true)],
-        &names(&["h"]),
-        &HashMap::new(),
-        &marker_lines(&[9]),
-        &reach_public(&["h"]),
-    );
+    let out = marked_public_fn_orphans(declared("h", 10, false, true), &["h"]);
     assert_eq!(out.len(), 1, "a prod-called helper is no longer test-only");
     assert_eq!(out[0].marker, MarkerKind::TestHelper);
     assert!(
@@ -118,12 +112,6 @@ fn test_helper_without_any_caller_is_left_to_dead_code() {
     // `qual:test_helper` deliberately does not suppress the `uncalled`
     // variant, so a helper nobody calls already surfaces as DRY-002.
     // Reporting it here too would double-report one defect.
-    let out = detect_stale_marker_orphans(
-        &[declared("h", 10, false, true)],
-        &names(&[]),
-        &HashMap::new(),
-        &marker_lines(&[9]),
-        &reach_public(&["h"]),
-    );
+    let out = marked_public_fn_orphans(declared("h", 10, false, true), &[]);
     assert!(out.is_empty(), "no callers ⇒ DRY-002 reports it: {out:?}");
 }

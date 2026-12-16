@@ -9,17 +9,9 @@ fn ctx_with_index<'a>(
     fn_name: &str,
     index: &'a crate::adapters::analyzers::architecture::call_parity_rule::type_infer::WorkspaceTypeIndex,
 ) -> FnContext<'a> {
-    let f = find_fn(&fctx.file, fn_name);
     FnContext {
-        file: file_scope,
-        mod_stack: &[],
-        body: &f.block,
-        signature_params: sig_params(&f.sig),
-        generic_params: std::collections::HashMap::new(),
-        self_type: None,
         workspace_index: Some(index),
-        workspace_files: None,
-        reexports: None,
+        ..ctx_for_fn(fctx, file_scope, fn_name)
     }
 }
 

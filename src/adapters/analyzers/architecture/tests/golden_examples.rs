@@ -45,38 +45,42 @@ fn only_hit(hits: Vec<MatchLocation>) -> MatchLocation {
     hits.into_iter().next().unwrap()
 }
 
+/// Signature shared by the `forbid_*` matchers that take a needle list.
+type Matcher = fn(&str, &syn::File, &[String]) -> Vec<MatchLocation>;
+
+/// Run `find` for `needle` over the example's `bad.rs` and assert the single
+/// golden violation: of exactly `kind`, reported on `line`.
+fn assert_golden_hit(example: &str, find: Matcher, needle: &str, line: usize, kind: ViolationKind) {
+    let (file, ast) = load_fixture(example, "src/domain/bad.rs");
+    let hit = only_hit(find(&file, &ast, &[needle.to_string()]));
+    assert_eq!(hit.kind, kind);
+    assert_eq!(hit.line, line, "line in bad.rs (after header comments)");
+}
+
 #[test]
 fn forbid_path_prefix_example_matches_exactly_once() {
-    let (file, ast) = load_fixture("forbid_path_prefix", "src/domain/bad.rs");
-    let hits = find_path_prefix_matches(&file, &ast, &["tokio::".to_string()]);
-    let hit = only_hit(hits);
-    match &hit.kind {
-        ViolationKind::PathPrefix {
-            prefix,
-            rendered_path,
-        } => {
-            assert_eq!(prefix, "tokio::");
-            assert_eq!(rendered_path, "tokio::spawn");
-        }
-        other => panic!("unexpected violation kind: {other:?}"),
-    }
-    assert_eq!(
-        hit.line, 4,
-        "use statement is on line 4 of bad.rs (after header comments)"
+    let kind = ViolationKind::PathPrefix {
+        prefix: "tokio::".into(),
+        rendered_path: "tokio::spawn".into(),
+    };
+    // The use statement is on line 4.
+    assert_golden_hit(
+        "forbid_path_prefix",
+        find_path_prefix_matches,
+        "tokio::",
+        4,
+        kind,
     );
 }
 
 #[test]
 fn forbid_glob_import_example_matches_exactly_once() {
     let (file, ast) = load_fixture("forbid_glob_import", "src/domain/bad.rs");
-    let hits = find_glob_imports(&file, &ast);
-    let hit = only_hit(hits);
-    match &hit.kind {
-        ViolationKind::GlobImport { base_path } => {
-            assert_eq!(base_path, "some_crate");
-        }
-        other => panic!("unexpected violation kind: {other:?}"),
-    }
+    let hit = only_hit(find_glob_imports(&file, &ast));
+    let kind = ViolationKind::GlobImport {
+        base_path: "some_crate".into(),
+    };
+    assert_eq!(hit.kind, kind);
     assert_eq!(
         hit.line, 4,
         "glob import is on line 4 of bad.rs (after header comments)"
@@ -142,17 +146,10 @@ fn forbid_method_call_example_ignores_unrelated_name() {
 
 #[test]
 fn forbid_macro_call_example_matches_exactly_once() {
-    let (file, ast) = load_fixture("forbid_macro_call", "src/domain/bad.rs");
-    let hits = find_macro_calls(&file, &ast, &["println".to_string()]);
-    let hit = only_hit(hits);
-    match &hit.kind {
-        ViolationKind::MacroCall { name } => assert_eq!(name, "println"),
-        other => panic!("unexpected violation kind: {other:?}"),
-    }
-    assert_eq!(
-        hit.line, 5,
-        "println! on line 5 of bad.rs (after header comments)"
-    );
+    let kind = ViolationKind::MacroCall {
+        name: "println".into(),
+    };
+    assert_golden_hit("forbid_macro_call", find_macro_calls, "println", 5, kind);
 }
 
 #[test]
@@ -164,18 +161,15 @@ fn forbid_macro_call_example_ignores_unrelated_macros() {
 
 #[test]
 fn forbid_function_call_example_matches_exactly_once() {
-    let (file, ast) = load_fixture("forbid_function_call", "src/domain/bad.rs");
-    let hits = find_function_call_matches(&file, &ast, &["Box::new".to_string()]);
-    let hit = only_hit(hits);
-    match &hit.kind {
-        ViolationKind::FunctionCall { rendered_path } => {
-            assert_eq!(rendered_path, "Box::new");
-        }
-        other => panic!("unexpected kind: {other:?}"),
-    }
-    assert_eq!(
-        hit.line, 4,
-        "Box::new is on line 4 of bad.rs (after header comments)"
+    let kind = ViolationKind::FunctionCall {
+        rendered_path: "Box::new".into(),
+    };
+    assert_golden_hit(
+        "forbid_function_call",
+        find_function_call_matches,
+        "Box::new",
+        4,
+        kind,
     );
 }
 
@@ -188,19 +182,16 @@ fn forbid_function_call_example_ignores_unrelated_paths() {
 
 #[test]
 fn forbid_item_kind_example_matches_exactly_once() {
-    let (file, ast) = load_fixture("forbid_item_kind", "src/domain/bad.rs");
-    let hits = find_item_kind_matches(&file, &ast, &["unsafe_fn".to_string()]);
-    let hit = only_hit(hits);
-    match &hit.kind {
-        ViolationKind::ItemKind { kind, name } => {
-            assert_eq!(*kind, "unsafe_fn");
-            assert_eq!(name, "dangerous");
-        }
-        other => panic!("unexpected kind: {other:?}"),
-    }
-    assert_eq!(
-        hit.line, 1,
-        "unsafe fn is on line 1 of bad.rs (after header comments)"
+    let kind = ViolationKind::ItemKind {
+        kind: "unsafe_fn",
+        name: "dangerous".into(),
+    };
+    assert_golden_hit(
+        "forbid_item_kind",
+        find_item_kind_matches,
+        "unsafe_fn",
+        1,
+        kind,
     );
 }
 
@@ -215,17 +206,11 @@ fn forbid_item_kind_example_ignores_unrequested_kinds() {
 fn forbid_derive_example_matches_exactly_once() {
     let (file, ast) = load_fixture("forbid_derive", "src/domain/bad.rs");
     let hits = find_derive_matches(&file, &ast, &["Serialize".to_string()]);
-    let hit = only_hit(hits);
-    match &hit.kind {
-        ViolationKind::Derive {
-            trait_name,
-            item_name,
-        } => {
-            assert_eq!(trait_name, "Serialize");
-            assert_eq!(item_name, "Foo");
-        }
-        other => panic!("unexpected kind: {other:?}"),
-    }
+    let kind = ViolationKind::Derive {
+        trait_name: "Serialize".into(),
+        item_name: "Foo".into(),
+    };
+    assert_eq!(only_hit(hits).kind, kind);
 }
 
 #[test]

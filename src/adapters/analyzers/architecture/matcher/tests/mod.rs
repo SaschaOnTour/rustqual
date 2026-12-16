@@ -19,3 +19,9 @@ pub(super) fn assert_one_named(hits: &[MatchLocation], expected: &str) {
     };
     assert_eq!(name, expected);
 }
+
+/// Assert that `hits` holds exactly one match, of exactly the kind `expected`.
+pub(super) fn assert_one_kind(hits: &[MatchLocation], expected: ViolationKind) {
+    let kinds: Vec<&ViolationKind> = hits.iter().map(|h| &h.kind).collect();
+    assert_eq!(kinds, [&expected], "{hits:?}");
+}

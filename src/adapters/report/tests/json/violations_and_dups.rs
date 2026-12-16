@@ -92,11 +92,13 @@ fn test_print_json_carries_near_duplicate_similarity() {
             function_name: "a".into(),
             file: "lib.rs".into(),
             line: 10,
+            side: None,
         },
         DuplicateParticipant {
             function_name: "b".into(),
             file: "lib.rs".into(),
             line: 50,
+            side: None,
         },
     ];
     let mut analysis = make_analysis(vec![]);
@@ -113,7 +115,7 @@ fn test_print_json_carries_near_duplicate_similarity() {
         },
         kind: DryFindingKind::DuplicateSimilar,
         details: DryFindingDetails::Duplicate {
-            participants,
+            participants: participants.into(),
             similarity: Some(0.91),
         },
     });

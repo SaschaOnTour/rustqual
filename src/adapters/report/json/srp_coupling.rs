@@ -119,6 +119,7 @@ fn collect_srp_into(
             SrpFindingDetails::ModuleLength {
                 module,
                 production_lines,
+                length_limit: _,
                 independent_clusters,
                 cluster_names,
                 length_score,

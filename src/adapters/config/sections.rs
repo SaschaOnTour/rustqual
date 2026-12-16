@@ -220,7 +220,8 @@ impl Default for SrpConfig {
 /// Per-test-code threshold overrides.
 ///
 /// rustqual applies a curated subset of checks to test code — DRY-001/003/005
-/// (duplicate fns / fragments / repeated matches), LONG_FN (function length),
+/// (duplicate fns / fragments / repeated matches; `min_tokens` below applies to
+/// the first two), LONG_FN (function length),
 /// and SRP file-length (SRP_MODULE). The god-struct check (SRP-001) also fires
 /// on test structs — a god-fixture is a real smell — but at production
 /// thresholds, with no separate test knob (`// qual:allow(srp, god_struct)`
@@ -242,6 +243,9 @@ pub struct TestsConfig {
     pub max_function_lines: Option<usize>,
     /// Overrides `[srp].file_length` for test files (SRP_MODULE).
     pub file_length: Option<usize>,
+    /// Overrides `[duplicates].min_tokens` for test fns (DRY-001 duplicates
+    /// and DRY-003 fragments).
+    pub min_tokens: Option<usize>,
 }
 
 /// Configuration for suppression-marker quality checks.

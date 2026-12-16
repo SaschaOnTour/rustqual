@@ -39,7 +39,9 @@ fn dry_messages_per_kind_and_suppressed_dropped() {
                 function_name: "dupfn".into(),
                 file: "d.rs".into(),
                 line: 1,
-            }],
+                side: None,
+            }]
+            .into(),
             similarity: None,
         },
     );
@@ -51,7 +53,8 @@ fn dry_messages_per_kind_and_suppressed_dropped() {
                 file: "f.rs".into(),
                 line: 2,
                 end_line: 6,
-            }],
+            }]
+            .into(),
             statement_count: 4,
         },
     );
@@ -95,6 +98,7 @@ fn srp_messages_per_kind() {
             SrpFindingDetails::ModuleLength {
                 module: "big_mod".into(),
                 production_lines: 900,
+                length_limit: 300,
                 independent_clusters: 3,
                 cluster_names: vec![],
                 length_score: 0.0,

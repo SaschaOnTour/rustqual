@@ -1,5 +1,12 @@
 use super::*;
 
+/// The complexity metrics recorded for the function `f` in `code`.
+fn complexity_of_f(code: &str) -> ComplexityMetrics {
+    let results = parse_and_analyze(code);
+    let f = results.into_iter().find(|r| r.name == "f").unwrap();
+    f.complexity.expect("Should have complexity metrics")
+}
+
 #[test]
 fn test_complexity_metrics_present() {
     let code = r#"
@@ -12,12 +19,7 @@ fn test_complexity_metrics_present() {
             }
         }
     "#;
-    let results = parse_and_analyze(code);
-    let f = results.iter().find(|r| r.name == "f").unwrap();
-    let metrics = f
-        .complexity
-        .as_ref()
-        .expect("Should have complexity metrics");
+    let metrics = complexity_of_f(code);
     assert!(metrics.logic_count > 0, "Should have logic count");
     assert!(metrics.max_nesting > 0, "Should have nesting depth");
 }

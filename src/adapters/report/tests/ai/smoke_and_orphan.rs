@@ -1,5 +1,19 @@
 use super::*;
 
+/// Render `analysis`, assert it counts exactly one finding, and return the
+/// entries grouped under `file`.
+fn single_finding_entries(analysis: &AnalysisResult, file: &str) -> Vec<Value> {
+    let value = build_ai_value(analysis, &Config::default());
+    assert_eq!(value["findings"], 1, "exactly one finding: got {value}");
+    value["findings_by_file"]
+        .as_object()
+        .expect("findings_by_file present")
+        .get(file)
+        .and_then(|v| v.as_array())
+        .unwrap_or_else(|| panic!("entries for {file}"))
+        .clone()
+}
+
 // ── Smoke tests ────────────────────────────────────────────────────
 
 #[test]
@@ -53,16 +67,7 @@ fn ai_value_includes_complexity_finding_metric_and_location() {
         threshold: 0,
         hotspot: None,
     }];
-    let config = Config::default();
-    let value = build_ai_value(&analysis, &config);
-    assert_eq!(value["findings"], 1, "one complexity finding: got {value}");
-    let by_file = value["findings_by_file"]
-        .as_object()
-        .expect("findings_by_file present");
-    let entries = by_file
-        .get("test.rs")
-        .and_then(|v| v.as_array())
-        .expect("entries for test.rs");
+    let entries = single_finding_entries(&analysis, "test.rs");
     let magic_entries: Vec<_> = entries
         .iter()
         .filter(|e| e["category"].as_str() == Some("magic_number"))
@@ -70,11 +75,11 @@ fn ai_value_includes_complexity_finding_metric_and_location() {
     assert_eq!(
         magic_entries.len(),
         1,
-        "magic_number category preserved; got {value}"
+        "magic_number category preserved; got {entries:?}"
     );
     assert_eq!(
         magic_entries[0]["line"], 4,
-        "line number preserved; got {value}"
+        "line number preserved; got {entries:?}"
     );
 }
 
@@ -91,19 +96,7 @@ fn ai_reporter_includes_orphan_entries_via_snapshot_view() {
         target: None,
         kind: crate::domain::findings::OrphanKind::Stale,
     }];
-    let config = Config::default();
-    let value = build_ai_value(&analysis, &config);
-    assert_eq!(
-        value["findings"], 1,
-        "orphan must count as a finding, got value: {value}"
-    );
-    let by_file = value["findings_by_file"]
-        .as_object()
-        .expect("findings_by_file present");
-    let entries = by_file
-        .get("src/foo.rs")
-        .and_then(|v| v.as_array())
-        .expect("entries for src/foo.rs");
+    let entries = single_finding_entries(&analysis, "src/foo.rs");
     let orphan = entries
         .iter()
         .find(|e| e["category"] == "orphan_suppression")

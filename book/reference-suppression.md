@@ -110,7 +110,12 @@ pub fn encode(input: &Value) -> Vec<u8> { /* … */ }
 pub fn decode(input: &[u8]) -> Result<Value> { /* … */ }
 ```
 
-Suppresses the near-duplicate `DRY-001` finding between encode/decode pairs whose structural similarity is intentional. The annotation must be reciprocal — both functions name each other. Doesn't count against `max_suppression_ratio`.
+Suppresses the `DRY-001` finding between functions whose structural similarity is intentional. Doesn't count against `max_suppression_ratio`.
+
+- A marker links its function to the one it names. One direction is enough; naming each other, as above, is fine too.
+- The name must fit exactly one other function in the finding. If two functions called `decode` are candidates, `qual:inverse(decode)` links neither; mark them from their side (`qual:inverse(encode)` on each). A marker naming its own function links nothing.
+- An exact-duplicate group is silenced by one link.
+- A near-duplicate finding has two sides, each of which may hold several exact copies. It is silenced only if every pair across the sides is excused, by a link or by a `qual:allow(dry, duplicate)` on either function of the pair. With `a` and `b` identical and `c` similar: `qual:inverse(c)` on `a` alone leaves it reported; on `a` and on `b` silences it, as does `qual:inverse(c)` on `b` plus an allow on `a`.
 
 ## `// qual:recursive` — recursive helpers
 

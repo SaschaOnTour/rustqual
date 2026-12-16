@@ -45,6 +45,7 @@ fn srp_composite_analysis() -> AnalysisResult {
         SrpFindingDetails::ModuleLength {
             module: "modA".into(),
             production_lines: 500,
+            length_limit: 300,
             independent_clusters: 2,
             cluster_names: vec![vec!["m1".into(), "m2".into()], vec!["m3".into()]],
             length_score: 1.2,

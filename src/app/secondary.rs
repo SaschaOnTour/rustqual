@@ -132,7 +132,11 @@ fn run_dry_pass(
     );
     dry_suppressions::mark_dry_suppressions(&mut dry.duplicates, ctx.suppression_lines);
     let inverse_lines = discovery::collect_inverse_lines(ctx.parsed);
-    dry_suppressions::mark_inverse_suppressions(&mut dry.duplicates, &inverse_lines);
+    dry_suppressions::mark_inverse_suppressions(
+        &mut dry.duplicates,
+        &inverse_lines,
+        ctx.suppression_lines,
+    );
     dry_suppressions::mark_dry_suppressions(&mut dry.fragments, ctx.suppression_lines);
     dry_suppressions::mark_dry_suppressions(&mut dry.boilerplate, ctx.suppression_lines);
     use crate::adapters::analyzers::dry::match_patterns::detect_repeated_matches;

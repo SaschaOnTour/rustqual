@@ -30,6 +30,20 @@ fn detect_with(
     detect_dead_types(&parsed, api_lines, test_helper_lines, cfg_test_files)
 }
 
+/// Detect over several `(path, code)` files, with `test_files` classified as
+/// whole-file test code.
+fn detect_files(files: &[(&str, &str)], test_files: &[&str]) -> Vec<DeadTypeWarning> {
+    let parsed: Vec<_> = files
+        .iter()
+        .map(|(path, code)| {
+            let syntax = syn::parse_file(code).expect("fixture must parse");
+            (path.to_string(), code.to_string(), syntax)
+        })
+        .collect();
+    let cfg_test_files: HashSet<String> = test_files.iter().map(|p| p.to_string()).collect();
+    detect_dead_types(&parsed, &Markers::new(), &Markers::new(), &cfg_test_files)
+}
+
 fn names(code: &str) -> Vec<String> {
     detect(code).into_iter().map(|w| w.name).collect()
 }
@@ -105,10 +119,7 @@ fn a_declaration_in_a_test_file_is_not_reported() {
     // exercise — it runs through a different flag. Without it, every fixture
     // struct in every `tests/**.rs` of every project would be a finding.
     let code = "pub struct Fixture; fn build() -> Fixture { Fixture }";
-    let syntax = syn::parse_file(code).expect("fixture must parse");
-    let parsed = vec![("tests/it.rs".to_string(), code.to_string(), syntax)];
-    let cfg_test: HashSet<String> = ["tests/it.rs".to_string()].into_iter().collect();
-    let found = detect_dead_types(&parsed, &Markers::new(), &Markers::new(), &cfg_test);
+    let found = detect_files(&[("tests/it.rs", code)], &["tests/it.rs"]);
     assert!(
         found.is_empty(),
         "test-file declarations are test code: {found:?}"
@@ -119,22 +130,11 @@ fn a_declaration_in_a_test_file_is_not_reported() {
 fn a_production_type_used_only_from_a_test_file_is_test_only() {
     // The counterpart: the reference set splits by file too, not just by
     // `#[cfg(test)]` blocks.
-    let lib = "pub struct Fixture;";
-    let test = "fn build() -> Fixture { Fixture }";
-    let parsed = vec![
-        (
-            "src/lib.rs".to_string(),
-            lib.to_string(),
-            syn::parse_file(lib).expect("parse"),
-        ),
-        (
-            "tests/it.rs".to_string(),
-            test.to_string(),
-            syn::parse_file(test).expect("parse"),
-        ),
+    let files = [
+        ("src/lib.rs", "pub struct Fixture;"),
+        ("tests/it.rs", "fn build() -> Fixture { Fixture }"),
     ];
-    let cfg_test: HashSet<String> = ["tests/it.rs".to_string()].into_iter().collect();
-    let found = detect_dead_types(&parsed, &Markers::new(), &Markers::new(), &cfg_test);
+    let found = detect_files(&files, &["tests/it.rs"]);
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].kind, DeadTypeKind::TestOnly);
 }

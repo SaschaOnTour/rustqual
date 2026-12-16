@@ -39,46 +39,32 @@ fn test_exclude_test_violations_keeps_non_test() {
 
 // ── error handling skipped for tests ─────────────────────────
 
+/// Assert whether a default-config run flags error handling on a function with
+/// `metrics`, on both the function flag and the summary counter.
+fn assert_error_handling(metrics: ComplexityMetrics, is_test: bool, flagged: bool) {
+    let mut fa = make_func_with_metrics(metrics);
+    fa.is_test = is_test;
+    let (func, summary) = apply_warnings(fa, &Config::default(), &HashMap::new());
+    assert_eq!(func.error_handling_warning, flagged);
+    assert_eq!(summary.error_handling_warnings, usize::from(flagged));
+}
+
 #[test]
 fn test_error_handling_skipped_for_test_fn() {
-    let config = Config::default();
-    let mut summary = Summary::default();
-    let mut fa = make_func_with_metrics(ComplexityMetrics {
+    let metrics = ComplexityMetrics {
         unwrap_count: 3,
         ..Default::default()
-    });
-    fa.is_test = true;
-    let mut results = vec![fa];
-    apply_extended_warnings(
-        &mut results,
-        &config,
-        &mut summary,
-        &HashMap::new(),
-        &HashMap::new(),
-    );
-    assert!(!results[0].error_handling_warning);
-    assert_eq!(summary.error_handling_warnings, 0);
+    };
+    assert_error_handling(metrics, true, false);
 }
 
 #[test]
 fn test_error_handling_flagged_for_non_test_fn() {
-    let config = Config::default();
-    let mut summary = Summary::default();
-    let mut fa = make_func_with_metrics(ComplexityMetrics {
+    let metrics = ComplexityMetrics {
         unwrap_count: 1,
         ..Default::default()
-    });
-    fa.is_test = false;
-    let mut results = vec![fa];
-    apply_extended_warnings(
-        &mut results,
-        &config,
-        &mut summary,
-        &HashMap::new(),
-        &HashMap::new(),
-    );
-    assert!(results[0].error_handling_warning);
-    assert_eq!(summary.error_handling_warnings, 1);
+    };
+    assert_error_handling(metrics, false, true);
 }
 
 #[test]
@@ -88,23 +74,11 @@ fn test_error_handling_flagged_for_lone_panic() {
     // `has_error_handling_issue` is `0 + 1`; a `+`→`-` mutation underflows (usize
     // panic) and a `+`→`*` collapses it to 0 — both caught by this assertion,
     // complementing the unwrap-led case above.
-    let config = Config::default();
-    let mut summary = Summary::default();
-    let mut fa = make_func_with_metrics(ComplexityMetrics {
+    let metrics = ComplexityMetrics {
         panic_count: 1,
         ..Default::default()
-    });
-    fa.is_test = false;
-    let mut results = vec![fa];
-    apply_extended_warnings(
-        &mut results,
-        &config,
-        &mut summary,
-        &HashMap::new(),
-        &HashMap::new(),
-    );
-    assert!(results[0].error_handling_warning);
-    assert_eq!(summary.error_handling_warnings, 1);
+    };
+    assert_error_handling(metrics, false, true);
 }
 
 #[test]

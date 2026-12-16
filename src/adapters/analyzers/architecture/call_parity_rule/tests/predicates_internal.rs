@@ -308,58 +308,49 @@ fn normalize_after_alias_keeps_crate_rooted_paths() {
 
 // ── signature_params::method_canonical_generics (where-bound extending) ──
 
+/// Last segment of every bound that `method_canonical_generics` resolves
+/// for the generic `Q` of the method `fn_src`.
+fn q_bound_names(fn_src: &str, impl_generics: &[(String, Vec<Vec<String>>)]) -> Vec<String> {
+    use crate::adapters::analyzers::architecture::call_parity_rule::signature_params::method_canonical_generics;
+    let item: syn::ItemFn = syn::parse_str(fn_src).expect("parse fn");
+    let scope_owner = EmptyScope::default();
+    let file = scope_owner.file_scope();
+    let out = method_canonical_generics(&item.sig, impl_generics, &file, &[], None);
+    let q = out.get("Q").expect("Q present");
+    q.bounds.iter().filter_map(|b| b.last().cloned()).collect()
+}
+
 #[test]
 fn method_where_bound_extends_an_impl_level_generic() {
-    use crate::adapters::analyzers::architecture::call_parity_rule::signature_params::method_canonical_generics;
     // A method `where Q: ExtraBound` for an impl-level generic `Q` must
     // merge that bound onto Q's entry. Pins `merge_where_bounds_extending`'s
     // `extending_names.iter().any(|n| *n == name)` against `!=` (which would
     // drop the where-bound, leaving Q with only its impl-level bound).
-    let item: syn::ItemFn =
-        syn::parse_str("fn m(&self) where Q: crate::Marker {}").expect("parse fn");
     let impl_generics = vec![(
         "Q".to_string(),
         vec![vec!["crate".to_string(), "Base".to_string()]],
     )];
-    let scope_owner = EmptyScope::default();
-    let file = scope_owner.file_scope();
-    let out = method_canonical_generics(&item.sig, &impl_generics, &file, &[], None);
-    let q = out.get("Q").expect("Q present");
+    let bounds = q_bound_names("fn m(&self) where Q: crate::Marker {}", &impl_generics);
     assert!(
-        q.bounds
-            .iter()
-            .any(|b| b.last().is_some_and(|s| s == "Marker")),
-        "where-clause Marker bound merged onto Q: {:?}",
-        q.bounds
+        bounds.contains(&"Marker".to_string()),
+        "where-clause Marker bound merged onto Q: {bounds:?}"
     );
 }
 
 #[test]
 fn method_where_bound_extends_an_existing_method_generic() {
-    use crate::adapters::analyzers::architecture::call_parity_rule::signature_params::method_canonical_generics;
     // A method generic `Q` with an inline bound AND a where-clause bound:
     // `merge_where_bounds_extending` must `find` Q's existing inline entry
     // and EXTEND it. Pins the `find(|(n, _)| n == &name)` lookup against
     // `!=` (which would miss Q's entry → fall through → drop the where-bound
     // since Q is not an outer/impl name).
-    let item: syn::ItemFn =
-        syn::parse_str("fn m<Q: crate::Base>(&self) where Q: crate::Extra {}").expect("parse fn");
-    let scope_owner = EmptyScope::default();
-    let file = scope_owner.file_scope();
-    let out = method_canonical_generics(&item.sig, &[], &file, &[], None);
-    let q = out.get("Q").expect("Q present");
+    let bounds = q_bound_names("fn m<Q: crate::Base>(&self) where Q: crate::Extra {}", &[]);
     assert!(
-        q.bounds
-            .iter()
-            .any(|b| b.last().is_some_and(|s| s == "Base")),
-        "inline Base bound kept: {:?}",
-        q.bounds
+        bounds.contains(&"Base".to_string()),
+        "inline Base bound kept: {bounds:?}"
     );
     assert!(
-        q.bounds
-            .iter()
-            .any(|b| b.last().is_some_and(|s| s == "Extra")),
-        "where-clause Extra bound merged onto the existing Q entry: {:?}",
-        q.bounds
+        bounds.contains(&"Extra".to_string()),
+        "where-clause Extra bound merged onto the existing Q entry: {bounds:?}"
     );
 }

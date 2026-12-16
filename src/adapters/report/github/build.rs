@@ -1,9 +1,9 @@
 //! Project typed Findings into per-dim view rows.
 
 use super::views::{
-    GithubArchitectureRow, GithubArchitectureView, GithubComplexityRow, GithubComplexityView,
-    GithubCouplingView, GithubDetailListView, GithubDetailRow, GithubDryView, GithubIospRow,
-    GithubIospView, GithubSrpView, GithubTqRow, GithubTqView,
+    GithubArchitectureView, GithubComplexityRow, GithubComplexityView, GithubCouplingView,
+    GithubDetailListView, GithubDetailRow, GithubDryView, GithubIospRow, GithubIospView,
+    GithubSrpView, GithubTqView,
 };
 use crate::domain::findings::{
     ArchitectureFinding, ComplexityFinding, CouplingFinding, DryFinding, IospFinding, SrpFinding,
@@ -64,34 +64,11 @@ pub(crate) fn build_coupling_view(findings: &[CouplingFinding]) -> GithubCouplin
 }
 
 pub(crate) fn build_tq_view(findings: &[TqFinding]) -> GithubTqView {
-    GithubTqView {
-        rows: findings
-            .iter()
-            .filter(|f| !f.common.suppressed)
-            .map(|f| GithubTqRow {
-                file: f.common.file.clone(),
-                line: f.common.line,
-                severity: f.common.severity.clone(),
-                message: f.common.message.clone(),
-            })
-            .collect(),
-    }
+    build_detail_view(findings, |f| &f.common, |_| ())
 }
 
 pub(crate) fn build_architecture_view(findings: &[ArchitectureFinding]) -> GithubArchitectureView {
-    GithubArchitectureView {
-        rows: findings
-            .iter()
-            .filter(|f| !f.common.suppressed)
-            .map(|f| GithubArchitectureRow {
-                file: f.common.file.clone(),
-                line: f.common.line,
-                severity: f.common.severity.clone(),
-                rule_id: f.common.rule_id.clone(),
-                message: f.common.message.clone(),
-            })
-            .collect(),
-    }
+    build_detail_view(findings, |f| &f.common, |f| f.common.rule_id.clone())
 }
 
 fn build_detail_view<F, D>(

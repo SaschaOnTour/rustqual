@@ -5,13 +5,16 @@ pub mod dead_code;
 pub mod dead_types;
 pub(crate) mod declared_types;
 pub(crate) mod doc_scan;
+pub(crate) mod fragment_groups;
 pub mod fragments;
 pub mod functions;
 pub(crate) mod inherited_allow;
 pub(crate) mod liveness;
 pub(crate) mod macro_reach;
 pub mod match_patterns;
+pub(crate) mod near_duplicates;
 pub(crate) mod split_names;
+pub mod token_threshold;
 pub(crate) mod type_references;
 pub(crate) mod use_bindings;
 pub mod wildcards;
@@ -29,7 +32,6 @@ pub struct FunctionHashEntry {
     pub file: String,
     pub line: usize,
     pub hash: u64,
-    pub token_count: usize,
     pub tokens: Vec<NormalizedToken>,
 }
 
@@ -40,8 +42,9 @@ pub struct FunctionHashEntry {
 pub(crate) fn collect_function_hashes(
     parsed: &[(String, String, syn::File)],
     config: &crate::config::sections::DuplicatesConfig,
+    test_code: &token_threshold::TestCode<'_>,
 ) -> Vec<FunctionHashEntry> {
-    let mut collector = functions::FunctionCollector::new(config);
+    let mut collector = functions::FunctionCollector::new(config, test_code);
     visit_all_files(parsed, &mut collector);
     collector.entries
 }

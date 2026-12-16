@@ -1,15 +1,8 @@
 //! Tests for `infer_field`, `infer_try`, `infer_await`, `infer_cast`,
 //! `infer_unary`, and the transparent Paren/Reference/Group wrappers.
 
-use super::support::TypeInferFixture;
-use crate::adapters::analyzers::architecture::call_parity_rule::type_infer::{
-    infer_type, CanonicalType,
-};
-
-fn infer(f: &TypeInferFixture, src: &str) -> Option<CanonicalType> {
-    let expr: syn::Expr = syn::parse_str(src).ok()?;
-    infer_type(&expr, &f.ctx(&f.file_scope()))
-}
+use super::support::{assert_infers_path, infer, TypeInferFixture};
+use crate::adapters::analyzers::architecture::call_parity_rule::type_infer::CanonicalType;
 
 // ── Field access ─────────────────────────────────────────────────
 
@@ -23,8 +16,7 @@ fn test_field_access_on_bound_struct() {
         "session",
         CanonicalType::path(["crate", "app", "Session"]),
     );
-    let t = infer(&f, "ctx.session").expect("field resolved");
-    assert_eq!(t, CanonicalType::path(["crate", "app", "Session"]));
+    assert_infers_path(&f, "ctx.session", ["crate", "app", "Session"]);
 }
 
 #[test]
@@ -42,8 +34,7 @@ fn test_nested_field_access() {
         "id",
         CanonicalType::path(["crate", "app", "Id"]),
     );
-    let t = infer(&f, "ctx.session.id").expect("nested field resolved");
-    assert_eq!(t, CanonicalType::path(["crate", "app", "Id"]));
+    assert_infers_path(&f, "ctx.session.id", ["crate", "app", "Id"]);
 }
 
 #[test]
@@ -79,8 +70,7 @@ fn test_try_on_result_unwraps_ok() {
         "res",
         CanonicalType::Result(Box::new(CanonicalType::path(["crate", "app", "T"]))),
     );
-    let t = infer(&f, "res?").expect("try resolved");
-    assert_eq!(t, CanonicalType::path(["crate", "app", "T"]));
+    assert_infers_path(&f, "res?", ["crate", "app", "T"]);
 }
 
 #[test]
@@ -90,8 +80,7 @@ fn test_try_on_option_unwraps_some() {
         "opt",
         CanonicalType::Option(Box::new(CanonicalType::path(["crate", "app", "T"]))),
     );
-    let t = infer(&f, "opt?").expect("try on option");
-    assert_eq!(t, CanonicalType::path(["crate", "app", "T"]));
+    assert_infers_path(&f, "opt?", ["crate", "app", "T"]);
 }
 
 #[test]
@@ -111,8 +100,7 @@ fn test_await_on_future_unwraps_output() {
         "fut",
         CanonicalType::Future(Box::new(CanonicalType::path(["crate", "app", "T"]))),
     );
-    let t = infer(&f, "fut.await").expect("await resolved");
-    assert_eq!(t, CanonicalType::path(["crate", "app", "T"]));
+    assert_infers_path(&f, "fut.await", ["crate", "app", "T"]);
 }
 
 #[test]
@@ -135,8 +123,7 @@ fn test_cast_resolves_target_type() {
     f.bindings
         .insert("x", CanonicalType::path(["crate", "app", "Source"]));
     f.local_symbols.insert("Target".to_string());
-    let t = infer(&f, "x as Target").expect("cast resolved");
-    assert_eq!(t, CanonicalType::path(["crate", "app", "test", "Target"]));
+    assert_infers_path(&f, "x as Target", ["crate", "app", "test", "Target"]);
 }
 
 #[test]
@@ -154,8 +141,7 @@ fn test_deref_is_transparent() {
     let mut f = TypeInferFixture::new();
     f.bindings
         .insert("x", CanonicalType::path(["crate", "app", "T"]));
-    let t = infer(&f, "*x").expect("deref resolved");
-    assert_eq!(t, CanonicalType::path(["crate", "app", "T"]));
+    assert_infers_path(&f, "*x", ["crate", "app", "T"]);
 }
 
 #[test]
@@ -183,8 +169,7 @@ fn test_paren_is_transparent() {
     let mut f = TypeInferFixture::new();
     f.bindings
         .insert("x", CanonicalType::path(["crate", "app", "T"]));
-    let t = infer(&f, "(x)").expect("paren resolved");
-    assert_eq!(t, CanonicalType::path(["crate", "app", "T"]));
+    assert_infers_path(&f, "(x)", ["crate", "app", "T"]);
 }
 
 #[test]
@@ -192,8 +177,7 @@ fn test_reference_strips() {
     let mut f = TypeInferFixture::new();
     f.bindings
         .insert("x", CanonicalType::path(["crate", "app", "T"]));
-    let t = infer(&f, "&x").expect("ref resolved");
-    assert_eq!(t, CanonicalType::path(["crate", "app", "T"]));
+    assert_infers_path(&f, "&x", ["crate", "app", "T"]);
 }
 
 #[test]
@@ -201,8 +185,7 @@ fn test_mutable_reference_strips() {
     let mut f = TypeInferFixture::new();
     f.bindings
         .insert("x", CanonicalType::path(["crate", "app", "T"]));
-    let t = infer(&f, "&mut x").expect("mut ref resolved");
-    assert_eq!(t, CanonicalType::path(["crate", "app", "T"]));
+    assert_infers_path(&f, "&mut x", ["crate", "app", "T"]);
 }
 
 // ── Unsupported expression forms return None ─────────────────────

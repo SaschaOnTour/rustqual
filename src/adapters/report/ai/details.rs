@@ -3,25 +3,84 @@
 
 use crate::config::Config;
 use crate::domain::findings::{
-    CouplingFinding, CouplingFindingDetails, DryFinding, DryFindingDetails, SrpFinding,
-    SrpFindingDetails,
+    ComplexityFinding, ComplexityFindingKind, CouplingFinding, CouplingFindingDetails, DryFinding,
+    DryFindingDetails, DuplicateParticipant, SrpFinding, SrpFindingDetails, TqFinding,
+    TqFindingKind,
 };
+
+pub(super) fn complexity_category_detail(f: &ComplexityFinding) -> (&'static str, String) {
+    let detail = match f.kind {
+        ComplexityFindingKind::Cognitive
+        | ComplexityFindingKind::Cyclomatic
+        | ComplexityFindingKind::NestingDepth
+        | ComplexityFindingKind::FunctionLength => {
+            format!("{} (max {})", f.metric_value, f.threshold)
+        }
+        ComplexityFindingKind::MagicNumber
+        | ComplexityFindingKind::Unsafe
+        | ComplexityFindingKind::ErrorHandling => f.common.message.clone(),
+    };
+    (f.kind.meta().ai_category, detail)
+}
+
+pub(super) fn tq_category_detail(f: &TqFinding) -> (&'static str, String) {
+    // In `detail` rather than as its own key: every entry of every dimension
+    // shares one shape here, and a key only TQ carries would drop the whole
+    // findings table into the per-entry fallback. `--format json` has the
+    // structured field.
+    let detail = match f.kind {
+        TqFindingKind::Untested => format!("{} [{}]", f.common.message, f.coverage.json()),
+        _ => f.common.message.clone(),
+    };
+    (f.kind.meta().ai_category, detail)
+}
+
+/// What a duplicate finding says about its partners. In a near-duplicate
+/// finding the functions on the same side are exact copies of this one and
+/// those on the other side only resemble it, so the two are named apart.
+/// Operation: partitions the partners and formats them, no own calls.
+fn duplicate_detail(
+    f: &DryFinding,
+    participants: &[DuplicateParticipant],
+    similarity: Option<f64>,
+) -> String {
+    let is_self = |p: &DuplicateParticipant| p.file == f.common.file && p.line == f.common.line;
+    let own_side = participants
+        .iter()
+        .find(|p| is_self(p))
+        .and_then(|p| p.side);
+    let partners = |same_side: bool| {
+        let locations: Vec<String> = participants
+            .iter()
+            .filter(|p| !is_self(p) && (p.side == own_side) == same_side)
+            .map(|p| format!("{}:{}", p.file, p.line))
+            .collect();
+        locations.join(", ")
+    };
+    let identical = partners(true);
+    let Some(similarity) = similarity else {
+        return match identical.is_empty() {
+            true => "exact".to_string(),
+            false => format!("exact with {identical}"),
+        };
+    };
+    let similar = format!(
+        "similar ({:.0}%) to {}",
+        similarity * 100.0,
+        partners(false)
+    );
+    match identical.is_empty() {
+        true => similar,
+        false => format!("{similar}; identical to {identical}"),
+    }
+}
 
 pub(super) fn dry_category_detail(f: &DryFinding) -> (&'static str, String) {
     match &f.details {
-        DryFindingDetails::Duplicate { participants, .. } => {
-            let partners: Vec<String> = participants
-                .iter()
-                .filter(|p| !(p.file == f.common.file && p.line == f.common.line))
-                .map(|p| format!("{}:{}", p.file, p.line))
-                .collect();
-            let detail = if partners.is_empty() {
-                "exact".to_string()
-            } else {
-                format!("exact with {}", partners.join(", "))
-            };
-            ("duplicate", detail)
-        }
+        DryFindingDetails::Duplicate {
+            participants,
+            similarity,
+        } => ("duplicate", duplicate_detail(f, participants, *similarity)),
         DryFindingDetails::Fragment {
             participants,
             statement_count,
@@ -82,10 +141,11 @@ pub(super) fn srp_category_detail(f: &SrpFinding, config: &Config) -> (&'static 
         SrpFindingDetails::ModuleLength {
             module,
             production_lines,
+            length_limit,
             independent_clusters,
             ..
         } => {
-            let length_part = format!("{production_lines} lines (max {})", config.srp.file_length);
+            let length_part = format!("{production_lines} lines (max {length_limit})");
             let cluster_part = if *independent_clusters > config.srp.max_independent_clusters {
                 format!(
                     ", {independent_clusters} independent clusters (max {})",
