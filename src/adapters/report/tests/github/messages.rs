@@ -53,6 +53,7 @@ fn dry_messages_per_kind_and_suppressed_dropped() {
                 file: "f.rs".into(),
                 line: 2,
                 end_line: 6,
+                other_starts: vec![],
             }]
             .into(),
             statement_count: 4,

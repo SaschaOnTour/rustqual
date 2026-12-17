@@ -160,6 +160,7 @@ fn project_dry_emits_fragment_and_repeated_match_findings() {
         ],
         statement_count: 6,
         suppressed: false,
+        context: None,
     }];
     secondary.repeated_matches = vec![RepeatedMatchGroup {
         enum_name: "E".into(),

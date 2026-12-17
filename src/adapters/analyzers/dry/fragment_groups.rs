@@ -27,31 +27,24 @@ pub(crate) struct SharedFragment {
     /// Per location: the last start in the same function that overlaps it and
     /// was folded into it. A marker has to reach that start too.
     pub(crate) absorbed: Vec<Option<usize>>,
-    /// Per location: every longer fragment that contains it, as
-    /// `(index in the result, start statement of that place)`. A pair seen
-    /// here is one the longer fragment already reports.
-    pub(crate) containers: Vec<Vec<(usize, usize)>>,
 }
 
 /// Hash of the window starting at each location.
-type Windows = HashMap<Location, u64>;
+pub(crate) type Windows = HashMap<Location, u64>;
 
 /// All maximal fragments shared by at least two functions.
-/// Integration: index the windows, grow every root, tidy the result, note
-/// what contains what.
+/// Integration: index the windows, grow every root, tidy the result.
 pub(crate) fn shared_fragments(windows: &[WindowEntry], window_size: usize) -> Vec<SharedFragment> {
     let index = index_windows(windows);
     let grown: Vec<SharedFragment> = roots(&index)
         .into_iter()
         .flat_map(|root| grow(&index, root, window_size))
         .collect();
-    let mut fragments = tidy(grown);
-    attach_containers(&mut fragments);
-    fragments
+    tidy(grown)
 }
 
 /// Operation: map construction.
-fn index_windows(windows: &[WindowEntry]) -> Windows {
+pub(crate) fn index_windows(windows: &[WindowEntry]) -> Windows {
     windows
         .iter()
         .map(|w| ((w.fn_idx, w.stmt_start), w.hash))
@@ -112,7 +105,6 @@ fn non_overlapping(locations: &[Location], statement_count: usize) -> SharedFrag
         }
     }
     SharedFragment {
-        containers: vec![Vec::new(); kept.len()],
         locations: kept,
         statement_count,
         absorbed,
@@ -156,45 +148,30 @@ fn grow(index: &Windows, root: Vec<Location>, window_size: usize) -> Vec<SharedF
 /// shorter fragment across the seam of two adjacent copies is still covered.
 /// Operation: interval sweep, no own calls.
 fn covers(outer: &SharedFragment, inner: &SharedFragment) -> bool {
-    inner.locations.iter().all(|&(f, s)| {
+    let reached = |f: usize, s: usize| {
         let end = s + inner.statement_count;
         let mut reach = s;
-        for &(of, os) in &outer.locations {
+        for (&(of, os), later) in outer.locations.iter().zip(&outer.absorbed) {
             if (of, os) > (f, reach) {
                 break;
             }
             if of == f {
-                reach = reach.max(os + outer.statement_count);
+                reach = reach.max(later.unwrap_or(os) + outer.statement_count);
             }
         }
         reach >= end
-    })
-}
-
-/// Note, for every place of every fragment, the longer fragments around it.
-/// Operation: per-function index and interval containment.
-fn attach_containers(fragments: &mut [SharedFragment]) {
-    let mut places: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
-    for (index, fragment) in fragments.iter().enumerate() {
-        for &(f, s) in &fragment.locations {
-            places.entry(f).or_default().push((index, s));
-        }
-    }
-    let counts: Vec<usize> = fragments.iter().map(|f| f.statement_count).collect();
-    for fragment in fragments.iter_mut() {
-        let count = fragment.statement_count;
-        fragment.containers = fragment
-            .locations
-            .iter()
-            .map(|&(f, s)| {
-                places[&f]
-                    .iter()
-                    .filter(|&&(h, os)| counts[h] > count && os <= s && s + count <= os + counts[h])
-                    .copied()
-                    .collect()
-            })
-            .collect();
-    }
+    };
+    let folded = inner
+        .locations
+        .iter()
+        .zip(&inner.absorbed)
+        .filter_map(|(&(f, _), later)| later.map(|s| (f, s)));
+    inner
+        .locations
+        .iter()
+        .copied()
+        .chain(folded)
+        .all(|(f, s)| reached(f, s))
 }
 
 /// Drop fragments left in a single function and fragments that lie entirely

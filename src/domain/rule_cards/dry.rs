@@ -121,8 +121,10 @@ pub(super) const CARDS: &[RuleCard] = &[
         fix: "Extract the fragment into a named function; if the copies vary \
             only in values, parameterize them.",
         suppress: "// qual:allow(dry, fragment) reason: \"…\" — every place of \
-            the fragment lies in some function, and the unmarked places may \
-            lie in at most one of them, so that every pair has a marked end. \
+            the fragment lies in some function, and every pair of places in \
+            different functions needs a marked end (or lies in a longer, \
+            marked fragment), so a function holding two places may need two \
+            markers. \
             A marker counts for a place when it sits within the annotation \
             window above the fragment's first statement there; a pair a \
             longer fragment already reports is excused by that fragment's \

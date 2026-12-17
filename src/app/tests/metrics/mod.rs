@@ -105,6 +105,7 @@ pub(super) fn dry_group_fixtures() -> DryFixtures {
             }],
             statement_count: 3,
             suppressed: false,
+            context: None,
         },
         BoilerplateFind {
             pattern_id: "BP-003".to_string(),

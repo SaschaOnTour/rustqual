@@ -47,7 +47,8 @@ counted.
   measured against `[tests].file_length`.
 - **A `qual:inverse` marker could silence too much:** naming its own function
   silenced an exact group, and a name shared by several functions silenced all
-  of them. A target now has to fit exactly one other function in the finding.
+  of them. A target now has to fit exactly one candidate: any other function of an exact
+  group, or a function on the opposite side of a near-duplicate finding.
 - **Out-of-range thresholds were accepted.** `similarity_threshold = 85` turned
   near-duplicate detection off without a word, and `min_statements = 0` could
   panic. `similarity_threshold` outside 0.0–1.0, `min_statements = 0` and
@@ -55,9 +56,11 @@ counted.
 - **Fragment markers and nested fragments (DRY-003).** A marker for a pair is
   no longer lost when a third copy joins: a shorter fragment inside a longer
   one is excused for the pairs the longer one already reports, by that
-  fragment's marker. A start that overlaps a marked one (a run of alike
-  statements) has to be reached by a marker as well. Runs of different length
-  now leave one fragment, not one per length.
+  fragment's marker. Every start of a run of alike statements needs a marker
+  that reaches it, and the finding points at the start still open. A marker
+  that excuses only some starts is not reported as stale. Runs of alike
+  statements of different length mostly leave one fragment now, not one per
+  length; a few lengths still report a shorter one as well.
 - **Bodies without tokens are never alike.** With `min_tokens = 0`, functions
   or windows holding only local items normalised to the same empty stream and
   were reported as duplicates.
@@ -69,8 +72,10 @@ counted.
 
 ### Changed
 - A fragment shared by three or more functions is one finding with all of them
-  instead of one per pair. `// qual:allow(dry, fragment)` silences it once all
-  but at most one of those functions are marked.
+  instead of one per pair. `// qual:allow(dry, fragment)` silences it once every
+  pair of places in different functions has a marked end, or is already reported
+  by a longer marked fragment. A marker counts for a place it sits above within
+  the annotation window; two places in one function may need two markers.
 - Text and HTML reports mark the two sides of a near-duplicate finding `[A]`
   and `[B]`; JSON entries carry the side as `side: 1 | 2`.
 - A near-duplicate finding has two sides and names every exact copy on each,

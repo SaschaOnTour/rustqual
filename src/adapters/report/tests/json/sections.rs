@@ -101,6 +101,7 @@ fn all_dry() -> Vec<DryFinding> {
                     file: "lib.rs".into(),
                     line: 2,
                     end_line: 6,
+                    other_starts: vec![],
                 }]
                 .into(),
                 statement_count: 4,

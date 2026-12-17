@@ -10,6 +10,7 @@
 //! finding — one-shot `--format ai` invocations don't miss them.
 
 mod complexity_predicates;
+mod dry_positions;
 mod positions;
 
 use std::collections::HashMap;

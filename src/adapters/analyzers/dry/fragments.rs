@@ -1,7 +1,7 @@
 use syn::spanned::Spanned;
 use syn::visit::Visit;
 
-use super::fragment_groups::{shared_fragments, SharedFragment, WindowEntry};
+use super::fragment_groups::{index_windows, shared_fragments, SharedFragment, WindowEntry};
 use super::token_threshold::{TestCode, TokenThreshold};
 use crate::adapters::shared::file_visitor::{visit_all_files, FileVisitor};
 use crate::adapters::shared::item_shape::{impl_item_attrs, item_attrs};
@@ -15,6 +15,9 @@ pub struct FragmentGroup {
     pub entries: Vec<FragmentEntry>,
     pub statement_count: usize,
     pub suppressed: bool,
+    /// Set by detection; absent in a hand-built group, which then has only
+    /// its own starts to go by.
+    pub context: Option<std::sync::Arc<FragmentContext>>,
 }
 
 /// An individual fragment location within a function.
@@ -27,21 +30,48 @@ pub struct FragmentEntry {
     pub file: String,
     pub start_line: usize,
     pub end_line: usize,
-    /// Where else a marker has to reach: what overlaps this place and what
-    /// contains it.
+    /// Where this place sits among the statements of its function.
     pub reach: Reach,
 }
 
-/// The places around a fragment's location that bear on a suppression marker.
+/// Statement positions of a fragment's place, for suppression.
 #[derive(Debug, Clone, Default)]
 pub struct Reach {
-    /// Start line of the last overlapping start folded into this place. An
-    /// allow that does not reach it leaves that start unexcused.
-    pub overlap_line: Option<usize>,
-    /// Longer fragments containing this place, as `(fragment id, start line
-    /// of the place in it)`. Two places in the same longer fragment form a
-    /// pair that fragment already reports, and its marker excuses them here.
-    pub containers: Vec<(usize, usize)>,
+    /// Index of the statement the place is shown at.
+    pub stmt_start: usize,
+    /// Index of its first start, which `stmt_start` leaves when a later start
+    /// is the one still open.
+    pub first_stmt: usize,
+    /// The last later start folded into this place because it overlaps it.
+    /// Every start between, with the same window, is one too.
+    pub overlap_stmt: Option<usize>,
+}
+
+/// What a suppression needs to see beyond the group: the window hashes of
+/// every function, to find where a run of matching windows begins, and the
+/// lines of every statement. Shared by all groups of a run.
+#[derive(Debug, Default)]
+pub struct FragmentContext {
+    hashes: std::collections::HashMap<(usize, usize), u64>,
+    stmt_lines: Vec<Vec<(usize, usize)>>,
+}
+
+impl FragmentContext {
+    /// Hash of the window starting at statement `stmt` of function `function`.
+    pub fn hash(&self, function: usize, stmt: usize) -> Option<u64> {
+        self.hashes.get(&(function, stmt)).copied()
+    }
+
+    /// First and last line of statements `from..=to` of function `function`.
+    pub fn span(&self, function: usize, from: usize, to: usize) -> Option<(usize, usize)> {
+        let lines = self.stmt_lines.get(function)?;
+        Some((lines.get(from)?.0, lines.get(to)?.1))
+    }
+
+    /// First line of statement `stmt` of function `function`.
+    pub fn line(&self, function: usize, stmt: usize) -> Option<usize> {
+        self.stmt_lines.get(function)?.get(stmt).map(|l| l.0)
+    }
 }
 
 // ── Internal types ──────────────────────────────────────────────
@@ -65,7 +95,8 @@ pub fn detect_fragments(
 ) -> Vec<FragmentGroup> {
     let (fn_infos, windows) = collect_all_windows(parsed, config, test_code);
     let shared = shared_fragments(&windows, config.min_statements);
-    build_groups(shared, &fn_infos)
+    let context = std::sync::Arc::new(context_of(&windows, &fn_infos));
+    build_groups(shared, &fn_infos, &context)
 }
 
 // ── Window collection ───────────────────────────────────────────
@@ -94,7 +125,11 @@ fn collect_all_windows(
 
 /// Resolve the locations of each shared fragment to names and source lines.
 /// Operation: entry construction, line lookup hidden in a closure.
-fn build_groups(shared: Vec<SharedFragment>, fn_infos: &[FnInfo]) -> Vec<FragmentGroup> {
+fn build_groups(
+    shared: Vec<SharedFragment>,
+    fn_infos: &[FnInfo],
+    context: &std::sync::Arc<FragmentContext>,
+) -> Vec<FragmentGroup> {
     let span = |info: &FnInfo, start: usize, end: usize| stmt_line_span(info, start, end);
     shared
         .into_iter()
@@ -102,12 +137,11 @@ fn build_groups(shared: Vec<SharedFragment>, fn_infos: &[FnInfo]) -> Vec<Fragmen
             entries: fragment
                 .locations
                 .iter()
-                .zip(fragment.absorbed.iter().zip(&fragment.containers))
-                .map(|(&(fn_idx, start), (absorbed, containers))| {
+                .zip(&fragment.absorbed)
+                .map(|(&(fn_idx, start), absorbed)| {
                     let info = &fn_infos[fn_idx];
                     let (start_line, end_line) =
                         span(info, start, start + fragment.statement_count - 1);
-                    let line_of = |stmt: usize| span(info, stmt, stmt).0;
                     FragmentEntry {
                         function: fn_idx,
                         qualified_name: info.qualified_name.clone(),
@@ -115,19 +149,27 @@ fn build_groups(shared: Vec<SharedFragment>, fn_infos: &[FnInfo]) -> Vec<Fragmen
                         start_line,
                         end_line,
                         reach: Reach {
-                            overlap_line: absorbed.map(line_of),
-                            containers: containers
-                                .iter()
-                                .map(|&(id, stmt)| (id, line_of(stmt)))
-                                .collect(),
+                            stmt_start: start,
+                            first_stmt: start,
+                            overlap_stmt: *absorbed,
                         },
                     }
                 })
                 .collect(),
             statement_count: fragment.statement_count,
             suppressed: false,
+            context: Some(context.clone()),
         })
         .collect()
+}
+
+/// The windows and statement lines suppression looks things up in.
+/// Operation: map construction.
+fn context_of(windows: &[WindowEntry], fn_infos: &[FnInfo]) -> FragmentContext {
+    FragmentContext {
+        hashes: index_windows(windows),
+        stmt_lines: fn_infos.iter().map(|i| i.stmt_lines.clone()).collect(),
+    }
 }
 
 /// Source `(start_line, end_line)` for statements `start..=end` of `info`.

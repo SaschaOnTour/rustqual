@@ -1,4 +1,4 @@
-use crate::adapters::analyzers::dry::fragments::FragmentEntry;
+use super::fragment_marks::{self, Marks};
 use crate::findings::Suppression;
 
 /// Trait for DRY finding groups that can be suppressed.
@@ -9,9 +9,11 @@ pub(crate) trait DrySuppressible {
     fn entry_locations(&self) -> Vec<(&str, usize)>;
     /// Whether the finding is silenced, given which of its entries carry the
     /// marker. By default one marker speaks for the whole group.
-    fn excused_by(&self, marked: &[bool], _allowed: &dyn Fn(&str, usize) -> bool) -> bool {
+    fn excused_by(&self, marked: &[bool], _marks: &Marks) -> bool {
         marked.contains(&true)
     }
+    /// Last look at a finding that stays reported, once the markers are known.
+    fn show_open(&mut self, _marks: &Marks) {}
 }
 
 impl DrySuppressible for crate::adapters::analyzers::dry::functions::DuplicateGroup {
@@ -19,7 +21,7 @@ impl DrySuppressible for crate::adapters::analyzers::dry::functions::DuplicateGr
     /// Two sides need the marker on every entry of one side: otherwise an
     /// allow for two identical twins would also hide a third, unmarked
     /// function that merely resembles them.
-    fn excused_by(&self, marked: &[bool], _allowed: &dyn Fn(&str, usize) -> bool) -> bool {
+    fn excused_by(&self, marked: &[bool], _marks: &Marks) -> bool {
         match self.kind {
             crate::adapters::analyzers::dry::functions::DuplicateKind::NearDuplicate {
                 first_side,
@@ -61,37 +63,13 @@ impl DrySuppressible for crate::adapters::analyzers::dry::match_patterns::Repeat
 
 impl DrySuppressible for crate::adapters::analyzers::dry::fragments::FragmentGroup {
     const TARGET: &'static str = "fragment";
-    /// Every pair of places in different functions must have a marked end, or
-    /// lie together in a longer fragment whose own place carries the marker.
-    /// A place whose overlapping later start is out of a marker's reach is not
-    /// marked.
-    fn excused_by(&self, _marked: &[bool], allowed: &dyn Fn(&str, usize) -> bool) -> bool {
-        let own: Vec<bool> = self
-            .entries
-            .iter()
-            .map(|e| {
-                allowed(&e.file, e.start_line)
-                    && e.reach
-                        .overlap_line
-                        .is_none_or(|line| allowed(&e.file, line))
-            })
-            .collect();
-        let open: Vec<&FragmentEntry> = self
-            .entries
-            .iter()
-            .zip(&own)
-            .filter(|(_, marked)| !**marked)
-            .map(|(e, _)| e)
-            .collect();
-        let covered = |a: &FragmentEntry, b: &FragmentEntry| pair_covered(a, b, allowed);
-        // Without a marker, only pairs a longer fragment reports can excuse it.
-        let spans_functions = open.iter().any(|a| a.function != open[0].function);
-        (own.contains(&true) || spans_functions)
-            && open.iter().enumerate().all(|(i, a)| {
-                open[i + 1..]
-                    .iter()
-                    .all(|b| a.function == b.function || covered(a, b))
-            })
+    /// Every pair of places in different functions needs a marked end or a
+    /// marked run start: see `fragment_marks`.
+    fn excused_by(&self, _marked: &[bool], marks: &Marks) -> bool {
+        fragment_marks::excused(self, marks)
+    }
+    fn show_open(&mut self, marks: &Marks) {
+        fragment_marks::show_open(self, marks);
     }
     fn set_suppressed(&mut self, val: bool) {
         self.suppressed = val;
@@ -102,21 +80,6 @@ impl DrySuppressible for crate::adapters::analyzers::dry::fragments::FragmentGro
             .map(|e| (e.file.as_str(), e.start_line))
             .collect()
     }
-}
-
-/// Whether a longer fragment holds both places and carries the marker on
-/// either of them: that fragment already reports the pair.
-/// Operation: nested search over the places' containers.
-fn pair_covered(
-    a: &FragmentEntry,
-    b: &FragmentEntry,
-    allowed: &dyn Fn(&str, usize) -> bool,
-) -> bool {
-    a.reach.containers.iter().any(|&(id, a_line)| {
-        b.reach.containers.iter().any(|&(other, b_line)| {
-            other == id && (allowed(&a.file, a_line) || allowed(&b.file, b_line))
-        })
-    })
 }
 
 impl DrySuppressible for crate::adapters::analyzers::dry::boilerplate::BoilerplateFind {
@@ -145,6 +108,19 @@ fn is_allowed(
     })
 }
 
+/// Whether `file` holds a `qual:allow(dry, <target>)` marker anywhere.
+/// Operation: lookup, no own calls.
+fn has_marker(
+    suppression_lines: &std::collections::HashMap<String, Vec<Suppression>>,
+    target: &str,
+    file: &str,
+) -> bool {
+    suppression_lines.get(file).is_some_and(|sups| {
+        sups.iter()
+            .any(|sup| sup.suppresses(crate::findings::Dimension::Dry, target, None))
+    })
+}
+
 /// Mark DRY finding groups as suppressed by `// qual:allow(dry, …)`. How many
 /// entries need the marker is each finding kind's call: see `excused_by`.
 /// Operation: iterates groups, lookup hidden in a closure.
@@ -153,14 +129,22 @@ pub(crate) fn mark_dry_suppressions<T: DrySuppressible>(
     suppression_lines: &std::collections::HashMap<String, Vec<Suppression>>,
 ) {
     let allowed = |file: &str, line: usize| is_allowed(suppression_lines, T::TARGET, file, line);
+    let anywhere = |file: &str| has_marker(suppression_lines, T::TARGET, file);
+    let marks = Marks {
+        at: &allowed,
+        anywhere: &anywhere,
+    };
     groups.iter_mut().for_each(|g| {
         let marked: Vec<bool> = g
             .entry_locations()
             .into_iter()
             .map(|(file, line)| allowed(file, line))
             .collect();
-        let suppressed = g.excused_by(&marked, &allowed);
+        let suppressed = g.excused_by(&marked, &marks);
         g.set_suppressed(suppressed);
+        if !suppressed {
+            g.show_open(&marks);
+        }
     });
 }
 

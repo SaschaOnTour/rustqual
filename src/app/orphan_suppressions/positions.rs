@@ -12,6 +12,7 @@ use crate::adapters::analyzers::iosp::Classification;
 use crate::app::suppression_windows as windows;
 
 use super::complexity_predicates;
+use super::dry_positions::collect_dry_positions;
 
 /// How a finding position is matched against a suppression marker.
 /// Mirrors the actual semantics of the per-dimension `mark_*`
@@ -132,68 +133,6 @@ fn collect_iosp_complexity_positions<F>(
                 );
             }
         }
-    });
-}
-
-/// Positions for DRY findings (duplicates, dead code, fragments,
-/// boilerplate, wildcards, repeated matches).
-/// Operation: iterates DRY finding arrays pushing each entry.
-fn collect_dry_positions<F>(
-    analysis: &crate::report::AnalysisResult,
-    config: &crate::config::Config,
-    push: &mut F,
-) where
-    F: FnMut(&str, FindingPosition),
-{
-    use crate::findings::Dimension;
-    // DRY findings come from two top-level config toggles:
-    // `duplicates.enabled` (DRY-001 duplicates, DRY-002 dead code,
-    // DRY-003 fragments, DRY-004 wildcard imports, DRY-005 repeated
-    // match patterns) and `boilerplate.enabled` (BP-001..BP-010
-    // pattern family). If both are off, suppressing DRY is a no-op
-    // and any qual:allow(dry) marker SHOULD surface as orphan.
-    if !config.duplicates.enabled && !config.boilerplate.enabled {
-        return;
-    }
-    // Default DRY window (duplicates, fragments, boilerplate,
-    // repeated matches). Dead-code findings are intentionally *not*
-    // included: they are not suppressible via `qual:allow(dry)` —
-    // exclusions happen via `qual:api`, `qual:test_helper`,
-    // `#[allow(dead_code)]`, or being a test function, all handled
-    // at the declaration-collection layer. Including them here
-    // would let an unrelated `qual:allow(dry)` marker falsely mask
-    // a stale suppression as non-orphan.
-    use crate::domain::findings::DryFindingKind;
-    let mode = MatchMode::LineWindow(windows::DEFAULT);
-    // Wildcards use a tighter window: `mark_wildcard_suppressions`
-    // only accepts the marker on the same line or immediately above.
-    let wildcard_mode = MatchMode::LineWindow(windows::WILDCARD);
-    analysis.findings.dry.iter().for_each(|f| {
-        let (m, target) = match f.kind {
-            DryFindingKind::DuplicateExact | DryFindingKind::DuplicateSimilar => {
-                (mode, "duplicate")
-            }
-            DryFindingKind::Fragment => (mode, "fragment"),
-            DryFindingKind::Boilerplate => (mode, "boilerplate"),
-            DryFindingKind::RepeatedMatch => (mode, "repeated_matches"),
-            DryFindingKind::Wildcard => (wildcard_mode, "wildcard_imports"),
-            // Dead-code findings are intentionally *not* included: they are
-            // not suppressible via `qual:allow(dry)` (see comment above).
-            DryFindingKind::DeadCodeUncalled
-            | DryFindingKind::DeadCodeTestOnly
-            | DryFindingKind::DeadTypeUnused
-            | DryFindingKind::DeadTypeTestOnly => return,
-        };
-        push(
-            &f.common.file,
-            FindingPosition {
-                line: f.common.line,
-                dim: Dimension::Dry,
-                mode: m,
-                target: Some(target),
-                value: None,
-            },
-        );
     });
 }
 
