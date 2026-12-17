@@ -15,10 +15,10 @@
 //!   this — a raw over-collecting fallback there would manufacture false
 //!   forbidden-call violations.
 //! - [`idents_in_call_position`] — *raw, positional*: for reachability consumers
-//!   (dead-code, TQ) where a recovered call/component reference only ever
-//!   *suppresses* a finding, never raises a false one. It harvests idents in
-//!   call/construction position only, so DSL prop keys and locals don't pollute
-//!   the call set.
+//!   (dead-code, TQ). It harvests idents in call/construction position only, so
+//!   DSL prop keys and locals don't pollute the call set. Mostly an extra name
+//!   only *suppresses* a finding; where one can raise it (production's calls in
+//!   TQ-003 and the marker check), DRY decides per name — see `dry/macro_calls`.
 //! - [`tokens_reference_ident`] — *raw, presence*: SLM's yes/no "does this body
 //!   reference `self`" check.
 
@@ -90,7 +90,8 @@ fn stmt_exprs(stmt: syn::Stmt) -> Vec<syn::Expr> {
 
 /// Identifiers in `tokens` that sit in *call or construction position*,
 /// recursing into nested groups (order unspecified):
-/// - an `Ident` followed by a `(…)` group — a call (`helper(…)`), any case;
+/// - an `Ident` followed by a `(…)` group — a call (`helper(…)`,
+///   `helper::<T>(…)`), any case, but no declaration (`fn helper(…)`);
 /// - an **UpperCamelCase** `Ident` followed by a `{…}` group — a struct literal
 ///   or DSL component render (`Component { … }`).
 ///
@@ -115,7 +116,9 @@ pub fn idents_in_call_position(tokens: &TokenStream) -> impl Iterator<Item = Str
         for (i, tt) in trees.iter().enumerate() {
             match tt {
                 TokenTree::Ident(id)
-                    if is_call_position(id, trees.get(i + 1)) && !is_metavariable_at(&trees, i) =>
+                    if is_call_position(id, token_after(&trees, i))
+                        && !is_metavariable_at(&trees, i)
+                        && !is_declared_at(&trees, i) =>
                 {
                     out.push(id.to_string());
                 }
@@ -137,13 +140,39 @@ fn is_call_position(id: &proc_macro2::Ident, next: Option<&TokenTree>) -> bool {
     };
     match g.delimiter() {
         Delimiter::Parenthesis => true,
-        Delimiter::Brace => id
-            .to_string()
-            .chars()
-            .next()
-            .is_some_and(char::is_uppercase),
+        Delimiter::Brace => is_component_name(id),
         _ => false,
     }
+}
+
+/// Whether `Name { .. }` can be a component render: UpperCamelCase.
+/// Operation: casing predicate, no own calls.
+pub fn is_component_name(id: &proc_macro2::Ident) -> bool {
+    let name = id.to_string();
+    name.chars().next().is_some_and(char::is_uppercase)
+}
+
+/// The token after the name at `at`, past its generic arguments: the `(…)` of
+/// `work::<Vec<u8>>(…)`.
+/// Operation: bracket matching, no own calls.
+fn token_after(trees: &[TokenTree], at: usize) -> Option<&TokenTree> {
+    let is =
+        |i: usize, c: char| matches!(trees.get(i), Some(TokenTree::Punct(p)) if p.as_char() == c);
+    let mut next = at + 1;
+    if is(next, ':') && is(next + 1, ':') && is(next + 2, '<') {
+        next += 2;
+        let mut open = 0;
+        while next < trees.len() {
+            // Not the `>` of `fn() -> u8`.
+            let closes = is(next, '>') && !is(next - 1, '-');
+            open = open + usize::from(is(next, '<')) - usize::from(closes);
+            next += 1;
+            if open == 0 {
+                break;
+            }
+        }
+    }
+    trees.get(next)
 }
 
 /// True if `name` appears as an identifier anywhere in `tokens` (recursing into
@@ -212,6 +241,13 @@ fn is_metavariable_at(trees: &[TokenTree], at: usize) -> bool {
     at.checked_sub(1)
         .and_then(|i| trees.get(i))
         .is_some_and(|tt| matches!(tt, TokenTree::Punct(p) if p.as_char() == '$'))
+}
+
+/// Whether the ident at `at` is the name in `fn name(…)`.
+/// Operation: one-token lookback, no own calls.
+fn is_declared_at(trees: &[TokenTree], at: usize) -> bool {
+    let before = at.checked_sub(1).and_then(|i| trees.get(i));
+    matches!(before, Some(TokenTree::Ident(keyword)) if keyword == "fn")
 }
 
 /// Macros whose body is turned into tokens or text rather than run. `$f()`

@@ -12,6 +12,7 @@ mod run_analysis;
 mod suppression_collection;
 mod suppression_counting;
 mod value_uses;
+mod value_uses_and_markers;
 
 fn test_dir() -> tempfile::TempDir {
     tempfile::Builder::new()

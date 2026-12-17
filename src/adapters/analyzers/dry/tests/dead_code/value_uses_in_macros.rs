@@ -58,6 +58,7 @@ fn a_name_a_macro_only_spells_or_binds_keeps_nothing_alive() {
             "fn work() {} fn main() { let t = quote! { let x = work + 1; }; }",
             // A local, outside the macro or inside it.
             "fn work() {} fn main() { let work = 1; let v = vec![work]; }",
+            "fn work() {} fn main() { let work = || true; assert!(work()); }",
             "fn work() {} fn main() { run! { let work = 1; let x = work + 1; } }",
             "fn work() {} fn main() { let b = matches!(o(), (work, _)); }",
             "fn work() {} fn main() { let b = matches!(o(), (work, _) if work == 1); }",
@@ -108,6 +109,7 @@ fn a_name_that_is_no_value_in_a_foreign_macros_syntax_keeps_nothing_alive() {
         &[
             "fn work() {} fn app() { rsx! { div { work: \"x\", Icon {} } } } fn main() {}",
             "fn work() {} fn app() { rsx! { work { class: \"x\", Icon {} } } } fn main() {}",
+            "fn work() {} fn app() { rsx! { work { class: \"x\" } } } fn main() {}",
             "fn work() {} fn app() { view! { <button class=\"a\" work=\"x\">\"y\"</button> } } fn main() {}",
             "fn work() {} static T: M = phf_map! { \"a\" => x.work }; fn main() {}",
             "fn work() {} static T: M = phf_map! { \"a\" => stringify!(work) }; fn main() {}",

@@ -36,10 +36,10 @@ pub(super) const CARDS: &[RuleCard] = &[
             'uncalled' (no callers at all) or 'testonly' (only tests reach \
             it). Macro bodies are scanned, so calls inside vec!/format!/rsx! \
             count as references. A macro that applies a metavariable \
-            ($test(&$make())), or forwards one to a macro that does, counts \
-            every ident at its invocation as a possible callee — the \
-            functions a run_suite!(make; a, b) really runs arrive as bare \
-            names nothing syntactic marks as calls. An import or a pub use is \
+            ($test(&$make())), or forwards one to a macro that does, calls \
+            what its invocation names at that position — the functions a \
+            run_suite!(make; a, b) really runs arrive as bare names nothing \
+            syntactic marks as calls. An import or a pub use is \
             not a call: a re-exported function nothing calls is dead, and a \
             genuine entry point for code outside the workspace says qual:api. \
             A renamed import is followed, so a call to the alias — bare, or \

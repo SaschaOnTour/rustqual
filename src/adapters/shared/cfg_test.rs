@@ -41,6 +41,30 @@ fn requires_test(predicate: &syn::Meta) -> bool {
     }
 }
 
+/// What `attr` puts on its item: itself, or everything a `cfg_attr` would add —
+/// never its condition. Each with whether only a test build gets it.
+/// Operation: worklist over nested `cfg_attr`s, own call in the closure.
+pub(crate) fn applied_metas(attr: &syn::Attribute) -> Vec<(syn::Meta, bool)> {
+    let needs_test = |predicate| requires_test(&predicate);
+    let mut applied = Vec::new();
+    let mut open = vec![(attr.meta.clone(), false)];
+    while let Some((meta, in_test)) = open.pop() {
+        match &meta {
+            syn::Meta::List(list) if list.path.is_ident("cfg_attr") => {
+                let parts = list
+                    .parse_args_with(Punctuated::<syn::Meta, Token![,]>::parse_terminated)
+                    .unwrap_or_default();
+                let mut parts = parts.into_iter();
+                let needs_test = parts.next().is_some_and(needs_test);
+                let in_test = in_test || needs_test;
+                open.extend(parts.map(|part| (part, in_test)));
+            }
+            _ => applied.push((meta, in_test)),
+        }
+    }
+    applied
+}
+
 /// True if `attrs` contains a test-entry-point attribute.
 ///
 /// Recognises the bare `#[test]` plus the common framework variants:

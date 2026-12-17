@@ -1,7 +1,7 @@
 //! Rust expressions inside a macro's own syntax: the `work` of
 //! `phf_map! { "a" => work }`.
 
-use proc_macro2::{Delimiter, Punct, Spacing, TokenStream, TokenTree};
+use proc_macro2::{Delimiter, Group, Punct, Spacing, TokenStream, TokenTree};
 
 /// A run of tokens between two separators.
 #[derive(Default)]
@@ -15,41 +15,57 @@ struct Piece {
 }
 
 /// Cut unfamiliar syntax at its separators and keep every piece that reads as
-/// an expression; look inside the groups of those that do not.
+/// an expression; look inside the groups of those that do not. Second, the
+/// tokens no expression covers, piece by piece: a group looked into is left
+/// there empty, so `GET "/x" work(id)` still shows the call.
 /// Operation: worklist over the groups, own calls hidden in closures.
-pub(super) fn readable_pieces(tokens: &TokenStream) -> Vec<syn::Expr> {
+pub(super) fn readable_pieces(tokens: &TokenStream) -> (Vec<syn::Expr>, TokenStream) {
     let cut = |group| cut_at_separators(group);
     let read = |piece| read_piece(piece);
+    let is_code = |group: &Group| group.delimiter() == Delimiter::Brace;
     let mut groups = vec![tokens.clone()];
     let mut exprs = Vec::new();
+    let mut rest = TokenStream::new();
     while let Some(group) = groups.pop() {
         for piece in cut(group) {
+            let is_label = piece.has_label && !piece.is_value;
             let (expr, unread) = read(piece);
             exprs.extend(expr);
-            groups.extend(unread.into_iter().filter_map(|tree| match tree {
-                TokenTree::Group(inner) => Some(inner.stream()),
-                _ => None,
+            rest.extend(unread.into_iter().map(|tree| match tree {
+                // Of a label only the braces are code, in front of it.
+                TokenTree::Group(inner) if !is_label || is_code(&inner) => {
+                    groups.push(inner.stream());
+                    Group::new(inner.delimiter(), TokenStream::new()).into()
+                }
+                other => other,
             }));
+            rest.extend([TokenTree::from(Punct::new(';', Spacing::Alone))]);
         }
     }
-    exprs
+    (exprs, rest)
 }
 
 /// The expressions an attribute's arguments give as values. Its own words are
 /// left out — a flag, a key, the name in front of a nested list — unless
-/// `lone_names` says that a name standing alone is a value as well.
+/// `lone_names` says that a name standing alone is a value as well. So it is in
+/// the nested list of an option `taking_names`.
 /// Operation: worklist over the groups, own calls hidden in closures.
-pub(super) fn attribute_values(tokens: &TokenStream, lone_names: bool) -> Vec<syn::Expr> {
+pub(super) fn attribute_values(
+    tokens: &TokenStream,
+    lone_names: bool,
+    taking_names: &[&str],
+) -> Vec<syn::Expr> {
     let cut = |group| cut_at_separators(group);
     let read = |piece| read_piece(piece).0;
-    let mut groups = vec![tokens.clone()];
+    let mut groups = vec![(tokens.clone(), lone_names)];
     let mut exprs = Vec::new();
-    while let Some(group) = groups.pop() {
+    while let Some((group, lone_names)) = groups.pop() {
         for piece in cut(group) {
             match piece.trees.as_slice() {
                 [TokenTree::Ident(_)] if !piece.is_value && !lone_names => {}
-                [TokenTree::Ident(_), TokenTree::Group(nested)] if !piece.is_value => {
-                    groups.push(nested.stream());
+                [TokenTree::Ident(option), TokenTree::Group(nested)] if !piece.is_value => {
+                    let takes_names = taking_names.iter().any(|name| option == name);
+                    groups.push((nested.stream(), takes_names));
                 }
                 _ => exprs.extend(read(piece)),
             }
@@ -60,8 +76,8 @@ pub(super) fn attribute_values(tokens: &TokenStream, lone_names: bool) -> Vec<sy
 
 /// The expression a piece holds, and the tokens that are not part of it. Not
 /// everyone separates a value from the next label — `select!` arms with a
-/// block, markup attributes — so a value is then read as the path or the one
-/// token it starts with, and of a label the braces are code in front of it.
+/// block, markup attributes — so a value is then read as the path, the call or
+/// the one token it starts with.
 /// Operation: parse attempts in order, no own calls.
 fn read_piece(piece: Piece) -> (Option<syn::Expr>, Vec<TokenTree>) {
     let Piece {
@@ -75,11 +91,11 @@ fn read_piece(piece: Piece) -> (Option<syn::Expr>, Vec<TokenTree>) {
         }
     }
     if !is_value {
-        trees.retain(|tree| !has_label || is_braced(tree));
         return (None, trees);
     }
     let in_path = |pair: &&[TokenTree]| pair.iter().any(is_colon);
     let path = 1 + trees.windows(2).take_while(in_path).count();
+    let path = path + usize::from(trees.get(path).is_some_and(is_arguments));
     let rest = trees.split_off(path.min(trees.len()));
     // Cut inside a turbofish: `work::<String, i32>`.
     while trees
@@ -94,9 +110,10 @@ fn read_piece(piece: Piece) -> (Option<syn::Expr>, Vec<TokenTree>) {
     }
 }
 
+/// The `(…)` of a call.
 /// Operation: shape check, no own calls.
-fn is_braced(tree: &TokenTree) -> bool {
-    matches!(tree, TokenTree::Group(g) if g.delimiter() == Delimiter::Brace)
+fn is_arguments(tree: &TokenTree) -> bool {
+    matches!(tree, TokenTree::Group(g) if g.delimiter() == Delimiter::Parenthesis)
 }
 
 /// Operation: shape check, no own calls.

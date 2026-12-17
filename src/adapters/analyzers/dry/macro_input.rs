@@ -11,6 +11,7 @@
 
 use std::collections::HashSet;
 
+use proc_macro2::TokenStream;
 use syn::parse::{ParseStream, Parser};
 use syn::punctuated::Punctuated;
 use syn::Token;
@@ -29,12 +30,21 @@ pub(super) enum Surroundings {
     Macro,
     /// Pieces of a macro's own syntax that happen to read as Rust.
     MacroSyntax,
+    /// An attribute's arguments: whatever is named there, the macro reading it
+    /// may use or not.
+    Attribute,
     /// Turned into tokens or text (`quote!`): a name there is no use, a call
     /// only a possible one — the generated code may run it.
     Quoted,
 }
 
 impl Surroundings {
+    /// Whether even a call is only a possible one here.
+    /// Trivial: variant check.
+    pub(super) fn is_generated(self) -> bool {
+        matches!(self, Self::Quoted | Self::Attribute)
+    }
+
     /// What surrounds the input of a macro invoked here. Quoting holds for
     /// everything inside; so does a macro's own syntax, whatever is in it.
     /// Operation: precedence dispatch, own call in the guard.
@@ -43,7 +53,8 @@ impl Surroundings {
         match (self, input) {
             (Self::Quoted, _) => Self::Quoted,
             _ if quotes() => Self::Quoted,
-            (Self::MacroSyntax, _) | (_, MacroInput::Pieces(_)) => Self::MacroSyntax,
+            (Self::Attribute, _) => Self::Attribute,
+            (Self::MacroSyntax, _) | (_, MacroInput::Pieces(..)) => Self::MacroSyntax,
             _ => Self::Macro,
         }
     }
@@ -57,9 +68,9 @@ pub(super) enum MacroInput {
     Block(syn::Block),
     /// `matches!(value, pattern if guard)`, as the `match` it expands to.
     Match(syn::ExprMatch),
-    /// The expressions found in a foreign macro's own syntax:
-    /// `phf_map! { "a" => work }`.
-    Pieces(Vec<syn::Expr>),
+    /// The expressions found in a foreign macro's own syntax
+    /// (`phf_map! { "a" => work }`), and the tokens that are none.
+    Pieces(Vec<syn::Expr>, TokenStream),
 }
 
 /// Read what `node` receives; `own_macros` are those the workspace defines.
@@ -74,7 +85,8 @@ pub(super) fn macro_input(node: &syn::Macro, own_macros: &HashSet<String>) -> Ma
     let is_definition = name.as_deref() == Some("macro_rules");
     let pieces = || {
         let read = (!is_definition).then(|| readable_pieces(tokens));
-        read.into_iter().flatten().filter(keep).collect()
+        let (exprs, unread) = read.unwrap_or_else(|| (Vec::new(), tokens.clone()));
+        MacroInput::Pieces(exprs.into_iter().filter(keep).collect(), unread)
     };
     let list = Punctuated::<syn::Expr, Token![,]>::parse_terminated;
     if let Some(matched) = is_matches.then(matched).flatten() {
@@ -84,7 +96,7 @@ pub(super) fn macro_input(node: &syn::Macro, own_macros: &HashSet<String>) -> Ma
     } else if let Ok(block) = syn::parse2(quote::quote! { { #tokens } }) {
         MacroInput::Block(block)
     } else {
-        MacroInput::Pieces(pieces())
+        pieces()
     }
 }
 

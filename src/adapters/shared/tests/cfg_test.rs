@@ -1,4 +1,4 @@
-use crate::adapters::shared::cfg_test::{has_cfg_test, has_test_attr};
+use crate::adapters::shared::cfg_test::{applied_metas, has_cfg_test, has_test_attr};
 use proptest::prelude::*;
 
 /// Parse a single free function and return its attributes.
@@ -149,4 +149,19 @@ proptest! {
         let code = format!("#[{attr}] fn t() {{}}");
         prop_assert!(!has_test_attr(&fn_attrs(&code)), "false positive: {code}");
     }
+}
+
+#[test]
+fn a_cfg_attr_applies_its_attributes_never_its_conditions() {
+    let attr: syn::Attribute =
+        syn::parse_quote!(#[cfg_attr(test, inline, cfg_attr(unix, cold), must_use)]);
+    let mut applied: Vec<(String, bool)> = applied_metas(&attr)
+        .iter()
+        .map(|(meta, in_test)| (meta.path().segments[0].ident.to_string(), *in_test))
+        .collect();
+    applied.sort();
+    let expected = ["cold", "inline", "must_use"].map(|name| (name.to_string(), true));
+    assert_eq!(applied, expected);
+    let other: syn::Attribute = syn::parse_quote!(#[cfg_attr(not(test), cold)]);
+    assert!(!applied_metas(&other)[0].1);
 }

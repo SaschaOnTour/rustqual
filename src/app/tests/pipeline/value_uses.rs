@@ -77,140 +77,32 @@ fn a_test_using_a_function_as_a_value_tests_it() {
 }
 
 #[test]
-fn a_marker_on_a_function_used_as_a_value_does_not_ask_to_delete_it() {
-    // `work` cannot be named from outside, so the marker never applied. But
-    // production uses it: "use it or delete it" would be the wrong advice.
-    let analysis = analysed_as(
-        "src/lib.rs",
-        "mod inner {\n// qual:api\npub fn work() -> u8 { 1 }\n}\n\
-         pub static TABLE: [fn() -> u8; 1] = [inner::work];",
-    );
-    let reasons: Vec<&str> = analysis
-        .findings
-        .orphan_suppressions
-        .iter()
-        .filter_map(|o| o.reason.as_deref())
-        .collect();
-    assert_eq!(reasons.len(), 1, "{reasons:?}");
-    assert!(!reasons[0].contains("delete it"), "{reasons:?}");
-}
-
-/// `config` is spelled or bound here, never used: the marker on `fn config`
-/// keeps its job.
-const NOT_A_USE: &[(&str, &str)] = &[
-    ("a local", "{ let config = 2; let x = config; x }"),
-    (
-        "a format argument's name",
-        "{ println!(\"{config}\", config = 3); 1 }",
-    ),
-    (
-        "a local inside a block macro",
-        "run! { let config = 3; let x = config + 1; x }",
-    ),
-    ("quoted", "{ let s = stringify!(config + 1); 1 }"),
-    (
-        "a matches! pattern",
-        "{ let b = matches!(o(), (config, _)); 1 }",
-    ),
-    ("a local as an argument", "{ let config = 2; id(config) }"),
-    (
-        "a local in a struct literal",
-        "{ let config = 2; X { config }.config }",
-    ),
-    ("a cfg option", "{ let b = cfg!(config); 1 }"),
-    (
-        "another type's function in a serde attribute",
-        "{ struct S { #[serde(skip_serializing_if = \"Vec::config\")] p: u8 } 1 }",
-    ),
-    (
-        "a call quoted in foreign syntax",
-        "{ ext::map! { \"a\" => quote!(wrap(config)) }; 1 }",
-    ),
-    ("a quoted call", "{ let t = quote! { config() }; 1 }"),
-    (
-        "a call quoted for syn",
-        "{ let t = parse_quote! { config() }; 1 }",
-    ),
-    (
-        "a quotation inside a list",
-        "{ let t = vec![quote! { config() }]; 1 }",
-    ),
-    (
-        "a quoted call that does not read as Rust",
-        "{ let t = quote! { #a config() }; 1 }",
-    ),
-    // Parsed as Rust, so the walk knows what the tokens alone do not say.
-    (
-        "a closure parameter in a macro",
-        "{ assert!(xs().iter().any(|config| config(3))); 1 }",
-    ),
-    (
-        "a called local of a block macro",
-        "{ spawn!({ let config = o(); config(2) }); 1 }",
-    ),
-    (
-        "a declaration in a macro",
-        "{ fns! { pub fn config(d: u64) -> u64 { d >> 8 } } 1 }",
-    ),
-    ("a nested cfg option", "{ let b = cfg!(any(config)); 1 }"),
-    // Possibly a use, and no more than that: it must not accuse the marker.
-    ("a foreign macro's argument", "{ ext::log!(config); 1 }"),
-    (
-        "a foreign macro in foreign syntax",
-        "{ ext::map! { \"a\" => vec![wrap(config)] }; 1 }",
-    ),
-    (
-        "a local a macro binds",
-        "{ pin! { let config = 3; } let x = &config; 1 }",
-    ),
-    (
-        "a local a macro binds by name",
-        "{ bind!(config); id(config) }",
-    ),
-    (
-        "a local that may not exist",
-        "{ #[cfg(unix)] let config = 3; id(config) }",
-    ),
-    (
-        "a called local in a macro",
-        "{ let config = || 2; println!(\"{}\", config()); 1 }",
-    ),
-    (
-        "an assert_matches! pattern",
-        "{ assert_matches!(o(), Some(config)); 1 }",
-    ),
-    (
-        "a foreign macro's table",
-        "{ ext::map! { \"a\" => wrap(config) }; 1 }",
-    ),
-];
-
-#[test]
-fn a_name_that_is_no_use_does_not_spend_a_marker() {
-    let spent: Vec<&str> = NOT_A_USE
-        .iter()
-        .filter(|(_, body)| {
-            let code = format!(
-                "// qual:api\npub fn config() -> u8 {{ 1 }}\npub fn run() -> u8 {{ {body} }}"
-            );
-            let analysis = analysed_as("src/lib.rs", &code);
-            !analysis.findings.orphan_suppressions.is_empty()
-        })
-        .map(|(label, _)| *label)
-        .collect();
-    assert!(spent.is_empty(), "reported as spent: {spent:?}");
-}
-
-#[test]
-fn a_marker_spent_by_a_value_use_says_uses_not_calls() {
-    let analysis = analysed_as(
-        "src/lib.rs",
-        "// qual:api\npub fn work() -> u8 { 1 }\npub static TABLE: [fn() -> u8; 1] = [work];",
-    );
-    let orphans = &analysis.findings.orphan_suppressions;
-    assert_eq!(orphans.len(), 1, "{orphans:?}");
-    let reason = orphans[0].reason.as_deref().unwrap_or_default();
-    assert!(reason.starts_with("production uses work"), "{reason}");
+fn a_test_that_runs_a_function_only_as_a_value_tests_something() {
+    let no_sut = |body: &str| {
+        let code = format!(
+            "fn work() -> u8 {{ 1 }}\nfn main() {{ work(); }}\n\
+             #[cfg(test)]\nmod t {{ use super::*; fn id(work: u8) -> u8 {{ work }} \
+             #[test] fn t() {{ {body} }} }}"
+        );
+        let analysis = analysed_as("src/main.rs", &code);
+        let found = &analysis.findings.test_quality;
+        found.iter().any(|f| f.kind == TqFindingKind::NoSut)
+    };
+    for body in [
+        "let f: fn() -> u8 = super::work; assert_eq!(f(), 1);",
+        "for f in [work] { assert_eq!(f(), 1); }",
+        "for f in vec![work] { assert_eq!(f(), 1); }",
+        "assert_eq!(apply(work), 1);",
+    ] {
+        assert!(!no_sut(body), "{body}");
+    }
+    // Here `work` is a local.
+    for body in [
+        "let work = 1; assert_eq!(work, 1);",
+        "for work in [1] { assert_eq!(work, 1); }",
+    ] {
+        assert!(no_sut(body), "{body}");
+    }
 }
 
 /// A library file and an integration test that puts its functions in a table.
@@ -259,45 +151,6 @@ fn parentheses_around_a_callback_change_nothing() {
     assert_eq!(judged("(work)"), judged("work"));
 }
 
-/// `work` is used, but not in a way the marker check may rely on.
-const PERHAPS_USED: &[(&str, &str)] = &[
-    (
-        "an alias",
-        "use inner::work as task;\npub fn run() { let f: fn() = task; f(); }",
-    ),
-    (
-        "a called alias",
-        "use inner::work as task;\npub fn run() { task(); }",
-    ),
-    ("a foreign macro", "ext::table!(inner::work);"),
-];
-
-#[test]
-fn a_marker_on_a_function_perhaps_used_does_not_ask_to_delete_it() {
-    for (label, user) in PERHAPS_USED {
-        let code = format!("mod inner {{\n// qual:api\npub fn work() {{}}\n}}\n{user}");
-        let analysis = analysed_as("src/lib.rs", &code);
-        let reasons: Vec<&str> = analysis
-            .findings
-            .orphan_suppressions
-            .iter()
-            .filter_map(|o| o.reason.as_deref())
-            .collect();
-        assert_eq!(reasons.len(), 1, "{label}: {reasons:?}");
-        assert!(!reasons[0].contains("delete it"), "{label}: {reasons:?}");
-    }
-}
-
-#[test]
-fn a_use_after_a_macro_spends_the_marker() {
-    // The macro's surroundings end with it, and what it merely reads stays
-    // what it was.
-    let code = "// qual:api\npub fn config() -> u8 { 1 }\n\
-                pub fn run() { println!(\"{}\", 1); let f = config; f(); }";
-    let analysis = analysed_as("src/lib.rs", code);
-    assert_eq!(analysis.findings.orphan_suppressions.len(), 1);
-}
-
 /// Production calls `work`; the test uses it only in a way that is uncertain.
 const PERHAPS_TESTED: &[(&str, &str)] = &[
     ("a list", "for f in vec![super::work] { f(); }"),
@@ -324,6 +177,36 @@ fn a_function_a_test_perhaps_uses_is_not_untested() {
 }
 
 #[test]
+fn a_call_a_test_reaches_through_a_macro_is_tested() {
+    // What counts as production's call must lead there from the tests as well.
+    for call in ["work(1)", "work::<u8>(1)", "Wrap { f: 1 }"] {
+        let code = format!(
+            "fn work<T>(t: T) -> T {{ t }}\nfn Wrap(f: u8) -> u8 {{ f }}\n\
+             fn run() -> u8 {{ cfg_if! {{ if #[cfg(unix)] {{ {call} }} else {{ 1 }} }} }}\n\
+             fn main() {{ run(); work(2); Wrap(1); }}\n\
+             #[cfg(test)]\nmod t {{ #[test] fn t() {{ assert_eq!(super::run(), 1); }} }}"
+        );
+        let (dead, untested) = dead_and_untested(&analysed_as("src/main.rs", &code));
+        let called = if call.starts_with("work") { 1 } else { 2 };
+        assert_eq!(dead, Vec::<usize>::new(), "{call}");
+        assert!(!untested.contains(&called), "{call}: {untested:?}");
+    }
+}
+
+#[test]
+fn a_component_production_renders_needs_a_test() {
+    for user in [
+        "rsx! { Work { x: 1 } }",
+        "rsx! { div { Work { x: 1 } } }",
+        "rsx! { Work::<u8> {} }",
+    ] {
+        let code = format!("fn Work() {{}}\nfn main() {{ {user}; }}");
+        let judged = dead_and_untested(&analysed_as("src/main.rs", &code));
+        assert_eq!(judged, (vec![], vec![1]), "{user}");
+    }
+}
+
+#[test]
 fn a_function_production_calls_needs_a_test() {
     // Called by name or handed on: both are calls for TQ-003, not values.
     // In a macro too, even where its tokens read as nothing.
@@ -332,6 +215,19 @@ fn a_function_production_calls_needs_a_test() {
         "xs().for_each(work);",
         "println!(\"{}\", work());",
         "routes! { GET \"/x\" work() }",
+        "(work)();",
+        // The macro before it binds nothing.
+        "println!(\"{work}\", work = 1); work();",
+        "assert!(work); work();",
+        // Between pieces of syntax that is not Rust.
+        "select! { v = fut => { work() } _ = tick() => {} }",
+        "let t = ext::map! { \"a\" => wrap(work()) };",
+        "let t = ext::map! { work(a): 1 };",
+        "view! { <div prop:value=work() id=\"x\"> <Icon/> </div> }",
+        "view! { <div prop:value=crate::work() id=\"x\"> <Icon/> </div> }",
+        "macro_rules! run { ($f:ident) => { $f() } } run!(work);",
+        "macro_rules! run { ($x:expr) => { work($x) } } run!(1);",
+        "let t = ext::map! { \"a\" => run!(work) }; macro_rules! run { ($f:ident) => { $f() } }",
     ] {
         let code = format!("fn work() {{}}\nfn main() {{ {user} }}");
         let judged = dead_and_untested(&analysed_as("src/main.rs", &code));

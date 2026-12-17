@@ -7,6 +7,8 @@
 //! it lives in `shared/` rather than inside one analyzer that the other reaches
 //! into.
 
+use std::collections::HashSet;
+
 use syn::visit::Visit;
 
 use crate::adapters::shared::cfg_test::has_test_attr;
@@ -15,7 +17,8 @@ use crate::adapters::shared::cfg_test::has_test_attr;
 pub(crate) struct TestFnReferences {
     pub name: String,
     pub line: usize,
-    /// Names called: free functions, methods (`.foo()`), `Type::assoc()`. Note
+    /// Names called or used as a value: free functions, methods (`.foo()`),
+    /// `Type::assoc()`, but no local of the test. Note
     /// method-call names are receiver-type-agnostic (ambiguous).
     pub call_targets: Vec<String>,
     /// Type names mentioned explicitly: `Type::method()`, `Type { .. }`,
@@ -38,6 +41,9 @@ struct TestReferenceCollector {
     in_test_fn: bool,
     current_calls: Vec<String>,
     current_type_calls: Vec<String>,
+    /// Bare names used as a value, and those the test binds itself.
+    current_values: Vec<String>,
+    bound: HashSet<String>,
 }
 
 impl<'ast> Visit<'ast> for TestReferenceCollector {
@@ -67,8 +73,13 @@ impl<'ast> Visit<'ast> for TestReferenceCollector {
             self.in_test_fn = true;
             self.current_calls.clear();
             self.current_type_calls.clear();
+            self.bound.clear();
             syn::visit::visit_item_fn(self, node);
             self.in_test_fn = false;
+            let bound = std::mem::take(&mut self.bound);
+            let values = std::mem::take(&mut self.current_values).into_iter();
+            self.current_calls
+                .extend(values.filter(|name| !bound.contains(name)));
             let line = node.sig.ident.span().start().line;
             self.test_fns.push(TestFnReferences {
                 name: node.sig.ident.to_string(),
@@ -112,12 +123,22 @@ impl<'ast> Visit<'ast> for TestReferenceCollector {
     }
 
     fn visit_expr_path(&mut self, node: &'ast syn::ExprPath) {
-        // Recognize enum variant paths (e.g. Dimension::Iosp → type "Dimension").
-        if self.in_test_fn && node.path.segments.len() >= 2 {
-            let type_seg = &node.path.segments[node.path.segments.len() - 2];
-            self.current_type_calls.push(type_seg.ident.to_string());
+        if self.in_test_fn {
+            // A function used as a value: `for f in [super::work, other]`.
+            let target = match node.path.get_ident() {
+                Some(_) => &mut self.current_values,
+                None => &mut self.current_calls,
+            };
+            target.push(path_to_name(&node.path));
+            // Recognize enum variant paths (e.g. Dimension::Iosp → type "Dimension").
+            self.current_type_calls.extend(path_type_prefix(&node.path));
         }
         syn::visit::visit_expr_path(self, node);
+    }
+
+    fn visit_pat_ident(&mut self, node: &'ast syn::PatIdent) {
+        self.bound.insert(node.ident.to_string());
+        syn::visit::visit_pat_ident(self, node);
     }
 }
 

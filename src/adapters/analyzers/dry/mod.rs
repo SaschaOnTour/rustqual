@@ -16,6 +16,7 @@ pub mod functions;
 pub(crate) mod inherited_allow;
 pub(crate) mod liveness;
 pub(crate) mod locals;
+mod macro_calls;
 pub(crate) mod macro_input;
 pub(crate) mod macro_reach;
 pub(crate) mod macro_syntax;

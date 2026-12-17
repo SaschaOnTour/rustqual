@@ -82,6 +82,20 @@ fn what_the_compiler_calls_is_not_dead_code() {
 }
 
 #[test]
+fn a_cfg_attr_that_exports_nothing_excuses_nothing() {
+    // `bench` is the condition here, and a test build's export is none for
+    // anyone outside.
+    for attribute in [
+        "#[cfg_attr(bench, inline)]",
+        "#[cfg_attr(any(used, unix), inline)]",
+        "#[cfg_attr(test, unsafe(no_mangle))]",
+    ] {
+        let found = dead_code_warnings(&parse(&format!("{attribute}\npub fn entry() {{}}")));
+        assert_eq!(found.len(), 1, "{attribute}");
+    }
+}
+
+#[test]
 fn allow_dead_code_is_inherited_across_the_file_boundary() {
     // A lint level covers everything below it and does not stop at the file a
     // module happens to live in. DRY-002 read only the declaring file's own

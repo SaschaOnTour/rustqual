@@ -23,6 +23,32 @@ pub(super) struct Locals {
 /// outside its block.
 const GLOB: &str = "*";
 
+/// The standard library's macros. None of them binds a name.
+const BINDS_NOTHING: [&str; 22] = [
+    "assert",
+    "assert_eq",
+    "assert_ne",
+    "cfg",
+    "dbg",
+    "debug_assert",
+    "debug_assert_eq",
+    "debug_assert_ne",
+    "eprint",
+    "eprintln",
+    "format",
+    "matches",
+    "panic",
+    "print",
+    "println",
+    "stringify",
+    "todo",
+    "unimplemented",
+    "unreachable",
+    "vec",
+    "write",
+    "writeln",
+];
+
 struct Bound {
     name: String,
     /// Bound under `#[cfg(test)]`: production code after it does not see it.
@@ -113,9 +139,14 @@ impl Locals {
     }
 
     /// A macro in statement position may bind any name it is given:
-    /// `tokio::pin! { let stream = open(); }`, `bind!(work)`.
+    /// `tokio::pin! { let stream = open(); }`, `bind!(work)`. Those of the
+    /// standard library do not.
     /// Operation: bulk bind of what is not bound yet, own calls in closures.
     pub(super) fn after_macro(&mut self, node: &syn::Macro, in_test: bool) {
+        let name = node.path.segments.last();
+        if name.is_some_and(|name| BINDS_NOTHING.iter().any(|known| name.ident == known)) {
+            return;
+        }
         let given: HashSet<String> = macro_tokens::all_idents(&node.tokens).collect();
         let called: HashSet<String> = macro_tokens::idents_in_call_position(&node.tokens).collect();
         given.difference(&called).for_each(|name| {

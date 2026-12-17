@@ -31,6 +31,7 @@ fn a_path_in_an_attribute_is_a_use() {
     check(
         &[
             "fn work() {} struct S { #[arg(short = 'D', value_name = \"X\", value_parser = work)] p: u8 } fn main() {}",
+            "fn work() {} struct S { #[arg(long, value_parser(work))] p: u8 } fn main() {}",
             "fn work() {} struct S { #[arg(value_parser = work::<u8>)] p: u8 } fn main() {}",
             "fn work() {} struct S { #[arg(long, default_value_t = work())] p: u8 } fn main() {}",
             "struct P; impl P { fn work() {} } struct S { #[darling(map = P::work)] p: u8 } fn main() {}",
@@ -47,6 +48,8 @@ fn a_path_in_an_attribute_is_a_use() {
     check(
         &[
             "struct P; impl P { fn work() {} } fn main() {} #[rstest] #[case(P::work, 5)] fn t(#[case] f: F) {}",
+            "fn work() {} struct S { #[cfg_attr(test, serde(default = \"work\"))] p: u8 } fn main() {}",
+            "fn work() {} struct S { #[cfg_attr(test, cfg_attr(unix, serde(default = \"work\")))] p: u8 } fn main() {}",
             "fn work() {} fn main() {} #[rstest] #[case(work)] fn t(#[case] f: F) {}",
             "fn work() {} fn main() {} #[rstest] #[case::named(work)] fn t(#[case] f: F) {}",
             "fn work() {} fn main() {} #[rstest] #[case(work(1), 1)] fn t(#[case] f: F) {}",
@@ -66,6 +69,8 @@ fn a_word_in_an_attribute_is_no_use() {
             "fn work() {} struct S { #[serde(rename = \"work\")] p: u8 } fn main() {}",
             "fn work() {} #[cfg(work)] fn other() {} fn main() { other(); }",
             "fn work() {} #[derive(work)] struct S; fn main() {}",
+            "fn work() {} #[repr(work(8))] struct S; fn main() {}",
+            "fn work() {} #[builder(setter(work))] struct S; fn main() {}",
             "fn work() {} #[doc = \"work\"] struct S; fn main() {}",
             "fn work() {} #[cfg_attr(work, inline)] fn main() {}",
             "fn work() {} #[cfg_attr(any(work(x)), inline)] fn main() {}",

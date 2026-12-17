@@ -11,10 +11,10 @@ use super::attribute_refs::attribute_refs;
 use super::expr_shape::{bare_path, is_named_place};
 use super::function_uses::FunctionUses;
 use super::locals::{injected_fixtures, Locals, Named};
-use super::macro_input::{macro_input, MacroInput, Surroundings};
+use super::macro_input::Surroundings;
 use super::split_names::{collect_split, test_scoped_visits, SplitCollector, SplitNames};
 use super::use_bindings::{self, collect_declared_names, leaf_head};
-use crate::adapters::shared::{macro_params, macro_tokens, use_tree};
+use crate::adapters::shared::{cfg_test, macro_params, macro_tokens, use_tree};
 
 /// Collect every use of a function from all parsed files, separated into
 /// production and test contexts.
@@ -43,6 +43,8 @@ pub(crate) fn collect_function_uses(
 #[derive(Clone, Copy)]
 enum Position {
     Call,
+    /// An argument or a field value: whoever receives it is there to call it.
+    HandedOn,
     /// Called on a receiver: no local can be meant.
     Method,
     Value,
@@ -50,27 +52,27 @@ enum Position {
 
 /// AST visitor that collects every use of a function.
 #[derive(Default)]
-struct CallTargetCollector {
+pub(super) struct CallTargetCollector {
     /// The calls; its context switch is the one that counts.
-    names: SplitNames,
-    values: SplitNames,
-    possible: SplitNames,
-    locals: Locals,
-    surroundings: Surroundings,
+    pub(super) names: SplitNames,
+    pub(super) values: SplitNames,
+    pub(super) possible: SplitNames,
+    pub(super) locals: Locals,
+    pub(super) surroundings: Surroundings,
     /// What each `macro_rules!` macro's body names. A test that invokes a macro
     /// runs whatever the definition names, and that edge is invisible to a
     /// walker that does not expand macros.
-    macro_reach: super::macro_reach::MacroReach,
+    pub(super) macro_reach: super::macro_reach::MacroReach,
     /// Macros that call through a metavariable, and which argument positions
     /// they apply — see `macro_reach::call_through_macros`. At an invocation of
     /// one of these, the argument at a called position is the function that
     /// really runs, and it arrives as a bare ident no token walk can recognise
     /// as a call.
-    call_through: macro_params::CalledPositions,
+    pub(super) call_through: macro_params::CalledPositions,
     /// The `macro_rules!` the workspace defines — see `macro_input`.
-    own_macros: HashSet<String>,
+    pub(super) own_macros: HashSet<String>,
     /// The workspace's module names, for the head rule — see `heads_of`.
-    modules: HashSet<String>,
+    pub(super) modules: HashSet<String>,
 }
 
 impl SplitCollector for CallTargetCollector {
@@ -99,15 +101,25 @@ fn record_expr_path(names: &mut SplitNames, modules: &HashSet<String>, path: &sy
 }
 
 impl CallTargetCollector {
-    /// What `path` stands for. Generated code does not see the locals around
-    /// the quotation, and no local is meant by a method.
+    /// What a bare name stands for. Generated code does not see the locals
+    /// around the quotation.
+    /// Operation: exemption + lookup, own call in the closure.
+    pub(super) fn named_bare(&self, name: &str) -> Named {
+        let lookup = || self.locals.lookup(name, self.names.in_test);
+        if self.surroundings == Surroundings::Quoted {
+            Named::Function
+        } else {
+            lookup()
+        }
+    }
+
+    /// What `path` stands for. No local is meant by a method.
     /// Operation: exemptions, own call in the closure.
     fn named(&self, path: &syn::Path, position: Position) -> Named {
-        let quoted = self.surroundings == Surroundings::Quoted;
-        if quoted || matches!(position, Position::Method) {
+        if matches!(position, Position::Method) {
             return Named::Function;
         }
-        let lookup = |name: &syn::Ident| self.locals.lookup(&name.to_string(), self.names.in_test);
+        let lookup = |name: &syn::Ident| self.named_bare(&name.to_string());
         path.get_ident().map_or(Named::Function, lookup)
     }
 
@@ -119,33 +131,16 @@ impl CallTargetCollector {
         let target = match (self.named(path, position), self.surroundings, position) {
             (Named::Local, _, _) | (_, Surroundings::Quoted, Position::Value) => return,
             (Named::Unclear, _, _)
-            | (_, Surroundings::MacroSyntax | Surroundings::Quoted, _)
-            | (_, Surroundings::Macro, Position::Value) => &mut self.possible,
+            | (_, Surroundings::Attribute | Surroundings::Quoted, _)
+            | (_, Surroundings::MacroSyntax, Position::HandedOn)
+            | (_, Surroundings::Macro | Surroundings::MacroSyntax, Position::Value) => {
+                &mut self.possible
+            }
             (_, Surroundings::Code, Position::Value) => &mut self.values,
-            (_, _, Position::Call | Position::Method) => &mut self.names,
+            (_, _, Position::Call | Position::HandedOn | Position::Method) => &mut self.names,
         };
         target.in_test = in_test;
         record_expr_path(target, &self.modules, path);
-    }
-
-    /// Names in call or construction position in a macro's tokens: calls the
-    /// structured walk misses where they do not parse, and components in struct
-    /// syntax (`Component { .. }`). Possible uses only: where the walk read it
-    /// all, a name it did not record is a local or a declaration; inside a
-    /// quotation; and for a local's name, where `len(` may be `x.len(`.
-    /// Operation: set choice per name, own calls in closures.
-    fn harvest_calls(&mut self, node: &syn::Macro, is_read: bool) {
-        let in_test = self.names.in_test;
-        self.possible.in_test = in_test;
-        let quoted = self.surroundings == Surroundings::Quoted || macro_tokens::only_quotes(node);
-        let possible = is_read || quoted;
-        macro_tokens::idents_in_call_position(&node.tokens).for_each(|name| {
-            if possible || self.locals.lookup(&name, in_test) != Named::Function {
-                self.possible.record_head(name);
-            } else {
-                self.names.record_head(name);
-            }
-        });
     }
 
     /// Walk a binding that its attributes may take out of some builds.
@@ -161,13 +156,13 @@ impl CallTargetCollector {
     /// Operation: unwrapping, own call in the closure.
     fn record_handed_on(&mut self, expr: &syn::Expr) {
         if let Some(path) = bare_path(expr) {
-            self.record(path, Position::Call);
+            self.record(path, Position::HandedOn);
         }
     }
 
     /// Run `inner`, then forget the locals it bound.
     /// Operation: stack mark and truncate around the closure.
-    fn scoped(&mut self, inner: impl FnOnce(&mut Self)) {
+    pub(super) fn scoped(&mut self, inner: impl FnOnce(&mut Self)) {
         let outer = self.locals.depth();
         inner(self);
         self.locals.leave(outer);
@@ -179,66 +174,6 @@ impl CallTargetCollector {
         let outer = std::mem::take(&mut self.locals);
         inner(self);
         self.locals = outer;
-    }
-
-    /// Walk what a macro receives as the syntax it is. Whether all of it could
-    /// be read as Rust.
-    /// Operation: surroundings switch around the walk, own calls in the arms.
-    fn walk_macro_input(&mut self, node: &syn::Macro) -> bool {
-        let outer = self.surroundings;
-        let input = macro_input(node, &self.own_macros);
-        self.surroundings = outer.inside(node, &input);
-        match &input {
-            MacroInput::Arguments(exprs) | MacroInput::Pieces(exprs) => {
-                self.scoped(|v| exprs.iter().for_each(|expr| v.visit_expr(expr)));
-            }
-            MacroInput::Block(block) => self.visit_block(block),
-            MacroInput::Match(matched) => self.visit_expr_match(matched),
-        }
-        self.surroundings = outer;
-        !matches!(input, MacroInput::Pieces(_))
-    }
-
-    /// A macro invoked from a test runs what its definition names, so those
-    /// names are test-reached. Only from test context: the same generosity on
-    /// the production side would hide dead code, whereas here it can only
-    /// suppress a finding.
-    /// Operation: lookup + bulk insert, no own calls.
-    fn reach_through_macro(&mut self, node: &syn::Macro) {
-        if !self.names.in_test {
-            return;
-        }
-        let reached = node
-            .path
-            .segments
-            .last()
-            .and_then(|s| self.macro_reach.get(&s.ident.to_string()))
-            .cloned()
-            .unwrap_or_default();
-        self.names.refs.tests.extend(reached.iter().cloned());
-        self.names.heads.tests.extend(reached);
-    }
-
-    /// At an invocation of a call-through macro, the arguments at the positions
-    /// it applies are possible callees — each arrives as a bare name, with
-    /// nothing syntactic to mark it as a call. Only those positions: `step!`
-    /// applying its first argument says nothing about the second, and taking
-    /// every identifier made a plainly dead function look called. When the
-    /// target's matcher does not admit positions the coarse form remains, which
-    /// suppresses a finding rather than inventing one. The consumer intersects
-    /// the result against declared function names, and an ordinary `assert_eq!`
-    /// never reaches here at all.
-    /// Operation: membership check + bulk insert, no own calls.
-    fn arguments_of_a_call_through(&mut self, node: &syn::Macro) {
-        let invoked = node.path.segments.last().map(|s| s.ident.to_string());
-        let Some(positions) = invoked.and_then(|name| self.call_through.get(&name).cloned()) else {
-            return;
-        };
-        let idents: Vec<String> = macro_params::called_arguments(&node.tokens, &positions)
-            .iter()
-            .flat_map(macro_tokens::all_idents)
-            .collect();
-        idents.into_iter().for_each(|id| self.names.record_head(id));
     }
 }
 
@@ -252,8 +187,8 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
     }
 
     fn visit_expr_call(&mut self, node: &'ast syn::ExprCall) {
-        if let syn::Expr::Path(callee) = &*node.func {
-            self.record(&callee.path, Position::Call);
+        if let Some(callee) = bare_path(&node.func) {
+            self.record(callee, Position::Call);
         }
         node.args.iter().for_each(|arg| self.record_handed_on(arg));
         syn::visit::visit_expr_call(self, node);
@@ -266,9 +201,17 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
     }
 
     fn visit_expr_struct(&mut self, node: &'ast syn::ExprStruct) {
-        node.fields
-            .iter()
-            .for_each(|field| self.record_handed_on(&field.expr));
+        // `rsx! { Component { .. } }` renders the function `Component`.
+        let name = node.path.segments.last();
+        let renders = name.is_some_and(|name| macro_tokens::is_component_name(&name.ident));
+        if renders {
+            self.record(&node.path, Position::Call);
+        }
+        for field in &node.fields {
+            let previous = self.names.enter(&field.attrs);
+            self.record_handed_on(&field.expr);
+            self.names.leave(previous);
+        }
         syn::visit::visit_expr_struct(self, node);
     }
 
@@ -382,12 +325,18 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
     /// Whoever reads an attribute may generate a call to what it names. A local
     /// around it is never meant.
     fn visit_attribute(&mut self, node: &'ast syn::Attribute) {
-        let named = attribute_refs(node);
-        self.possible.in_test = self.names.in_test;
-        let called = named.called.into_iter();
-        called.for_each(|name| self.possible.record_head(name));
-        let outer = std::mem::replace(&mut self.surroundings, Surroundings::MacroSyntax);
-        self.in_own_scope(|v| named.values.iter().for_each(|expr| v.visit_expr(expr)));
+        let outer = std::mem::replace(&mut self.surroundings, Surroundings::Attribute);
+        let previous = self.names.in_test;
+        for (meta, in_test) in cfg_test::applied_metas(node) {
+            self.names.in_test = previous || in_test;
+            let named = attribute_refs(&meta);
+            self.in_own_scope(|v| {
+                let called = named.called.into_iter();
+                called.for_each(|name| v.record_spelled_call(name));
+                named.values.iter().for_each(|expr| v.visit_expr(expr));
+            });
+        }
+        self.names.in_test = previous;
         self.surroundings = outer;
         syn::visit::visit_attribute(self, node);
     }
@@ -397,8 +346,7 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
         if node.path.segments.last().is_some_and(|s| s.ident == "cfg") {
             return;
         }
-        let is_read = self.walk_macro_input(node);
-        self.harvest_calls(node, is_read);
+        self.walk_macro_input(node);
         self.arguments_of_a_call_through(node);
         self.reach_through_macro(node);
         // A `use` a `macro_rules!` transcriber generates binds a name like a

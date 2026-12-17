@@ -30,7 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only such a local in a test seemed to test. Where the source does not say
   whether a local exists (`#[cfg(unix)] let config = …`, or a macro such as
   `tokio::pin!` that may bind it), no finding is based on it either way.
-- **`cfg!(name)` is not a use of a function `name`.**
+- **`cfg!(name)` is not a use of a function `name`**, and a declaration inside a
+  macro (`cfg_if! { … fn open() { … } }`) is not a call of another `open`.
 - **Functions only an attribute names were reported as dead (DRY-002).** A
   serde key after one that names no function was lost
   (`#[serde(rename = "p", default = "port")]`), `skip_serializing_if` and
@@ -39,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `#[arg(value_parser = parse_port)]`, `#[darling(map = Foo::bar)]`,
   `#[error("{}", work(.0))]`, `#[case(work)]`. And TQ-003 no longer asks for a
   test of a function only serde calls, since no test can be seen to reach it.
+  What only a test build's `cfg_attr(test, …)` names is used by tests only.
 - **Functions the compiler or the test harness calls were reported as dead
   (DRY-002):** `#[proc_macro]`, `#[proc_macro_derive]`,
   `#[proc_macro_attribute]`, `#[panic_handler]`, `#[alloc_error_handler]`,
@@ -54,12 +56,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `let f = super::work; f()` no longer leaves `work` untested. A value use in
   *production* does not make a function need a test of its own: calls cannot be
   followed through a table, so a function tested that way would be reported.
+  One handed on as an argument or a field value (`each(work)`, `S { f: work }`)
+  still counts as called.
+- **A test that uses a function only as a value tests something (TQ-002).**
+  `for f in [parse, parse_fast] { … }` was reported as a test that calls no
+  production function.
+- **A call with generic arguments in a macro's own syntax is seen.**
+  `select! { … => work::<u8>(x) }` and `rsx! { Router::<Route> {} }` were lost,
+  which could report the function as dead or untested.
 - **The stale-marker check knows value uses too.** It no longer asks to delete
   a function with a `qual:api` that production uses as a value. In return, such
   a marker on a public function is now reported as spent, since nothing would
   be reported without it: `--fail-on-warnings` may turn red until it is removed.
   What only may be a use — a name handed to a macro of another crate, a call
-  inside `quote!` — never counts against a marker or as an untested call. And
+  inside `quote!`, a local closure handed to the workspace's own macro — never
+  counts against a marker or as an untested call. And
   the message for a marker on a crate-internal function no longer tells you to
   delete the function.
 
