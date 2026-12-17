@@ -186,3 +186,18 @@ fn test_classification_does_not_carry_over_to_the_next_file() {
         assert_eq!((duplicates.len(), fragments.len()), (1, 1));
     }
 }
+
+/// Bodies of local items only: nothing to compare, so nothing to report.
+const ITEMS_ONLY: &str = "fn x() { fn a() {} fn b() {} fn c() {} }\n\
+                          fn y() { struct A; struct B; struct C; }\n";
+
+#[test]
+fn bodies_without_tokens_are_never_alike_whatever_the_threshold() {
+    assert_eq!(reported(ITEMS_ONLY, 0, Some(0)), (false, false));
+}
+
+#[test]
+fn a_zero_threshold_still_reports_real_copies() {
+    let code = pair("");
+    assert_eq!(reported(&code, 0, Some(0)), (true, true));
+}

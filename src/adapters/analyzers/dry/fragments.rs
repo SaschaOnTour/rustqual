@@ -27,6 +27,21 @@ pub struct FragmentEntry {
     pub file: String,
     pub start_line: usize,
     pub end_line: usize,
+    /// Where else a marker has to reach: what overlaps this place and what
+    /// contains it.
+    pub reach: Reach,
+}
+
+/// The places around a fragment's location that bear on a suppression marker.
+#[derive(Debug, Clone, Default)]
+pub struct Reach {
+    /// Start line of the last overlapping start folded into this place. An
+    /// allow that does not reach it leaves that start unexcused.
+    pub overlap_line: Option<usize>,
+    /// Longer fragments containing this place, as `(fragment id, start line
+    /// of the place in it)`. Two places in the same longer fragment form a
+    /// pair that fragment already reports, and its marker excuses them here.
+    pub containers: Vec<(usize, usize)>,
 }
 
 // ── Internal types ──────────────────────────────────────────────
@@ -87,16 +102,25 @@ fn build_groups(shared: Vec<SharedFragment>, fn_infos: &[FnInfo]) -> Vec<Fragmen
             entries: fragment
                 .locations
                 .iter()
-                .map(|&(fn_idx, start)| {
+                .zip(fragment.absorbed.iter().zip(&fragment.containers))
+                .map(|(&(fn_idx, start), (absorbed, containers))| {
                     let info = &fn_infos[fn_idx];
                     let (start_line, end_line) =
                         span(info, start, start + fragment.statement_count - 1);
+                    let line_of = |stmt: usize| span(info, stmt, stmt).0;
                     FragmentEntry {
                         function: fn_idx,
                         qualified_name: info.qualified_name.clone(),
                         file: info.file.clone(),
                         start_line,
                         end_line,
+                        reach: Reach {
+                            overlap_line: absorbed.map(line_of),
+                            containers: containers
+                                .iter()
+                                .map(|&(id, stmt)| (id, line_of(stmt)))
+                                .collect(),
+                        },
                     }
                 })
                 .collect(),
@@ -179,7 +203,8 @@ impl FragmentCollector<'_> {
         for i in 0..=body.stmts.len() - window_size {
             let window_stmts = &body.stmts[i..i + window_size];
             let (token_count, hash) = compute_hash(window_stmts);
-            if token_count >= min_tokens {
+            // A window of nothing but items has no tokens: it is not alike, it is empty.
+            if token_count > 0 && token_count >= min_tokens {
                 self.windows.push(WindowEntry {
                     fn_idx,
                     stmt_start: i,

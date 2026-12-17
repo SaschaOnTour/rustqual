@@ -293,3 +293,26 @@ fn api_marker_orphan_renders_as_qual_api_not_qual_allow() {
         entry.detail
     );
 }
+
+#[test]
+fn a_fragment_inside_a_body_is_named_by_its_participant() {
+    use crate::domain::findings::FragmentParticipant;
+    let mut analysis = empty_analysis();
+    // The fragment starts at line 2, inside the body: no function starts there.
+    analysis.findings.dry = vec![DryFinding {
+        common: common("src/a.rs", 2, crate::findings::Dimension::Dry),
+        kind: DryFindingKind::Fragment,
+        details: DryFindingDetails::Fragment {
+            participants: vec![FragmentParticipant {
+                function_name: "fn_a".into(),
+                file: "src/a.rs".into(),
+                line: 2,
+                end_line: 4,
+            }]
+            .into(),
+            statement_count: 3,
+        },
+    }];
+    let findings = collect_all_findings(&analysis);
+    assert_eq!(findings[0].function_name, "fn_a");
+}

@@ -143,3 +143,24 @@ pub struct DryFinding {
     /// Per-variant detail.
     pub details: DryFindingDetails,
 }
+
+impl DryFinding {
+    /// The function of the participant this finding is reported at. A group
+    /// finding sits at a participant's own place, which for a fragment lies
+    /// inside a body, so a lookup by function start line cannot find it.
+    /// Operation: search over the participants.
+    pub fn participant_name(&self) -> Option<&str> {
+        let at = |file: &str, line: usize| file == self.common.file && line == self.common.line;
+        match &self.details {
+            DryFindingDetails::Duplicate { participants, .. } => participants
+                .iter()
+                .find(|p| at(&p.file, p.line))
+                .map(|p| p.function_name.as_str()),
+            DryFindingDetails::Fragment { participants, .. } => participants
+                .iter()
+                .find(|p| at(&p.file, p.line))
+                .map(|p| p.function_name.as_str()),
+            _ => None,
+        }
+    }
+}

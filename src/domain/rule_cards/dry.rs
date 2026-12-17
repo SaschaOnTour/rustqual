@@ -26,7 +26,7 @@ pub(super) const CARDS: &[RuleCard] = &[
         suppress: "// qual:allow(dry, duplicate) reason: \"…\". On a \
             near-duplicate, mark every exact copy on one side; a marker on \
             only one of two identical twins leaves the finding standing.",
-        config: "[duplicates] similarity_threshold, min_tokens, \
+        config: "[duplicates] similarity_threshold, min_tokens, min_lines, \
             ignore_trait_impls; [tests] min_tokens for test code.",
     },
     RuleCard {
@@ -113,13 +113,20 @@ pub(super) const CARDS: &[RuleCard] = &[
             in production and test code. Bodies are compared in windows of \
             min_statements statements (default 3) that reach min_tokens; \
             min_lines plays no part. One finding names every place that \
-            shares the fragment.",
+            shares the fragment. Local names are numbered per window, so a \
+            run of matching windows is reported even where no single \
+            renaming makes the whole run identical.",
         why: "Fragment-level copies are the early stage of DRY-001: each \
             repetition is a future divergence point.",
         fix: "Extract the fragment into a named function; if the copies vary \
             only in values, parameterize them.",
-        suppress: "// qual:allow(dry, fragment) reason: \"…\" — on all but at \
-            most one of the functions, so that every pair has a marked end.",
+        suppress: "// qual:allow(dry, fragment) reason: \"…\" — every place of \
+            the fragment lies in some function, and the unmarked places may \
+            lie in at most one of them, so that every pair has a marked end. \
+            A marker counts for a place when it sits within the annotation \
+            window above the fragment's first statement there; a pair a \
+            longer fragment already reports is excused by that fragment's \
+            marker.",
         config: "[duplicates] min_tokens, min_statements; [tests] min_tokens \
             for test code.",
     },

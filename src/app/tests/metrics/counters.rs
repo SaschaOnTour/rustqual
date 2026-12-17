@@ -228,6 +228,7 @@ fn one_entry_frag(suppressed: bool) -> FragmentGroup {
             file: "test.rs".into(),
             start_line: 1,
             end_line: 3,
+            reach: Default::default(),
         }],
         statement_count: 3,
         suppressed,

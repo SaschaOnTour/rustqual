@@ -147,6 +147,7 @@ fn project_dry_emits_fragment_and_repeated_match_findings() {
                 file: "src/x.rs".into(),
                 start_line: 1,
                 end_line: 8,
+                reach: Default::default(),
             },
             FragmentEntry {
                 function: 2,
@@ -154,6 +155,7 @@ fn project_dry_emits_fragment_and_repeated_match_findings() {
                 file: "src/x.rs".into(),
                 start_line: 20,
                 end_line: 27,
+                reach: Default::default(),
             },
         ],
         statement_count: 6,

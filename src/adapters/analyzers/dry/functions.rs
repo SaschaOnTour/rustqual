@@ -67,7 +67,7 @@ impl FunctionCollector<'_> {
         };
         let (tokens, hash) = compute(body);
 
-        if tokens.len() < self.threshold.min_tokens() {
+        if tokens.is_empty() || tokens.len() < self.threshold.min_tokens() {
             return None;
         }
 

@@ -123,7 +123,7 @@ the `.rs` set at all; mark what it consumes with `// qual:api`.
 
 ## Code fragments and repeated matches
 
-`DRY-003` finds runs of statements repeated across functions — usually setup boilerplate that should be a helper, or assertion patterns that should be a test utility. Bodies are compared in windows of `min_statements` statements (default 3) that reach `min_tokens`; `min_lines` plays no part. A fragment shared by many functions is one finding naming all of them, and `qual:allow(dry, fragment)` silences it once all but at most one of those functions are marked.
+`DRY-003` finds runs of statements repeated across functions — usually setup boilerplate that should be a helper, or assertion patterns that should be a test utility. Bodies are compared in windows of `min_statements` statements (default 3) that reach `min_tokens`; `min_lines` plays no part. A fragment shared by many functions is one finding naming all of them, and `qual:allow(dry, fragment)` silences it once the places left unmarked lie in at most one function. A marker counts for a place when it sits within the annotation window above the fragment's first statement there. Local names are numbered per window, so a run of matching windows is reported even where no single renaming makes the whole run identical.
 
 `DRY-005` finds repeated `match` blocks: identical arms, ≥3 of them, in ≥3 different functions. Classic case is dispatching the same enum to slightly different methods in five places — extract a helper.
 

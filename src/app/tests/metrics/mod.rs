@@ -22,6 +22,7 @@ pub(super) use crate::report::Summary;
 
 mod counters;
 mod dry_detection;
+mod fragment_pairs;
 mod inverse_sides;
 mod param_warnings;
 mod srp_suppression;
@@ -100,6 +101,7 @@ pub(super) fn dry_group_fixtures() -> DryFixtures {
                 file: "test.rs".to_string(),
                 start_line: 5,
                 end_line: 10,
+                reach: Default::default(),
             }],
             statement_count: 3,
             suppressed: false,

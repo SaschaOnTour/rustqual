@@ -99,3 +99,13 @@ fn a_run_of_alike_statements_is_one_fragment() {
         assert_eq!(groups, vec![(length, names(&["a", "b"]))], "{length}");
     }
 }
+
+#[test]
+fn runs_of_different_length_leave_one_group_that_covers_the_shorter() {
+    for (long, short) in [(12, 6), (40, 20), (13, 6)] {
+        let (a, b) = (vec!["alpha"; long], vec!["alpha"; short]);
+        let groups = groups_of(&named(&[("a", &a), ("b", &b)]));
+        assert_eq!(groups.len(), 1, "{long}/{short}: {groups:?}");
+        assert_eq!(groups[0].0, short, "{long}/{short}");
+    }
+}

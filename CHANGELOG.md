@@ -52,6 +52,20 @@ counted.
   near-duplicate detection off without a word, and `min_statements = 0` could
   panic. `similarity_threshold` outside 0.0–1.0, `min_statements = 0` and
   `file_length = 0` are config errors now.
+- **Fragment markers and nested fragments (DRY-003).** A marker for a pair is
+  no longer lost when a third copy joins: a shorter fragment inside a longer
+  one is excused for the pairs the longer one already reports, by that
+  fragment's marker. A start that overlaps a marked one (a run of alike
+  statements) has to be reached by a marker as well. Runs of different length
+  now leave one fragment, not one per length.
+- **Bodies without tokens are never alike.** With `min_tokens = 0`, functions
+  or windows holding only local items normalised to the same empty stream and
+  were reported as duplicates.
+- **`qual:inverse` cost.** Markers outside a function's window are skipped
+  before any search, and each function's targets are resolved once per
+  finding, not once per pair.
+- **Fragment findings name their function** in the AI and list formats, also
+  where the fragment starts inside the body.
 
 ### Changed
 - A fragment shared by three or more functions is one finding with all of them
