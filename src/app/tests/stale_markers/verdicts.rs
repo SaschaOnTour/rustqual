@@ -29,7 +29,7 @@ fn api_marker_on_real_public_api_without_callers_stays_silent() {
 fn spent_marker_message_warns_that_untested_may_surface() {
     let reason = api_orphans(&["f"])[0].reason.clone().unwrap_or_default();
     assert!(
-        reason.contains("production calls") && reason.contains("untested"),
+        reason.contains("production uses f") && reason.contains("untested"),
         "spent message must name cause and consequence: {reason}"
     );
 }

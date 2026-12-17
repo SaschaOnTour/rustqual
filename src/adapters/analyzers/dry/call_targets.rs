@@ -56,15 +56,16 @@ impl SplitCollector for CallTargetCollector {
 /// segment — it is a head (see `leaf_head`) that drives the implications. The
 /// qualifier is never recorded: it is a module or a type, not a call.
 ///
-/// Only those positions, deliberately. Every expression path was tried —
-/// `let f: fn() = work;` is a use rustc counts — and reverted: a bare path is
-/// usually a *local*, and this set is read not only by DRY-002, where an extra
-/// name can only hide a finding, but by TQ-003 and the marker check, where
-/// "production calls it" is the trigger. A local named `config` next to a
-/// dead `fn config` turned `DEAD_CODE` into `TQ_UNTESTED` and reported a
-/// working `qual:api` spent. Closing the gap needs the locals scoped out.
+/// Only those positions, deliberately: this set is read not only by DRY-002,
+/// where an extra name can only hide a finding, but by TQ-003, where
+/// "production calls it" is the trigger. A function used as a value —
+/// `let f: fn() = work;` — is collected apart, in `value_uses`.
 /// Operation: segment shape, a few inserts, own call in the operand.
-fn record_expr_path(names: &mut SplitNames, modules: &HashSet<String>, path: &syn::Path) {
+pub(super) fn record_expr_path(
+    names: &mut SplitNames,
+    modules: &HashSet<String>,
+    path: &syn::Path,
+) {
     let segments: Vec<_> = path.segments.iter().map(|s| s.ident.to_string()).collect();
     let Some(last) = segments.last() else {
         return;

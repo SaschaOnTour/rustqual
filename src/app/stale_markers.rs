@@ -41,7 +41,7 @@ use crate::domain::findings::{MarkerKind, OrphanKind, OrphanSuppression};
 pub(crate) struct MarkerContext<'a> {
     pub declared_fns: &'a [DeclaredFunction],
     pub declared_types: &'a [DeclaredType],
-    /// Names production calls — the evidence for a function.
+    /// Names production calls or uses as a value — the evidence for a function.
     pub prod_calls: &'a HashSet<String>,
     /// Names production refers to — the evidence for a type or constant.
     pub prod_refs: &'a HashSet<String>,
@@ -77,7 +77,7 @@ struct Marked<'a> {
 /// finding on a struct.
 #[derive(Clone, Copy)]
 struct Kind {
-    /// "calls" a function, "refers to" a type.
+    /// "uses" a function (a call, or as a value), "refers to" a type.
     verb: &'static str,
     /// "dead-code" for DRY-002, "dead-type" for DRY-006.
     finding: &'static str,
@@ -85,7 +85,7 @@ struct Kind {
 
 /// Operation: constant, no own calls.
 const FUNCTION: Kind = Kind {
-    verb: "calls",
+    verb: "uses",
     finding: "dead-code",
 };
 
@@ -446,7 +446,8 @@ fn reason_for(verdict: Verdict, what: &str, name: &str, kind: Kind) -> String {
         Verdict::NeverApplied { called } => never_applied_reason(what, name, called, kind),
         Verdict::Spent => format!(
             "production {verb} {name}, so {what} excuses nothing — remove the marker \
-             (if it is untested, an untested finding will surface: that is the point)"
+             (if production calls it and nothing tests it, an untested finding will \
+             surface: that is the point)"
         ),
     }
 }

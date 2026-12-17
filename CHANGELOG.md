@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.1] - 2026-12-17
+
+### Fixed
+- **A function used only as a value was reported as dead (DRY-002, #51).**
+  `let f: fn() = work;`, `[work]` in a dispatch table, `vec![work]`, a match
+  arm or a tail expression `work` now count as a use, as they do for rustc. A
+  local of the same name does not: parameters, `let`, closures, `for`, match
+  arms, `if let` and `while let` are tracked, each only where it is in scope.
+  Functions only tests use as a value move from "uncalled" to "testonly".
+  Macros from other crates get the benefit of the doubt: a function named in
+  `criterion_group!(benches, work)`, `phf_map! { "a" => work }` or
+  `lazy_static!` is in use. A `macro_rules!` of the workspace can be read, and
+  one that may only spell its argument (`name_of!(work)`) proves nothing.
+  Still reported: a function used as a value only inside a `macro_rules!` body
+  or through the workspace's own macro.
+- **A test that uses a function as a value tests it (TQ-003).**
+  `let f = super::work; f()` no longer leaves `work` untested. A value use in
+  *production* does not make a function need a test of its own: calls cannot be
+  followed through a table, so a function tested that way would be reported.
+- **The stale-marker check knows value uses too.** It no longer asks to delete
+  a function with a `qual:api` that production uses as a value. In return, such
+  a marker on a public function is now reported as spent, since nothing would
+  be reported without it: `--fail-on-warnings` may turn red until it is removed.
+
 ## [1.9.0] - 2026-12-16
 
 Near-duplicate detection is exhaustive, test code can have its own token

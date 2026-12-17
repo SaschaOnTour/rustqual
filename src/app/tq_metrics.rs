@@ -39,16 +39,21 @@ pub(super) fn compute_tq(
     );
     let cfg_test_files =
         crate::adapters::analyzers::dry::dead_code::collect_cfg_test_file_paths(parsed);
-    let calls =
+    let mut calls =
         crate::adapters::analyzers::dry::dead_code::collect_all_calls(parsed, &cfg_test_files);
     // Does production *call* it — literally. A `pub use` is exposure, not a
     // call, and counting it here reported a `qual:api` on a merely re-exported
     // item as spent; the alias implications DRY-002 resolves are left out for
-    // the same reason, since here an extra name invents a finding. The test
-    // side is read widened: a test calling `w()` after `use work as w` does
-    // test `work`.
+    // the same reason, since here an extra name invents a finding. So is a use
+    // as a value: the test side follows calls, and none leads through a table.
+    let prod_calls = calls.refs.production.clone();
+    // From here on values count. A test using a function as a value tests it,
+    // and the test side is read widened: calling `w()` after `use work as w`
+    // does test `work`.
+    calls.absorb(
+        crate::adapters::analyzers::dry::dead_code::collect_value_uses(parsed, &cfg_test_files),
+    );
     let test_calls = calls.widened().tests;
-    let prod_calls = calls.refs.production;
     let coverage_path = config
         .test_quality
         .coverage_file
@@ -66,7 +71,9 @@ pub(super) fn compute_tq(
         coverage_path,
     };
     let analysis = crate::adapters::analyzers::tq::analyze_test_quality(&ctx);
-    let stale = detect_stale_markers(parsed, annotation_lines, &declared_fns, &prod_calls);
+    // A marker excuses nothing on a function production uses either way.
+    let prod_uses = calls.refs.production;
+    let stale = detect_stale_markers(parsed, annotation_lines, &declared_fns, &prod_uses);
     (Some(analysis), stale)
 }
 
@@ -76,7 +83,7 @@ fn detect_stale_markers(
     parsed: &[(String, String, syn::File)],
     annotation_lines: &super::metrics::AnnotationLines<'_>,
     declared_fns: &[crate::adapters::shared::declared_function::DeclaredFunction],
-    prod_calls: &std::collections::HashSet<String>,
+    prod_uses: &std::collections::HashSet<String>,
 ) -> Vec<crate::domain::findings::OrphanSuppression> {
     use crate::adapters::shared::marked_declaration::mark_annotated;
     let cfg_test_files =
@@ -102,7 +109,7 @@ fn detect_stale_markers(
         &crate::app::stale_markers::MarkerContext {
             declared_fns,
             declared_types: &declared_types,
-            prod_calls,
+            prod_calls: prod_uses,
             prod_refs: &prod_refs,
             api_lines: annotation_lines.api,
             test_helper_lines: annotation_lines.test_helper,

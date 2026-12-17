@@ -12,6 +12,7 @@ pub mod fragments;
 pub mod functions;
 pub(crate) mod inherited_allow;
 pub(crate) mod liveness;
+pub(crate) mod macro_input;
 pub(crate) mod macro_reach;
 pub mod match_patterns;
 pub(crate) mod near_duplicates;
@@ -19,6 +20,7 @@ pub(crate) mod split_names;
 pub mod token_threshold;
 pub(crate) mod type_references;
 pub(crate) mod use_bindings;
+pub(crate) mod value_uses;
 pub mod wildcards;
 
 use crate::adapters::shared::declared_function::DeclaredFunction;

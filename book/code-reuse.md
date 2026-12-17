@@ -64,7 +64,7 @@ This suppresses the DRY-001 finding without counting against the suppression rat
 
 ## Dead code
 
-`DRY-002` builds a workspace-wide call graph. A function that nobody calls — and isn't a `pub` API entry point — is dead code.
+`DRY-002` builds a workspace-wide call graph. A function that nobody calls — and isn't a `pub` API entry point — is dead code. A function used as a value (`let f = work;`, `[work]` in a dispatch table) is in use too; a local variable that happens to share its name is not a use of it.
 
 Two important escape hatches:
 

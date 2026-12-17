@@ -78,6 +78,15 @@ impl SplitNames {
         refs
     }
 
+    /// Add what another walk over the same files found.
+    /// Operation: set unions, no own calls.
+    pub(crate) fn absorb(&mut self, other: SplitNames) {
+        self.refs.production.extend(other.refs.production);
+        self.refs.tests.extend(other.refs.tests);
+        self.heads.production.extend(other.heads.production);
+        self.heads.tests.extend(other.heads.tests);
+    }
+
     /// Record a name that is both a reference and a head.
     /// Operation: two inserts, no own calls.
     pub(crate) fn record_head(&mut self, name: String) {

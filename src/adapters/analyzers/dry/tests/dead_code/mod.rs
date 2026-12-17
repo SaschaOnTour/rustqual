@@ -9,6 +9,8 @@ mod name_resolution;
 mod serde_attrs;
 mod test_scope;
 mod use_exposure;
+mod value_uses;
+mod value_uses_in_macros;
 
 use crate::adapters::analyzers::dry::dead_code::*;
 use crate::config::Config;

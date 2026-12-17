@@ -45,8 +45,11 @@ pub(super) const CARDS: &[RuleCard] = &[
             A renamed import is followed, so a call to the alias — bare, or \
             qualified by the module that re-exports it — counts for the \
             function it stands for; Type::alias() is an associated function \
-            and does not. A function used only as a value (let f = work) \
-            is not seen as called. Names are matched by bare name, so two \
+            and does not. A function used as a value (let f = work, [work], \
+            vec![work]) is in use, unless a local of that name is in scope. \
+            Named in a macro from another crate (criterion_group!(b, work)) it \
+            is in use too; the workspace's own macro_rules! may only spell the \
+            name, so there a bare name proves nothing. Names are matched by bare name, so two \
             functions sharing one name pool — the check errs toward a missed \
             finding, never a false one.",
         why: "Dead code is maintained, reviewed, and refactored without ever \
