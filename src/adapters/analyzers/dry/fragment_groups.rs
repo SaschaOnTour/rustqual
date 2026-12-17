@@ -143,23 +143,43 @@ fn grow(index: &Windows, root: Vec<Location>, window_size: usize) -> Vec<SharedF
     found
 }
 
-/// Whether every place of `inner` lies inside the places of `outer`, where
-/// places that touch or overlap in one function count as one stretch: a
-/// shorter fragment across the seam of two adjacent copies is still covered.
-/// Operation: interval sweep, no own calls.
-fn covers(outer: &SharedFragment, inner: &SharedFragment) -> bool {
-    let reached = |f: usize, s: usize| {
-        let end = s + inner.statement_count;
-        let mut reach = s;
-        for (&(of, os), later) in outer.locations.iter().zip(&outer.absorbed) {
-            if (of, os) > (f, reach) {
-                break;
+/// A stretch of one function that the places of one fragment cover, overlap
+/// included. Places that touch or overlap are one stretch, so a shorter
+/// fragment across the seam of two adjacent copies still lies inside.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Stretch {
+    pub(crate) function: usize,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+}
+
+/// The stretches of `fragment`, in order.
+/// Operation: merge of the places, which are sorted by function and start.
+pub(crate) fn stretches(fragment: &SharedFragment) -> Vec<Stretch> {
+    let mut found: Vec<Stretch> = Vec::new();
+    for (&(function, start), later) in fragment.locations.iter().zip(&fragment.absorbed) {
+        let end = later.unwrap_or(start) + fragment.statement_count;
+        match found.last_mut() {
+            Some(last) if last.function == function && start <= last.end => {
+                last.end = last.end.max(end);
             }
-            if of == f {
-                reach = reach.max(later.unwrap_or(os) + outer.statement_count);
-            }
+            _ => found.push(Stretch {
+                function,
+                start,
+                end,
+            }),
         }
-        reach >= end
+    }
+    found
+}
+
+/// Whether every start of `inner` lies inside the `outer` stretches.
+/// Operation: containment test per start.
+fn covers(outer: &[Stretch], inner: &SharedFragment) -> bool {
+    let inside = |function: usize, start: usize| {
+        outer.iter().any(|t| {
+            t.function == function && t.start <= start && start + inner.statement_count <= t.end
+        })
     };
     let folded = inner
         .locations
@@ -171,7 +191,7 @@ fn covers(outer: &SharedFragment, inner: &SharedFragment) -> bool {
         .iter()
         .copied()
         .chain(folded)
-        .all(|(f, s)| reached(f, s))
+        .all(|(f, s)| inside(f, s))
 }
 
 /// Drop fragments left in a single function and fragments that lie entirely
@@ -179,16 +199,18 @@ fn covers(outer: &SharedFragment, inner: &SharedFragment) -> bool {
 /// Operation: longest-first filter, predicates hidden in closures.
 fn tidy(mut grown: Vec<SharedFragment>) -> Vec<SharedFragment> {
     let hopeless = |locations: &[Location]| within_one_function(locations);
-    let inside = |outer: &SharedFragment, inner: &SharedFragment| covers(outer, inner);
+    let inside = |outer: &[Stretch], inner: &SharedFragment| covers(outer, inner);
+    let stretches_of = |fragment: &SharedFragment| stretches(fragment);
     grown.retain(|fragment| !hopeless(&fragment.locations));
     grown.sort_by(|a, b| (b.statement_count, &a.locations).cmp(&(a.statement_count, &b.locations)));
     let mut kept: Vec<SharedFragment> = Vec::new();
+    let mut reach: Vec<Vec<Stretch>> = Vec::new();
     // Only a fragment with a place in the same function can cover another.
     let mut by_function: HashMap<usize, Vec<usize>> = HashMap::new();
     for fragment in grown {
         let candidates = by_function.get(&fragment.locations[0].0);
         let covered =
-            candidates.is_some_and(|known| known.iter().any(|&k| inside(&kept[k], &fragment)));
+            candidates.is_some_and(|known| known.iter().any(|&k| inside(&reach[k], &fragment)));
         if covered {
             continue;
         }
@@ -196,6 +218,7 @@ fn tidy(mut grown: Vec<SharedFragment>) -> Vec<SharedFragment> {
         for function in functions {
             by_function.entry(function).or_default().push(kept.len());
         }
+        reach.push(stretches_of(&fragment));
         kept.push(fragment);
     }
     kept.sort_by(|a, b| a.locations.cmp(&b.locations));

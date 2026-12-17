@@ -13,6 +13,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use crate::adapters::analyzers::dry::fragment_places::Place;
 use crate::adapters::analyzers::dry::fragments::{FragmentContext, FragmentEntry, FragmentGroup};
 
 /// For each statement of a function: the nearest marked statement at or
@@ -78,19 +79,10 @@ pub(crate) struct Verdict {
     pub(crate) shown: Option<Vec<Option<usize>>>,
 }
 
-/// One start of a fragment: an entry of the group and a statement in it.
-#[derive(Clone, Copy)]
-struct Place {
-    entry: usize,
-    function: usize,
-    stmt: usize,
-}
-
 /// A group with its markers.
 struct Judge<'a> {
     group: &'a FragmentGroup,
     marks: &'a Marks<'a>,
-    context: Option<&'a FragmentContext>,
     tables: HashMap<usize, Nearest>,
 }
 
@@ -105,40 +97,8 @@ impl<'a> Judge<'a> {
         Judge {
             group,
             marks,
-            context,
             tables,
         }
-    }
-
-    /// Every start the entries stand for: the first, and each later one
-    /// folded into it that begins the same run of windows.
-    /// Operation: range filter over the window hashes.
-    fn places(&self) -> Vec<Place> {
-        let windows = self
-            .context
-            .map_or(0, |c| c.windows.windows_in(self.group.statement_count));
-        let folded = |function: usize, from: usize, last: Option<usize>| -> Vec<usize> {
-            let same = |s: &usize| {
-                self.context
-                    .is_some_and(|c| c.windows.same_run(function, *s, from, windows))
-            };
-            last.map_or_else(Vec::new, |to| (from + 1..=to).filter(same).collect())
-        };
-        self.group
-            .entries
-            .iter()
-            .enumerate()
-            .flat_map(|(entry, e)| {
-                let first = e.reach.first_stmt;
-                std::iter::once(first)
-                    .chain(folded(e.function, first, e.reach.overlap_stmt))
-                    .map(move |stmt| Place {
-                        entry,
-                        function: e.function,
-                        stmt,
-                    })
-            })
-            .collect()
     }
 
     /// How far back from the place a marker is, and its line, if one reaches
@@ -158,18 +118,6 @@ impl<'a> Judge<'a> {
         }
     }
 
-    /// Whether the windows behind both places agree for `steps` statements.
-    /// Operation: walk back along the diagonal.
-    fn agree_back(&self, x: Place, y: Place, steps: usize) -> bool {
-        self.context.is_some_and(|c| {
-            steps <= x.stmt.min(y.stmt)
-                && (1..=steps).all(|i| {
-                    let hash = c.windows.hash(x.function, x.stmt - i);
-                    hash.is_some() && hash == c.windows.hash(y.function, y.stmt - i)
-                })
-        })
-    }
-
     /// The markers that excuse the pair: for each end, the nearest one if the
     /// run of windows reaches back to it.
     /// Operation: reach and walk per end.
@@ -177,27 +125,15 @@ impl<'a> Judge<'a> {
         [x, y]
             .into_iter()
             .filter_map(|p| self.reach(p))
-            .filter(|(steps, _)| *steps == 0 || self.agree_back(x, y, *steps))
+            .filter(|(steps, _)| *steps == 0 || self.group.run_agrees(x, y, *steps))
             .map(|(_, line)| line)
             .collect()
-    }
-
-    /// Whether a longer fragment holds both places.
-    /// Operation: region lookup.
-    fn owned(&self, x: Place, y: Place) -> bool {
-        self.context.is_some_and(|c| {
-            c.regions.shared(
-                (x.function, x.stmt),
-                (y.function, y.stmt),
-                self.group.statement_count,
-            )
-        })
     }
 
     /// Whether a marker excuses the pair, or a longer fragment owns it.
     /// Operation: marker test first (it is cheap), then ownership.
     fn excuses(&self, x: Place, y: Place) -> bool {
-        !self.markers_for(x, y).is_empty() || self.owned(x, y)
+        !self.markers_for(x, y).is_empty() || self.group.owns_pair(x, y)
     }
 
     /// The first pair in different functions nothing excuses.
@@ -250,7 +186,7 @@ impl<'a> Judge<'a> {
 
     /// Operation: assembles the verdict from the helpers' answers.
     fn verdict(&self) -> Verdict {
-        let places = self.places();
+        let places = self.group.places();
         let any_marked = places
             .iter()
             .any(|p| self.reach(*p).is_some_and(|r| r.0 == 0));
@@ -288,16 +224,14 @@ pub(crate) fn judge(group: &FragmentGroup, marks: &Marks) -> Verdict {
 pub(crate) fn settle(group: &mut FragmentGroup, verdict: Verdict) {
     group.suppressed = verdict.excused;
     group.used_markers = verdict.markers;
-    let chosen = verdict.shown.filter(|_| !verdict.excused);
     let context = group.context.clone();
     let count = group.statement_count;
-    if let (Some(chosen), Some(context)) = (chosen, context) {
+    if let (Some(chosen), Some(context)) = (verdict.shown, context) {
         for (entry, stmt) in group.entries.iter_mut().zip(chosen) {
             let Some(stmt) = stmt else { continue };
             if let Some((start, end)) = context.lines.span(entry.function, stmt, stmt + count - 1) {
                 entry.start_line = start;
                 entry.end_line = end;
-                entry.reach.stmt_start = stmt;
             }
         }
     }

@@ -3,7 +3,9 @@ use syn::visit::Visit;
 
 use super::fragment_context::Region;
 pub use super::fragment_context::{FragmentContext, Regions, StmtLines, WindowIndex};
-use super::fragment_groups::{index_windows, shared_fragments, SharedFragment, WindowEntry};
+use super::fragment_groups::{
+    index_windows, shared_fragments, stretches, SharedFragment, WindowEntry,
+};
 use super::token_threshold::{TestCode, TokenThreshold};
 use crate::adapters::shared::file_visitor::{visit_all_files, FileVisitor};
 use crate::adapters::shared::item_shape::{impl_item_attrs, item_attrs};
@@ -35,20 +37,10 @@ pub struct FragmentEntry {
     pub file: String,
     pub start_line: usize,
     pub end_line: usize,
-    /// Where this place sits among the statements of its function.
-    pub reach: Reach,
-}
-
-/// Statement positions of a fragment's place, for suppression.
-#[derive(Debug, Clone, Default)]
-pub struct Reach {
-    /// Index of the statement the place is shown at.
-    pub stmt_start: usize,
-    /// Index of its first start, which `stmt_start` leaves when a later start
-    /// is the one still open.
+    /// Index of the statement the place begins at.
     pub first_stmt: usize,
     /// The last later start folded into this place because it overlaps it.
-    /// Every start between, with the same window, is one too.
+    /// Every start between, with the same run of windows, is one too.
     pub overlap_stmt: Option<usize>,
 }
 
@@ -80,33 +72,8 @@ pub fn detect_fragments(
         config.min_statements,
     ));
     let mut groups = build_groups(shared, &fn_infos, &context);
-    groups.retain(|g| !g.owned_by_longer_fragments());
+    groups.retain(|g| !g.is_owned_by_longer_fragments());
     groups
-}
-
-impl FragmentGroup {
-    /// Whether every pair of places in different functions lies inside one
-    /// longer fragment: that fragment reports the pair, so this group adds
-    /// nothing.
-    /// Operation: pair search with early exit.
-    fn owned_by_longer_fragments(&self) -> bool {
-        let Some(context) = self.context.as_deref() else {
-            return false;
-        };
-        let places: Vec<(usize, usize)> = self
-            .entries
-            .iter()
-            .flat_map(|e| {
-                let starts = [Some(e.reach.first_stmt), e.reach.overlap_stmt];
-                starts.into_iter().flatten().map(|s| (e.function, s))
-            })
-            .collect();
-        places.iter().enumerate().all(|(i, &x)| {
-            places[i + 1..]
-                .iter()
-                .all(|&y| x.0 == y.0 || context.regions.shared(x, y, self.statement_count))
-        })
-    }
 }
 
 // ── Window collection ───────────────────────────────────────────
@@ -158,11 +125,8 @@ fn build_groups(
                         file: info.file.clone(),
                         start_line,
                         end_line,
-                        reach: Reach {
-                            stmt_start: start,
-                            first_stmt: start,
-                            overlap_stmt: *absorbed,
-                        },
+                        first_stmt: start,
+                        overlap_stmt: *absorbed,
                     }
                 })
                 .collect(),
@@ -184,21 +148,13 @@ fn context_of(
 ) -> FragmentContext {
     let mut regions: std::collections::HashMap<usize, Vec<Region>> = Default::default();
     for (group, fragment) in shared.iter().enumerate() {
-        for (&(function, start), later) in fragment.locations.iter().zip(&fragment.absorbed) {
-            let end = later.unwrap_or(start) + fragment.statement_count;
-            let stretches = regions.entry(function).or_default();
-            // Places that touch or overlap form one stretch.
-            match stretches.last_mut() {
-                Some(last) if last.group == group && start <= last.end => {
-                    last.end = last.end.max(end);
-                }
-                _ => stretches.push(Region {
-                    start,
-                    end,
-                    group,
-                    count: fragment.statement_count,
-                }),
-            }
+        for t in stretches(fragment) {
+            regions.entry(t.function).or_default().push(Region {
+                start: t.start,
+                end: t.end,
+                group,
+                count: fragment.statement_count,
+            });
         }
     }
     FragmentContext {

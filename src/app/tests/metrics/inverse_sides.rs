@@ -207,7 +207,8 @@ fn fragment_in(functions: &[&str], marked: &[usize]) -> bool {
                 file: "codec.rs".to_string(),
                 start_line: line_of(i),
                 end_line: line_of(i) + 3,
-                reach: Default::default(),
+                first_stmt: 0,
+                overlap_stmt: None,
             })
             .collect(),
         statement_count: 3,

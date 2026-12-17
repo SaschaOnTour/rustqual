@@ -66,11 +66,6 @@ impl DrySuppressible for crate::adapters::analyzers::dry::match_patterns::Repeat
 
 impl DrySuppressible for crate::adapters::analyzers::dry::fragments::FragmentGroup {
     const TARGET: &'static str = "fragment";
-    /// Every pair of places in different functions needs a marker or a longer
-    /// fragment that owns it: see `fragment_marks`.
-    fn excused_by(&self, _marked: &[bool], marks: &Marks) -> bool {
-        fragment_marks::judge(self, marks).excused
-    }
     fn settle(&mut self, _marked: &[bool], marks: &Marks) {
         let verdict = fragment_marks::judge(self, marks);
         fragment_marks::settle(self, verdict);

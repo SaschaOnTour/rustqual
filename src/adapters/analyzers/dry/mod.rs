@@ -7,6 +7,7 @@ pub(crate) mod declared_types;
 pub(crate) mod doc_scan;
 pub mod fragment_context;
 pub(crate) mod fragment_groups;
+pub mod fragment_places;
 pub mod fragments;
 pub mod functions;
 pub(crate) mod inherited_allow;
