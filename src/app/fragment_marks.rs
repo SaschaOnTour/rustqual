@@ -118,15 +118,16 @@ impl<'a> Judge<'a> {
         }
     }
 
-    /// The markers that excuse the pair: for each end, the nearest one if the
-    /// run of windows reaches back to it.
+    /// The markers that excuse the pair, each with the entry whose file it is
+    /// in: for each end, the nearest one if the run of windows reaches back
+    /// to it.
     /// Operation: reach and walk per end.
-    fn markers_for(&self, x: Place, y: Place) -> Vec<usize> {
+    fn markers_for(&self, x: Place, y: Place) -> Vec<(usize, usize)> {
         [x, y]
             .into_iter()
-            .filter_map(|p| self.reach(p))
-            .filter(|(steps, _)| *steps == 0 || self.group.run_agrees(x, y, *steps))
-            .map(|(_, line)| line)
+            .filter_map(|p| self.reach(p).map(|r| (p.entry, r)))
+            .filter(|(_, (steps, _))| *steps == 0 || self.group.run_agrees(x, y, *steps))
+            .map(|(entry, (_, line))| (entry, line))
             .collect()
     }
 
@@ -156,10 +157,8 @@ impl<'a> Judge<'a> {
         let mut used: Vec<(String, usize)> = Vec::new();
         for x in marked {
             for y in places.iter().filter(|y| y.function != x.function) {
-                let file = &self.group.entries[x.entry].file;
-                let files = [file, &self.group.entries[y.entry].file];
-                for (line, file) in self.markers_for(*x, *y).into_iter().zip(files) {
-                    used.push((file.clone(), line));
+                for (entry, line) in self.markers_for(*x, *y) {
+                    used.push((self.group.entries[entry].file.clone(), line));
                 }
             }
         }

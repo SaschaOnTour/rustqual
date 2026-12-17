@@ -32,10 +32,15 @@ fn function(name: &str, letters: &str, marks: &[usize], above: bool) -> String {
     format!("{head}fn {name}(s: &mut S) {{\n{body}}}\n")
 }
 
-/// The first lines of the fragment groups of `code` no marker excuses.
-fn open(code: &str) -> Vec<Vec<usize>> {
-    let syntax = syn::parse_file(code).expect("parse failed");
-    let parsed = vec![("lib.rs".to_string(), code.to_string(), syntax)];
+/// The fragment groups of the files, with the markers in them applied.
+fn marked_groups(files: &[(&str, &str)]) -> Vec<FragmentGroup> {
+    let parsed: Vec<_> = files
+        .iter()
+        .map(|(path, code)| {
+            let syntax = syn::parse_file(code).expect("parse failed");
+            (path.to_string(), code.to_string(), syntax)
+        })
+        .collect();
     let config = DuplicatesConfig {
         min_tokens: 1,
         min_lines: 1,
@@ -50,6 +55,11 @@ fn open(code: &str) -> Vec<Vec<usize>> {
     let sups = crate::adapters::source::filesystem::collect_suppression_lines(&parsed);
     mark_dry_suppressions(&mut groups, &sups);
     groups
+}
+
+/// The first lines of the fragment groups of `code` no marker excuses.
+fn open(code: &str) -> Vec<Vec<usize>> {
+    marked_groups(&[("lib.rs", code)])
         .iter()
         .filter(|g| !g.suppressed)
         .map(|g| g.entries.iter().map(|e| e.start_line).collect())
@@ -118,4 +128,21 @@ fn a_gap_of_comment_lines_after_the_marker_counts_as_one_block() {
     let blanks = a.replace(MARKER, &format!("{MARKER}\n\n"));
     assert!(open(&(comments + &b)).is_empty());
     assert!(!open(&(blanks + &b)).is_empty());
+}
+
+#[test]
+fn a_used_marker_is_recorded_under_the_file_it_sits_in() {
+    // `a` has a marker too, but it sits above statements the run does not reach
+    // back to: only the marker in `b` excuses the pair.
+    let a = function("a", "DDDDABC", &[0], false);
+    let b = function("b", "ABC", &[0], false);
+    let groups = marked_groups(&[("a.rs", &a), ("b.rs", &b)]);
+    assert_eq!(groups.len(), 1);
+    assert!(groups[0].suppressed);
+    let used: Vec<&str> = groups[0]
+        .used_markers
+        .iter()
+        .map(|m| m.0.as_str())
+        .collect();
+    assert_eq!(used, vec!["b.rs"]);
 }
