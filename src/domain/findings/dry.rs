@@ -82,10 +82,9 @@ pub struct FragmentParticipant {
     pub file: String,
     pub line: usize,
     pub end_line: usize,
-    /// Lines of other starts of this place that markers may sit above: the
-    /// first start when the finding points at a later open one, and the last
-    /// overlapping start folded in. A marker there belongs to this finding.
-    pub other_starts: Vec<usize>,
+    /// First and last line of the starts folded into this place, when there
+    /// are several. A marker above any of them belongs to this finding.
+    pub start_span: Option<(usize, usize)>,
 }
 
 /// One participant in a repeated-match group.

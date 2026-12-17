@@ -170,7 +170,7 @@ fn duplicate_and_fragment_groups_carry_participants() {
                     file: "lib.rs".into(),
                     line: 10,
                     end_line: 14,
-                    other_starts: vec![],
+                    start_span: None,
                 }]
                 .into(),
                 statement_count: 4,

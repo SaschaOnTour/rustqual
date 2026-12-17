@@ -101,18 +101,15 @@ fn project_duplicate_group(group: &DuplicateGroup) -> Vec<DryFinding> {
         .collect()
 }
 
-/// Lines of the starts of `entry` besides the one it is shown at.
-/// Operation: line lookups for the first and the last overlapping start.
-fn other_starts(group: &FragmentGroup, entry: &FragmentEntry) -> Vec<usize> {
-    let Some(context) = group.context.as_deref() else {
-        return Vec::new();
-    };
-    [Some(entry.reach.first_stmt), entry.reach.overlap_stmt]
-        .into_iter()
-        .flatten()
-        .filter(|stmt| *stmt != entry.reach.stmt_start)
-        .filter_map(|stmt| context.line(entry.function, stmt))
-        .collect()
+/// First and last line of the starts folded into `entry`, if any.
+/// Operation: line lookups for the first and the last start.
+fn start_span(group: &FragmentGroup, entry: &FragmentEntry) -> Option<(usize, usize)> {
+    let context = group.context.as_deref()?;
+    let last = context
+        .lines
+        .line(entry.function, entry.reach.overlap_stmt?)?;
+    let first = context.lines.line(entry.function, entry.reach.first_stmt)?;
+    Some((first.min(entry.start_line), last))
 }
 
 fn project_fragment_group(group: &FragmentGroup) -> Vec<DryFinding> {
@@ -124,7 +121,7 @@ fn project_fragment_group(group: &FragmentGroup) -> Vec<DryFinding> {
             file: e.file.clone(),
             line: e.start_line,
             end_line: e.end_line,
-            other_starts: other_starts(group, e),
+            start_span: start_span(group, e),
         })
         .collect();
     group

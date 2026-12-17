@@ -31,54 +31,69 @@ pub(super) fn collect_dry_positions<F>(
     // at the declaration-collection layer. Including them here
     // would let an unrelated `qual:allow(dry)` marker falsely mask
     // a stale suppression as non-orphan.
-    use crate::domain::findings::DryFindingKind;
-    let mode = MatchMode::LineWindow(windows::DEFAULT);
-    // Wildcards use a tighter window: `mark_wildcard_suppressions`
-    // only accepts the marker on the same line or immediately above.
-    let wildcard_mode = MatchMode::LineWindow(windows::WILDCARD);
+    use crate::domain::findings::DryFindingDetails;
+    let mut seen: std::collections::HashSet<usize> = Default::default();
     analysis.findings.dry.iter().for_each(|f| {
-        let (m, target) = match f.kind {
-            DryFindingKind::DuplicateExact | DryFindingKind::DuplicateSimilar => {
-                (mode, "duplicate")
-            }
-            DryFindingKind::Fragment => (mode, "fragment"),
-            DryFindingKind::Boilerplate => (mode, "boilerplate"),
-            DryFindingKind::RepeatedMatch => (mode, "repeated_matches"),
-            DryFindingKind::Wildcard => (wildcard_mode, "wildcard_imports"),
-            // Dead-code findings are intentionally *not* included: they are
-            // not suppressible via `qual:allow(dry)` (see comment above).
-            DryFindingKind::DeadCodeUncalled
-            | DryFindingKind::DeadCodeTestOnly
-            | DryFindingKind::DeadTypeUnused
-            | DryFindingKind::DeadTypeTestOnly => return,
+        let Some((m, target)) = suppressible(f.kind) else {
+            return;
         };
-        // A fragment kept alive by an overlapping later start is silenced by
-        // a marker there as much as by one at its first start.
-        let later = other_starts_of(f);
-        for line in std::iter::once(f.common.line).chain(later) {
-            push(
-                &f.common.file,
-                FindingPosition {
-                    line,
-                    dim: Dimension::Dry,
-                    mode: m,
-                    target: Some(target),
-                    value: None,
-                },
-            );
+        push(
+            &f.common.file,
+            FindingPosition {
+                line: f.common.line,
+                dim: Dimension::Dry,
+                mode: m,
+                target: Some(target),
+                value: None,
+            },
+        );
+        // Starts folded into a place are reached by markers of their own;
+        // once per group, since its findings share the participants.
+        if let DryFindingDetails::Fragment { participants, .. } = &f.details {
+            if seen.insert(std::sync::Arc::as_ptr(participants) as *const () as usize) {
+                for (file, position) in span_positions(participants, target) {
+                    push(file, position);
+                }
+            }
         }
     });
 }
 
-/// The other starts of the place this finding sits on.
-/// Operation: participant lookup, no own calls.
-fn other_starts_of(f: &crate::domain::findings::DryFinding) -> Vec<usize> {
-    use crate::domain::findings::DryFindingDetails;
-    match &f.details {
-        DryFindingDetails::Fragment { participants, .. } => participants
-            .iter()
-            .find(|p| p.file == f.common.file && p.line == f.common.line)
-            .map_or_else(Vec::new, |p| p.other_starts.clone()),
-        _ => Vec::new(),
+/// Positions spanning the folded starts of each participant.
+/// Operation: filter and map over the participants.
+fn span_positions<'a>(
+    participants: &'a [crate::domain::findings::FragmentParticipant],
+    target: &'static str,
+) -> impl Iterator<Item = (&'a str, FindingPosition)> + 'a {
+    participants.iter().filter_map(move |p| {
+        let (from, until) = p.start_span?;
+        let position = FindingPosition {
+            line: from,
+            dim: crate::findings::Dimension::Dry,
+            mode: MatchMode::LineSpan(windows::DEFAULT, until),
+            target: Some(target),
+            value: None,
+        };
+        Some((p.file.as_str(), position))
+    })
+}
+
+/// The match mode and target name `qual:allow(dry, …)` uses for a finding
+/// kind, or `None` for the kinds it cannot silence (dead code: see above).
+/// Wildcards use a tighter window: `mark_wildcard_suppressions` only accepts
+/// the marker on the same line or immediately above.
+/// Operation: kind dispatch.
+fn suppressible(
+    kind: crate::domain::findings::DryFindingKind,
+) -> Option<(MatchMode, &'static str)> {
+    use crate::domain::findings::DryFindingKind as K;
+    let default = MatchMode::LineWindow(windows::DEFAULT);
+    match kind {
+        K::DuplicateExact | K::DuplicateSimilar => Some((default, "duplicate")),
+        K::Fragment => Some((default, "fragment")),
+        K::Boilerplate => Some((default, "boilerplate")),
+        K::RepeatedMatch => Some((default, "repeated_matches")),
+        K::Wildcard => Some((MatchMode::LineWindow(windows::WILDCARD), "wildcard_imports")),
+        K::DeadCodeUncalled | K::DeadCodeTestOnly | K::DeadTypeUnused | K::DeadTypeTestOnly => None,
     }
 }

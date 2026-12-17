@@ -126,9 +126,9 @@ pub(super) const CARDS: &[RuleCard] = &[
             marked fragment), so a function holding two places may need two \
             markers. \
             A marker counts for a place when it sits within the annotation \
-            window above the fragment's first statement there; a pair a \
-            longer fragment already reports is excused by that fragment's \
-            marker.",
+            window above a statement of the run of matching statements that \
+            ends at the fragment's first statement there; a pair that lies \
+            inside one longer fragment is left to that fragment.",
         config: "[duplicates] min_tokens, min_statements; [tests] min_tokens \
             for test code.",
     },

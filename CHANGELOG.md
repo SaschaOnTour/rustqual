@@ -56,9 +56,11 @@ counted.
 - **Fragment markers and nested fragments (DRY-003).** A marker for a pair is
   no longer lost when a third copy joins: a shorter fragment inside a longer
   one is excused for the pairs the longer one already reports, by that
-  fragment's marker. Every start of a run of alike statements needs a marker
-  that reaches it, and the finding points at the start still open. A marker
-  that excuses only some starts is not reported as stale. Runs of alike
+  fragment's marker; a pair that lies inside one longer fragment is that
+  fragment's pair. Every start of a run of alike statements needs a marker
+  that reaches it or any statement of the matching run behind it, and the
+  finding shows one open pair together. A marker that excuses only some starts
+  is not reported as stale. Runs of alike
   statements of different length mostly leave one fragment now, not one per
   length; a few lengths still report a shorter one as well.
 - **Bodies without tokens are never alike.** With `min_tokens = 0`, functions
