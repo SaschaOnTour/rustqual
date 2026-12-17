@@ -278,6 +278,6 @@ fn mode_accepts(sup_line: usize, finding_line: usize, mode: MatchMode) -> bool {
     match mode {
         MatchMode::FileScope => true,
         MatchMode::LineWindow(n) => finding_line >= sup_line && finding_line - sup_line <= n,
-        MatchMode::LineSpan(n, until) => sup_line <= until && finding_line <= sup_line + n,
+        MatchMode::MarkerLine => sup_line == finding_line,
     }
 }

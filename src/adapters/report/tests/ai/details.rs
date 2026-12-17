@@ -39,7 +39,7 @@ fn frag_participant(file: &str, line: usize) -> crate::domain::findings::Fragmen
         file: file.into(),
         line,
         end_line: line + 3,
-        start_span: None,
+        used_markers: vec![],
     }
 }
 

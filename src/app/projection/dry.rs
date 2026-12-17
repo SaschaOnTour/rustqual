@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::adapters::analyzers::dry::boilerplate::BoilerplateFind;
 use crate::adapters::analyzers::dry::dead_code::{DeadCodeKind, DeadCodeWarning};
 use crate::adapters::analyzers::dry::dead_types::{DeadTypeKind, DeadTypeWarning};
-use crate::adapters::analyzers::dry::fragments::{FragmentEntry, FragmentGroup};
+use crate::adapters::analyzers::dry::fragments::FragmentGroup;
 use crate::adapters::analyzers::dry::functions::{DuplicateGroup, DuplicateKind};
 use crate::adapters::analyzers::dry::match_patterns::RepeatedMatchGroup;
 use crate::adapters::analyzers::dry::wildcards::WildcardImportWarning;
@@ -101,27 +101,36 @@ fn project_duplicate_group(group: &DuplicateGroup) -> Vec<DryFinding> {
         .collect()
 }
 
-/// First and last line of the starts folded into `entry`, if any.
-/// Operation: line lookups for the first and the last start.
-fn start_span(group: &FragmentGroup, entry: &FragmentEntry) -> Option<(usize, usize)> {
-    let context = group.context.as_deref()?;
-    let last = context
-        .lines
-        .line(entry.function, entry.reach.overlap_stmt?)?;
-    let first = context.lines.line(entry.function, entry.reach.first_stmt)?;
-    Some((first.min(entry.start_line), last))
+/// The used markers of each entry's file, each handed to one entry only.
+/// Operation: dedup by `(file, line)` over the entries.
+fn markers_by_entry(group: &FragmentGroup) -> Vec<Vec<usize>> {
+    let mut taken: std::collections::HashSet<&(String, usize)> = Default::default();
+    group
+        .entries
+        .iter()
+        .map(|e| {
+            group
+                .used_markers
+                .iter()
+                .filter(|m| m.0 == e.file && taken.insert(m))
+                .map(|m| m.1)
+                .collect()
+        })
+        .collect()
 }
 
 fn project_fragment_group(group: &FragmentGroup) -> Vec<DryFinding> {
+    let markers = markers_by_entry(group);
     let participants: Arc<[FragmentParticipant]> = group
         .entries
         .iter()
-        .map(|e| FragmentParticipant {
+        .zip(markers)
+        .map(|(e, used_markers)| FragmentParticipant {
             function_name: e.qualified_name.clone(),
             file: e.file.clone(),
             line: e.start_line,
             end_line: e.end_line,
-            start_span: start_span(group, e),
+            used_markers,
         })
         .collect();
     group

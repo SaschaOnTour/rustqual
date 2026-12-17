@@ -82,9 +82,9 @@ pub struct FragmentParticipant {
     pub file: String,
     pub line: usize,
     pub end_line: usize,
-    /// First and last line of the starts folded into this place, when there
-    /// are several. A marker above any of them belongs to this finding.
-    pub start_span: Option<(usize, usize)>,
+    /// Lines of the markers in this file that excused a pair of the group:
+    /// they are in use, whichever place they sit above.
+    pub used_markers: Vec<usize>,
 }
 
 /// One participant in a repeated-match group.

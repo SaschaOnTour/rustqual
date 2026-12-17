@@ -23,9 +23,8 @@ pub(super) enum MatchMode {
     /// Line-proximity match: the finding's line must satisfy
     /// `sup.line <= line && line - sup.line <= n`.
     LineWindow(usize),
-    /// As `LineWindow`, but the finding spans lines `line..=until`: a marker
-    /// above any of them accepts it. `(window, until)`.
-    LineSpan(usize, usize),
+    /// The position *is* a marker's line: that marker was used.
+    MarkerLine,
     /// File-global match: any marker anywhere in the file accepts.
     /// Used for SRP module warnings (line 1, file-level marker) — the
     /// remaining dimensions, including Architecture, use line-window

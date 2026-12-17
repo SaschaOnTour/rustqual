@@ -109,3 +109,81 @@ fn a_third_copy_whose_pairs_are_all_excused_changes_nothing() {
         assert_eq!(report(&pair).0, report(&with_third).0, "{pattern}");
     }
 }
+
+/// The JSON report for `lib.rs` plus an optional `other.rs`.
+fn json_of(code: &str, other: &str) -> serde_json::Value {
+    let dir = tempfile::Builder::new().prefix("test_").tempdir().unwrap();
+    std::fs::write(dir.path().join("lib.rs"), code).unwrap();
+    if !other.is_empty() {
+        std::fs::write(dir.path().join("other.rs"), other).unwrap();
+    }
+    std::fs::write(
+        dir.path().join("rustqual.toml"),
+        "max_suppression_ratio = 1.0\n[duplicates]\nmin_lines = 100\ndetect_dead_code = false\n[srp]\nenabled = false\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rustqual"))
+        .args([".", "--no-fail", "--format", "json"])
+        .current_dir(dir.path())
+        .output()
+        .expect("rustqual runs");
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn lengths(json: &serde_json::Value) -> Vec<u64> {
+    let groups = json["fragments"].as_array().cloned().unwrap_or_default();
+    let mut found: Vec<u64> = groups
+        .iter()
+        .map(|g| g["statement_count"].as_u64().unwrap())
+        .collect();
+    found.sort();
+    found
+}
+
+#[test]
+fn a_copy_repeated_back_to_back_is_one_stretch_for_a_third_function() {
+    let p = "XXXABX";
+    let pair = lettered("a", &format!("{p}{p}"), &[0, p.len()], false, false)
+        + &lettered("b", p, &[], false, false);
+    assert_eq!(report(&pair), (0, 0));
+    assert_eq!(
+        report(&(pair + &lettered("c", "XXX", &[0], false, false))),
+        (0, 0)
+    );
+}
+
+#[test]
+fn a_marker_between_two_real_starts_that_reaches_neither_is_stale() {
+    for pattern in ["XAXA", "XAXAX"] {
+        let code =
+            lettered("a", pattern, &[1], false, true) + &lettered("b", "XAX", &[0], false, true);
+        assert_eq!(report(&code).1, 1, "{pattern}");
+    }
+}
+
+#[test]
+fn a_marker_that_excuses_a_pair_through_the_run_behind_it_is_not_stale() {
+    let p = "XAXXXBAXX";
+    let code = lettered("a", &format!("{p}{p}"), &[0, 6, 9], false, true)
+        + &lettered("b", p, &[], false, true)
+        + &lettered("c", "XXX", &[0], false, false);
+    assert_eq!(report(&code), (0, 0));
+}
+
+#[test]
+fn a_marker_elsewhere_in_the_file_changes_no_other_finding() {
+    let pair =
+        lettered("a", "AXXXBCXXXD", &[], false, false) + &lettered("b", "AXXXD", &[], false, false);
+    let other = lettered("e", "DBA", &[0], false, false);
+    let without = json_of(
+        &(pair.clone() + &lettered("d", "DBA", &[], false, false)),
+        &other,
+    );
+    let with = json_of(&(pair + &lettered("d", "DBA", &[0], false, false)), &other);
+    assert_eq!(lengths(&without), vec![4, 4]);
+    assert_eq!(lengths(&with), lengths(&without));
+    assert_eq!(
+        with["summary"]["fragment_groups"],
+        without["summary"]["fragment_groups"]
+    );
+}

@@ -6,18 +6,76 @@
 //! windows behind both (so a shorter fragment inside a longer marked one is
 //! covered for the pairs the longer one reports). A pair that lies inside one
 //! longer fragment is that fragment's pair and is left to it. A place counts
-//! with every start folded into it by overlap.
+//! with every start folded into it by overlap. The markers that excused a pair
+//! are recorded, so the stale-marker check asks the same question.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
-use crate::adapters::analyzers::dry::fragments::{FragmentContext, FragmentGroup};
+use crate::adapters::analyzers::dry::fragments::{FragmentContext, FragmentEntry, FragmentGroup};
 
-/// Questions a marker lookup answers.
+/// For each statement of a function: the nearest marked statement at or
+/// before it, with the line of the marker that reaches it.
+type Nearest = Rc<Vec<Option<(usize, usize)>>>;
+
+/// Questions a marker lookup answers, and what it remembers between groups.
 pub(crate) struct Marks<'a> {
-    /// Whether a marker sits within the annotation window above `file:line`.
-    pub(crate) at: &'a dyn Fn(&str, usize) -> bool,
+    /// The line of the marker within the annotation window above `file:line`.
+    at: &'a dyn Fn(&str, usize) -> Option<usize>,
     /// Whether `file` holds any fragment marker at all.
-    pub(crate) anywhere: &'a dyn Fn(&str) -> bool,
+    anywhere: &'a dyn Fn(&str) -> bool,
+    /// Per function, shared by every group of the run.
+    nearest: RefCell<HashMap<usize, Nearest>>,
+}
+
+impl<'a> Marks<'a> {
+    /// Operation: construction.
+    pub(crate) fn new(
+        at: &'a dyn Fn(&str, usize) -> Option<usize>,
+        anywhere: &'a dyn Fn(&str) -> bool,
+    ) -> Self {
+        Marks {
+            at,
+            anywhere,
+            nearest: RefCell::default(),
+        }
+    }
+
+    /// The table of `function`, built once for the whole run.
+    /// Operation: one pass over the function's statements.
+    fn table(&self, function: usize, file: &str, context: &FragmentContext) -> Nearest {
+        let build = || -> Nearest {
+            let mut last = None;
+            Rc::new(
+                (0..context.lines.statements(function))
+                    .map(|stmt| {
+                        let marker = context
+                            .lines
+                            .line(function, stmt)
+                            .and_then(|line| (self.at)(file, line));
+                        last = marker.map(|m| (stmt, m)).or(last);
+                        last
+                    })
+                    .collect(),
+            )
+        };
+        self.nearest
+            .borrow_mut()
+            .entry(function)
+            .or_insert_with(build)
+            .clone()
+    }
+}
+
+/// What the markers say about a group.
+pub(crate) struct Verdict {
+    /// Every pair of places is excused.
+    pub(crate) excused: bool,
+    /// The markers (`file`, line) that excused some pair.
+    pub(crate) markers: Vec<(String, usize)>,
+    /// For an open group, the statement to show for each entry.
+    pub(crate) shown: Option<Vec<Option<usize>>>,
 }
 
 /// One start of a fragment: an entry of the group and a statement in it.
@@ -28,41 +86,27 @@ struct Place {
     stmt: usize,
 }
 
-/// A group with its markers, and for every function of the group the nearest
-/// marked statement at or before each statement.
+/// A group with its markers.
 struct Judge<'a> {
     group: &'a FragmentGroup,
     marks: &'a Marks<'a>,
     context: Option<&'a FragmentContext>,
-    nearest: HashMap<usize, Vec<Option<usize>>>,
+    tables: HashMap<usize, Nearest>,
 }
 
 impl<'a> Judge<'a> {
-    /// Operation: one pass per function over its statements.
+    /// Operation: one table per function of the group.
     fn new(group: &'a FragmentGroup, marks: &'a Marks<'a>) -> Self {
         let context = group.context.as_deref();
-        let mut nearest = HashMap::new();
-        for entry in &group.entries {
-            let Some(c) = context else { continue };
-            nearest.entry(entry.function).or_insert_with(|| {
-                let mut last = None;
-                (0..c.lines.statements(entry.function))
-                    .map(|stmt| {
-                        let reached = c
-                            .lines
-                            .line(entry.function, stmt)
-                            .is_some_and(|line| (marks.at)(&entry.file, line));
-                        last = if reached { Some(stmt) } else { last };
-                        last
-                    })
-                    .collect()
-            });
-        }
+        let tables = context.map_or_else(HashMap::new, |c| {
+            let table = |e: &FragmentEntry| (e.function, marks.table(e.function, &e.file, c));
+            group.entries.iter().map(table).collect()
+        });
         Judge {
             group,
             marks,
             context,
-            nearest,
+            tables,
         }
     }
 
@@ -97,15 +141,19 @@ impl<'a> Judge<'a> {
             .collect()
     }
 
-    /// How far back from the place a marker is, if one reaches it or a
-    /// statement above it.
+    /// How far back from the place a marker is, and its line, if one reaches
+    /// it or a statement above it.
     /// Operation: table lookup with a fallback for a group without context.
-    fn distance(&self, p: Place) -> Option<usize> {
-        match self.nearest.get(&p.function) {
-            Some(table) => table.get(p.stmt).copied().flatten().map(|m| p.stmt - m),
+    fn reach(&self, p: Place) -> Option<(usize, usize)> {
+        match self.tables.get(&p.function) {
+            Some(table) => table
+                .get(p.stmt)
+                .copied()
+                .flatten()
+                .map(|(m, line)| (p.stmt - m, line)),
             None => {
                 let e = &self.group.entries[p.entry];
-                (self.marks.at)(&e.file, e.start_line).then_some(0)
+                (self.marks.at)(&e.file, e.start_line).map(|line| (0, line))
             }
         }
     }
@@ -122,25 +170,34 @@ impl<'a> Judge<'a> {
         })
     }
 
-    /// Whether a marker excuses the pair, or a longer fragment owns it.
-    /// Operation: cheap marker test first, then ownership, then the walk.
-    fn excuses(&self, x: Place, y: Place) -> bool {
-        let reach = |p: Place| self.distance(p).filter(|d| *d <= p.stmt);
-        let near = match (reach(x), reach(y)) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
-        if near == Some(0) {
-            return true;
-        }
-        let owned = self.context.is_some_and(|c| {
+    /// The markers that excuse the pair: for each end, the nearest one if the
+    /// run of windows reaches back to it.
+    /// Operation: reach and walk per end.
+    fn markers_for(&self, x: Place, y: Place) -> Vec<usize> {
+        [x, y]
+            .into_iter()
+            .filter_map(|p| self.reach(p))
+            .filter(|(steps, _)| *steps == 0 || self.agree_back(x, y, *steps))
+            .map(|(_, line)| line)
+            .collect()
+    }
+
+    /// Whether a longer fragment holds both places.
+    /// Operation: region lookup.
+    fn owned(&self, x: Place, y: Place) -> bool {
+        self.context.is_some_and(|c| {
             c.regions.shared(
                 (x.function, x.stmt),
                 (y.function, y.stmt),
                 self.group.statement_count,
             )
-        });
-        owned || near.is_some_and(|steps| self.agree_back(x, y, steps))
+        })
+    }
+
+    /// Whether a marker excuses the pair, or a longer fragment owns it.
+    /// Operation: marker test first (it is cheap), then ownership.
+    fn excuses(&self, x: Place, y: Place) -> bool {
+        !self.markers_for(x, y).is_empty() || self.owned(x, y)
     }
 
     /// The first pair in different functions nothing excuses.
@@ -153,77 +210,95 @@ impl<'a> Judge<'a> {
                 .map(|y| (*x, *y))
         })
     }
-}
 
-/// Whether any file of the group holds a fragment marker at all.
-/// Operation: lookup per entry.
-fn mentions_marker(group: &FragmentGroup, marks: &Marks) -> bool {
-    group.entries.iter().any(|e| (marks.anywhere)(&e.file))
-}
-
-/// Whether the markers excuse every pair of the group.
-/// Operation: guard, then the absence of an open pair; calls in closures.
-pub(crate) fn excused(group: &FragmentGroup, marks: &Marks) -> bool {
-    let relevant = || mentions_marker(group, marks);
-    let judged = || Judge::new(group, marks).all_excused();
-    relevant() && judged()
-}
-
-impl Judge<'_> {
-    /// Operation: marker and pair tests over the places.
-    fn all_excused(&self) -> bool {
-        let places = self.places();
-        let any_marked = places.iter().any(|p| self.distance(*p) == Some(0));
-        let spans_functions = places.iter().any(|p| p.function != places[0].function);
-        (any_marked || spans_functions) && self.first_open(&places).is_none()
+    /// Operation: every pair with a marker behind one end, its markers.
+    fn used_markers(&self, places: &[Place]) -> Vec<(String, usize)> {
+        let marked: Vec<&Place> = places
+            .iter()
+            .filter(|p| self.reach(**p).is_some())
+            .collect();
+        let mut used: Vec<(String, usize)> = Vec::new();
+        for x in marked {
+            for y in places.iter().filter(|y| y.function != x.function) {
+                let file = &self.group.entries[x.entry].file;
+                let files = [file, &self.group.entries[y.entry].file];
+                for (line, file) in self.markers_for(*x, *y).into_iter().zip(files) {
+                    used.push((file.clone(), line));
+                }
+            }
+        }
+        used.sort();
+        used.dedup();
+        used
     }
 
-    /// The lines to show for each entry: an open pair's two places, and for
-    /// every other entry its first place open against one of them.
-    /// Operation: pair search, then a lookup per entry.
-    fn open_stmts(&self) -> Option<Vec<Option<usize>>> {
-        let places = self.places();
-        let (x, y) = self.first_open(&places)?;
+    /// The statement to show for each entry: an open pair's two places, and
+    /// for every other entry its first place open against one of them.
+    /// Operation: a lookup per place.
+    fn shown(&self, places: &[Place], (x, y): (Place, Place)) -> Vec<Option<usize>> {
         let mut chosen: Vec<Option<usize>> = vec![None; self.group.entries.len()];
         chosen[x.entry] = Some(x.stmt);
         chosen[y.entry] = Some(y.stmt);
-        for p in &places {
+        for p in places {
             let open_against = |q: Place| p.function != q.function && !self.excuses(*p, q);
             if chosen[p.entry].is_none() && (open_against(x) || open_against(y)) {
                 chosen[p.entry] = Some(p.stmt);
             }
         }
-        Some(chosen)
+        chosen
     }
-}
 
-/// Show an open pair, so the lines of a finding that stays reported belong
-/// together.
-/// Integration: guard, choice, then the move of each entry.
-pub(crate) fn show_open(group: &mut FragmentGroup, marks: &Marks) {
-    let chosen = mentions_marker(group, marks)
-        .then(|| Judge::new(group, marks).open_stmts())
-        .flatten();
-    if let (Some(chosen), Some(context)) = (chosen, group.context.clone()) {
-        let count = group.statement_count;
-        for (entry, stmt) in group.entries.iter_mut().zip(chosen) {
-            relocate(entry, stmt, count, &context);
+    /// Operation: assembles the verdict from the helpers' answers.
+    fn verdict(&self) -> Verdict {
+        let places = self.places();
+        let any_marked = places
+            .iter()
+            .any(|p| self.reach(*p).is_some_and(|r| r.0 == 0));
+        let spans_functions = places.iter().any(|p| p.function != places[0].function);
+        let open = self.first_open(&places);
+        Verdict {
+            excused: (any_marked || spans_functions) && open.is_none(),
+            markers: self.used_markers(&places),
+            shown: open.map(|pair| self.shown(&places, pair)),
         }
     }
 }
 
-/// Point `entry` at statement `stmt`, if one was chosen.
-/// Operation: line lookup and field updates.
-fn relocate(
-    entry: &mut crate::adapters::analyzers::dry::fragments::FragmentEntry,
-    stmt: Option<usize>,
-    count: usize,
-    context: &FragmentContext,
-) {
-    let Some(stmt) = stmt else { return };
-    if let Some((start, end)) = context.lines.span(entry.function, stmt, stmt + count - 1) {
-        entry.start_line = start;
-        entry.end_line = end;
-        entry.reach.stmt_start = stmt;
+/// What the markers say about `group`.
+/// Operation: guard, then the judge's verdict; calls in closures.
+pub(crate) fn judge(group: &FragmentGroup, marks: &Marks) -> Verdict {
+    let relevant = || group.entries.iter().any(|e| (marks.anywhere)(&e.file));
+    let judged = || Judge::new(group, marks).verdict();
+    let unmarked = || Verdict {
+        excused: false,
+        markers: Vec::new(),
+        shown: None,
+    };
+    // Without a marker in any of its files nothing excuses a group except
+    // another fragment, and that is settled where fragments are found.
+    if relevant() {
+        judged()
+    } else {
+        unmarked()
+    }
+}
+
+/// Apply a verdict: suppress, remember the markers, show an open pair.
+/// Operation: field updates.
+pub(crate) fn settle(group: &mut FragmentGroup, verdict: Verdict) {
+    group.suppressed = verdict.excused;
+    group.used_markers = verdict.markers;
+    let chosen = verdict.shown.filter(|_| !verdict.excused);
+    let context = group.context.clone();
+    let count = group.statement_count;
+    if let (Some(chosen), Some(context)) = (chosen, context) {
+        for (entry, stmt) in group.entries.iter_mut().zip(chosen) {
+            let Some(stmt) = stmt else { continue };
+            if let Some((start, end)) = context.lines.span(entry.function, stmt, stmt + count - 1) {
+                entry.start_line = start;
+                entry.end_line = end;
+                entry.reach.stmt_start = stmt;
+            }
+        }
     }
 }

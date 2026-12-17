@@ -12,8 +12,11 @@ pub(crate) trait DrySuppressible {
     fn excused_by(&self, marked: &[bool], _marks: &Marks) -> bool {
         marked.contains(&true)
     }
-    /// Last look at a finding that stays reported, once the markers are known.
-    fn show_open(&mut self, _marks: &Marks) {}
+    /// Decide the finding from its markers.
+    fn settle(&mut self, marked: &[bool], marks: &Marks) {
+        let suppressed = self.excused_by(marked, marks);
+        self.set_suppressed(suppressed);
+    }
 }
 
 impl DrySuppressible for crate::adapters::analyzers::dry::functions::DuplicateGroup {
@@ -63,13 +66,14 @@ impl DrySuppressible for crate::adapters::analyzers::dry::match_patterns::Repeat
 
 impl DrySuppressible for crate::adapters::analyzers::dry::fragments::FragmentGroup {
     const TARGET: &'static str = "fragment";
-    /// Every pair of places in different functions needs a marked end or a
-    /// marked run start: see `fragment_marks`.
+    /// Every pair of places in different functions needs a marker or a longer
+    /// fragment that owns it: see `fragment_marks`.
     fn excused_by(&self, _marked: &[bool], marks: &Marks) -> bool {
-        fragment_marks::excused(self, marks)
+        fragment_marks::judge(self, marks).excused
     }
-    fn show_open(&mut self, marks: &Marks) {
-        fragment_marks::show_open(self, marks);
+    fn settle(&mut self, _marked: &[bool], marks: &Marks) {
+        let verdict = fragment_marks::judge(self, marks);
+        fragment_marks::settle(self, verdict);
     }
     fn set_suppressed(&mut self, val: bool) {
         self.suppressed = val;
@@ -92,6 +96,29 @@ impl DrySuppressible for crate::adapters::analyzers::dry::boilerplate::Boilerpla
     }
 }
 
+/// The line of the `qual:allow(dry, <target>)` marker that sits on the item at
+/// `file:line`, if any: the nearest one within the annotation window.
+/// Operation: window lookup, no own calls.
+fn marker_line(
+    suppression_lines: &std::collections::HashMap<String, Vec<Suppression>>,
+    target: &str,
+    file: &str,
+    line: usize,
+) -> Option<usize> {
+    suppression_lines
+        .get(file)?
+        .iter()
+        .fold(None, |nearest, sup| {
+            let hits = crate::findings::is_within_window(sup.line, line)
+                && sup.suppresses(crate::findings::Dimension::Dry, target, None);
+            if hits {
+                nearest.max(Some(sup.line))
+            } else {
+                nearest
+            }
+        })
+}
+
 /// Whether a `qual:allow(dry, <target>)` marker sits on the item at `file:line`.
 /// Operation: window lookup, no own calls.
 fn is_allowed(
@@ -100,12 +127,7 @@ fn is_allowed(
     file: &str,
     line: usize,
 ) -> bool {
-    suppression_lines.get(file).is_some_and(|sups| {
-        sups.iter().any(|sup| {
-            crate::findings::is_within_window(sup.line, line)
-                && sup.suppresses(crate::findings::Dimension::Dry, target, None)
-        })
-    })
+    marker_line(suppression_lines, target, file, line).is_some()
 }
 
 /// Whether `file` holds a `qual:allow(dry, <target>)` marker anywhere.
@@ -130,21 +152,15 @@ pub(crate) fn mark_dry_suppressions<T: DrySuppressible>(
 ) {
     let allowed = |file: &str, line: usize| is_allowed(suppression_lines, T::TARGET, file, line);
     let anywhere = |file: &str| has_marker(suppression_lines, T::TARGET, file);
-    let marks = Marks {
-        at: &allowed,
-        anywhere: &anywhere,
-    };
+    let at = |file: &str, line: usize| marker_line(suppression_lines, T::TARGET, file, line);
+    let marks = Marks::new(&at, &anywhere);
     groups.iter_mut().for_each(|g| {
         let marked: Vec<bool> = g
             .entry_locations()
             .into_iter()
             .map(|(file, line)| allowed(file, line))
             .collect();
-        let suppressed = g.excused_by(&marked, &marks);
-        g.set_suppressed(suppressed);
-        if !suppressed {
-            g.show_open(&marks);
-        }
+        g.settle(&marked, &marks);
     });
 }
 

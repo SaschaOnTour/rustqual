@@ -5,6 +5,7 @@ pub mod dead_code;
 pub mod dead_types;
 pub(crate) mod declared_types;
 pub(crate) mod doc_scan;
+pub mod fragment_context;
 pub(crate) mod fragment_groups;
 pub mod fragments;
 pub mod functions;

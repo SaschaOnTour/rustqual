@@ -47,11 +47,11 @@ pub(super) fn collect_dry_positions<F>(
                 value: None,
             },
         );
-        // Starts folded into a place are reached by markers of their own;
-        // once per group, since its findings share the participants.
+        // Markers that excused a pair are in use, whichever place they sit
+        // above; once per group, since its findings share the participants.
         if let DryFindingDetails::Fragment { participants, .. } = &f.details {
             if seen.insert(std::sync::Arc::as_ptr(participants) as *const () as usize) {
-                for (file, position) in span_positions(participants, target) {
+                for (file, position) in used_positions(participants, target) {
                     push(file, position);
                 }
             }
@@ -59,22 +59,23 @@ pub(super) fn collect_dry_positions<F>(
     });
 }
 
-/// Positions spanning the folded starts of each participant.
-/// Operation: filter and map over the participants.
-fn span_positions<'a>(
+/// One position per marker a group used.
+/// Operation: flat map over the participants' markers.
+fn used_positions<'a>(
     participants: &'a [crate::domain::findings::FragmentParticipant],
     target: &'static str,
 ) -> impl Iterator<Item = (&'a str, FindingPosition)> + 'a {
-    participants.iter().filter_map(move |p| {
-        let (from, until) = p.start_span?;
-        let position = FindingPosition {
-            line: from,
-            dim: crate::findings::Dimension::Dry,
-            mode: MatchMode::LineSpan(windows::DEFAULT, until),
-            target: Some(target),
-            value: None,
-        };
-        Some((p.file.as_str(), position))
+    participants.iter().flat_map(move |p| {
+        p.used_markers.iter().map(move |&line| {
+            let position = FindingPosition {
+                line,
+                dim: crate::findings::Dimension::Dry,
+                mode: MatchMode::MarkerLine,
+                target: Some(target),
+                value: None,
+            };
+            (p.file.as_str(), position)
+        })
     })
 }
 

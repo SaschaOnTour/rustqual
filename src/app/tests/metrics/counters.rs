@@ -233,6 +233,7 @@ fn one_entry_frag(suppressed: bool) -> FragmentGroup {
         statement_count: 3,
         suppressed,
         context: None,
+        used_markers: vec![],
     }
 }
 

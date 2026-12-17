@@ -213,6 +213,7 @@ fn fragment_in(functions: &[&str], marked: &[usize]) -> bool {
         statement_count: 3,
         suppressed: false,
         context: None,
+        used_markers: vec![],
     }];
     let sups = marked
         .iter()

@@ -308,7 +308,7 @@ fn a_fragment_inside_a_body_is_named_by_its_participant() {
                 file: "src/a.rs".into(),
                 line: 2,
                 end_line: 4,
-                start_span: None,
+                used_markers: vec![],
             }]
             .into(),
             statement_count: 3,
