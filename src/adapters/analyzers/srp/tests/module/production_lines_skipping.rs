@@ -235,3 +235,21 @@ const BOUNDARIES: &[Case] = &[
 fn literals_and_exclusions_end_where_they_should() {
     check(BOUNDARIES);
 }
+
+#[test]
+fn a_non_ascii_character_before_a_cfg_test_item_on_its_line_shifts_nothing() {
+    // The spans count characters, so a multi-byte one in front of the item
+    // must not move where the blanked region starts.
+    check(&[
+        (
+            "after a comment",
+            "fn a() {}\n/* äöü ✓ */ #[cfg(test)] fn t() { x(); }\nfn b() {}\n",
+            2,
+        ),
+        (
+            "after a literal",
+            "fn a() { let s = \"äö✓\"; } #[cfg(test)] fn t() {\n    x();\n}\nfn b() {}\n",
+            2,
+        ),
+    ]);
+}
