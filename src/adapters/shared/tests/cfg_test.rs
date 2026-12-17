@@ -165,3 +165,29 @@ fn a_cfg_attr_applies_its_attributes_never_its_conditions() {
     let other: syn::Attribute = syn::parse_quote!(#[cfg_attr(not(test), cold)]);
     assert!(!applied_metas(&other)[0].1);
 }
+
+#[test]
+fn a_test_attribute_behind_a_cfg_attr_counts() {
+    for attr in [
+        "#[cfg_attr(test, test)]",
+        "#[cfg_attr(not(miri), test)]",
+        "#[cfg_attr(unix, test, ignore)]",
+        "#[cfg_attr(unix, tokio::test(flavor = \"current_thread\"))]",
+    ] {
+        assert!(
+            has_test_attr(&fn_attrs(&format!("{attr} fn t() {{}}"))),
+            "{attr}"
+        );
+    }
+    assert!(!has_test_attr(&fn_attrs(
+        "#[cfg_attr(test, inline)] fn t() {}"
+    )));
+}
+
+#[test]
+fn a_cfg_attr_may_have_a_literal_condition() {
+    let always: syn::Attribute = syn::parse_quote!(#[cfg_attr(true, unsafe(no_mangle), cold)]);
+    assert_eq!(applied_metas(&always).len(), 2);
+    let never: syn::Attribute = syn::parse_quote!(#[cfg_attr(false, unsafe(no_mangle))]);
+    assert!(applied_metas(&never).is_empty());
+}

@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only such a local in a test seemed to test. Where the source does not say
   whether a local exists (`#[cfg(unix)] let config = …`, or a macro such as
   `tokio::pin!` that may bind it), no finding is based on it either way.
+- **A path into the standard library names no function of yours.**
+  `std::mem::swap(…)` kept an unrelated `fn swap` alive, could make TQ-003 ask
+  for a test of it and the marker check report its `qual:api` as spent. The same
+  for `core::` and `alloc::`, unless a module, an alias or a library directory
+  (`crates/core`) of the workspace is called that.
 - **`cfg!(name)` is not a use of a function `name`**, and a declaration inside a
   macro (`cfg_if! { … fn open() { … } }`) is not a call of another `open`.
 - **Functions only an attribute names were reported as dead (DRY-002).** A
@@ -47,6 +52,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `#[bench]` (also `#[divan::bench]`); for DRY-006 `#[global_allocator]`. A
   `// qual:api` you put on such a function silences nothing any more and is
   reported as stale: remove it.
+- **A test behind a `cfg_attr` is a test, in every dimension.**
+  `#[cfg_attr(not(miri), test)]` and `#[cfg_attr(unix, tokio::test)]` were not
+  recognised, and the function was reported as dead.
 - **`#[cfg(all(test, …))]` is test code, in every dimension.** Only the plain
   `#[cfg(test)]` was recognised, so a test module with a feature or platform
   condition was judged as production code. This can also bring findings: what
@@ -58,9 +66,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   followed through a table, so a function tested that way would be reported.
   One handed on as an argument or a field value (`each(work)`, `S { f: work }`)
   still counts as called.
-- **A test that uses a function only as a value tests something (TQ-002).**
-  `for f in [parse, parse_fast] { … }` was reported as a test that calls no
-  production function.
+- **TQ-002 reads a test the way DRY-002 reads the code.** Reported as calling no
+  production function, though they do: a test that reaches it only through a
+  macro of the workspace (`json!(null)`, `check!(parse, "1")`) or a
+  `#[case(parse("1"))]`, uses it only as a value
+  (`for f in [parse, parse_fast] { … }`), through an alias
+  (`use crate::parse as p; p(x)`) or inside another crate's macro syntax, and
+  one that builds or matches a tuple struct, a unit struct or an enum variant
+  with named fields, also by an alias or an imported variant, or only names a
+  type of yours (`let c: Config = toml::from_str(…)?`, `"1".parse::<Port>()`). A
+  `qual:allow(test_quality, no_sut)` on such a test is now reported as stale.
+  In return, a local closure named like a function
+  (`let parse = || 1; parse()`) no longer makes a test touch that function.
 - **A call with generic arguments in a macro's own syntax is seen.**
   `select! { … => work::<u8>(x) }` and `rsx! { Router::<Route> {} }` were lost,
   which could report the function as dead or untested.

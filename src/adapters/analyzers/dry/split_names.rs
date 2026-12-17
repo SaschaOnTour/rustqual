@@ -85,6 +85,8 @@ impl SplitNames {
         self.refs.tests.extend(other.refs.tests);
         self.heads.production.extend(other.heads.production);
         self.heads.tests.extend(other.heads.tests);
+        self.uses.production.extend(other.uses.production);
+        self.uses.tests.extend(other.uses.tests);
     }
 
     /// Record a name that is both a reference and a head.
@@ -125,6 +127,10 @@ impl SplitNames {
 /// A visitor that keeps its names split by context.
 pub(crate) trait SplitCollector {
     fn names(&mut self) -> &mut SplitNames;
+
+    /// The walk enters the file at `path`.
+    /// Trivial: nothing to do unless a collector cares.
+    fn enter_file(&mut self, _path: &str) {}
 }
 
 /// The `Visit` methods that switch test context, one per node kind that can
@@ -306,6 +312,7 @@ where
 {
     parsed.iter().for_each(|(path, _, file)| {
         collector.names().in_test = cfg_test_files.contains(path);
+        collector.enter_file(path);
         // Through the trait, not `syn::visit::visit_file` — same reason as
         // `file_visitor::visit_all_files`: a collector that overrides
         // `visit_file` to read a file's inner attributes must actually see it.

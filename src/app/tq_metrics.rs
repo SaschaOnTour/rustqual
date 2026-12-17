@@ -36,7 +36,7 @@ pub(super) fn compute_tq(
         annotation_lines.test_helper,
         &cfg_test_files,
     );
-    let uses =
+    let mut uses =
         crate::adapters::analyzers::dry::dead_code::collect_function_uses(parsed, &cfg_test_files);
     // "Production calls it, no test does": on the production side an extra name
     // invents a finding, so only literal calls count — no value use, no alias
@@ -45,6 +45,7 @@ pub(super) fn compute_tq(
     // after `use work as w`, or running `work` through a table, tests it.
     let prod_calls = uses.calls.refs.production.clone();
     let prod_uses = uses.certain_in_production();
+    let test_uses = uses.by_test();
     let test_calls = uses.any().tests;
     let coverage_path = config
         .test_quality
@@ -58,6 +59,7 @@ pub(super) fn compute_tq(
         declared_fns: &declared_fns,
         prod_calls: &prod_calls,
         test_calls: &test_calls,
+        test_uses: &test_uses,
         all_results,
         dead_code,
         coverage_path,

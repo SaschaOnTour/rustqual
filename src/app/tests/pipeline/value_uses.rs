@@ -1,9 +1,7 @@
 //! End to end: what a function used only as a value means for dead code,
 //! TQ-003 and the stale-marker check, which read the same names differently.
 
-use super::analysed_as;
-use crate::app::pipeline::run_analysis;
-use crate::config::Config;
+use super::{analysed_as, analysed_files};
 use crate::domain::findings::{DryFindingKind, TqFindingKind};
 use crate::report::AnalysisResult;
 
@@ -76,47 +74,12 @@ fn a_test_using_a_function_as_a_value_tests_it() {
     assert_eq!(dead_and_untested(&analysis), (vec![], vec![]));
 }
 
-#[test]
-fn a_test_that_runs_a_function_only_as_a_value_tests_something() {
-    let no_sut = |body: &str| {
-        let code = format!(
-            "fn work() -> u8 {{ 1 }}\nfn main() {{ work(); }}\n\
-             #[cfg(test)]\nmod t {{ use super::*; fn id(work: u8) -> u8 {{ work }} \
-             #[test] fn t() {{ {body} }} }}"
-        );
-        let analysis = analysed_as("src/main.rs", &code);
-        let found = &analysis.findings.test_quality;
-        found.iter().any(|f| f.kind == TqFindingKind::NoSut)
-    };
-    for body in [
-        "let f: fn() -> u8 = super::work; assert_eq!(f(), 1);",
-        "for f in [work] { assert_eq!(f(), 1); }",
-        "for f in vec![work] { assert_eq!(f(), 1); }",
-        "assert_eq!(apply(work), 1);",
-    ] {
-        assert!(!no_sut(body), "{body}");
-    }
-    // Here `work` is a local.
-    for body in [
-        "let work = 1; assert_eq!(work, 1);",
-        "for work in [1] { assert_eq!(work, 1); }",
-    ] {
-        assert!(no_sut(body), "{body}");
-    }
-}
-
 /// A library file and an integration test that puts its functions in a table.
 fn analysed_with_integration_test(lib: &str, table: &str) -> AnalysisResult {
     let test = format!(
         "static TABLE: &[fn() -> u8] = &[{table}];\n#[test]\nfn t() {{ assert_eq!(TABLE[0](), 1); }}"
     );
-    let parsed = [("src/lib.rs", lib), ("tests/it.rs", test.as_str())]
-        .map(|(path, code)| {
-            let syntax = syn::parse_file(code).unwrap();
-            (path.to_string(), code.to_string(), syntax)
-        })
-        .to_vec();
-    run_analysis(parsed, &Config::default())
+    analysed_files(&[("src/lib.rs", lib), ("tests/it.rs", &test)])
 }
 
 #[test]
@@ -153,6 +116,14 @@ fn parentheses_around_a_callback_change_nothing() {
 
 /// Production calls `work`; the test uses it only in a way that is uncertain.
 const PERHAPS_TESTED: &[(&str, &str)] = &[
+    (
+        "handed to an own macro",
+        "macro_rules! check { ($p:expr) => { let f = $p; f() } } check!(super::work);",
+    ),
+    (
+        "handed by its bare name to an own macro",
+        "use super::work; macro_rules! check { ($p:expr) => { let f = $p; f() } } check!(work);",
+    ),
     ("a list", "for f in vec![super::work] { f(); }"),
     (
         "foreign syntax",
@@ -207,6 +178,90 @@ fn a_component_production_renders_needs_a_test() {
 }
 
 #[test]
+fn a_path_into_the_standard_library_names_no_function_of_the_workspace() {
+    let judged = |user: &str, rest: &str| {
+        let code = format!("fn swap() {{}}\nfn main() {{ {user} }}\n{rest}");
+        dead_and_untested(&analysed_as("src/main.rs", &code))
+    };
+    assert_eq!(
+        judged("core::<u8>();", "fn core<T>() {}"),
+        (vec![1], vec![3])
+    );
+    for user in [
+        "std::mem::swap(&mut a(), &mut b());",
+        "::core::mem::swap::<u8>(&mut a(), &mut b());",
+        "let f = alloc::swap;",
+        "each(std::mem::swap);",
+    ] {
+        assert_eq!(judged(user, ""), (vec![1], vec![]), "{user}");
+    }
+    // A trait's method may be one the workspace implements: no finding either way.
+    assert_eq!(
+        judged("std::io::Read::swap(&mut a());", ""),
+        (vec![], vec![])
+    );
+    // Here it is the workspace's own.
+    for own in ["mod core;", "use crate::engine as core;"] {
+        assert_eq!(judged("core::swap();", own), (vec![], vec![1]), "{own}");
+    }
+    // Declaring the crate does not make it one of the workspace.
+    for declared in ["extern crate alloc;", "extern crate core as alloc;"] {
+        assert_eq!(
+            judged("alloc::mem::swap();", declared),
+            (vec![1], vec![]),
+            "{declared}"
+        );
+    }
+}
+
+#[test]
+fn a_crate_of_the_workspace_may_be_called_core() {
+    let judged = |library: &str| {
+        dead_and_untested(&analysed_files(&[
+            (library, "pub fn load() {}"),
+            ("crates/app/src/main.rs", "fn main() { core::load(); }"),
+        ]))
+    };
+    assert_eq!(judged("crates/core/src/lib.rs"), (vec![], vec![1]));
+    assert_eq!(judged("core/src/lib.rs"), (vec![], vec![1]));
+    for other in ["crates/score/src/lib.rs", "crates/core/src/main.rs"] {
+        assert_eq!(judged(other), (vec![1], vec![]), "{other}");
+    }
+}
+
+#[test]
+fn a_macro_of_the_standard_library_binds_no_name() {
+    // After another macro `work` might be a local, and nothing is reported.
+    let judged = |name: &str| {
+        let code = format!("fn work() {{}}\nfn main() {{ {name}!(work, 1); work(); }}");
+        dead_and_untested(&analysed_as("src/main.rs", &code))
+    };
+    let names = "assert assert_eq assert_ne cfg dbg debug_assert debug_assert_eq debug_assert_ne \
+                 eprint eprintln format matches panic print println stringify todo unimplemented \
+                 unreachable vec write writeln std::println";
+    for name in names.split_whitespace() {
+        assert_eq!(judged(name), (vec![], vec![1]), "{name}");
+    }
+    assert_eq!(judged("bind"), (vec![], vec![]));
+}
+
+#[test]
+fn a_struct_literal_does_not_call_the_function_of_that_name() {
+    for user in [
+        "let w = Work { x: 1 };",
+        "let v = vec![Work { x: 1 }];",
+        "let e = E::Work { x: 1 };",
+    ] {
+        let code = format!("fn Work() {{}}\nfn main() {{ {user} }}");
+        let (_, untested) = dead_and_untested(&analysed_as("src/main.rs", &code));
+        assert_eq!(untested, Vec::<usize>::new(), "{user}");
+    }
+    let code = "fn Work() {}\nfn main() { let w = Work { x: 1 }; }";
+    let judged = dead_and_untested(&analysed_as("src/main.rs", code));
+    assert_eq!(judged, (vec![1], vec![]));
+}
+
+#[test]
 fn a_function_production_calls_needs_a_test() {
     // Called by name or handed on: both are calls for TQ-003, not values.
     // In a macro too, even where its tokens read as nothing.
@@ -226,6 +281,7 @@ fn a_function_production_calls_needs_a_test() {
         "view! { <div prop:value=work() id=\"x\"> <Icon/> </div> }",
         "view! { <div prop:value=crate::work() id=\"x\"> <Icon/> </div> }",
         "macro_rules! run { ($f:ident) => { $f() } } run!(work);",
+        "macro_rules! run { ($f:ident) => { $f::<u8>() } } run!(work);",
         "macro_rules! run { ($x:expr) => { work($x) } } run!(1);",
         "let t = ext::map! { \"a\" => run!(work) }; macro_rules! run { ($f:ident) => { $f() } }",
     ] {

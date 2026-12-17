@@ -1,15 +1,15 @@
 use std::collections::HashSet;
 
+use crate::adapters::analyzers::dry::test_uses::TestUses;
 use crate::adapters::shared::declared_function::DeclaredFunction;
 use crate::adapters::shared::project_scope::ProjectScope;
-use crate::adapters::shared::test_references::collect_test_references;
 
 use super::{TqWarning, TqWarningKind};
 
 /// Detect test functions that do not call any production function (TQ-002).
-/// Operation: iterates test functions, compares call targets against known prod functions.
+/// Operation: compares what each test uses against known prod functions.
 pub(crate) fn detect_no_sut_tests(
-    parsed: &[(String, String, syn::File)],
+    tests: &[TestUses],
     scope: &ProjectScope,
     declared_fns: &[DeclaredFunction],
     reaches_prod: &HashSet<String>,
@@ -20,30 +20,26 @@ pub(crate) fn detect_no_sut_tests(
         .filter(|f| !f.is_test)
         .map(|f| f.name.as_str())
         .collect();
-
-    let mut warnings = Vec::new();
-    for (path, _, syntax) in parsed {
-        let test_fns = collect_test_references(syntax);
-        for test_fn in &test_fns {
-            let calls_prod = test_fn.call_targets.iter().any(|target| {
-                prod_fn_names.contains(target.as_str())
-                    || scope.functions.contains(target)
-                    || scope.methods.contains(target)
-                    || reaches_prod.contains(target)
-            }) || test_fn
-                .type_qualified_calls
-                .iter()
-                .any(|type_name| scope.types.contains(type_name));
-            if !calls_prod {
-                warnings.push(TqWarning {
-                    file: path.clone(),
-                    line: test_fn.line,
-                    function_name: test_fn.name.clone(),
-                    kind: TqWarningKind::NoSut,
-                    suppressed: false,
-                });
-            }
-        }
-    }
-    warnings
+    // `Meters(1)` calls a constructor, and so counts as the type it builds.
+    let is_sut = |name: &String| {
+        prod_fn_names.contains(name.as_str())
+            || scope.functions.contains(name)
+            || scope.methods.contains(name)
+            || reaches_prod.contains(name)
+            || scope.types.contains(name)
+    };
+    let touches_nothing = |test: &&TestUses| {
+        !test.functions.iter().any(is_sut) && test.types.is_disjoint(&scope.types)
+    };
+    tests
+        .iter()
+        .filter(touches_nothing)
+        .map(|test| TqWarning {
+            file: test.file.clone(),
+            line: test.line,
+            function_name: test.name.clone(),
+            kind: TqWarningKind::NoSut,
+            suppressed: false,
+        })
+        .collect()
 }

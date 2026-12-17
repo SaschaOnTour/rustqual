@@ -26,12 +26,16 @@ impl CallTargetCollector {
         target.record_head(name);
     }
 
-    /// Names in call or construction position in a macro's tokens. `unread` is
-    /// what the walk could not read; there a name followed by `(` is taken as
-    /// the call it looks like. Everywhere else the walk knew better: a name it
-    /// did not record is a declaration at most.
+    /// Names in call or construction position in the syntax of a macro that is
+    /// not Rust. `unread` is what the walk could not read; there a name
+    /// followed by `(` is taken as the call it looks like. A call cut in two
+    /// (`work::<A, B>(x)`) shows in the whole only, which the walk knows
+    /// better: possible at most, and no local.
     /// Operation: two passes over the tokens, own calls in closures.
     fn harvest_calls(&mut self, node: &syn::Macro, unread: &TokenStream) {
+        if unread.is_empty() {
+            return;
+        }
         self.possible.in_test = self.names.in_test;
         for name in macro_tokens::idents_in_call_position(&node.tokens) {
             if self.named_bare(&name) != Named::Local {
@@ -47,8 +51,8 @@ impl CallTargetCollector {
     /// Operation: surroundings switch around the walk, own calls in the arms.
     pub(super) fn walk_macro_input(&mut self, node: &syn::Macro) {
         let outer = self.surroundings;
-        let input = macro_input(node, &self.own_macros);
-        self.surroundings = outer.inside(node, &input);
+        let input = macro_input(node, &self.own_macros, self.names.in_test);
+        self.surroundings = outer.inside(node, &input, &self.own_macros);
         let mut visit =
             |exprs: &[syn::Expr]| self.scoped(|v| exprs.iter().for_each(|expr| v.visit_expr(expr)));
         let mut unread = TokenStream::new();

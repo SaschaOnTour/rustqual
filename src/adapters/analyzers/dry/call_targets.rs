@@ -11,9 +11,10 @@ use super::attribute_refs::attribute_refs;
 use super::expr_shape::{bare_path, is_named_place};
 use super::function_uses::FunctionUses;
 use super::locals::{injected_fixtures, Locals, Named};
-use super::macro_input::Surroundings;
+use super::macro_input::{is_std_macro, Surroundings};
 use super::split_names::{collect_split, test_scoped_visits, SplitCollector, SplitNames};
-use super::use_bindings::{self, collect_declared_names, leaf_head};
+use super::test_uses::TestRecord;
+use super::use_bindings::{self, collect_declared_names, leaf_head, DeclaredNames};
 use crate::adapters::shared::{cfg_test, macro_params, macro_tokens, use_tree};
 
 /// Collect every use of a function from all parsed files, separated into
@@ -29,13 +30,15 @@ pub(crate) fn collect_function_uses(
         macro_reach: super::macro_reach::macro_reach_of(&bodies),
         call_through: super::macro_reach::call_through_macros(&bodies),
         own_macros: bodies.into_keys().collect(),
-        modules: collect_declared_names(parsed).modules,
+        declared: collect_declared_names(parsed),
         ..Default::default()
     };
     FunctionUses {
         calls: collect_split(parsed, cfg_test_files, &mut collector),
         values: collector.values,
         possible: collector.possible,
+        tests: collector.tests,
+        enums: collector.declared.enums,
     }
 }
 
@@ -59,6 +62,10 @@ pub(super) struct CallTargetCollector {
     pub(super) possible: SplitNames,
     pub(super) locals: Locals,
     pub(super) surroundings: Surroundings,
+    pub(super) file: String,
+    /// The tests walked so far, and the types the current one names.
+    pub(super) tests: Vec<TestRecord>,
+    pub(super) types: HashSet<String>,
     /// What each `macro_rules!` macro's body names. A test that invokes a macro
     /// runs whatever the definition names, and that edge is invisible to a
     /// walker that does not expand macros.
@@ -71,13 +78,18 @@ pub(super) struct CallTargetCollector {
     pub(super) call_through: macro_params::CalledPositions,
     /// The `macro_rules!` the workspace defines — see `macro_input`.
     pub(super) own_macros: HashSet<String>,
-    /// The workspace's module names, for the head rule — see `heads_of`.
-    pub(super) modules: HashSet<String>,
+    /// The workspace's module names, for the head rule — see `heads_of` — and
+    /// which paths lead out of it.
+    pub(super) declared: DeclaredNames,
 }
 
 impl SplitCollector for CallTargetCollector {
     fn names(&mut self) -> &mut SplitNames {
         &mut self.names
+    }
+
+    fn enter_file(&mut self, path: &str) {
+        self.file = path.to_string();
     }
 }
 
@@ -113,18 +125,30 @@ impl CallTargetCollector {
         }
     }
 
-    /// What `path` stands for. No local is meant by a method.
-    /// Operation: exemptions, own call in the closure.
+    /// What `path` stands for. No local is meant by a method. A path through a
+    /// module of the standard library ends at a function of its own; one
+    /// through a trait (`std::io::Read::read`) may run the workspace's.
+    /// Operation: exemptions, own calls in closures.
     fn named(&self, path: &syn::Path, position: Position) -> Named {
         if matches!(position, Position::Method) {
             return Named::Function;
         }
         let lookup = |name: &syn::Ident| self.named_bare(&name.to_string());
-        path.get_ident().map_or(Named::Function, lookup)
+        let in_std = || self.declared.leads_to_std(path);
+        let through_type = || {
+            let qualifier = path.segments.iter().rev().nth(1);
+            qualifier.is_some_and(|name| macro_tokens::is_component_name(&name.ident))
+        };
+        match path.get_ident() {
+            Some(name) => lookup(name),
+            None if !in_std() => Named::Function,
+            None if through_type() => Named::Unclear,
+            None => Named::Local,
+        }
     }
 
-    /// Record a path unless it is a local, in the set its position and
-    /// surroundings call for.
+    /// Record a path unless it names no function of the workspace, in the set
+    /// its position and surroundings call for.
     /// Operation: set choice, own calls in the operands.
     fn record(&mut self, path: &syn::Path, position: Position) {
         let in_test = self.names.in_test;
@@ -140,7 +164,7 @@ impl CallTargetCollector {
             (_, _, Position::Call | Position::HandedOn | Position::Method) => &mut self.names,
         };
         target.in_test = in_test;
-        record_expr_path(target, &self.modules, path);
+        record_expr_path(target, &self.declared.modules, path);
     }
 
     /// Walk a binding that its attributes may take out of some builds.
@@ -183,6 +207,7 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
     /// Every path that names a value, calls included: those are in `calls` too.
     fn visit_expr_path(&mut self, node: &'ast syn::ExprPath) {
         self.record(&node.path, Position::Value);
+        self.mention_type(&node.path, false);
         syn::visit::visit_expr_path(self, node);
     }
 
@@ -201,10 +226,12 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
     }
 
     fn visit_expr_struct(&mut self, node: &'ast syn::ExprStruct) {
-        // `rsx! { Component { .. } }` renders the function `Component`.
+        self.mention_type(&node.path, true);
+        // `rsx! { Component { .. } }` renders the function `Component`. In
+        // plain Rust the same is a struct literal.
         let name = node.path.segments.last();
         let renders = name.is_some_and(|name| macro_tokens::is_component_name(&name.ident));
-        if renders {
+        if renders && self.surroundings != Surroundings::Code {
             self.record(&node.path, Position::Call);
         }
         for field in &node.fields {
@@ -221,11 +248,28 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
         syn::visit::visit_pat_ident(self, node);
     }
 
+    fn visit_type_path(&mut self, node: &'ast syn::TypePath) {
+        self.mention_type(&node.path, true);
+        syn::visit::visit_type_path(self, node);
+    }
+
+    fn visit_pat_struct(&mut self, node: &'ast syn::PatStruct) {
+        self.mention_type(&node.path, true);
+        syn::visit::visit_pat_struct(self, node);
+    }
+
+    fn visit_pat_tuple_struct(&mut self, node: &'ast syn::PatTupleStruct) {
+        self.mention_type(&node.path, true);
+        syn::visit::visit_pat_tuple_struct(self, node);
+    }
+
     fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
-        self.possible.in_test = true;
-        let fixtures = injected_fixtures(node).into_iter();
-        fixtures.for_each(|name| self.possible.record_head(name));
-        self.in_own_scope(|v| syn::visit::visit_item_fn(v, node));
+        self.of_one_test(node, |v| {
+            v.possible.in_test = true;
+            let fixtures = injected_fixtures(node).into_iter();
+            fixtures.for_each(|name| v.possible.record_head(name));
+            v.in_own_scope(|v| syn::visit::visit_item_fn(v, node));
+        });
     }
 
     fn visit_fn_arg(&mut self, node: &'ast syn::FnArg) {
@@ -238,7 +282,9 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
 
     fn visit_stmt_macro(&mut self, node: &'ast syn::StmtMacro) {
         syn::visit::visit_stmt_macro(self, node);
-        self.locals.after_macro(&node.mac, self.names.in_test);
+        if !is_std_macro(&node.mac.path, &self.own_macros) {
+            self.locals.after_macro(&node.mac, self.names.in_test);
+        }
     }
 
     fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {

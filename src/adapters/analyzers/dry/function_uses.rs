@@ -5,6 +5,8 @@
 use std::collections::HashSet;
 
 use super::split_names::{ContextRefs, SplitNames};
+use super::test_uses::TestRecord;
+use super::use_bindings::EnumVariants;
 
 /// How the workspace uses its functions, by how sure that is.
 pub(crate) struct FunctionUses {
@@ -18,6 +20,10 @@ pub(crate) struct FunctionUses {
     /// Named inside a macro, where it may be a use or only spelled. It may
     /// silence a finding; it must never cause one.
     pub(crate) possible: SplitNames,
+    /// The same for each test on its own — see `by_test`.
+    pub(super) tests: Vec<TestRecord>,
+    /// The enums of the workspace, whose variants a `use` may import.
+    pub(super) enums: EnumVariants,
 }
 
 impl FunctionUses {

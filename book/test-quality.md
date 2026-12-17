@@ -48,7 +48,7 @@ A test that constructs values and asserts on them but never calls a production f
 - the test is testing the test fixtures, not the system under test, or
 - the SUT call moved out during a refactor and the test stayed.
 
-The check looks at all calls in the test body, and at functions the test uses as a value (`for f in [parse, parse_fast] { … }`), and verifies at least one resolves to a function inside `src/` (excluding test helpers).
+The check looks at all calls in the test body, also those a macro of yours makes, at functions the test uses as a value (`for f in [parse, parse_fast] { … }`) and at your types it builds, matches on or names (`let c: Config = toml::from_str(…)`), and verifies that at least one is declared in the analysed code. A test helper of yours counts as well.
 
 ### TQ-003 — untested production functions
 

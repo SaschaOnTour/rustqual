@@ -48,6 +48,8 @@ fn a_name_a_macro_only_spells_or_binds_keeps_nothing_alive() {
              fn work() {} fn main() { let n = name_of!(work); }",
             "macro_rules! name_of { ($e:expr) => { stringify!($e) }; } \
              fn work() {} fn main() { let n = name_of!((work)); }",
+            "macro_rules! name { ($k:literal => $v:ident) => { stringify!($v) } } \
+             fn work() {} fn main() { name!(\"a\" => work); }",
             // A configuration option, not a path.
             "fn work() {} fn main() { let b = cfg!(work); }",
             "fn work() {} fn main() { let b = cfg!(any(work, not(work))); }",
@@ -92,6 +94,7 @@ fn a_name_handed_to_a_foreign_macro_is_a_use() {
             "fn work() {} fn main() { routes! { GET \"/y\" => other; POST \"/x\" => work; PUT \"/z\" => other } }",
             // No separator between one value and the next label.
             "fn work() {} fn main() { select! { v = fut => { each(work) } _ = tick() => {} } }",
+            "fn work<A, B>() {} parser! { pub fn skip[I](end: P)(I) -> () { work::<Sink, _>(end) } } fn main() {}",
             "fn work() {} fn main() { select! { v = fut => { each(work); } w = tick() => {} else => {} } }",
             "fn work() {} fn main() { cfg_if! { if #[cfg(unix)] { fn a(v: &mut V) { v.push(work); } pub const N: usize = 3; } } }",
             "fn work() {} fn app() { html! { <div>{ work }</div><p class=\"b\"/> } } fn main() {}",
@@ -120,6 +123,7 @@ fn a_name_that_is_no_value_in_a_foreign_macros_syntax_keeps_nothing_alive() {
             "fn work() {} fn main() { let t = phf_map! { \"a\" => { let mut work = 0; work += 1; work } }; }",
             "fn work() {} fn main() { let t = phf_map! { \"a\" => { let (work, _) = o(); work } }; }",
             "fn work() {} fn main() { let work = 1; let t = phf_map! { \"a\" => work }; }",
+            "fn work() {} fn main() { let work = |x| x; ext::map! { \"a\" => work(1), @ b }; }",
             "fn work() {} fn main() { select! { Some(work) = fut => {} } }",
             "fn work() {} fn main() { select! { v = fut => { let work = 1; work } _ = tick() => {} } }",
         ],

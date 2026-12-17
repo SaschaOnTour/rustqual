@@ -53,6 +53,10 @@ const NOT_A_USE: &[(&str, &str)] = &[
         "a call quoted in foreign syntax",
         "{ ext::map! { \"a\" => quote!(wrap(config)) }; 1 }",
     ),
+    (
+        "a constant of the standard library",
+        "{ assert!(!std::env::consts::config.is_empty()); 1 }",
+    ),
     ("a quoted call", "{ let t = quote! { config() }; 1 }"),
     (
         "a call quoted for syn",
@@ -119,12 +123,36 @@ const NOT_A_USE: &[(&str, &str)] = &[
         "{ ext::map! { \"a\" => vec![wrap(config)] }; 1 }",
     ),
     (
+        "a foreign macro in a foreign macro's syntax",
+        "{ ext::map! { \"a\" => ext::list![wrap(config)] }; 1 }",
+    ),
+    (
+        "a foreign macro around one of the standard library",
+        "{ ext::log!(vec![config]); 1 }",
+    ),
+    (
+        "a foreign macro named like one of the standard library",
+        "{ let a = ext::vec![config]; 1 }",
+    ),
+    (
+        "a foreign macro in an attribute",
+        "{ struct S { #[arg(default_values_t = ext::list![config()])] p: u8 } 1 }",
+    ),
+    (
+        "a quoted foreign macro",
+        "{ stringify!(ext::list![config()]); 1 }",
+    ),
+    (
         "a local a macro binds",
         "{ pin! { let config = 3; } let x = &config; 1 }",
     ),
     (
         "a local a macro binds by name",
         "{ bind!(config); id(config) }",
+    ),
+    (
+        "a local an own macro binds that is named like one of the standard library",
+        "{ macro_rules! vec { ($n:ident) => { let $n = || 2; } } vec!(config); config() }",
     ),
     (
         "a local that may not exist",

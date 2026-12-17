@@ -11,6 +11,7 @@ use std::path::Path;
 use syn::visit::Visit;
 
 use crate::adapters::analyzers::dry::dead_code::DeadCodeWarning;
+use crate::adapters::analyzers::dry::test_uses::TestUses;
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
 use crate::adapters::shared::declared_function::DeclaredFunction;
 use crate::adapters::shared::project_scope::ProjectScope;
@@ -63,6 +64,7 @@ pub(crate) struct TqContext<'a> {
     pub declared_fns: &'a [DeclaredFunction],
     pub prod_calls: &'a HashSet<String>,
     pub test_calls: &'a HashSet<String>,
+    pub test_uses: &'a [TestUses],
     pub all_results: &'a [FunctionAnalysis],
     pub dead_code: &'a [DeadCodeWarning],
     pub coverage_path: Option<&'a Path>,
@@ -226,7 +228,8 @@ pub(crate) fn analyze_test_quality(ctx: &TqContext<'_>) -> TqAnalysis {
     );
     warnings.extend(assertion_free);
 
-    let no_sut = sut::detect_no_sut_tests(ctx.parsed, ctx.scope, ctx.declared_fns, &reaches_prod);
+    let no_sut =
+        sut::detect_no_sut_tests(ctx.test_uses, ctx.scope, ctx.declared_fns, &reaches_prod);
     warnings.extend(no_sut);
 
     // Seed the tested set from test-reached calls only. Visitor `visit_*`

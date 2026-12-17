@@ -283,13 +283,18 @@ pub fn is_quoted_at(trees: &[TokenTree], at: usize) -> bool {
 }
 
 /// The metavariable names this transcriber applies as a callee: the `f` of
-/// `$f(…)` and of `($f)(…)` — the parenthesised form is the same call, and
+/// `$f(…)`, `$f::<T>(…)` and `($f)(…)` — all the same call, and
 /// looking only for the argument group right after the metavariable reported
 /// a function such a macro really runs as never called. Quoting macros are
 /// skipped, since `stringify!($f())` calls nothing.
 /// Operation: positional token-tree scan, own call hidden in the closure.
 pub fn called_metavariables(tokens: &TokenStream) -> HashSet<String> {
     let wrapped = |tt: &TokenTree| wrapped_metavariable(tt);
+    let is_arguments = |tree: Option<&TokenTree>| {
+        matches!(tree, Some(TokenTree::Group(g))
+            if g.delimiter() == Delimiter::Parenthesis)
+    };
+    let is_called = |trees: &[TokenTree], at: usize| is_arguments(token_after(trees, at));
     let mut out = HashSet::new();
     let mut stack: Vec<TokenStream> = vec![tokens.clone()];
     while let Some(stream) = stack.pop() {
@@ -300,16 +305,12 @@ pub fn called_metavariables(tokens: &TokenStream) -> HashSet<String> {
                 _ => {}
             }
             let is_dollar = matches!(tt, TokenTree::Punct(p) if p.as_char() == '$');
-            let arguments_at = |at: usize| {
-                matches!(trees.get(at), Some(TokenTree::Group(g))
-                    if g.delimiter() == Delimiter::Parenthesis)
-            };
             if let (true, true, Some(TokenTree::Ident(name))) =
-                (is_dollar, arguments_at(i + 2), trees.get(i + 1))
+                (is_dollar, is_called(&trees, i + 1), trees.get(i + 1))
             {
                 out.insert(name.to_string());
             }
-            if arguments_at(i + 1) {
+            if is_arguments(trees.get(i + 1)) {
                 out.extend(wrapped(tt));
             }
         }
