@@ -46,6 +46,16 @@ fn a_function_tests_run_through_a_table_is_neither_dead_nor_untested() {
 }
 
 #[test]
+fn a_function_serde_calls_is_neither_dead_nor_untested() {
+    // No call edge leads from a test through derived code either.
+    let analysis = analysed_as(
+        "src/main.rs",
+        "fn port() -> u16 { 1 }\nstruct C { #[serde(default = \"port\")] p: u16 }\nfn main() {}",
+    );
+    assert_eq!(dead_and_untested(&analysis), (vec![], vec![]));
+}
+
+#[test]
 fn a_local_sharing_a_dead_functions_name_leaves_it_dead() {
     // The reason every bare path could not simply count: `config` the local
     // must neither revive `fn config` nor turn the finding into "untested".
@@ -108,6 +118,10 @@ const NOT_A_USE: &[(&str, &str)] = &[
         "{ let config = 2; X { config }.config }",
     ),
     ("a cfg option", "{ let b = cfg!(config); 1 }"),
+    (
+        "another type's function in a serde attribute",
+        "{ struct S { #[serde(skip_serializing_if = \"Vec::config\")] p: u8 } 1 }",
+    ),
     (
         "a call quoted in foreign syntax",
         "{ ext::map! { \"a\" => quote!(wrap(config)) }; 1 }",

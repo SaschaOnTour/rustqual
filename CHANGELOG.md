@@ -31,6 +31,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   whether a local exists (`#[cfg(unix)] let config = …`, or a macro such as
   `tokio::pin!` that may bind it), no finding is based on it either way.
 - **`cfg!(name)` is not a use of a function `name`.**
+- **Functions only an attribute names were reported as dead (DRY-002).** A
+  serde key after one that names no function was lost
+  (`#[serde(rename = "p", default = "port")]`), `skip_serializing_if` and
+  `getter` were not known, and containers, variants and `cfg_attr` not read. A
+  path given to any other attribute now counts as a use too:
+  `#[arg(value_parser = parse_port)]`, `#[darling(map = Foo::bar)]`,
+  `#[error("{}", work(.0))]`, `#[case(work)]`. And TQ-003 no longer asks for a
+  test of a function only serde calls, since no test can be seen to reach it.
+- **Functions the compiler or the test harness calls were reported as dead
+  (DRY-002):** `#[proc_macro]`, `#[proc_macro_derive]`,
+  `#[proc_macro_attribute]`, `#[panic_handler]`, `#[alloc_error_handler]`,
+  `#[bench]` (also `#[divan::bench]`); for DRY-006 `#[global_allocator]`. A
+  `// qual:api` you put on such a function silences nothing any more and is
+  reported as stale: remove it.
+- **`#[cfg(all(test, …))]` is test code, in every dimension.** Only the plain
+  `#[cfg(test)]` was recognised, so a test module with a feature or platform
+  condition was judged as production code. This can also bring findings: what
+  only such a module calls is now reported as used by tests only (DRY-002,
+  DRY-006), and the rule against inline test modules sees it, if you use it.
 - **A test that uses a function as a value tests it (TQ-003).**
   `let f = super::work; f()` no longer leaves `work` untested. A value use in
   *production* does not make a function need a test of its own: calls cannot be

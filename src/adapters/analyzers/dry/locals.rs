@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use syn::{Block, Item, Stmt};
+use syn::{Block, Item, Path, Stmt};
 
 use crate::adapters::shared::{cfg_test, macro_tokens, use_tree};
 
@@ -52,10 +52,11 @@ impl Locals {
     }
 
     /// What was bound since `depth` stands under `attrs`. A `cfg` other than
-    /// `test` is absent from some builds, and there the name is the function's.
+    /// plain `test` is absent from some builds, and there the name is the function's.
     /// Operation: attribute scan + update, own call in the closure.
     pub(super) fn bound_under(&mut self, attrs: &[syn::Attribute], depth: usize) {
-        let is_test = |attr: &syn::Attribute| cfg_test::has_cfg_test(std::slice::from_ref(attr));
+        let is_test =
+            |attr: &syn::Attribute| attr.parse_args().is_ok_and(|p: Path| p.is_ident("test"));
         let is_unsure = |attr: &syn::Attribute| attr.path().is_ident("cfg") && !is_test(attr);
         if attrs.iter().any(is_unsure) {
             let since = self.bound.iter_mut().skip(depth);

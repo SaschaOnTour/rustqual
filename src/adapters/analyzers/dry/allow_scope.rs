@@ -93,6 +93,9 @@ impl AllowScope {
 /// it is a false finding. Since reachability, the mistake no longer costs one
 /// line but everything the export names.
 ///
+/// The compiler and the test harness call in from outside just the same:
+/// `#[proc_macro]`, `#[panic_handler]`, `#[bench]`, `#[divan::bench]`.
+///
 /// Rust 2024 requires the `#[unsafe(no_mangle)]` spelling, so both forms are
 /// read — a check that knew only the bare one would expire at the next edition
 /// bump.
@@ -100,15 +103,28 @@ impl AllowScope {
 pub(crate) fn is_export_root(attrs: &[syn::Attribute]) -> bool {
     attrs.iter().any(|a| {
         let path = a.path();
-        EXPORT_ATTRS.iter().any(|n| path.is_ident(n))
-            || (path.is_ident("unsafe") && wraps_export(a))
+        let name = path.segments.last().map(|segment| &segment.ident);
+        name.is_some_and(|name| EXPORT_ATTRS.iter().any(|n| name == n))
+            || ((path.is_ident("unsafe") || path.is_ident("cfg_attr")) && wraps_export(a))
     })
 }
 
-/// The attribute names that make an item a linker-visible root.
-const EXPORT_ATTRS: [&str; 3] = ["no_mangle", "used", "export_name"];
+/// The attribute names that make an item a root for the linker, the compiler or
+/// the test harness.
+const EXPORT_ATTRS: [&str; 10] = [
+    "no_mangle",
+    "used",
+    "export_name",
+    "proc_macro",
+    "proc_macro_derive",
+    "proc_macro_attribute",
+    "panic_handler",
+    "alloc_error_handler",
+    "global_allocator",
+    "bench",
+];
 
-/// Whether an `#[unsafe(…)]` wrapper carries one of them.
+/// Whether an `#[unsafe(…)]` or `#[cfg_attr(…)]` carries one of them.
 /// Operation: token scan, own call in the closure.
 fn wraps_export(attr: &syn::Attribute) -> bool {
     let syn::Meta::List(list) = &attr.meta else {

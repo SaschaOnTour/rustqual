@@ -35,6 +35,29 @@ pub(super) fn readable_pieces(tokens: &TokenStream) -> Vec<syn::Expr> {
     exprs
 }
 
+/// The expressions an attribute's arguments give as values. Its own words are
+/// left out — a flag, a key, the name in front of a nested list — unless
+/// `lone_names` says that a name standing alone is a value as well.
+/// Operation: worklist over the groups, own calls hidden in closures.
+pub(super) fn attribute_values(tokens: &TokenStream, lone_names: bool) -> Vec<syn::Expr> {
+    let cut = |group| cut_at_separators(group);
+    let read = |piece| read_piece(piece).0;
+    let mut groups = vec![tokens.clone()];
+    let mut exprs = Vec::new();
+    while let Some(group) = groups.pop() {
+        for piece in cut(group) {
+            match piece.trees.as_slice() {
+                [TokenTree::Ident(_)] if !piece.is_value && !lone_names => {}
+                [TokenTree::Ident(_), TokenTree::Group(nested)] if !piece.is_value => {
+                    groups.push(nested.stream());
+                }
+                _ => exprs.extend(read(piece)),
+            }
+        }
+    }
+    exprs
+}
+
 /// The expression a piece holds, and the tokens that are not part of it. Not
 /// everyone separates a value from the next label — `select!` arms with a
 /// block, markup attributes — so a value is then read as the path or the one
@@ -58,6 +81,13 @@ fn read_piece(piece: Piece) -> (Option<syn::Expr>, Vec<TokenTree>) {
     let in_path = |pair: &&[TokenTree]| pair.iter().any(is_colon);
     let path = 1 + trees.windows(2).take_while(in_path).count();
     let rest = trees.split_off(path.min(trees.len()));
+    // Cut inside a turbofish: `work::<String, i32>`.
+    while trees
+        .last()
+        .is_some_and(|tree| is_colon(tree) || is_mark(tree, '<'))
+    {
+        trees.pop();
+    }
     match syn::parse2(trees.iter().cloned().collect()) {
         Ok(expr) => (Some(expr), rest),
         Err(_) => (None, trees.into_iter().chain(rest).collect()),
@@ -69,10 +99,15 @@ fn is_braced(tree: &TokenTree) -> bool {
     matches!(tree, TokenTree::Group(g) if g.delimiter() == Delimiter::Brace)
 }
 
-/// Half of the `::` in `handlers::work`.
 /// Operation: shape check, no own calls.
+fn is_mark(tree: &TokenTree, mark: char) -> bool {
+    matches!(tree, TokenTree::Punct(p) if p.as_char() == mark)
+}
+
+/// Half of the `::` in `handlers::work`.
+/// Integration: one shape asked for.
 fn is_colon(tree: &TokenTree) -> bool {
-    matches!(tree, TokenTree::Punct(p) if p.as_char() == ':')
+    is_mark(tree, ':')
 }
 
 /// Cut a group at `,`, `;`, `=>` and at the `:` or `=` after a label.

@@ -138,8 +138,8 @@ fn marked_fns<'a>(ctx: &'a MarkerContext<'a>, ambiguous: &HashSet<&str>) -> Vec<
             // `tq::untested`.
             exempt: (d.is_main || d.is_test || d.is_trait_impl || d.dead_code_exempt).then_some(
                 "it is `main`, a test, a trait-impl method, or exempt from dead-code \
-                 analysis (an #[allow(dead_code)] in force, or an export such as \
-                 #[no_mangle])",
+                 analysis (an #[allow(dead_code)] in force, or an entry point the \
+                 linker or compiler calls, such as #[no_mangle])",
             ),
             used: attributed_use(&d.qualified_name, &d.name, ctx.prod_calls, ambiguous),
             kind: FUNCTION,

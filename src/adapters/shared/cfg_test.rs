@@ -5,15 +5,40 @@
 //! keeps the rule simple (no cross-analyzer imports) and the semantics
 //! uniform across IOSP, DRY, TQ, Structural, and Architecture.
 
-/// True if `attrs` contains `#[cfg(test)]`.
-/// Operation: attribute inspection logic, no own calls.
+use syn::punctuated::Punctuated;
+use syn::Token;
+
+/// True if `attrs` contains a `cfg` that only a test build can satisfy:
+/// `#[cfg(test)]`, `#[cfg(all(test, feature = "x"))]`. Not `any(test, …)`,
+/// which other builds satisfy too.
+/// Operation: attribute inspection logic, own call in the closure.
 pub fn has_cfg_test(attrs: &[syn::Attribute]) -> bool {
+    let needs_test = |predicate| requires_test(&predicate);
     attrs.iter().any(|attr| {
-        attr.path().is_ident("cfg")
-            && attr
-                .parse_args::<syn::Ident>()
-                .is_ok_and(|ident| ident == "test")
+        attr.path().is_ident("cfg") && attr.parse_args::<syn::Meta>().is_ok_and(needs_test)
     })
+}
+
+// qual:recursive
+/// Whether a `cfg` predicate holds in test builds only. `not(…)` never counts:
+/// what it would take to turn it into `test` nobody writes.
+/// Operation: predicate dispatch, recursion over its operands.
+fn requires_test(predicate: &syn::Meta) -> bool {
+    let operands = |list: &syn::MetaList| {
+        list.parse_args_with(Punctuated::<syn::Meta, Token![,]>::parse_terminated)
+            .unwrap_or_default()
+    };
+    match predicate {
+        syn::Meta::Path(path) => path.is_ident("test"),
+        syn::Meta::List(list) if list.path.is_ident("all") => {
+            operands(list).iter().any(requires_test)
+        }
+        syn::Meta::List(list) if list.path.is_ident("any") => {
+            let alternatives = operands(list);
+            !alternatives.is_empty() && alternatives.iter().all(requires_test)
+        }
+        _ => false,
+    }
 }
 
 /// True if `attrs` contains a test-entry-point attribute.

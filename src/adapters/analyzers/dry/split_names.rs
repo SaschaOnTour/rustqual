@@ -137,10 +137,6 @@ pub(crate) trait SplitCollector {
 /// kind here fixes both at once, and the list itself is the documentation of
 /// what is covered.
 ///
-/// `visit_field` is **not** here: one collector reads serde attributes off a
-/// field, so writing it out keeps that visible to the call graph rather than
-/// hiding it behind a macro the analyzer cannot see through.
-///
 /// Body nodes are in the list too. An earlier version left them out on the
 /// grounds that "the enclosing item already decided", which confused *the item
 /// is production* with *everything in it is production* — precisely what `cfg`
@@ -195,6 +191,12 @@ macro_rules! test_scoped_visits {
                         node,
                     ));
             syn::visit::visit_foreign_item(self, node);
+            self.names.leave(previous);
+        }
+
+        fn visit_field(&mut self, node: &'ast syn::Field) {
+            let previous = self.names.enter(&node.attrs);
+            syn::visit::visit_field(self, node);
             self.names.leave(previous);
         }
 

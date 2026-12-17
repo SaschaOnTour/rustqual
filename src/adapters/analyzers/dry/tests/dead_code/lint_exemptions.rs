@@ -62,6 +62,26 @@ fn an_ffi_export_is_not_dead_code() {
 }
 
 #[test]
+fn what_the_compiler_calls_is_not_dead_code() {
+    for attribute in [
+        "#[proc_macro]",
+        "#[proc_macro_derive(Custom, attributes(custom))]",
+        "#[proc_macro_attribute]",
+        "#[panic_handler]",
+        "#[alloc_error_handler]",
+        "#[bench]",
+        "#[divan::bench]",
+        "#[cfg_attr(not(test), panic_handler)]",
+        "#[cfg_attr(feature = \"ffi\", unsafe(no_mangle))]",
+    ] {
+        let code =
+            format!("{attribute}\npub fn entry(input: TokenStream) -> TokenStream {{ input }}");
+        let found = dead_code_warnings(&parse(&code));
+        assert!(found.is_empty(), "{attribute}: {found:?}");
+    }
+}
+
+#[test]
 fn allow_dead_code_is_inherited_across_the_file_boundary() {
     // A lint level covers everything below it and does not stop at the file a
     // module happens to live in. DRY-002 read only the declaring file's own

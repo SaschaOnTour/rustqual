@@ -57,9 +57,9 @@ pub(super) const CARDS: &[RuleCard] = &[
             what the system does.",
         fix: "Delete the function, or wire it to its intended caller. Public \
             API entry points: mark // qual:api. Integration-test helpers \
-            living in src/: mark // qual:test_helper. Exports \
-            (#[no_mangle], #[used], #[export_name]) are already exempt — \
-            their caller is the linker.",
+            living in src/: mark // qual:test_helper. What the linker, \
+            the compiler or the test harness calls (#[no_mangle], \
+            #[proc_macro], #[bench], …) is already exempt.",
         suppress: "// qual:api (public API) or // qual:test_helper — DRY-002 \
             is deliberately NOT suppressible via qual:allow(dry, …).",
         config: "[duplicates] detect_dead_code (default true).",
@@ -97,8 +97,8 @@ pub(super) const CARDS: &[RuleCard] = &[
             mark // qual:api — one marker on the entry point clears everything it \
             reaches. Types serving integration tests from src/: mark \
             // qual:test_helper. Deliberate exceptions: #[allow(dead_code)]. \
-            Exports (#[no_mangle], #[used], #[export_name]) are already \
-            exempt — their caller is the linker.",
+            Exports (#[no_mangle], #[used], #[export_name]) and a \
+            #[global_allocator] are already exempt.",
         suppress: "// qual:api (public API) or // qual:test_helper — DRY-006 \
             is deliberately NOT suppressible via qual:allow(dry, …), matching \
             DRY-002.",

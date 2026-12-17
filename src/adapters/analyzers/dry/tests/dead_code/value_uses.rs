@@ -198,10 +198,15 @@ fn a_local_that_may_not_exist_hides_no_function() {
         ],
         None,
     );
+    check(
+        &["fn work() {} fn main() { #[cfg(all(test, unix))] let work = 2; #[cfg(test)] let x = work; }"],
+        Some(DeadCodeKind::TestOnly),
+    );
     // With a certain local behind it, it makes no difference.
     check(
         &[
             "fn work() {} fn main() { let work = 1; #[cfg(unix)] let work = 2; let x = work; }",
+            "fn work() {} fn main() { #[cfg(test)] let work = 2; #[cfg(test)] let x = work; }",
             // The doubt is about that one binding, not the next.
             "fn work() {} fn main() { #[cfg(unix)] let a = 2; for work in xs() { let x = work; } }",
         ],

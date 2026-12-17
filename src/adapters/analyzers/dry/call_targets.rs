@@ -7,11 +7,11 @@ use std::collections::HashSet;
 
 use syn::visit::Visit;
 
+use super::attribute_refs::attribute_refs;
 use super::expr_shape::{bare_path, is_named_place};
 use super::function_uses::FunctionUses;
 use super::locals::{injected_fixtures, Locals, Named};
 use super::macro_input::{macro_input, MacroInput, Surroundings};
-use super::serde_refs::extract_serde_fn_refs;
 use super::split_names::{collect_split, test_scoped_visits, SplitCollector, SplitNames};
 use super::use_bindings::{self, collect_declared_names, leaf_head};
 use crate::adapters::shared::{macro_params, macro_tokens, use_tree};
@@ -379,14 +379,17 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
         self.visit_expr(&node.right);
     }
 
-    /// Scoped like the generated kinds, plus the function names serde
-    /// attributes carry (`deserialize_with = "…"`) that nothing else calls.
-    fn visit_field(&mut self, node: &'ast syn::Field) {
-        let previous = self.names.enter(&node.attrs);
-        let refs = extract_serde_fn_refs(&node.attrs);
-        refs.into_iter().for_each(|r| self.names.record_head(r));
-        syn::visit::visit_field(self, node);
-        self.names.leave(previous);
+    /// Whoever reads an attribute may generate a call to what it names. A local
+    /// around it is never meant.
+    fn visit_attribute(&mut self, node: &'ast syn::Attribute) {
+        let named = attribute_refs(node);
+        self.possible.in_test = self.names.in_test;
+        let called = named.called.into_iter();
+        called.for_each(|name| self.possible.record_head(name));
+        let outer = std::mem::replace(&mut self.surroundings, Surroundings::MacroSyntax);
+        self.in_own_scope(|v| named.values.iter().for_each(|expr| v.visit_expr(expr)));
+        self.surroundings = outer;
+        syn::visit::visit_attribute(self, node);
     }
 
     fn visit_macro(&mut self, node: &'ast syn::Macro) {

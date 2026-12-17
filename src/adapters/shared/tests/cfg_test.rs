@@ -83,6 +83,27 @@ const ATTR_MATRIX: &[(&str, bool, bool)] = &[
     ("#[quickcheck] fn p(x: u8) -> bool { true }", true, false),
     ("#[cfg(test)] fn t() {}", false, true),
     ("#[cfg(test)]\n#[test] fn t() {}", true, true),
+    // Compiled in test builds only, whatever else is required.
+    ("#[cfg(all(test, feature = \"x\"))] fn t() {}", false, true),
+    (
+        "#[cfg(all(unix, all(not(miri), test)))] fn t() {}",
+        false,
+        true,
+    ),
+    ("#[cfg(any(test))] fn t() {}", false, true),
+    (
+        "#[cfg(any(all(test, unix), all(test, windows)))] fn t() {}",
+        false,
+        true,
+    ),
+    // Compiled in some other build too.
+    ("#[cfg(any(test, feature = \"x\"))] fn t() {}", false, false),
+    ("#[cfg(any())] fn t() {}", false, false),
+    ("#[cfg(not(test))] fn t() {}", false, false),
+    ("#[cfg(not(all(test, loom)))] fn t() {}", false, false),
+    ("#[cfg(all(unix, not(test)))] fn t() {}", false, false),
+    ("#[cfg(feature = \"test\")] fn t() {}", false, false),
+    ("#[cfg_attr(test, inline)] fn t() {}", false, false),
     ("#[inline] fn t() {}", false, false),
     ("#[allow(dead_code)] fn t() {}", false, false),
     ("#[doc = \"x\"] fn t() {}", false, false),

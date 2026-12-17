@@ -1,4 +1,5 @@
 pub(crate) mod allow_scope;
+pub(crate) mod attribute_refs;
 pub mod boilerplate;
 pub(crate) mod call_targets;
 pub mod dead_code;
@@ -20,7 +21,6 @@ pub(crate) mod macro_reach;
 pub(crate) mod macro_syntax;
 pub mod match_patterns;
 pub(crate) mod near_duplicates;
-pub(crate) mod serde_refs;
 pub(crate) mod split_names;
 pub mod token_threshold;
 pub(crate) mod type_references;

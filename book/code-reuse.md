@@ -64,7 +64,7 @@ This suppresses the DRY-001 finding without counting against the suppression rat
 
 ## Dead code
 
-`DRY-002` builds a workspace-wide call graph. A function that nobody calls — and isn't a `pub` API entry point — is dead code. A function used as a value (`let f = work;`, `[work]` in a dispatch table) is in use too; a local variable that happens to share its name is not a use of it, wherever it stands.
+`DRY-002` builds a workspace-wide call graph. A function that nobody calls — and isn't a `pub` API entry point — is dead code. A function used as a value (`let f = work;`, `[work]` in a dispatch table) is in use too; a local variable that happens to share its name is not a use of it, wherever it stands. A function named in an attribute is in use as well: `#[serde(default = "port")]`, `#[arg(value_parser = parse_port)]`.
 
 Two important escape hatches:
 
@@ -109,7 +109,9 @@ exceptions take `#[allow(dead_code)]`, and a leading underscore (`_Marker`) is
 honoured exactly as rustc honours it. Exports — `#[no_mangle]`, `#[used]`,
 `#[export_name]`, in either spelling — are exempt without any marker, in both
 dead-code checks: their caller is a linker, so having no call site in the
-workspace is the normal state.
+workspace is the normal state. So is what the compiler or the test harness
+calls: `#[proc_macro]` and its variants, `#[panic_handler]`,
+`#[global_allocator]`, `#[bench]`.
 
 Traits are out of scope: every `impl Trait for X` names the trait, so a trait
 with one implementation would always look used.
