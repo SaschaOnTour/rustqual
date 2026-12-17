@@ -39,21 +39,16 @@ pub(super) fn compute_tq(
     );
     let cfg_test_files =
         crate::adapters::analyzers::dry::dead_code::collect_cfg_test_file_paths(parsed);
-    let mut calls =
-        crate::adapters::analyzers::dry::dead_code::collect_all_calls(parsed, &cfg_test_files);
-    // Does production *call* it — literally. A `pub use` is exposure, not a
-    // call, and counting it here reported a `qual:api` on a merely re-exported
-    // item as spent; the alias implications DRY-002 resolves are left out for
-    // the same reason, since here an extra name invents a finding. So is a use
-    // as a value: the test side follows calls, and none leads through a table.
-    let prod_calls = calls.refs.production.clone();
-    // From here on values count. A test using a function as a value tests it,
-    // and the test side is read widened: calling `w()` after `use work as w`
-    // does test `work`.
-    calls.absorb(
-        crate::adapters::analyzers::dry::dead_code::collect_value_uses(parsed, &cfg_test_files),
-    );
-    let test_calls = calls.widened().tests;
+    let uses =
+        crate::adapters::analyzers::dry::dead_code::collect_function_uses(parsed, &cfg_test_files);
+    // "Production calls it, no test does": on the production side an extra name
+    // invents a finding, so only literal calls count — no value use, no alias
+    // implication, nothing a macro may merely spell. On the test side an extra
+    // name can only silence one, so everything counts: a test calling `w()`
+    // after `use work as w`, or running `work` through a table, tests it.
+    let prod_calls = uses.calls.refs.production.clone();
+    let prod_uses = uses.certain_in_production();
+    let test_calls = uses.any().tests;
     let coverage_path = config
         .test_quality
         .coverage_file
@@ -71,8 +66,6 @@ pub(super) fn compute_tq(
         coverage_path,
     };
     let analysis = crate::adapters::analyzers::tq::analyze_test_quality(&ctx);
-    // A marker excuses nothing on a function production uses either way.
-    let prod_uses = calls.refs.production;
     let stale = detect_stale_markers(parsed, annotation_lines, &declared_fns, &prod_uses);
     (Some(analysis), stale)
 }

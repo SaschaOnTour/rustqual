@@ -15,11 +15,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arms, `if let` and `while let` are tracked, each only where it is in scope.
   Functions only tests use as a value move from "uncalled" to "testonly".
   Macros from other crates get the benefit of the doubt: a function named in
-  `criterion_group!(benches, work)`, `phf_map! { "a" => work }` or
-  `lazy_static!` is in use. A `macro_rules!` of the workspace can be read, and
-  one that may only spell its argument (`name_of!(work)`) proves nothing.
+  `criterion_group!(benches, work)`, `phf_map! { "a" => work }`, `lazy_static!`
+  or a `select!` arm is in use. A `macro_rules!` of the workspace can be read,
+  and one that may only spell its argument (`name_of!(work)`) proves nothing.
   Still reported: a function used as a value only inside a `macro_rules!` body
   or through the workspace's own macro.
+- **A local variable no longer counts as a call to the function it is named
+  like.** `drop(config)`, `X { config }` or a closure called as `config()` kept
+  an unrelated `fn config` — or any method of that name — alive, and could make
+  TQ-003 report it as untested or the marker check report its `qual:api` as
+  spent. **Expect new findings (DRY-002) on code that has not changed**, most
+  often for getters and builder methods nothing in the workspace calls; a
+  library marks those with `// qual:api`. TQ-003 can report a function that
+  only such a local in a test seemed to test. Where the source does not say
+  whether a local exists (`#[cfg(unix)] let config = …`, or a macro such as
+  `tokio::pin!` that may bind it), no finding is based on it either way.
+- **`cfg!(name)` is not a use of a function `name`.**
 - **A test that uses a function as a value tests it (TQ-003).**
   `let f = super::work; f()` no longer leaves `work` untested. A value use in
   *production* does not make a function need a test of its own: calls cannot be
@@ -28,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a function with a `qual:api` that production uses as a value. In return, such
   a marker on a public function is now reported as spent, since nothing would
   be reported without it: `--fail-on-warnings` may turn red until it is removed.
+  What only may be a use — a name handed to a macro of another crate, a call
+  inside `quote!` — never counts against a marker or as an untested call. And
+  the message for a marker on a crate-internal function no longer tells you to
+  delete the function.
 
 ## [1.9.0] - 2026-12-16
 

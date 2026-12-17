@@ -1,4 +1,4 @@
-//! What a macro invocation receives, as syntax whose scopes can be walked.
+//! What a macro invocation receives, as syntax that can be walked.
 //!
 //! `macro_tokens::recover_exprs` flattens a block to its expressions, which is
 //! enough to find calls. Telling a local from a function needs the `let`s and
@@ -6,111 +6,96 @@
 //!
 //! What a macro does with a bare name depends on who wrote it. The workspace's
 //! own `macro_rules!` can be read, and `name_of!(work)` may only spell `work`;
-//! what a macro of another crate does cannot, so there the name is taken as
-//! used — `criterion_group!(benches, work)` runs it.
+//! what a macro of another crate does cannot, so there the name is kept as a
+//! possible use — `criterion_group!(benches, work)` runs it.
 
 use std::collections::HashSet;
 
-use proc_macro2::{Ident, TokenStream, TokenTree};
 use syn::parse::{ParseStream, Parser};
 use syn::punctuated::Punctuated;
 use syn::Token;
 
-use crate::adapters::shared::macro_tokens::only_quotes;
+use super::expr_shape::bare_path;
+use super::macro_syntax::readable_pieces;
+use crate::adapters::shared::macro_tokens;
+
+/// What surrounds the code being walked.
+#[derive(Default, Clone, Copy, PartialEq)]
+pub(super) enum Surroundings {
+    #[default]
+    Code,
+    /// Expressions or statements a macro receives. A call there is taken as
+    /// one; what becomes of a mere name is the macro's business.
+    Macro,
+    /// Pieces of a macro's own syntax that happen to read as Rust.
+    MacroSyntax,
+    /// Turned into tokens or text (`quote!`): a name there is no use, a call
+    /// only a possible one — the generated code may run it.
+    Quoted,
+}
+
+impl Surroundings {
+    /// What surrounds the input of a macro invoked here. Quoting holds for
+    /// everything inside; so does a macro's own syntax, whatever is in it.
+    /// Operation: precedence dispatch, own call in the guard.
+    pub(super) fn inside(self, node: &syn::Macro, input: &MacroInput) -> Self {
+        let quotes = || macro_tokens::only_quotes(node);
+        match (self, input) {
+            (Self::Quoted, _) => Self::Quoted,
+            _ if quotes() => Self::Quoted,
+            (Self::MacroSyntax, _) | (_, MacroInput::Pieces(_)) => Self::MacroSyntax,
+            _ => Self::Macro,
+        }
+    }
+}
 
 pub(super) enum MacroInput {
-    /// Comma-separated expressions; `bare_counts` unless the macro may only
-    /// spell an argument that is nothing but a name.
-    Arguments {
-        exprs: Vec<syn::Expr>,
-        bare_counts: bool,
-    },
+    /// Comma-separated expressions. For the workspace's own macros, without
+    /// those that are nothing but a name.
+    Arguments(Vec<syn::Expr>),
     /// A body of statements: `run! { let x = 1; f(x) }`, `vec![x; 3]`.
     Block(syn::Block),
     /// `matches!(value, pattern if guard)`, as the `match` it expands to.
     Match(syn::ExprMatch),
-    /// The names standing where a value would, in a macro's own syntax:
-    /// `phf_map! { "a" => work }`. None where the macro only quotes.
-    Names(Vec<Ident>),
+    /// The expressions found in a foreign macro's own syntax:
+    /// `phf_map! { "a" => work }`.
+    Pieces(Vec<syn::Expr>),
 }
 
 /// Read what `node` receives; `own_macros` are those the workspace defines.
 /// Operation: parser dispatch in order, own calls in closures.
 pub(super) fn macro_input(node: &syn::Macro, own_macros: &HashSet<String>) -> MacroInput {
-    let name = node.path.segments.last().map(|s| &s.ident);
-    let named = |expected: &str| name.is_some_and(|n| n == expected);
-    let quotes = || name.is_some_and(only_quotes);
-    let is_own = named("macro_rules") || name.is_some_and(|n| own_macros.contains(&n.to_string()));
-    let matched = || matches_input.parse2(node.tokens.clone()).ok();
-    let names = || match is_own {
-        true => Vec::new(),
-        false => names_in_value_position(&node.tokens),
-    };
-    let list = Punctuated::<syn::Expr, Token![,]>::parse_terminated;
     let tokens = &node.tokens;
-    if quotes() {
-        MacroInput::Names(Vec::new())
-    } else if let Some(matched) = named("matches").then(matched).flatten() {
+    let name = node.path.segments.last().map(|s| s.ident.to_string());
+    let is_matches = matches!(name.as_deref(), Some("matches" | "assert_matches"));
+    let matched = || matches_input.parse2(tokens.clone()).ok();
+    let own = is_own(&node.path, own_macros);
+    let keep = |expr: &syn::Expr| !own || bare_path(expr).is_none();
+    let is_definition = name.as_deref() == Some("macro_rules");
+    let pieces = || readable_pieces(tokens).into_iter().filter(keep);
+    let list = Punctuated::<syn::Expr, Token![,]>::parse_terminated;
+    if let Some(matched) = is_matches.then(matched).flatten() {
         MacroInput::Match(matched)
     } else if let Ok(exprs) = list.parse2(tokens.clone()) {
-        MacroInput::Arguments {
-            exprs: exprs.into_iter().collect(),
-            bare_counts: !is_own,
-        }
+        MacroInput::Arguments(exprs.into_iter().filter(keep).collect())
     } else if let Ok(block) = syn::parse2(quote::quote! { { #tokens } }) {
         MacroInput::Block(block)
     } else {
-        MacroInput::Names(names())
+        MacroInput::Pieces(pieces().filter(|_| !is_definition).collect())
     }
 }
 
-/// The names standing alone between separators — `=> work,`, `: work }`,
-/// `[a, work]` — at any depth. A key (`work: 1`), an element (`work { … }`), a
-/// call and a field (`x.work`) are none, nor is a name the same tokens bind
-/// with `for` or `let`.
-/// Operation: two filters over the idents, own call hidden in a closure.
-fn names_in_value_position(tokens: &TokenStream) -> Vec<Ident> {
-    let idents = |tokens| idents_with_neighbours(tokens);
-    let seen = idents(tokens);
-    let separates = |tree: &Option<TokenTree>, set: &str| match tree {
-        None => true,
-        Some(TokenTree::Punct(p)) => set.contains(p.as_char()),
-        Some(_) => false,
-    };
-    let binds = |tree: &Option<TokenTree>| matches!(tree, Some(TokenTree::Ident(k)) if k == "for" || k == "let");
-    let bound: HashSet<&Ident> = seen
-        .iter()
-        .filter(|(before, _, _)| binds(before))
-        .map(|(_, name, _)| name)
-        .collect();
-    seen.iter()
-        .filter(|(before, _, after)| separates(before, "=>:,;&|") && separates(after, ",;|"))
-        .map(|(_, name, _)| name)
-        .filter(|name| !bound.contains(name))
-        .cloned()
-        .collect()
-}
-
-/// Every ident at any depth, with the token before and after it in its group.
-/// Operation: worklist over the groups, no own calls.
-fn idents_with_neighbours(
-    tokens: &TokenStream,
-) -> Vec<(Option<TokenTree>, Ident, Option<TokenTree>)> {
-    let mut groups = vec![tokens.clone()];
-    let mut seen = Vec::new();
-    while let Some(group) = groups.pop() {
-        let mut before = None;
-        let mut trees = group.into_iter().peekable();
-        while let Some(tree) = trees.next() {
-            match &tree {
-                TokenTree::Group(inner) => groups.push(inner.stream()),
-                TokenTree::Ident(name) => seen.push((before, name.clone(), trees.peek().cloned())),
-                _ => {}
-            }
-            before = Some(tree);
-        }
+/// Whether the workspace defines the macro at `path`. A path from another root
+/// (`std::vec!`) names someone else's, whatever the workspace calls its own.
+/// Operation: name lookup on the path's shape.
+fn is_own(path: &syn::Path, own_macros: &HashSet<String>) -> bool {
+    let local_root = |ident: &syn::Ident| ident == "crate" || ident == "self" || ident == "super";
+    let names: Vec<_> = path.segments.iter().map(|s| &s.ident).collect();
+    match names.as_slice() {
+        [name] => own_macros.contains(&name.to_string()),
+        [root, .., name] => local_root(root) && own_macros.contains(&name.to_string()),
+        [] => false,
     }
-    seen
 }
 
 /// `value, pattern if guard` with an optional trailing comma.

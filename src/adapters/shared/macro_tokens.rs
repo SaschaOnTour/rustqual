@@ -224,19 +224,20 @@ fn is_metavariable_at(trees: &[TokenTree], at: usize) -> bool {
 /// missing while `quote!` was there, which is exactly how such a list rots.
 const NON_EXECUTING: [&str; 3] = ["stringify", "quote", "quote_spanned"];
 
-/// Whether the macro of this name only quotes its input.
-/// Operation: list lookup, no own calls.
-pub fn only_quotes(name: &proc_macro2::Ident) -> bool {
-    NON_EXECUTING.iter().any(|quoting| name == quoting)
+/// Whether the macro only quotes its input.
+/// Operation: list lookup on the last segment, no own calls.
+pub fn only_quotes(invoked: &syn::Macro) -> bool {
+    let name = invoked.path.segments.last().map(|s| &s.ident);
+    name.is_some_and(|n| NON_EXECUTING.iter().any(|quoting| n == quoting))
 }
 
 /// Whether the tree at `at` is the body of a macro that only quotes its input.
-/// Operation: two-token lookback, own call in the guard.
+/// Operation: two-token lookback, no own calls.
 pub fn is_quoted_at(trees: &[TokenTree], at: usize) -> bool {
     at >= 2
         && matches!(&trees[at - 1], TokenTree::Punct(p) if p.as_char() == '!')
         && matches!(&trees[at - 2], TokenTree::Ident(id)
-            if only_quotes(id))
+            if NON_EXECUTING.contains(&id.to_string().as_str()))
 }
 
 /// The metavariable names this transcriber applies as a callee: the `f` of

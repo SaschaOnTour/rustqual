@@ -46,6 +46,11 @@ fn a_function_used_as_a_value_is_not_dead() {
             "fn work() {} fn main() { for _ in 0..1 { let f: fn() = work; } }",
             "mod m { pub fn work() {} } fn main() { let f: fn() = m::work; }",
             "struct S; impl S { fn work() {} } fn main() { let f: fn() = S::work; }",
+            "fn work() {} fn main() { take::<{ let f: fn() = work; 1 }>(); }",
+            // On the left of an assignment, where only the place is no use.
+            "fn work() {} fn main() { t[work()] = 2; }",
+            "fn work() {} fn main() { *work() = 2; }",
+            "fn work() {} fn main() { work().x = 2; }",
             "mod m { pub fn work() {} } use m::work as w; fn main() { let f: fn() = w; }",
             "mod inner { pub fn work() {} } mod Facade { pub use crate::inner::work as run; } \
              fn main() { let f: fn() = Facade::run; }",
@@ -86,6 +91,9 @@ fn a_local_shadows_the_function_only_where_it_is_in_scope() {
             // A qualified path is never a local, whatever its segments are called.
             "mod m { pub fn work() {} } fn main() { let work = 1; let f: fn() = m::work; }",
             "mod m { pub fn work() {} } fn main() { let m = 1; let f: fn() = m::work; }",
+            // Bound in the test build only: production still sees the function.
+            "fn work() {} fn main() { #[cfg(test)] let work: fn() = other; let f: fn() = work; }",
+            "fn work() {} fn run(#[cfg(test)] work: fn()) { let f: fn() = work; } fn main() {}",
         ],
         None,
     );
@@ -111,6 +119,14 @@ fn a_local_sharing_the_functions_name_keeps_nothing_alive() {
             "fn work() {} fn main() { if let Some(work) = o() && work == 1 { let x = work; } }",
             "fn work() {} fn main() { while let Some(work) = o() { let x = work; } }",
             "fn work() {} fn main() { let work = 1; let g = || work; }",
+            "fn work() {} fn main() { #[cfg(test)] let work = 1; #[cfg(test)] let x = work; }",
+            // In the positions that count as a call.
+            "fn work() {} fn main() { let work = 1; drop(work); }",
+            "fn work() {} fn main() { let work = 1; drop(&work); }",
+            "fn work() {} fn main() { let work = 1; o().set(work); }",
+            "fn work() {} struct X { work: u8 } fn main() { let work = 1; let x = X { work }; }",
+            "fn work() {} fn main() { let work = || 1; work(); }",
+            "fn work() {} fn main() { let work = 1; println!(\"{}\", id(work)); }",
         ],
         Some(DeadCodeKind::Uncalled),
     );
@@ -150,14 +166,66 @@ fn a_foreign_parameter_does_not_hide_a_function_of_another_file() {
 }
 
 #[test]
-fn an_item_rebinding_a_locals_name_in_an_inner_block_is_not_seen_known_limit() {
-    // Both name the function: the inner `use` or `fn` is nearer than the
-    // `let`. The walk keeps locals only, so it reads the outer one.
+fn an_item_nearer_than_the_local_is_the_function() {
     check(
         &[
             "mod m { pub fn work() {} } fn main() { let work = 1; { use crate::m::work; let f: fn() = work; } }",
+            "mod m { pub fn work() {} } fn main() { let work = 1; { use crate::m::work; work(); } }",
             "fn main() { let work = 1; { fn work() {} let f: fn() = work; } }",
+            "fn run(work: u8) { fn work() {} work() } fn main() {}",
+            "mod m { pub fn work() {} } fn main() { let run = 1; { use crate::m::work as run; run(); } }",
+            "mod m { pub fn work() {} } fn main() { let work = 1; { use crate::m::*; work(); } }",
+        ],
+        None,
+    );
+    // A `let` is nearer than an item of the same block, wherever that stands.
+    check(
+        &["fn main() { let work = 1; let x = work; fn work() {} }"],
+        Some(DeadCodeKind::Uncalled),
+    );
+}
+
+#[test]
+fn a_local_that_may_not_exist_hides_no_function() {
+    check(
+        &[
+            "fn work() {} fn main() { #[cfg(windows)] let work = other; work(); }",
+            "fn work() {} fn main() { #[cfg(any(test, unix))] let work = other; let f = work; }",
+            "fn work() {} fn run(#[cfg(unix)] work: fn()) { work(); } fn main() {}",
+        ],
+        None,
+    );
+    // With a certain local behind it, it makes no difference.
+    check(
+        &[
+            "fn work() {} fn main() { let work = 1; #[cfg(unix)] let work = 2; let x = work; }",
+            // The doubt is about that one binding, not the next.
+            "fn work() {} fn main() { #[cfg(unix)] let a = 2; for work in xs() { let x = work; } }",
         ],
         Some(DeadCodeKind::Uncalled),
+    );
+}
+
+#[test]
+fn a_method_is_called_whatever_the_locals_are_named() {
+    check(
+        &[
+            "struct S; impl S { fn work(&self) {} } fn main() { let work = 1; S.work(); }",
+            "struct S; impl S { fn work(&self) {} } fn main() { let work = 1; log!(\"{}\", S.work()); }",
+            // Where the tokens read as nothing, `work(` may still be a method.
+            "struct S; impl S { fn work(&self) {} } fn main() { let work = 1; routes! { GET \"/x\" s.work() } }",
+        ],
+        None,
+    );
+}
+
+#[test]
+fn a_fixture_named_by_a_test_parameter_is_used_by_the_test() {
+    check(
+        &[
+            "fn work() {} fn main() {} #[rstest::rstest] fn t(work: u8) { run(work); }",
+            "fn work() {} fn main() {} #[fixture] fn other(work: u8) -> u8 { work }",
+        ],
+        Some(DeadCodeKind::TestOnly),
     );
 }

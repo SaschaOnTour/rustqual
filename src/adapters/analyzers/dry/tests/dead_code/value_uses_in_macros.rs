@@ -18,6 +18,7 @@ fn a_value_inside_a_macro_is_a_use() {
             "fn work() {} fn main() { run! { other(); work } }",
             "fn work() {} fn main() { set!(f = work as fn()); }",
             "fn work() {} thread_local! { static T: Cell<fn()> = const { Cell::new(work) }; } fn main() {}",
+            "mod m { pub fn work() {} } use m::work as w; fn main() { let v = vec![w]; }",
             "fn work() {} fn main() { let b = matches!(work, _); }",
             "fn work() {} fn main() { let b = matches!(o(), Some(x) if x == work); }",
             "fn work() {} fn main() { let b = matches!(o(), Some(x) | Ok(x) if x == work,); }",
@@ -45,6 +46,11 @@ fn a_name_a_macro_only_spells_or_binds_keeps_nothing_alive() {
             // The workspace's own macros can be read: this one only spells.
             "macro_rules! name_of { ($f:ident) => { stringify!($f) }; } \
              fn work() {} fn main() { let n = name_of!(work); }",
+            "macro_rules! name_of { ($e:expr) => { stringify!($e) }; } \
+             fn work() {} fn main() { let n = name_of!((work)); }",
+            // A configuration option, not a path.
+            "fn work() {} fn main() { let b = cfg!(work); }",
+            "fn work() {} fn main() { let b = cfg!(any(work, not(work))); }",
             // A format argument's or log field's name.
             "fn work() {} fn main() { println!(\"{work}\", work = 3); }",
             "fn work() {} fn main() { info!(work.code = 3, \"done\"); }",
@@ -69,10 +75,25 @@ fn a_name_handed_to_a_foreign_macro_is_a_use() {
             "fn work() {} criterion_group!(benches, work); fn main() {}",
             "fn work() {} criterion_group! { name = b; config = c(); targets = other, work } fn main() {}",
             "fn work() {} static T: M = phf_map! { \"a\" => work, \"b\" => other }; fn main() {}",
+            "fn work() {} static T: M = phf_map! { \"a\" => work as fn() }; fn main() {}",
+            "fn work() {} fn main() { let work = 1; let t = phf_map! { \"a\" => crate::work }; }",
+            "fn work() {} fn main() { let t = phf_map! { \"a\" => { { let work = 1; } work } }; }",
+            // Its name is also that of a macro the workspace defines elsewhere.
+            "#[cfg(test)] mod t { macro_rules! vec { () => { 1 } } } \
+             fn work() {} fn main() { let v: Vec<fn()> = std::vec![work]; }",
+            "mod m { macro_rules! map { () => { 1 } } } \
+             fn work() {} fn main() { let v = ext::map!(work); }",
             "mod m { pub fn work() {} } static T: M = phf_map! { \"a\" => m::work }; fn main() {}",
             "fn work() {} lazy_static! { static ref T: Vec<fn()> = vec![work]; } fn main() {}",
             "fn work() {} fn main() { dispatch! { peek(any); 'a' => work, _ => fail } }",
             "fn work() {} fn app() { rsx! { button { class: \"x\", onclick: work, Icon {} } } } fn main() {}",
+            "fn work() {} fn main() { let t = phf_map! { \"a\" => work as usize == 1 }; }",
+            "fn work() {} fn main() { routes! { GET \"/y\" => other; POST \"/x\" => work; PUT \"/z\" => other } }",
+            // No separator between one value and the next label.
+            "fn work() {} fn main() { select! { v = fut => { each(work) } _ = tick() => {} } }",
+            "fn work() {} fn main() { select! { v = fut => { each(work); } w = tick() => {} else => {} } }",
+            "fn work() {} fn app() { view! { <button on:click=work>\"x\"</button> } } fn main() {}",
+            "fn work() {} fn app() { view! { <button on:click=work class=\"a\">\"x\"</button> } } fn main() {}",
         ],
         None,
     );
@@ -84,25 +105,68 @@ fn a_name_that_is_no_value_in_a_foreign_macros_syntax_keeps_nothing_alive() {
         &[
             "fn work() {} fn app() { rsx! { div { work: \"x\", Icon {} } } } fn main() {}",
             "fn work() {} fn app() { rsx! { work { class: \"x\", Icon {} } } } fn main() {}",
+            "fn work() {} fn app() { view! { <button class=\"a\" work=\"x\">\"y\"</button> } } fn main() {}",
             "fn work() {} static T: M = phf_map! { \"a\" => x.work }; fn main() {}",
-            // Bound by the macro's own syntax, or by the code around it.
-            "fn work() {} fn app() { html! { <ul> for work in xs { {work} } </ul> } } fn main() {}",
+            "fn work() {} static T: M = phf_map! { \"a\" => stringify!(work) }; fn main() {}",
+            "fn work() {} fn main() { let s = stringify!(vec![work]); }",
+            "fn work() {} fn main() { let s = quote!(stringify!(1) + work); }",
+            // Bound inside the macro, or by the code around it.
+            "fn work() {} fn main() { let t = phf_map! { \"a\" => |work| work }; }",
+            "fn work() {} fn main() { let t = phf_map! { \"a\" => { let mut work = 0; work += 1; work } }; }",
+            "fn work() {} fn main() { let t = phf_map! { \"a\" => { let (work, _) = o(); work } }; }",
             "fn work() {} fn main() { let work = 1; let t = phf_map! { \"a\" => work }; }",
+            "fn work() {} fn main() { select! { Some(work) = fut => {} } }",
+            "fn work() {} fn main() { select! { v = fut => { let work = 1; work } _ = tick() => {} } }",
         ],
         Some(DeadCodeKind::Uncalled),
     );
 }
 
 #[test]
-fn a_value_in_the_workspaces_own_macro_body_is_not_read_known_limit() {
-    // What a `macro_rules!` body names counts only once the macro is invoked,
-    // and that is not resolved for values (nor for calls, see #54). Counting
-    // the definition alone would keep whatever an unused macro names alive.
+fn a_value_an_own_macros_body_uses_is_not_read_known_limit() {
+    // Both functions are in use, so the finding is wrong: what an invocation
+    // makes of the body, or of a name it is given, is not resolved for values
+    // (nor for calls, see #54). Reading the definition alone instead would keep
+    // whatever an unused macro names alive.
     check(
         &[
             "fn work() {} macro_rules! t { () => { [work as fn()] } } fn main() { t!(); }",
             "fn work() {} macro_rules! t { ($f:path) => { [$f] } } fn main() { t!(work); }",
         ],
         Some(DeadCodeKind::Uncalled),
+    );
+}
+
+#[test]
+fn a_local_an_own_macro_binds_is_not_seen_known_limit() {
+    // rustc sees the local; without expansion it stays unclear what `work` is,
+    // and the dead function goes unreported.
+    check(
+        &[
+            "fn work() {} macro_rules! bind { ($n:ident) => { let $n = 1; }; } \
+           fn main() { bind!(work); let x = work; }",
+        ],
+        None,
+    );
+}
+
+#[test]
+fn a_local_outside_a_quotation_hides_nothing_inside_it() {
+    check(
+        &["fn work() {} fn main() { let work = 1; let t = quote! { foo(work) }; }"],
+        None,
+    );
+}
+
+#[test]
+fn an_own_macro_drops_only_what_is_nothing_but_a_name() {
+    check(
+        &[
+            "fn work() {} macro_rules! run { ($e:expr) => { $e } } fn main() { run!([work]); }",
+            "fn work() {} macro_rules! run { ($e:expr) => { $e } } fn main() { run!(each(work)); }",
+            "fn work() {} macro_rules! tab { ($($k:literal => $v:expr),*) => { [$($v),*] } } \
+             fn main() { let t = tab! { \"a\" => Box::new(work) }; }",
+        ],
+        None,
     );
 }

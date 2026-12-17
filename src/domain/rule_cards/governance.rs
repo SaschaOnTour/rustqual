@@ -39,8 +39,8 @@ pub(super) const CARDS: &[RuleCard] = &[
             name), write the intended one — rustqual --explain allow lists \
             the vocabulary. For a spent qual:api / qual:test_helper, remove \
             it (an untested finding may surface — that is the point); for a \
-            qual:api that never applied, call the function from production \
-            or delete it.",
+            qual:api that never applied, remove it too — if nothing in the \
+            crate uses the item either, a dead-code finding surfaces.",
         suppress: "Not suppressible — the marker itself is the problem; \
             the only fix is editing or removing it.",
         config: "[suppression] pin_headroom (default 0.10) governs the \

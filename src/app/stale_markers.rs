@@ -6,11 +6,11 @@
 //! code nobody noticed" — and genuinely dead code hides behind the second
 //! reading indefinitely.
 //!
-//! Both markers exist to excuse a function that *production never calls*:
+//! Both markers exist to excuse a function that *production never uses*:
 //! `qual:api` for an entry point called from outside the crate, and
 //! `qual:test_helper` for a helper only integration tests use. So the rule is
-//! simply: **once production calls the function, the excuse is spent** and the
-//! marker silences nothing.
+//! simply: **once production uses the function — calls it, or takes it as a value
+//! — the excuse is spent** and the marker silences nothing.
 //!
 //! It deliberately does not also require the function to be tested. The two
 //! markers suppress DRY-002 (dead code) *and* TQ-003 (untested), but TQ-003
@@ -21,9 +21,10 @@
 //! marker can therefore surface an `untested` finding; that is the honest
 //! signal, and the reported message says so.
 //!
-//! When a caller is invisible to the call graph (dynamic dispatch, macros),
-//! the function reads as having no production callers and the marker is left
-//! alone — the safe direction: under-report, never a false "delete me".
+//! Only certain uses count. Where one is invisible or merely possible (dynamic
+//! dispatch, a `use … as` alias, a name handed to a macro), the function reads
+//! as unused and the marker is left alone — the safe direction. The same doubt
+//! is why no message here tells anyone to delete the function.
 //!
 //! Note: this rides along with the TQ pass because that is where the marked
 //! declarations and the production call set already exist; with
@@ -417,9 +418,9 @@ fn never_applied_reason(what: &str, name: &str, called: Option<bool>, kind: Kind
     match called {
         Some(true) => format!("{head}, and production already {verb} it — remove the marker"),
         Some(false) => format!(
-            "{head}, so there is no external consumer to excuse — use it from \
-             production or delete it (removing the marker will surface the \
-             {finding} finding)"
+            "{head}, so there is no external consumer to excuse — remove the \
+             marker (if nothing in the crate uses it either, a {finding} \
+             finding will surface)"
         ),
         None => format!(
             "{head} — remove the marker; another declaration shares this name, so \

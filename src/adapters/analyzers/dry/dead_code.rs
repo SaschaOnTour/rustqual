@@ -216,11 +216,9 @@ pub fn detect_dead_code(
     // A re-export is exposure, not consumption — it does not keep a function
     // alive; what a `use` implies once its binding is consumed is resolved by
     // `widened`. See `call_targets::visit_item_use`.
-    let mut calls = collect_all_calls(parsed, cfg_test_files);
-    calls.absorb(collect_value_uses(parsed, cfg_test_files));
-    let calls = calls.widened();
-    let prod_calls = calls.production;
-    let test_calls = calls.tests;
+    let uses = collect_function_uses(parsed, cfg_test_files).any();
+    let prod_calls = uses.production;
+    let test_calls = uses.tests;
     let uncalled = find_uncalled(&declared, &prod_calls, &test_calls);
     let test_only = find_test_only(&declared, &prod_calls, &test_calls);
     merge_warnings(uncalled, test_only)
@@ -271,8 +269,7 @@ fn mark_cfg_test_declarations(
 }
 
 // Call target collection is in super::call_targets.
-pub(crate) use super::call_targets::collect_all_calls;
-pub(crate) use super::value_uses::collect_value_uses;
+pub(crate) use super::call_targets::collect_function_uses;
 
 // ── Finding logic ───────────────────────────────────────────────
 

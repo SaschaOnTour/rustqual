@@ -240,6 +240,13 @@ macro_rules! test_scoped_visits {
             self.names.leave(previous);
         }
 
+        /// A parameter (`fn f(#[cfg(test)] x: T)`) carries its attributes here.
+        fn visit_pat_type(&mut self, node: &'ast syn::PatType) {
+            let previous = self.names.enter(&node.attrs);
+            syn::visit::visit_pat_type(self, node);
+            self.names.leave(previous);
+        }
+
         fn visit_field_pat(&mut self, node: &'ast syn::FieldPat) {
             let previous = self.names.enter(&node.attrs);
             syn::visit::visit_field_pat(self, node);

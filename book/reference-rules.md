@@ -53,7 +53,7 @@ For dimension intent and refactor patterns, see the use-case guides linked at th
 | Code | Meaning |
 |---|---|
 | `DRY-001` | Duplicate function (exact, or ≥ `similarity_threshold` token similarity, default 0.85) |
-| `DRY-002` | Dead code — function defined but never called |
+| `DRY-002` | Dead code — function defined but never called or used as a value |
 | `DRY-003` | Duplicate code fragment (same run of at least `min_statements` statements, default 3, in several functions) |
 | `DRY-004` | Wildcard import (`use foo::*;`) |
 | `DRY-005` | Repeated match pattern across functions (≥3 arms, ≥3 instances) |

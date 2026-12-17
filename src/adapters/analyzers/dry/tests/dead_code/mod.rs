@@ -47,7 +47,7 @@ fn collected_calls(code: &str) -> (HashSet<String>, HashSet<String>) {
     let parsed = parse(code);
     let cfg_test_files =
         crate::adapters::shared::cfg_test_files::collect_cfg_test_file_paths(&parsed);
-    let calls = collect_all_calls(&parsed, &cfg_test_files);
+    let calls = collect_function_uses(&parsed, &cfg_test_files).calls;
     (calls.refs.production, calls.refs.tests)
 }
 

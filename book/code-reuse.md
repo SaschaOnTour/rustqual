@@ -5,7 +5,7 @@ DRY findings are usually the highest-signal category in the first run. They're c
 rustqual covers four families:
 
 - **Duplicate functions / fragments / match patterns** — same code in multiple places.
-- **Dead code** — defined but never called.
+- **Dead code** — defined but never used.
 - **Wildcard imports** — `use foo::*;` hiding what's actually pulled in.
 - **Boilerplate** — patterns the compiler/macros could write for you.
 
@@ -21,7 +21,7 @@ rustqual covers four families:
 | Rule | Meaning |
 |---|---|
 | `DRY-001` | Two functions are duplicates (identical, or at least 85% token similarity by default) |
-| `DRY-002` | Dead code — function defined but never called |
+| `DRY-002` | Dead code — function defined but never called or used as a value |
 | `DRY-006` | Dead type or constant — declared but nothing refers to it |
 | `DRY-003` | Duplicate code fragment (the same run of at least 3 statements in several functions) |
 | `DRY-004` | Wildcard import (`use module::*;`) |
@@ -64,7 +64,7 @@ This suppresses the DRY-001 finding without counting against the suppression rat
 
 ## Dead code
 
-`DRY-002` builds a workspace-wide call graph. A function that nobody calls — and isn't a `pub` API entry point — is dead code. A function used as a value (`let f = work;`, `[work]` in a dispatch table) is in use too; a local variable that happens to share its name is not a use of it.
+`DRY-002` builds a workspace-wide call graph. A function that nobody calls — and isn't a `pub` API entry point — is dead code. A function used as a value (`let f = work;`, `[work]` in a dispatch table) is in use too; a local variable that happens to share its name is not a use of it, wherever it stands.
 
 Two important escape hatches:
 
