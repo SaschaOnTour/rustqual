@@ -22,13 +22,7 @@ fn marker_out_of_range_of_its_function_is_reported_as_unattached() {
     // The marker sits far above the function, so `mark_api_declarations`
     // never applied it — which makes it unattached, not silent. The finding
     // is anchored at the marker's own line, never at a made-up one.
-    let out = detect_stale_marker_orphans(
-        &[declared("f", 40, true, false)],
-        &names(&["f"]),
-        &marker_lines(&[9]),
-        &HashMap::new(),
-        &reach_public(&["f"]),
-    );
+    let out = marked_public_fn_orphans(declared("f", 40, true, false), &["f"]);
     assert_eq!(out.len(), 1, "out-of-window marker attaches to nothing");
     assert_eq!(out[0].line, 9, "anchored at the marker line");
     assert!(out[0]

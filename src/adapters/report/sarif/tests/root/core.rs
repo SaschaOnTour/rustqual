@@ -1,4 +1,5 @@
 use super::*;
+use crate::adapters::report::tests::fixtures::suppressed_violation;
 
 #[test]
 fn test_print_sarif_emits_no_results_when_clean() {
@@ -93,23 +94,7 @@ fn test_print_sarif_severity_for_many_violations_is_error_or_warning() {
 
 #[test]
 fn test_print_sarif_suppressed_skipped() {
-    let mut func = make_result(
-        "suppressed_fn",
-        Classification::Violation {
-            has_logic: true,
-            has_own_calls: true,
-            logic_locations: vec![LogicOccurrence {
-                kind: "if".into(),
-                line: 1,
-            }],
-            call_locations: vec![CallOccurrence {
-                name: "f".into(),
-                line: 2,
-            }],
-        },
-    );
-    func.suppressed = true;
-    let analysis = make_analysis(vec![func]);
+    let analysis = make_analysis(vec![suppressed_violation("f")]);
     print_sarif(&analysis);
 }
 

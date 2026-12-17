@@ -1,13 +1,15 @@
-use std::collections::HashMap;
-
 use syn::spanned::Spanned;
 use syn::visit::Visit;
 
+use super::fragment_context::Region;
+pub use super::fragment_context::{FragmentContext, Regions, StmtLines, WindowIndex};
+use super::fragment_groups::{
+    index_windows, shared_fragments, stretches, SharedFragment, WindowEntry,
+};
+use super::token_threshold::{TestCode, TokenThreshold};
 use crate::adapters::shared::file_visitor::{visit_all_files, FileVisitor};
+use crate::adapters::shared::item_shape::{impl_item_attrs, item_attrs};
 use crate::config::sections::DuplicatesConfig;
-
-/// Maximum entries per hash group before skipping pairwise comparison.
-const MAX_WINDOW_GROUP_SIZE: usize = 50;
 
 // ── Result types ────────────────────────────────────────────────
 
@@ -17,15 +19,29 @@ pub struct FragmentGroup {
     pub entries: Vec<FragmentEntry>,
     pub statement_count: usize,
     pub suppressed: bool,
+    /// Set by detection; absent in a hand-built group, which then has only
+    /// its own starts to go by.
+    pub context: Option<std::sync::Arc<FragmentContext>>,
+    /// The markers (`file`, line) that excused a pair of this group; set when
+    /// suppressions are applied, so a marker that did is not called stale.
+    pub used_markers: Vec<(String, usize)>,
 }
 
 /// An individual fragment location within a function.
 #[derive(Debug, Clone)]
 pub struct FragmentEntry {
+    /// Which function this is, within one analysis run. Names do not tell:
+    /// sibling modules may each have a `helper`.
+    pub function: usize,
     pub qualified_name: String,
     pub file: String,
     pub start_line: usize,
     pub end_line: usize,
+    /// Index of the statement the place begins at.
+    pub first_stmt: usize,
+    /// The last later start folded into this place because it overlaps it.
+    /// Every start between, with the same run of windows, is one too.
+    pub overlap_stmt: Option<usize>,
 }
 
 // ── Internal types ──────────────────────────────────────────────
@@ -38,32 +54,26 @@ pub(crate) struct FnInfo {
     stmt_lines: Vec<(usize, usize)>,
 }
 
-/// A hashed window of consecutive statements within a function.
-pub(crate) struct WindowEntry {
-    fn_idx: usize,
-    stmt_start: usize,
-    hash: u64,
-}
-
-/// A matched pair of windows in two different functions.
-pub(crate) struct PairMatch {
-    fn_a: usize,
-    fn_b: usize,
-    stmt_a: usize,
-    stmt_b: usize,
-}
-
 // ── Detection API ───────────────────────────────────────────────
 
 /// Detect duplicate code fragments across parsed files.
-/// Integration: orchestrates window collection, pair matching, and fragment merging.
+/// Integration: orchestrates window collection, grouping, and entry building.
 pub fn detect_fragments(
     parsed: &[(String, String, syn::File)],
     config: &DuplicatesConfig,
+    test_code: &TestCode<'_>,
 ) -> Vec<FragmentGroup> {
-    let (fn_infos, windows) = collect_all_windows(parsed, config);
-    let pairs = extract_matching_pairs(&windows);
-    merge_into_fragments(pairs, &fn_infos, config.min_statements)
+    let (fn_infos, windows) = collect_all_windows(parsed, config, test_code);
+    let shared = shared_fragments(&windows, config.min_statements);
+    let context = std::sync::Arc::new(context_of(
+        &windows,
+        &fn_infos,
+        &shared,
+        config.min_statements,
+    ));
+    let mut groups = build_groups(shared, &fn_infos, &context);
+    groups.retain(|g| !g.is_owned_by_longer_fragments());
+    groups
 }
 
 // ── Window collection ───────────────────────────────────────────
@@ -73,9 +83,11 @@ pub fn detect_fragments(
 fn collect_all_windows(
     parsed: &[(String, String, syn::File)],
     config: &DuplicatesConfig,
+    test_code: &TestCode<'_>,
 ) -> (Vec<FnInfo>, Vec<WindowEntry>) {
     let mut collector = FragmentCollector {
         config,
+        threshold: TokenThreshold::new(config.min_tokens, test_code),
         file: String::new(),
         fn_infos: Vec::new(),
         windows: Vec::new(),
@@ -86,158 +98,72 @@ fn collect_all_windows(
     (collector.fn_infos, collector.windows)
 }
 
-// ── Pair matching ───────────────────────────────────────────────
+// ── Result building ─────────────────────────────────────────────
 
-/// Group windows by hash and extract cross-function matching pairs.
-/// Operation: hash grouping + pair extraction logic, no own calls.
-pub(crate) fn extract_matching_pairs(windows: &[WindowEntry]) -> Vec<PairMatch> {
-    let mut by_hash: HashMap<u64, Vec<usize>> = HashMap::new();
-    for (i, w) in windows.iter().enumerate() {
-        by_hash.entry(w.hash).or_default().push(i);
-    }
-
-    let mut pairs = Vec::new();
-    for indices in by_hash.values() {
-        if indices.len() < 2 || indices.len() > MAX_WINDOW_GROUP_SIZE {
-            continue;
-        }
-        for i in 0..indices.len() {
-            for j in (i + 1)..indices.len() {
-                let wa = &windows[indices[i]];
-                let wb = &windows[indices[j]];
-                if wa.fn_idx != wb.fn_idx {
-                    pairs.push(PairMatch {
-                        fn_a: wa.fn_idx,
-                        fn_b: wb.fn_idx,
-                        stmt_a: wa.stmt_start,
-                        stmt_b: wb.stmt_start,
-                    });
-                }
-            }
-        }
-    }
-    pairs
-}
-
-// ── Fragment merging ────────────────────────────────────────────
-
-/// Merge adjacent pair matches into maximal fragment groups.
-/// Integration: canonicalise + sort, then merge each function-pair group.
-pub(crate) fn merge_into_fragments(
-    mut pairs: Vec<PairMatch>,
+/// Resolve the locations of each shared fragment to names and source lines.
+/// Operation: entry construction, line lookup hidden in a closure.
+fn build_groups(
+    shared: Vec<SharedFragment>,
     fn_infos: &[FnInfo],
-    window_size: usize,
+    context: &std::sync::Arc<FragmentContext>,
 ) -> Vec<FragmentGroup> {
-    if pairs.is_empty() {
-        return vec![];
-    }
-    canonicalize_pairs(&mut pairs);
-    pairs.sort_unstable_by_key(|p| (p.fn_a, p.fn_b, p.stmt_a, p.stmt_b));
-    pairs.dedup_by_key(|p| (p.fn_a, p.fn_b, p.stmt_a, p.stmt_b));
-
-    let mut result = Vec::new();
-    let mut i = 0;
-    while i < pairs.len() {
-        let j = group_end(&pairs, i);
-        let (fa, fb) = (pairs[i].fn_a, pairs[i].fn_b);
-        result.extend(merge_group(&pairs[i..j], fa, fb, fn_infos, window_size));
-        i = j;
-    }
-    result
+    let span = |info: &FnInfo, start: usize, end: usize| stmt_line_span(info, start, end);
+    shared
+        .into_iter()
+        .map(|fragment| FragmentGroup {
+            entries: fragment
+                .locations
+                .iter()
+                .zip(&fragment.absorbed)
+                .map(|(&(fn_idx, start), absorbed)| {
+                    let info = &fn_infos[fn_idx];
+                    let (start_line, end_line) =
+                        span(info, start, start + fragment.statement_count - 1);
+                    FragmentEntry {
+                        function: fn_idx,
+                        qualified_name: info.qualified_name.clone(),
+                        file: info.file.clone(),
+                        start_line,
+                        end_line,
+                        first_stmt: start,
+                        overlap_stmt: *absorbed,
+                    }
+                })
+                .collect(),
+            statement_count: fragment.statement_count,
+            suppressed: false,
+            context: Some(context.clone()),
+            used_markers: Vec::new(),
+        })
+        .collect()
 }
 
-/// Put the smaller fn index first in every pair (and swap its statements too).
-/// Operation: in-place normalisation, std swaps only.
-fn canonicalize_pairs(pairs: &mut [PairMatch]) {
-    for p in pairs {
-        if p.fn_a > p.fn_b {
-            std::mem::swap(&mut p.fn_a, &mut p.fn_b);
-            std::mem::swap(&mut p.stmt_a, &mut p.stmt_b);
+/// The windows and statement lines suppression looks things up in.
+/// Operation: map construction.
+fn context_of(
+    windows: &[WindowEntry],
+    fn_infos: &[FnInfo],
+    shared: &[SharedFragment],
+    window_size: usize,
+) -> FragmentContext {
+    let mut regions: std::collections::HashMap<usize, Vec<Region>> = Default::default();
+    for (group, fragment) in shared.iter().enumerate() {
+        for t in stretches(fragment) {
+            regions.entry(t.function).or_default().push(Region {
+                start: t.start,
+                end: t.end,
+                group,
+                count: fragment.statement_count,
+            });
         }
     }
-}
-
-/// Index one past the last pair sharing `pairs[i]`'s `(fn_a, fn_b)`.
-/// Operation: forward scan, no own calls.
-fn group_end(pairs: &[PairMatch], i: usize) -> usize {
-    let (fa, fb) = (pairs[i].fn_a, pairs[i].fn_b);
-    let mut j = i;
-    while j < pairs.len() && pairs[j].fn_a == fa && pairs[j].fn_b == fb {
-        j += 1;
-    }
-    j
-}
-
-/// Merge consecutive matches (both statement indices increment by 1) within one
-/// function-pair group into maximal fragment groups.
-/// Operation: run-length merge, find building in a helper.
-fn merge_group(
-    slice: &[PairMatch],
-    fa: usize,
-    fb: usize,
-    fn_infos: &[FnInfo],
-    window_size: usize,
-) -> Vec<FragmentGroup> {
-    let mut out = Vec::new();
-    let mut k = 0;
-    while k < slice.len() {
-        let end = run_end(slice, k);
-        let stmt_count = end - k + window_size;
-        out.push(make_fragment_group(
-            &fn_infos[fa],
-            &fn_infos[fb],
-            slice[k].stmt_a,
-            slice[k].stmt_b,
-            stmt_count,
-        ));
-        k = end + 1;
-    }
-    out
-}
-
-/// Index of the last pair in the consecutive run starting at `k`.
-/// Operation: forward scan, no own calls.
-fn run_end(slice: &[PairMatch], k: usize) -> usize {
-    let mut end = k;
-    while end + 1 < slice.len()
-        && slice[end + 1].stmt_a == slice[end].stmt_a + 1
-        && slice[end + 1].stmt_b == slice[end].stmt_b + 1
-    {
-        end += 1;
-    }
-    end
-}
-
-/// Build a two-entry FragmentGroup for the merged run. The entries are
-/// constructed inline (nested in the group) so the necessary owned copies of
-/// each `FnInfo`'s strings stay a layer-boundary detail, not a flagged pattern.
-/// Operation: line-span lookup + nested struct construction.
-fn make_fragment_group(
-    info_a: &FnInfo,
-    info_b: &FnInfo,
-    start_a: usize,
-    start_b: usize,
-    stmt_count: usize,
-) -> FragmentGroup {
-    let (a_start, a_end) = stmt_line_span(info_a, start_a, start_a + stmt_count - 1);
-    let (b_start, b_end) = stmt_line_span(info_b, start_b, start_b + stmt_count - 1);
-    FragmentGroup {
-        entries: vec![
-            FragmentEntry {
-                qualified_name: info_a.qualified_name.clone(),
-                file: info_a.file.clone(),
-                start_line: a_start,
-                end_line: a_end,
-            },
-            FragmentEntry {
-                qualified_name: info_b.qualified_name.clone(),
-                file: info_b.file.clone(),
-                start_line: b_start,
-                end_line: b_end,
-            },
-        ],
-        statement_count: stmt_count,
-        suppressed: false,
+    FragmentContext {
+        windows: WindowIndex {
+            hashes: index_windows(windows),
+            window_size,
+        },
+        lines: StmtLines(fn_infos.iter().map(|i| i.stmt_lines.clone()).collect()),
+        regions: Regions(regions),
     }
 }
 
@@ -254,6 +180,7 @@ fn stmt_line_span(info: &FnInfo, start: usize, end: usize) -> (usize, usize) {
 /// AST visitor that collects statement windows from all function bodies.
 struct FragmentCollector<'a> {
     config: &'a DuplicatesConfig,
+    threshold: TokenThreshold<'a>,
     file: String,
     fn_infos: Vec<FnInfo>,
     windows: Vec<WindowEntry>,
@@ -264,6 +191,7 @@ struct FragmentCollector<'a> {
 impl FileVisitor for FragmentCollector<'_> {
     fn reset_for_file(&mut self, file_path: &str) {
         self.file = file_path.to_string();
+        self.threshold.enter_file(file_path);
         self.parent_type = None;
         self.is_trait_impl = false;
     }
@@ -308,11 +236,12 @@ impl FragmentCollector<'_> {
             (tokens.len(), hash)
         };
 
-        let min_tokens = self.config.min_tokens;
+        let min_tokens = self.threshold.min_tokens();
         for i in 0..=body.stmts.len() - window_size {
             let window_stmts = &body.stmts[i..i + window_size];
             let (token_count, hash) = compute_hash(window_stmts);
-            if token_count >= min_tokens {
+            // A window of nothing but items has no tokens: it is not alike, it is empty.
+            if token_count > 0 && token_count >= min_tokens {
                 self.windows.push(WindowEntry {
                     fn_idx,
                     stmt_start: i,
@@ -324,6 +253,18 @@ impl FragmentCollector<'_> {
 }
 
 impl<'ast> Visit<'ast> for FragmentCollector<'_> {
+    fn visit_item(&mut self, node: &'ast syn::Item) {
+        let outer = self.threshold.enter(item_attrs(node));
+        syn::visit::visit_item(self, node);
+        self.threshold.leave(outer);
+    }
+
+    fn visit_impl_item(&mut self, node: &'ast syn::ImplItem) {
+        let outer = self.threshold.enter(impl_item_attrs(node));
+        syn::visit::visit_impl_item(self, node);
+        self.threshold.leave(outer);
+    }
+
     fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
         let name = node.sig.ident.to_string();
         self.process_body(&name, &node.block);

@@ -13,15 +13,21 @@ pub(super) const CARDS: &[RuleCard] = &[
             names in call position — a called function, a method, a field — \
             so two bodies that call different functions are different bodies. \
             A qualified callee (mod::f(x)) is the one exception: it \
-            contributes no token at all.",
+            contributes no token at all. Similarity is the Jaccard index of \
+            the two bodies' token counts, so it ignores token order. Every \
+            pair at or above the threshold is found, whatever the size of the \
+            project. Exact copies are compared once: a near-duplicate finding \
+            has two sides and names every exact copy on each.",
         why: "Parallel copies drift: a fix lands in one and not the other, \
             and reviewers must diff by eye to see whether they still match.",
         fix: "Extract one shared helper and call it from every site. For \
             deliberate mirror pairs (encode/decode, serialize/deserialize), \
             mark one side with // qual:inverse(other_fn) instead.",
-        suppress: "// qual:allow(dry, duplicate) reason: \"…\".",
-        config: "[duplicates] similarity_threshold, min_tokens, \
-            ignore_trait_impls.",
+        suppress: "// qual:allow(dry, duplicate) reason: \"…\". On a \
+            near-duplicate, mark every exact copy on one side; a marker on \
+            only one of two identical twins leaves the finding standing.",
+        config: "[duplicates] similarity_threshold, min_tokens, min_lines, \
+            ignore_trait_impls; [tests] min_tokens for test code.",
     },
     RuleCard {
         id: "DRY-002",
@@ -103,15 +109,28 @@ pub(super) const CARDS: &[RuleCard] = &[
     RuleCard {
         id: "DRY-003",
         title: "Duplicate code fragment",
-        detects: "The same statement sequence (at least min_lines lines, \
-            default 5) repeated across function bodies, in production and \
-            test code.",
+        detects: "The same statement sequence repeated across function bodies, \
+            in production and test code. Bodies are compared in windows of \
+            min_statements statements (default 3) that reach min_tokens; \
+            min_lines plays no part. One finding names every place that \
+            shares the fragment. Local names are numbered per window, so a \
+            run of matching windows is reported even where no single \
+            renaming makes the whole run identical.",
         why: "Fragment-level copies are the early stage of DRY-001: each \
             repetition is a future divergence point.",
         fix: "Extract the fragment into a named function; if the copies vary \
             only in values, parameterize them.",
-        suppress: "// qual:allow(dry, fragment) reason: \"…\".",
-        config: "[duplicates] min_lines, min_statements.",
+        suppress: "// qual:allow(dry, fragment) reason: \"…\" — every place of \
+            the fragment lies in some function, and every pair of places in \
+            different functions needs a marked end (or lies in a longer, \
+            marked fragment), so a function holding two places may need two \
+            markers. \
+            A marker counts for a place when it sits within the annotation \
+            window above a statement of the run of matching statements that \
+            ends at the fragment's first statement there; a pair that lies \
+            inside one longer fragment is left to that fragment.",
+        config: "[duplicates] min_tokens, min_statements; [tests] min_tokens \
+            for test code.",
     },
     RuleCard {
         id: "DRY-004",

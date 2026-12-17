@@ -157,7 +157,10 @@ fn test_inverse_annotation_suppresses_duplicate() {
                 line: 15,
             },
         ],
-        kind: DuplicateKind::NearDuplicate { similarity: 0.91 },
+        kind: DuplicateKind::NearDuplicate {
+            similarity: 0.91,
+            first_side: 1,
+        },
         suppressed: false,
     }];
 
@@ -165,7 +168,7 @@ fn test_inverse_annotation_suppresses_duplicate() {
     let inverse_lines: std::collections::HashMap<String, Vec<(usize, String)>> =
         [("test.rs".to_string(), vec![(4, "parse".to_string())])].into();
 
-    mark_inverse_suppressions(&mut groups, &inverse_lines);
+    mark_inverse_suppressions(&mut groups, &inverse_lines, &Default::default());
     assert!(
         groups[0].suppressed,
         "Inverse-annotated pair should be suppressed"
@@ -229,12 +232,15 @@ fn inverse_suppressed(inv_line: usize, as_line: usize) -> bool {
                 line: 15,
             },
         ],
-        kind: DuplicateKind::NearDuplicate { similarity: 0.91 },
+        kind: DuplicateKind::NearDuplicate {
+            similarity: 0.91,
+            first_side: 1,
+        },
         suppressed: false,
     }];
     let inverse_lines: std::collections::HashMap<String, Vec<(usize, String)>> =
         [("test.rs".to_string(), vec![(inv_line, "parse".to_string())])].into();
-    mark_inverse_suppressions(&mut groups, &inverse_lines);
+    mark_inverse_suppressions(&mut groups, &inverse_lines, &Default::default());
     groups[0].suppressed
 }
 
@@ -285,7 +291,7 @@ fn test_inverse_annotation_must_target_group_member() {
     let inverse_lines: std::collections::HashMap<String, Vec<(usize, String)>> =
         [("test.rs".to_string(), vec![(4, "baz".to_string())])].into();
 
-    mark_inverse_suppressions(&mut groups, &inverse_lines);
+    mark_inverse_suppressions(&mut groups, &inverse_lines, &Default::default());
     assert!(
         !groups[0].suppressed,
         "Inverse targeting non-member should not suppress"

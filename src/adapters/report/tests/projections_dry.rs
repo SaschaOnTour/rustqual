@@ -155,7 +155,9 @@ fn duplicate_and_fragment_groups_carry_participants() {
                     function_name: "dup_a".into(),
                     file: "lib.rs".into(),
                     line: 5,
-                }],
+                    side: None,
+                }]
+                .into(),
                 similarity: None,
             },
         },
@@ -168,7 +170,9 @@ fn duplicate_and_fragment_groups_carry_participants() {
                     file: "lib.rs".into(),
                     line: 10,
                     end_line: 14,
-                }],
+                    used_markers: vec![],
+                }]
+                .into(),
                 statement_count: 4,
             },
         },

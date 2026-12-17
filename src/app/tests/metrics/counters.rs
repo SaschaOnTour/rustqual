@@ -223,13 +223,18 @@ fn one_entry_dup(suppressed: bool) -> DuplicateGroup {
 fn one_entry_frag(suppressed: bool) -> FragmentGroup {
     FragmentGroup {
         entries: vec![FragmentEntry {
+            function: 1,
             qualified_name: "f".into(),
             file: "test.rs".into(),
             start_line: 1,
             end_line: 3,
+            first_stmt: 0,
+            overlap_stmt: None,
         }],
         statement_count: 3,
         suppressed,
+        context: None,
+        used_markers: vec![],
     }
 }
 

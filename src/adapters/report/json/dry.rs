@@ -9,6 +9,7 @@ use super::super::json_types::{
     JsonDuplicateGroup, JsonFragmentEntry, JsonFragmentGroup, JsonRepeatedMatchEntry,
     JsonRepeatedMatchGroup, JsonWildcardWarning,
 };
+use crate::adapters::report::projections::dry::{boilerplate_rows, wildcard_rows};
 use crate::domain::findings::{DryFinding, DryFindingDetails, DryFindingKind};
 
 pub(super) fn build_duplicates(findings: &[DryFinding]) -> Vec<JsonDuplicateGroup> {
@@ -40,6 +41,7 @@ pub(super) fn build_duplicates(findings: &[DryFinding]) -> Vec<JsonDuplicateGrou
                             qualified_name: p.function_name.clone(),
                             file: p.file.clone(),
                             line: p.line,
+                            side: p.side,
                         })
                         .collect(),
                 });
@@ -132,38 +134,26 @@ pub(super) fn build_fragments(findings: &[DryFinding]) -> Vec<JsonFragmentGroup>
 }
 
 pub(super) fn build_wildcards(findings: &[DryFinding]) -> Vec<JsonWildcardWarning> {
-    findings
-        .iter()
-        .filter(|f| !f.common.suppressed)
-        .filter_map(|f| match &f.details {
-            DryFindingDetails::Wildcard { module_path } => Some(JsonWildcardWarning {
-                file: f.common.file.clone(),
-                line: f.common.line,
-                module_path: module_path.clone(),
-            }),
-            _ => None,
+    wildcard_rows(findings)
+        .into_iter()
+        .map(|r| JsonWildcardWarning {
+            file: r.file,
+            line: r.line,
+            module_path: r.module_path,
         })
         .collect()
 }
 
 pub(super) fn build_boilerplate(findings: &[DryFinding]) -> Vec<JsonBoilerplateFind> {
-    findings
-        .iter()
-        .filter(|f| !f.common.suppressed)
-        .filter_map(|f| match &f.details {
-            DryFindingDetails::Boilerplate {
-                pattern_id,
-                struct_name,
-                suggestion,
-            } => Some(JsonBoilerplateFind {
-                pattern_id: pattern_id.clone(),
-                file: f.common.file.clone(),
-                line: f.common.line,
-                struct_name: struct_name.clone(),
-                description: f.common.message.clone(),
-                suggestion: suggestion.clone(),
-            }),
-            _ => None,
+    boilerplate_rows(findings)
+        .into_iter()
+        .map(|r| JsonBoilerplateFind {
+            pattern_id: r.pattern_id,
+            file: r.file,
+            line: r.line,
+            struct_name: r.struct_name,
+            description: r.message,
+            suggestion: r.suggestion,
         })
         .collect()
 }

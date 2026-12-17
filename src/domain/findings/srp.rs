@@ -42,6 +42,8 @@ pub enum SrpFindingDetails {
     ModuleLength {
         module: String,
         production_lines: usize,
+        /// The `file_length` the file was measured against.
+        length_limit: usize,
         independent_clusters: usize,
         /// Each inner vec is one cluster (list of function names).
         cluster_names: Vec<Vec<String>>,

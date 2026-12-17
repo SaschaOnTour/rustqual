@@ -40,7 +40,7 @@ The verbose output names each cluster so the refactor is mechanical:
 
 ## Module length
 
-Production-line counting excludes blank lines, single-line `//` comments, and `#[cfg(test)]` blocks. So a 1000-line file with 600 lines of tests counts as ~400 production lines. The threshold:
+Production-line counting excludes blank lines, comments (`//` and `/* … */`, but not comment marks inside string literals), and items marked `#[cfg(test)]`. Only the marked item is excluded: production code after a `#[cfg(test)] mod tests;` or a test-only helper still counts. So a 1000-line file with 600 lines of tests counts as ~400 production lines. The threshold:
 
 - `file_length = 300` — `SRP-002` fires when production lines exceed it (strict `>`)
 

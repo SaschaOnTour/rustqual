@@ -69,6 +69,10 @@ pub struct DuplicateParticipant {
     pub function_name: String,
     pub file: String,
     pub line: usize,
+    /// Which side of a near-duplicate finding this function is on (1 or 2);
+    /// functions on the same side are exact copies of each other. `None` in
+    /// an exact group.
+    pub side: Option<u8>,
 }
 
 /// One participant in a fragment group.
@@ -78,6 +82,9 @@ pub struct FragmentParticipant {
     pub file: String,
     pub line: usize,
     pub end_line: usize,
+    /// Lines of the markers in this file that excused a pair of the group:
+    /// they are in use, whichever place they sit above.
+    pub used_markers: Vec<usize>,
 }
 
 /// One participant in a repeated-match group.
@@ -94,13 +101,13 @@ pub struct RepeatedMatchParticipant {
 #[derive(Debug, Clone, PartialEq)]
 pub enum DryFindingDetails {
     Duplicate {
-        participants: Vec<DuplicateParticipant>,
+        participants: std::sync::Arc<[DuplicateParticipant]>,
         /// Similarity score for near-duplicate groups (0.0..=1.0).
         /// `None` for exact duplicates — they don't need a score.
         similarity: Option<f64>,
     },
     Fragment {
-        participants: Vec<FragmentParticipant>,
+        participants: std::sync::Arc<[FragmentParticipant]>,
         statement_count: usize,
     },
     DeadCode {
@@ -138,4 +145,25 @@ pub struct DryFinding {
     pub kind: DryFindingKind,
     /// Per-variant detail.
     pub details: DryFindingDetails,
+}
+
+impl DryFinding {
+    /// The function of the participant this finding is reported at. A group
+    /// finding sits at a participant's own place, which for a fragment lies
+    /// inside a body, so a lookup by function start line cannot find it.
+    /// Operation: search over the participants.
+    pub fn participant_name(&self) -> Option<&str> {
+        let at = |file: &str, line: usize| file == self.common.file && line == self.common.line;
+        match &self.details {
+            DryFindingDetails::Duplicate { participants, .. } => participants
+                .iter()
+                .find(|p| at(&p.file, p.line))
+                .map(|p| p.function_name.as_str()),
+            DryFindingDetails::Fragment { participants, .. } => participants
+                .iter()
+                .find(|p| at(&p.file, p.line))
+                .map(|p| p.function_name.as_str()),
+            _ => None,
+        }
+    }
 }

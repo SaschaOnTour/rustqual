@@ -8,7 +8,7 @@
 
 use crate::adapters::analyzers::architecture::call_parity_rule::local_symbols::FileScope;
 use crate::adapters::analyzers::architecture::call_parity_rule::type_infer::{
-    BindingLookup, CanonicalType, InferContext, WorkspaceTypeIndex,
+    infer_type, BindingLookup, CanonicalType, InferContext, WorkspaceTypeIndex,
 };
 use crate::adapters::shared::use_tree::{AliasMap, ScopedAliasMap};
 use std::collections::{HashMap, HashSet};
@@ -45,6 +45,45 @@ fn parse_pat_as_match_arm(src: &str) -> syn::Pat {
         panic!("expected match expr")
     };
     m.arms[0].pat.clone()
+}
+
+/// Infer the type of the expression source `src` against the fixture.
+pub(super) fn infer(f: &TypeInferFixture, src: &str) -> Option<CanonicalType> {
+    let expr: syn::Expr = syn::parse_str(src).ok()?;
+    infer_type(&expr, &f.ctx(&f.file_scope()))
+}
+
+/// Assert that `src` infers to exactly the path type `segments`.
+pub(super) fn assert_infers_path<const N: usize>(
+    f: &TypeInferFixture,
+    src: &str,
+    segments: [&str; N],
+) {
+    assert_eq!(
+        infer(f, src),
+        Some(CanonicalType::path(segments)),
+        "inferred type of `{src}`"
+    );
+}
+
+/// Signature shared by `extract_bindings` and `extract_for_bindings`.
+type Extractor = fn(&syn::Pat, &CanonicalType, &InferContext<'_>) -> Vec<(String, CanonicalType)>;
+
+/// Index the struct `crate::app::<owner>` with one field `field` of type
+/// `crate::app::<field_ty>`, run `extract` for `pat_src` against `matched`,
+/// and assert that the only binding is `field` with the indexed type.
+pub(super) fn assert_binds_indexed_field(
+    extract: Extractor,
+    (owner, field, field_ty): (&str, &str, &str),
+    pat_src: &str,
+    matched: CanonicalType,
+) {
+    let ty = CanonicalType::path(["crate", "app", field_ty]);
+    let mut f = TypeInferFixture::new();
+    f.index
+        .insert_struct_field(format!("crate::app::{owner}"), field, ty.clone());
+    let bindings = extract(&parse_pat(pat_src), &matched, &f.ctx(&f.file_scope()));
+    assert_eq!(bindings, [(field.to_string(), ty)]);
 }
 
 pub(super) struct TypeInferFixture {

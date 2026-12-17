@@ -1,5 +1,11 @@
 use crate::adapters::shared::normalize::*;
 
+/// Similarity of two token streams, counted over one shared id space.
+fn jaccard_similarity(a: &[NormalizedToken], b: &[NormalizedToken]) -> f64 {
+    let sets = token_multisets([a, b]);
+    sets[0].jaccard(&sets[1])
+}
+
 /// Parse a function from source code wrapping `code` as its body.
 fn parse_body(code: &str) -> syn::ItemFn {
     let wrapped = format!("fn test_fn() {{ {} }}", code);

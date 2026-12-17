@@ -139,23 +139,21 @@ fn project_dry_emits_fragment_and_repeated_match_findings() {
     // `-> vec![]`. A fragment group with two entries and a repeated-match group
     // with two entries each project one finding per entry.
     let mut secondary = empty_secondary();
+    let place = |function: usize, name: &str, start_line: usize| FragmentEntry {
+        function,
+        qualified_name: name.into(),
+        file: "src/x.rs".into(),
+        start_line,
+        end_line: start_line + 7,
+        first_stmt: 0,
+        overlap_stmt: None,
+    };
     secondary.fragments = vec![FragmentGroup {
-        entries: vec![
-            FragmentEntry {
-                qualified_name: "m::a".into(),
-                file: "src/x.rs".into(),
-                start_line: 1,
-                end_line: 8,
-            },
-            FragmentEntry {
-                qualified_name: "m::b".into(),
-                file: "src/x.rs".into(),
-                start_line: 20,
-                end_line: 27,
-            },
-        ],
+        entries: vec![place(1, "m::a", 1), place(2, "m::b", 20)],
         statement_count: 6,
         suppressed: false,
+        context: None,
+        used_markers: vec![],
     }];
     secondary.repeated_matches = vec![RepeatedMatchGroup {
         enum_name: "E".into(),

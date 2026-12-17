@@ -8,7 +8,7 @@
 //! per test file.
 
 use crate::adapters::analyzers::iosp::{
-    compute_severity, CallOccurrence, Classification, FunctionAnalysis, LogicOccurrence,
+    CallOccurrence, Classification, FunctionAnalysis, LogicOccurrence,
 };
 use crate::domain::findings::CoverageEvidence;
 use crate::report::{AnalysisResult, Summary};
@@ -31,34 +31,7 @@ pub(crate) fn violation(logic_kind: &str, call_name: &str) -> Classification {
     }
 }
 
-/// A `FunctionAnalysis` for `name` with the given classification and all
-/// warning/metric fields defaulted (file `test.rs`, line 1, no complexity).
-pub(crate) fn make_result(name: &str, classification: Classification) -> FunctionAnalysis {
-    let severity = compute_severity(&classification);
-    FunctionAnalysis {
-        name: name.to_string(),
-        file: "test.rs".to_string(),
-        line: 1,
-        classification,
-        suppressed: false,
-        complexity: None,
-        qualified_name: name.to_string(),
-        severity,
-        cognitive_warning: false,
-        cyclomatic_warning: false,
-        nesting_depth_warning: false,
-        function_length_warning: false,
-        unsafe_warning: false,
-        error_handling_warning: false,
-        complexity_suppressed: false,
-        own_calls: vec![],
-        parameter_count: 0,
-        parent_type: None,
-        is_trait_impl: false,
-        is_test: false,
-        effort_score: None,
-    }
-}
+pub(crate) use crate::adapters::analyzers::iosp::test_support::make_result;
 
 /// Wrap `results` in an `AnalysisResult` with the standard summary and the
 /// IOSP projection populated (other finding dimensions left empty).

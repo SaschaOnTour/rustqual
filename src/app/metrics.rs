@@ -145,9 +145,19 @@ pub(super) fn run_dry_detection(
     annotation_lines: &AnnotationLines<'_>,
     cfg_test_files: &std::collections::HashSet<String>,
 ) -> DryResults {
+    let test_code = crate::adapters::analyzers::dry::token_threshold::TestCode {
+        min_tokens: config.tests.min_tokens,
+        files: Some(cfg_test_files),
+    };
     let duplicates = run_guarded_detection(
         config.duplicates.enabled,
-        |p, c| crate::adapters::analyzers::dry::functions::detect_duplicates(p, &c.duplicates),
+        |p, c| {
+            crate::adapters::analyzers::dry::functions::detect_duplicates(
+                p,
+                &c.duplicates,
+                &test_code,
+            )
+        },
         parsed,
         config,
     );
@@ -155,7 +165,13 @@ pub(super) fn run_dry_detection(
     let dead_types = run_dead_type_detection(parsed, config, annotation_lines, cfg_test_files);
     let fragments = run_guarded_detection(
         config.duplicates.enabled,
-        |p, c| crate::adapters::analyzers::dry::fragments::detect_fragments(p, &c.duplicates),
+        |p, c| {
+            crate::adapters::analyzers::dry::fragments::detect_fragments(
+                p,
+                &c.duplicates,
+                &test_code,
+            )
+        },
         parsed,
         config,
     );

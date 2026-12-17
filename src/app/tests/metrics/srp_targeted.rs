@@ -13,6 +13,7 @@ fn module_warning(production_lines: usize, length_score: f64, clusters: usize) -
         module: "m.rs".to_string(),
         file: "m.rs".to_string(),
         production_lines,
+        length_limit: 300,
         length_score,
         independent_clusters: clusters,
         cluster_names: vec![],

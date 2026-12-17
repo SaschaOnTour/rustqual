@@ -12,6 +12,22 @@ fn cfg_accepting(idioms: &[&str]) -> BoilerplateConfig {
     }
 }
 
+fn bp002_fires(code: &str, config: &BoilerplateConfig) -> bool {
+    detect_boilerplate(&parse(code), config)
+        .iter()
+        .any(|f| f.pattern_id == "BP-002")
+}
+
+#[track_caller]
+fn assert_bp002_fires(code: &str, config: &BoilerplateConfig, why: &str) {
+    assert!(bp002_fires(code, config), "{why}");
+}
+
+#[track_caller]
+fn assert_bp002_silent(code: &str, config: &BoilerplateConfig, why: &str) {
+    assert!(!bp002_fires(code, config), "{why}");
+}
+
 const WRITE_STR_NEWTYPE: &str = r#"
     use std::fmt;
     struct Id(String);
@@ -36,10 +52,10 @@ const WRITE_MACRO_NEWTYPE: &str = r#"
 fn test_bp002_write_str_newtype_detected() {
     // f.write_str(&self.0) is semantically the same trivial Display as
     // write!(f, "{}", self.0) — surface syntax must not decide the finding.
-    let findings = detect_boilerplate(&parse(WRITE_STR_NEWTYPE), &BoilerplateConfig::default());
-    assert!(
-        findings.iter().any(|f| f.pattern_id == "BP-002"),
-        "a write_str-only fmt body is trivial Display"
+    assert_bp002_fires(
+        WRITE_STR_NEWTYPE,
+        &BoilerplateConfig::default(),
+        "a write_str-only fmt body is trivial Display",
     );
 }
 
@@ -58,10 +74,10 @@ fn test_bp002_multi_statement_write_char_body_detected() {
             }
         }
     "#;
-    let findings = detect_boilerplate(&parse(code), &BoilerplateConfig::default());
-    assert!(
-        findings.iter().any(|f| f.pattern_id == "BP-002"),
-        "a multi-statement write_char body is still trivial Display"
+    assert_bp002_fires(
+        code,
+        &BoilerplateConfig::default(),
+        "a multi-statement write_char body is still trivial Display",
     );
 }
 
@@ -69,17 +85,17 @@ fn test_bp002_multi_statement_write_char_body_detected() {
 fn test_bp002_accepted_idiom_is_policy_not_finding() {
     // Declaring write_str as the house idiom silences exactly that form …
     let cfg = cfg_accepting(&["write_str"]);
-    let findings = detect_boilerplate(&parse(WRITE_STR_NEWTYPE), &cfg);
-    assert!(
-        !findings.iter().any(|f| f.pattern_id == "BP-002"),
-        "the declared house idiom is policy, not boilerplate"
+    assert_bp002_silent(
+        WRITE_STR_NEWTYPE,
+        &cfg,
+        "the declared house idiom is policy, not boilerplate",
     );
     // … while the write! form keeps firing under the same config — the rule
     // re-targets to consistency enforcement instead of going silent.
-    let findings = detect_boilerplate(&parse(WRITE_MACRO_NEWTYPE), &cfg);
-    assert!(
-        findings.iter().any(|f| f.pattern_id == "BP-002"),
-        "a non-accepted trivial form must still fire"
+    assert_bp002_fires(
+        WRITE_MACRO_NEWTYPE,
+        &cfg,
+        "a non-accepted trivial form must still fire",
     );
 }
 
@@ -96,16 +112,16 @@ fn test_bp002_mixed_idioms_fire_unless_all_accepted() {
         }
     "#;
     let only_write_str = cfg_accepting(&["write_str"]);
-    let findings = detect_boilerplate(&parse(code), &only_write_str);
-    assert!(
-        findings.iter().any(|f| f.pattern_id == "BP-002"),
-        "a body mixing an accepted and a non-accepted idiom must fire"
+    assert_bp002_fires(
+        code,
+        &only_write_str,
+        "a body mixing an accepted and a non-accepted idiom must fire",
     );
     let both = cfg_accepting(&["write_str", "write_macro"]);
-    let findings = detect_boilerplate(&parse(code), &both);
-    assert!(
-        !findings.iter().any(|f| f.pattern_id == "BP-002"),
-        "every used idiom accepted ⇒ policy, no finding"
+    assert_bp002_silent(
+        code,
+        &both,
+        "every used idiom accepted ⇒ policy, no finding",
     );
 }
 
@@ -120,15 +136,15 @@ fn test_bp002_delegation_form_detected_and_acceptable() {
             }
         }
     "#;
-    let findings = detect_boilerplate(&parse(code), &BoilerplateConfig::default());
-    assert!(
-        findings.iter().any(|f| f.pattern_id == "BP-002"),
-        "a pure Display::fmt delegation is trivial Display"
+    assert_bp002_fires(
+        code,
+        &BoilerplateConfig::default(),
+        "a pure Display::fmt delegation is trivial Display",
     );
-    let findings = detect_boilerplate(&parse(code), &cfg_accepting(&["delegation"]));
-    assert!(
-        !findings.iter().any(|f| f.pattern_id == "BP-002"),
-        "delegation declared as house idiom ⇒ no finding"
+    assert_bp002_silent(
+        code,
+        &cfg_accepting(&["delegation"]),
+        "delegation declared as house idiom ⇒ no finding",
     );
 }
 
@@ -146,10 +162,10 @@ fn test_bp002_local_binding_makes_body_non_trivial() {
             }
         }
     "#;
-    let findings = detect_boilerplate(&parse(code), &BoilerplateConfig::default());
-    assert!(
-        !findings.iter().any(|f| f.pattern_id == "BP-002"),
-        "a body with a local binding is not trivial"
+    assert_bp002_silent(
+        code,
+        &BoilerplateConfig::default(),
+        "a body with a local binding is not trivial",
     );
 }
 
@@ -166,10 +182,10 @@ fn test_bp002_write_on_non_formatter_receiver_not_trivial() {
             }
         }
     "#;
-    let findings = detect_boilerplate(&parse(code), &BoilerplateConfig::default());
-    assert!(
-        !findings.iter().any(|f| f.pattern_id == "BP-002"),
-        "write_str on a non-formatter receiver is not the trivial idiom"
+    assert_bp002_silent(
+        code,
+        &BoilerplateConfig::default(),
+        "write_str on a non-formatter receiver is not the trivial idiom",
     );
 }
 
@@ -227,10 +243,10 @@ fn test_bp002_write_macro_on_non_formatter_target_not_trivial() {
             }
         }
     "#;
-    let findings = detect_boilerplate(&parse(code), &BoilerplateConfig::default());
-    assert!(
-        !findings.iter().any(|f| f.pattern_id == "BP-002"),
-        "write! on a non-formatter target is not the trivial idiom"
+    assert_bp002_silent(
+        code,
+        &BoilerplateConfig::default(),
+        "write! on a non-formatter target is not the trivial idiom",
     );
 }
 
@@ -247,9 +263,9 @@ fn test_bp002_write_macro_checks_formatter_even_when_renamed() {
             }
         }
     "#;
-    let findings = detect_boilerplate(&parse(code), &BoilerplateConfig::default());
-    assert!(
-        findings.iter().any(|f| f.pattern_id == "BP-002"),
-        "write!(renamed_formatter, …) is still the trivial idiom"
+    assert_bp002_fires(
+        code,
+        &BoilerplateConfig::default(),
+        "write!(renamed_formatter, …) is still the trivial idiom",
     );
 }

@@ -24,10 +24,29 @@ use super::pub_fns_visibility::{collect_visible_type_canonicals_workspace, is_vi
 use super::signature_params::extract_signature_params;
 use super::workspace_graph::resolve_impl_self_type;
 use crate::adapters::analyzers::architecture::layer_rule::LayerDefinitions;
+use crate::adapters::analyzers::architecture::MatchLocation;
 use crate::adapters::shared::cfg_test::{has_cfg_test, has_test_attr};
 use crate::adapters::shared::use_tree::{gather_alias_map_scoped, AliasMap};
 use std::collections::{HashMap, HashSet};
 use syn::visit::Visit;
+
+/// Run `inspect` over every pub-fn of every adapter layer, in adapter
+/// order, and collect the findings it returns. Shared scan of the
+/// per-handler checks (A and C). Operation: nested loop over closure.
+pub(super) fn collect_handler_hits<'ast>(
+    pub_fns_by_layer: &HashMap<String, Vec<PubFnInfo<'ast>>>,
+    adapters: &[String],
+    mut inspect: impl FnMut(&PubFnInfo<'ast>, &str) -> Option<MatchLocation>,
+) -> Vec<MatchLocation> {
+    let mut out = Vec::new();
+    for adapter in adapters {
+        let Some(handlers) = pub_fns_by_layer.get(adapter) else {
+            continue;
+        };
+        out.extend(handlers.iter().filter_map(|info| inspect(info, adapter)));
+    }
+    out
+}
 
 /// Shape used by both Check A and Check B — we need the fn name to
 /// build the canonical-call-target string, the body to walk, and the

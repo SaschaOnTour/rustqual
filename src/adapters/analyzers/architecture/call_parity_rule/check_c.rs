@@ -15,7 +15,7 @@
 //! `Off` short-circuits in `check_multi_touchpoint`. The Warn-vs-Error
 //! distinction is applied at projection time in `mod.rs`.
 
-use super::pub_fns::PubFnInfo;
+use super::pub_fns::{collect_handler_hits, PubFnInfo};
 use super::workspace_graph::canonical_name_for_pub_fn;
 use super::HandlerTouchpoints;
 use crate::adapters::analyzers::architecture::compiled::CompiledCallParity;
@@ -35,18 +35,8 @@ pub(crate) fn check_multi_touchpoint<'ast>(
     if cp.single_touchpoint == SingleTouchpointMode::Off {
         return Vec::new();
     }
-    let mut out = Vec::new();
-    for adapter in &cp.adapters {
-        let Some(handlers) = pub_fns_by_layer.get(adapter) else {
-            continue;
-        };
-        for info in handlers {
-            if let Some(hit) = inspect_handler(info, adapter, touchpoints) {
-                out.push(hit);
-            }
-        }
-    }
-    out
+    let inspect = |info: &PubFnInfo<'ast>, layer: &str| inspect_handler(info, layer, touchpoints);
+    collect_handler_hits(pub_fns_by_layer, &cp.adapters, inspect)
 }
 
 /// Decide whether one adapter pub-fn produces a Check C finding.

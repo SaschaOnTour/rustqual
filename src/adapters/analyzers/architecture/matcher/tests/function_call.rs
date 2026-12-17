@@ -34,13 +34,10 @@ fn matches_two_segment_path() {
         }
     "#;
     let hits = find(src, &["Box::new"]);
-    assert_eq!(hits.len(), 1, "{hits:?}");
-    match &hits[0].kind {
-        ViolationKind::FunctionCall { rendered_path } => {
-            assert_eq!(rendered_path, "Box::new");
-        }
-        other => panic!("unexpected kind: {other:?}"),
-    }
+    let expected = ViolationKind::FunctionCall {
+        rendered_path: "Box::new".to_string(),
+    };
+    super::assert_one_kind(&hits, expected);
 }
 
 #[test]

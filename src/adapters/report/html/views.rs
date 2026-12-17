@@ -142,12 +142,5 @@ pub(crate) use crate::adapters::report::projections::tq::TqRow;
 // ── Architecture ────────────────────────────────────────────────
 
 pub struct HtmlArchitectureView {
-    pub findings: Vec<HtmlArchitectureRow>,
-}
-
-pub struct HtmlArchitectureRow {
-    pub rule_id: String,
-    pub file: String,
-    pub line: usize,
-    pub message: String,
+    pub findings: Vec<crate::adapters::report::projections::architecture::ArchitectureRow>,
 }

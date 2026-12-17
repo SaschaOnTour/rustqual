@@ -49,11 +49,12 @@ fn load_auto_config(path: &Path) -> Result<Config, i32> {
 }
 
 /// Validate config invariants (weight sum, suppression headroom, boilerplate
-/// idiom vocabulary). Integration: delegates to the per-section validators.
+/// idiom vocabulary, threshold ranges). Integration: delegates to the per-section validators.
 fn validate_config(config: &Config) -> Result<(), i32> {
     config::validate_weights(config)
         .and_then(|()| config::validate_suppression(config))
         .and_then(|()| config::validate_boilerplate(config))
+        .and_then(|()| config::validate_thresholds(config))
         .map_err(report_config_error)
 }
 

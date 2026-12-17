@@ -1,0 +1,27 @@
+//! Tests for `app::pipeline` and the collection / suppression / counting steps
+//! around it, split by topic. Helpers used by more than one sub-module live here.
+
+use crate::app::pipeline::run_analysis;
+use crate::config::Config;
+use crate::report::AnalysisResult;
+
+mod alias_markers;
+mod coupling;
+mod file_collection;
+mod run_analysis;
+mod suppression_collection;
+mod suppression_counting;
+
+fn test_dir() -> tempfile::TempDir {
+    tempfile::Builder::new()
+        .prefix("rustqual_test_")
+        .tempdir()
+        .unwrap()
+}
+
+/// Run the analysis, under the default config, over `code` as the only file.
+pub(super) fn analysed_as(path: &str, code: &str) -> AnalysisResult {
+    let syntax = syn::parse_file(code).unwrap();
+    let parsed = vec![(path.to_string(), code.to_string(), syntax)];
+    run_analysis(parsed, &Config::default())
+}

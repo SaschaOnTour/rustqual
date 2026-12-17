@@ -5,7 +5,6 @@
 //! holds the public API, the `Normalizer` state, statement-level walking, and
 //! the `syn::Visit` dispatch table that routes to the per-category handlers.
 
-use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 use syn::visit::Visit;
@@ -15,8 +14,10 @@ mod expr;
 mod names;
 mod operators;
 mod pat;
+mod similarity;
 mod token;
 
+pub use similarity::{token_multisets, TokenMultiset};
 pub use token::NormalizedToken;
 
 // ── Public API ──────────────────────────────────────────────────
@@ -60,45 +61,6 @@ pub fn structural_hash(tokens: &[NormalizedToken]) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     tokens.hash(&mut hasher);
     hasher.finish()
-}
-
-/// Compute multiset Jaccard similarity between two token streams.
-/// Operation: counting + arithmetic logic, no own calls.
-/// Returns 1.0 for identical streams, 0.0 for completely disjoint.
-pub fn jaccard_similarity(a: &[NormalizedToken], b: &[NormalizedToken]) -> f64 {
-    if a.is_empty() && b.is_empty() {
-        return 1.0;
-    }
-    if a.is_empty() || b.is_empty() {
-        return 0.0;
-    }
-
-    let mut counts_a: HashMap<&NormalizedToken, usize> = HashMap::new();
-    for t in a {
-        *counts_a.entry(t).or_insert(0) += 1;
-    }
-    let mut counts_b: HashMap<&NormalizedToken, usize> = HashMap::new();
-    for t in b {
-        *counts_b.entry(t).or_insert(0) += 1;
-    }
-
-    let all_keys: HashSet<&NormalizedToken> =
-        counts_a.keys().chain(counts_b.keys()).copied().collect();
-
-    let mut intersection = 0usize;
-    let mut union = 0usize;
-    for key in all_keys {
-        let ca = counts_a.get(key).copied().unwrap_or(0);
-        let cb = counts_b.get(key).copied().unwrap_or(0);
-        intersection += ca.min(cb);
-        union += ca.max(cb);
-    }
-
-    if union == 0 {
-        1.0
-    } else {
-        intersection as f64 / union as f64
-    }
 }
 
 // ── Normalizer (private) ────────────────────────────────────────

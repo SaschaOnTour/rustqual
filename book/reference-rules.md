@@ -52,9 +52,9 @@ For dimension intent and refactor patterns, see the use-case guides linked at th
 
 | Code | Meaning |
 |---|---|
-| `DRY-001` | Duplicate function (95%+ token similarity) |
+| `DRY-001` | Duplicate function (exact, or ≥ `similarity_threshold` token similarity, default 0.85) |
 | `DRY-002` | Dead code — function defined but never called |
-| `DRY-003` | Duplicate code fragment (≥6 lines repeated) |
+| `DRY-003` | Duplicate code fragment (same run of at least `min_statements` statements, default 3, in several functions) |
 | `DRY-004` | Wildcard import (`use foo::*;`) |
 | `DRY-005` | Repeated match pattern across functions (≥3 arms, ≥3 instances) |
 | `DRY-006` | Dead type or constant — struct/enum/union/alias/const/static nothing refers to |
@@ -79,7 +79,7 @@ For dimension intent and refactor patterns, see the use-case guides linked at th
 | Code | Meaning |
 |---|---|
 | `SRP-001` | Struct may violate Single Responsibility Principle (composite: fields + methods + cohesion) |
-| `SRP-002` | Module file too long (default warn 300, hard 800 production lines) |
+| `SRP-002` | Module file too long (default: more than 300 production lines) |
 | `SRP-003` | Function has too many parameters (default > 5) |
 
 ## Coupling

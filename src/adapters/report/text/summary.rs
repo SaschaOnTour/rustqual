@@ -183,10 +183,11 @@ fn push_inline_locations(out: &mut String, dim_name: &str, findings: &[FindingEn
         });
 }
 
-/// Map dimension display name to finding categories.
-fn dimension_categories(dim_name: &str) -> &[&str] {
-    match dim_name {
-        "Complexity" => &[
+/// Finding categories listed under each dimension, by display name.
+const DIMENSION_CATEGORIES: &[(&str, &[&str])] = &[
+    (
+        "Complexity",
+        &[
             "COGNITIVE",
             "CYCLOMATIC",
             "MAGIC_NUMBER",
@@ -195,7 +196,10 @@ fn dimension_categories(dim_name: &str) -> &[&str] {
             "UNSAFE",
             "ERROR_HANDLING",
         ],
-        "DRY" => &[
+    ),
+    (
+        "DRY",
+        &[
             "DUPLICATE",
             "DEAD_CODE",
             "DEAD_TYPE",
@@ -204,18 +208,34 @@ fn dimension_categories(dim_name: &str) -> &[&str] {
             "WILDCARD",
             "REPEATED_MATCH",
         ],
-        "SRP" => &["SRP_STRUCT", "SRP_MODULE", "SRP_PARAMS", "SRP_STRUCTURAL"],
-        "Coupling" => &["COUPLING", "CYCLE", "SDP", "COUPLING_STRUCTURAL"],
-        "Test Quality" => &[
+    ),
+    (
+        "SRP",
+        &["SRP_STRUCT", "SRP_MODULE", "SRP_PARAMS", "SRP_STRUCTURAL"],
+    ),
+    (
+        "Coupling",
+        &["COUPLING", "CYCLE", "SDP", "COUPLING_STRUCTURAL"],
+    ),
+    (
+        "Test Quality",
+        &[
             "TQ_NO_ASSERT",
             "TQ_NO_SUT",
             "TQ_UNTESTED",
             "TQ_UNCOVERED",
             "TQ_UNTESTED_LOGIC",
         ],
-        "Architecture" => &["ARCHITECTURE"],
-        _ => &[],
-    }
+    ),
+    ("Architecture", &["ARCHITECTURE"]),
+];
+
+/// Map dimension display name to finding categories.
+fn dimension_categories(dim_name: &str) -> &'static [&'static str] {
+    DIMENSION_CATEGORIES
+        .iter()
+        .find(|(name, _)| *name == dim_name)
+        .map_or(&[], |(_, categories)| categories)
 }
 
 /// Append suppression info if any functions are suppressed.

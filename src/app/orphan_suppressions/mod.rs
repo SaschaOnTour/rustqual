@@ -10,6 +10,7 @@
 //! finding — one-shot `--format ai` invocations don't miss them.
 
 mod complexity_predicates;
+mod dry_positions;
 mod positions;
 
 use std::collections::HashMap;
@@ -277,5 +278,6 @@ fn mode_accepts(sup_line: usize, finding_line: usize, mode: MatchMode) -> bool {
     match mode {
         MatchMode::FileScope => true,
         MatchMode::LineWindow(n) => finding_line >= sup_line && finding_line - sup_line <= n,
+        MatchMode::MarkerLine => sup_line == finding_line,
     }
 }

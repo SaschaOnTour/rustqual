@@ -68,7 +68,7 @@ fn dry_dead_code_boilerplate_wildcard_render() {
     let mut v = empty_view();
     v.boilerplate = vec![BoilerplateRow {
         pattern_id: "BP-001".into(),
-        struct_name: "Foo".into(),
+        struct_name: Some("Foo".into()),
         file: "b.rs".into(),
         line: 4,
         message: "boilerplate msg".into(),

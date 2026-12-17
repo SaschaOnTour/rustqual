@@ -68,6 +68,7 @@ pub(crate) fn make_srp_module_finding(file: &str) -> crate::domain::findings::Sr
         details: crate::domain::findings::SrpFindingDetails::ModuleLength {
             module: file.into(),
             production_lines: 900,
+            length_limit: 300,
             independent_clusters: 1,
             cluster_names: vec![],
             // A 900-line module has its length component active (score > 1.0);
@@ -171,7 +172,7 @@ pub(crate) fn make_dry_duplicate_finding_suppressed(
         common,
         kind: crate::domain::findings::DryFindingKind::DuplicateExact,
         details: crate::domain::findings::DryFindingDetails::Duplicate {
-            participants: vec![],
+            participants: vec![].into(),
             similarity: None,
         },
     }
@@ -229,6 +230,33 @@ pub(crate) fn make_architecture_finding(
             "architecture::layer",
         ),
     }
+}
+
+/// Run the orphan detector, under the default config, for a single untargeted
+/// marker for `dimension` at `file:line` against an analysis holding `findings`.
+pub(crate) fn blanket_marker_orphans(
+    file: &str,
+    line: usize,
+    dimension: crate::findings::Dimension,
+    findings: crate::domain::AnalysisFindings,
+) -> Vec<crate::domain::findings::OrphanSuppression> {
+    let sups = HashMap::from([(
+        file.to_string(),
+        vec![crate::findings::Suppression {
+            line,
+            dimensions: vec![dimension],
+            reason: None,
+            target: None,
+        }],
+    )]);
+    let mut analysis = empty_analysis();
+    analysis.findings = findings;
+    crate::app::orphan_suppressions::detect_orphan_suppressions(
+        &sups,
+        &HashMap::new(),
+        &analysis,
+        &Config::default(),
+    )
 }
 
 /// Count orphan suppressions for a single marker at line 5 carrying `dims`,

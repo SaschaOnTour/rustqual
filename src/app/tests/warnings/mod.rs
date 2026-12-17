@@ -31,32 +31,10 @@ pub(super) use orphan_support::*;
 
 // ── apply_extended_warnings ───────────────────────────────────
 
-pub(super) use crate::adapters::analyzers::iosp::compute_severity;
-
 pub(super) fn make_func_with_metrics(metrics: ComplexityMetrics) -> FunctionAnalysis {
-    let severity = compute_severity(&Classification::Operation);
     FunctionAnalysis {
-        name: "test_fn".to_string(),
-        file: "test.rs".to_string(),
-        line: 1,
-        classification: Classification::Operation,
-        parent_type: None,
-        suppressed: false,
         complexity: Some(metrics),
-        qualified_name: "test_fn".to_string(),
-        severity,
-        cognitive_warning: false,
-        cyclomatic_warning: false,
-        nesting_depth_warning: false,
-        function_length_warning: false,
-        unsafe_warning: false,
-        error_handling_warning: false,
-        complexity_suppressed: false,
-        own_calls: vec![],
-        parameter_count: 0,
-        is_trait_impl: false,
-        effort_score: None,
-        is_test: false,
+        ..crate::report::test_support::make_result("test_fn", Classification::Operation)
     }
 }
 

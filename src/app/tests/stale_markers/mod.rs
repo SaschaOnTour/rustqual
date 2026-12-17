@@ -150,6 +150,42 @@ pub(super) fn internal_orphans(prod: &[&str], api: bool) -> Vec<OrphanSuppressio
     )
 }
 
+/// Orphans for one marked fn at line 10 of a crate root where it is public,
+/// with its marker (whichever kind it carries) on line 9.
+pub(super) fn marked_public_fn_orphans(
+    d: DeclaredFunction,
+    prod: &[&str],
+) -> Vec<OrphanSuppression> {
+    let lines = marker_lines(&[9]);
+    let (api_lines, helper_lines) = if d.is_api {
+        (lines, HashMap::new())
+    } else {
+        (HashMap::new(), lines)
+    };
+    let reach = reach_public(&[d.name.as_str()]);
+    detect_stale_marker_orphans(&[d], &names(prod), &api_lines, &helper_lines, &reach)
+}
+
+/// Orphans for a `qual:api` on the type `Hidden`, which lives in a private
+/// module and is referred to by nothing.
+pub(super) fn hidden_type_orphans() -> Vec<OrphanSuppression> {
+    let reach = reach_of(&[
+        ("src/lib.rs", "mod inner;"),
+        ("src/inner.rs", "pub struct Hidden;"),
+    ]);
+    let mut d = declared_type("Hidden", 10, true, false);
+    d.file = "src/inner.rs".to_string();
+    crate::app::stale_markers::detect_stale_marker_orphans(&MarkerContext {
+        declared_fns: &[],
+        declared_types: &[d],
+        prod_calls: &HashSet::new(),
+        prod_refs: &HashSet::new(),
+        api_lines: &lines_in("src/inner.rs", 9),
+        test_helper_lines: &HashMap::new(),
+        reach: &reach,
+    })
+}
+
 mod ineffective;
 mod types;
 mod verdicts;

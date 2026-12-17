@@ -142,15 +142,12 @@ fn downcast_in_non_test_module_flagged() {
 
 #[test]
 fn test_disabled_check() {
-    let syntax = syn::parse_file("fn foo(a: &dyn std::any::Any) { a.downcast_ref::<i32>(); }")
-        .expect("test source");
-    let parsed = vec![("test.rs".to_string(), String::new(), syntax)];
-    let config = StructuralConfig {
-        check_deh: false,
-        ..StructuralConfig::default()
-    };
-    let cfg_test_files = std::collections::HashSet::new();
-    let mut warnings = Vec::new();
-    detect_deh(&mut warnings, &parsed, &config, &cfg_test_files);
-    assert!(warnings.is_empty());
+    super::assert_single_check_disabled(
+        "fn foo(a: &dyn std::any::Any) { a.downcast_ref::<i32>(); }",
+        StructuralConfig {
+            check_deh: false,
+            ..StructuralConfig::default()
+        },
+        detect_deh,
+    );
 }

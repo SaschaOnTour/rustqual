@@ -146,46 +146,28 @@ fn test_function_length_at_threshold_no_warning() {
     );
 }
 
+/// Whether a function with `expect_count` `.expect()` calls is flagged for
+/// error handling under the given `allow_expect` setting.
+fn expect_is_flagged(allow_expect: bool, expect_count: usize) -> bool {
+    let mut config = Config::default();
+    config.complexity.allow_expect = allow_expect;
+    let func = make_func_with_metrics(ComplexityMetrics {
+        expect_count,
+        ..Default::default()
+    });
+    let (func, _) = apply_warnings(func, &config, &HashMap::new());
+    func.error_handling_warning
+}
+
 #[test]
 fn test_error_handling_expect_allowed() {
-    let mut config = Config::default();
-    config.complexity.allow_expect = true;
-    let mut summary = Summary::default();
-    let mut results = vec![make_func_with_metrics(ComplexityMetrics {
-        expect_count: 3,
-        ..Default::default()
-    })];
-    apply_extended_warnings(
-        &mut results,
-        &config,
-        &mut summary,
-        &HashMap::new(),
-        &HashMap::new(),
-    );
-    assert!(
-        !results[0].error_handling_warning,
-        "expect allowed, no warn"
-    );
+    assert!(!expect_is_flagged(true, 3), "expect allowed, no warn");
 }
 
 #[test]
 fn test_error_handling_expect_not_allowed() {
-    let mut config = Config::default();
-    config.complexity.allow_expect = false;
-    let mut summary = Summary::default();
-    let mut results = vec![make_func_with_metrics(ComplexityMetrics {
-        expect_count: 1,
-        ..Default::default()
-    })];
-    apply_extended_warnings(
-        &mut results,
-        &config,
-        &mut summary,
-        &HashMap::new(),
-        &HashMap::new(),
-    );
     assert!(
-        results[0].error_handling_warning,
+        expect_is_flagged(false, 1),
         "expect not allowed, should warn"
     );
 }

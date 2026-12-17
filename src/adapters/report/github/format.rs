@@ -157,20 +157,13 @@ fn format_coupling_message(r: &GithubCouplingRow) -> String {
 }
 
 pub(crate) fn format_tq(view: &GithubTqView) -> String {
-    let mut out = String::new();
-    view.rows.iter().for_each(|r| {
-        out.push_str(&located(level_of(&r.severity), &r.file, r.line, &r.message));
-    });
-    out
+    format_detail_view(view, |r| r.fallback_message.clone())
 }
 
 pub(crate) fn format_architecture(view: &GithubArchitectureView) -> String {
-    let mut out = String::new();
-    view.rows.iter().for_each(|r| {
-        let msg = format!("{} \u{2014} {}", r.rule_id, r.message);
-        out.push_str(&located(level_of(&r.severity), &r.file, r.line, &msg));
-    });
-    out
+    format_detail_view(view, |r| {
+        format!("{} \u{2014} {}", r.details, r.fallback_message)
+    })
 }
 
 pub(crate) fn format_orphan_suppressions(

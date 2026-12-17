@@ -81,13 +81,8 @@ pub(crate) use crate::adapters::report::projections::tq::TqRow;
 
 // ── Architecture ──────────────────────────────────────────────────
 
+pub(crate) use crate::adapters::report::projections::architecture::ArchitectureRow;
+
 pub struct ArchitectureView {
     pub findings: Vec<ArchitectureRow>,
-}
-
-pub struct ArchitectureRow {
-    pub file: String,
-    pub line: usize,
-    pub rule_id: String,
-    pub message: String,
 }

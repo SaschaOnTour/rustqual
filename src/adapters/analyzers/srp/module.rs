@@ -4,6 +4,7 @@ use syn::visit::Visit;
 
 use crate::config::sections::SrpConfig;
 
+pub(crate) use super::production_lines::count_production_lines;
 use super::union_find::UnionFind;
 use super::ModuleSrpWarning;
 
@@ -158,6 +159,7 @@ pub fn analyze_module_srp(
                     module: path.clone(),
                     file: path.clone(),
                     production_lines,
+                    length_limit: threshold,
                     length_score: score,
                     independent_clusters: cluster_count,
                     cluster_names,
@@ -168,87 +170,6 @@ pub fn analyze_module_srp(
             }
         })
         .collect()
-}
-
-/// Count production lines: lines from start of file to first
-/// `#[cfg(test)]` attribute. Stops on any line that begins with
-/// `#[cfg(test)]` so both the multi-line form
-/// (`#[cfg(test)]\nmod tests { … }`) and the single-line form
-/// (`#[cfg(test)] mod tests { … }`) are handled. Blank lines, `//`
-/// line comments, and the body of `/* … */` block comments (including
-/// their opening / closing lines) do not count. Rust allows nested
-/// block comments, so state is kept as a depth counter rather than a
-/// boolean flag.
-/// Operation: per-line classification with a block-comment depth counter.
-pub(crate) fn count_production_lines(source: &str) -> usize {
-    let mut count = 0;
-    let mut comment_depth: usize = 0;
-    for line in source.lines() {
-        let trimmed = line.trim();
-        if comment_depth == 0 && trimmed.starts_with("#[cfg(test)]") {
-            break;
-        }
-        if is_noise_line(trimmed, &mut comment_depth) {
-            continue;
-        }
-        count += 1;
-    }
-    count
-}
-
-/// Classify a trimmed line as non-production (blank / comment) vs code.
-/// Scans left-to-right, tracking multi-line `/* … */` state through a
-/// nesting depth counter (Rust supports nested block comments —
-/// `/* outer /* inner */ still outer */` — so a plain boolean would
-/// close on the inner `*/` and mistake "still outer" for code).
-/// Correctly handles mid-line comments: `let x = 1; /* note */`
-/// counts as code, `/* note */ let x = 1;` also counts as code
-/// (unlike a leading-only heuristic), `/* note */` alone counts as a
-/// comment.
-/// Operation: char-by-char scan with a block-comment depth counter.
-fn is_noise_line(trimmed: &str, comment_depth: &mut usize) -> bool {
-    if trimmed.is_empty() {
-        return true;
-    }
-    let mut has_code = false;
-    let mut chars = trimmed.chars().peekable();
-    while let Some(c) = chars.next() {
-        if *comment_depth > 0 {
-            handle_in_comment(c, &mut chars, comment_depth);
-            continue;
-        }
-        match (c, chars.peek().copied()) {
-            ('/', Some('/')) => return !has_code,
-            ('/', Some('*')) => {
-                chars.next();
-                *comment_depth += 1;
-            }
-            _ if !c.is_whitespace() => has_code = true,
-            _ => {}
-        }
-    }
-    !has_code
-}
-
-/// Inside a block comment: `/*` nests one deeper, `*/` pops one
-/// level, other chars are discarded.
-/// Operation: two-char lookahead for `/*` / `*/` detection.
-fn handle_in_comment(
-    c: char,
-    chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
-    comment_depth: &mut usize,
-) {
-    match (c, chars.peek().copied()) {
-        ('/', Some('*')) => {
-            chars.next();
-            *comment_depth += 1;
-        }
-        ('*', Some('/')) => {
-            chars.next();
-            *comment_depth = comment_depth.saturating_sub(1);
-        }
-        _ => {}
-    }
 }
 
 /// Severity ratio of a file's production length against the single

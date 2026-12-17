@@ -32,13 +32,24 @@ fn view_with_cycle() -> CouplingView {
     }
 }
 
+fn view_without_findings() -> CouplingView {
+    CouplingView {
+        cycle_paths: vec![],
+        sdp_violations: vec![],
+        structural_rows: vec![],
+    }
+}
+
+fn render(view: &CouplingView, module: ModuleRow, verbose: bool) -> String {
+    let table = CouplingTableView {
+        modules: vec![module],
+    };
+    format_coupling_section(view, &table, verbose)
+}
+
 #[test]
 fn coupling_verbose_renders_header_cycle_sdp_legend_and_module_edges() {
-    let view = view_with_cycle();
-    let table = CouplingTableView {
-        modules: vec![module("modA", true)],
-    };
-    let out = format_coupling_section(&view, &table, true);
+    let out = render(&view_with_cycle(), module("modA", true), true);
     assert!(out.contains("Modules analyzed: 1"), "verbose header: {out}");
     assert!(out.contains("Circular dependency: a → b"), "cycle: {out}");
     assert!(out.contains("SDP violation: x"), "sdp: {out}");
@@ -64,15 +75,7 @@ fn coupling_non_verbose_hides_edges_and_shows_all_clear() {
     // No cycles, non-verbose: the compact table header shows, per-module
     // incoming/outgoing detail is hidden (pins `verbose && !…`), and the
     // all-clear cycle status line is emitted.
-    let view = CouplingView {
-        cycle_paths: vec![],
-        sdp_violations: vec![],
-        structural_rows: vec![],
-    };
-    let table = CouplingTableView {
-        modules: vec![module("modB", false)],
-    };
-    let out = format_coupling_section(&view, &table, false);
+    let out = render(&view_without_findings(), module("modB", false), false);
     assert!(out.contains("Instability"), "compact table header: {out}");
     assert!(out.contains("modB"), "module row: {out}");
     assert!(

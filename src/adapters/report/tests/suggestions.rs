@@ -74,23 +74,7 @@ fn test_print_suggestions_with_arithmetic_logic() {
 
 #[test]
 fn test_print_suggestions_suppressed_skipped() {
-    let mut func = make_result(
-        "suppressed_fn",
-        Classification::Violation {
-            has_logic: true,
-            has_own_calls: true,
-            logic_locations: vec![LogicOccurrence {
-                kind: "if".into(),
-                line: 1,
-            }],
-            call_locations: vec![CallOccurrence {
-                name: "f".into(),
-                line: 2,
-            }],
-        },
-    );
-    func.suppressed = true;
-    let results = vec![func];
+    let results = vec![super::fixtures::suppressed_violation("f")];
     print_suggestions(&results);
 }
 

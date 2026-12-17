@@ -114,13 +114,11 @@ fn test_recursion_allowed_becomes_operation() {
             if n <= 1 { n } else { fib(n - 1) + fib(n - 2) }
         }
     "#;
-    let results = parse_and_analyze_with_config(code, &config);
-    let fib = results.iter().find(|r| r.name == "fib").unwrap();
+    let classification = classify_cfg(code, "fib", &config);
     assert_eq!(
-        fib.classification,
+        classification,
         Classification::Operation,
-        "Recursive function with allow_recursion should be Operation, got {:?}",
-        fib.classification
+        "Recursive function with allow_recursion should be Operation, got {classification:?}"
     );
 }
 
@@ -157,12 +155,10 @@ fn test_question_mark_strict_counts_as_logic() {
             Ok(())
         }
     "#;
-    let results = parse_and_analyze_with_config(code, &config);
-    let f = results.iter().find(|r| r.name == "f").unwrap();
+    let classification = classify_cfg(code, "f", &config);
     assert!(
-        matches!(f.classification, Classification::Violation { .. }),
-        "? operator should count as logic with strict_error_propagation, got {:?}",
-        f.classification
+        matches!(classification, Classification::Violation { .. }),
+        "? operator should count as logic with strict_error_propagation, got {classification:?}"
     );
 }
 

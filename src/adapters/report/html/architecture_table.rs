@@ -4,22 +4,15 @@
 //! `format_architecture_section` consumes the view and renders HTML.
 
 use super::html_escape;
-use super::views::{HtmlArchitectureRow, HtmlArchitectureView};
+use super::views::HtmlArchitectureView;
+use crate::adapters::report::projections::architecture::architecture_rows;
 use crate::domain::findings::ArchitectureFinding;
 
 /// Project findings into the typed view (only non-suppressed).
 pub(super) fn build_architecture_view(findings: &[ArchitectureFinding]) -> HtmlArchitectureView {
-    let rows = findings
-        .iter()
-        .filter(|f| !f.common.suppressed)
-        .map(|f| HtmlArchitectureRow {
-            rule_id: f.common.rule_id.clone(),
-            file: f.common.file.clone(),
-            line: f.common.line,
-            message: f.common.message.clone(),
-        })
-        .collect();
-    HtmlArchitectureView { findings: rows }
+    HtmlArchitectureView {
+        findings: architecture_rows(findings),
+    }
 }
 
 /// Build the Architecture section: a single table of all architecture

@@ -98,6 +98,8 @@ pub(crate) struct JsonDuplicateEntry {
     pub(crate) qualified_name: String,
     pub(crate) file: String,
     pub(crate) line: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) side: Option<u8>,
 }
 
 #[derive(serde::Serialize)]

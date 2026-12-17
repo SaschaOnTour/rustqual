@@ -199,7 +199,8 @@ fn pub_use_struct_assoc_fn_routes_to_decl() {
     // inherent-impl entry registered in the type index. Today the
     // callee carries the re-export path and the inherent-impl lookup
     // misses — `Struct::new` is reported as unreached.
-    let ws = build_workspace(&[
+    assert_call_edge(
+        &[
         (
             "src/lib.rs",
             r#"
@@ -240,15 +241,9 @@ fn pub_use_struct_assoc_fn_routes_to_decl() {
             pub fn run() -> String { record_op().body }
             "#,
         ),
-    ]);
-    let graph = build_graph_only(&ws, &three_layer(), &empty_cfg_test(), &HashSet::new());
-    let record_op = "crate::application::consumer::record_op";
-    let target = "crate::application::response::OperationResponse::new";
-    assert!(
-        graph_contains_edge(&graph, record_op, target),
-        "`OperationResponse::new()` called via the `pub use`-imported \
-         alias must resolve to the DECL canonical `{target}`, not the \
-         re-export-rooted path. record_op callees: {:?}",
-        callees_of(&graph, record_op),
+        ],
+        "crate::application::consumer::record_op",
+        "crate::application::response::OperationResponse::new",
+        "`OperationResponse::new()` called via the `pub use`-imported alias must resolve to the DECL canonical, not the re-export-rooted path",
     );
 }

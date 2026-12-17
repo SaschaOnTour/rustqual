@@ -1,15 +1,8 @@
 //! Tests for `infer_path_expr`, `infer_call`, and `infer_method_call`.
 
-use super::support::TypeInferFixture;
-use crate::adapters::analyzers::architecture::call_parity_rule::type_infer::{
-    infer_type, CanonicalType,
-};
+use super::support::{assert_infers_path, infer, TypeInferFixture};
+use crate::adapters::analyzers::architecture::call_parity_rule::type_infer::CanonicalType;
 use crate::adapters::shared::use_tree::AliasTarget;
-
-fn infer(f: &TypeInferFixture, src: &str) -> Option<CanonicalType> {
-    let expr: syn::Expr = syn::parse_str(src).ok()?;
-    infer_type(&expr, &f.ctx(&f.file_scope()))
-}
 
 // ── Path expressions (bare idents) ───────────────────────────────
 
@@ -18,8 +11,7 @@ fn test_bare_ident_resolves_from_bindings() {
     let mut f = TypeInferFixture::new();
     f.bindings
         .insert("session", CanonicalType::path(["crate", "app", "Session"]));
-    let t = infer(&f, "session").expect("bound ident");
-    assert_eq!(t, CanonicalType::path(["crate", "app", "Session"]));
+    assert_infers_path(&f, "session", ["crate", "app", "Session"]);
 }
 
 #[test]
@@ -46,8 +38,7 @@ fn test_call_single_ident_resolves_via_fn_returns() {
         "crate::app::test::make_session".to_string(),
         CanonicalType::path(["crate", "app", "Session"]),
     );
-    let t = infer(&f, "make_session()").expect("fn resolved");
-    assert_eq!(t, CanonicalType::path(["crate", "app", "Session"]));
+    assert_infers_path(&f, "make_session()", ["crate", "app", "Session"]);
 }
 
 #[test]
@@ -57,8 +48,11 @@ fn test_call_crate_path_resolves_via_fn_returns() {
         "crate::app::make_session".to_string(),
         CanonicalType::path(["crate", "app", "Session"]),
     );
-    let t = infer(&f, "crate::app::make_session()").expect("fn resolved");
-    assert_eq!(t, CanonicalType::path(["crate", "app", "Session"]));
+    assert_infers_path(
+        &f,
+        "crate::app::make_session()",
+        ["crate", "app", "Session"],
+    );
 }
 
 #[test]
@@ -69,17 +63,19 @@ fn test_call_unknown_fn_is_none() {
 
 // ── Call: associated fn (T::ctor) ─────────────────────────────────
 
-#[test]
-fn test_call_type_ctor_resolves_via_method_returns() {
+/// A locally declared `Session` whose `open` returns `ret`.
+fn local_session_open_returning(ret: CanonicalType) -> TypeInferFixture {
     let mut f = TypeInferFixture::new();
     f.local_symbols.insert("Session".to_string());
-    f.index.insert_method_return(
-        "crate::app::test::Session",
-        "open",
-        CanonicalType::path(["crate", "app", "test", "Session"]),
-    );
-    let t = infer(&f, "Session::open()").expect("assoc fn resolved");
-    assert_eq!(t, CanonicalType::path(["crate", "app", "test", "Session"]));
+    f.index
+        .insert_method_return("crate::app::test::Session", "open", ret);
+    f
+}
+
+#[test]
+fn test_call_type_ctor_resolves_via_method_returns() {
+    let f = local_session_open_returning(CanonicalType::path(["crate", "app", "test", "Session"]));
+    assert_infers_path(&f, "Session::open()", ["crate", "app", "test", "Session"]);
 }
 
 #[test]
@@ -99,24 +95,14 @@ fn test_call_ctor_via_alias() {
         "new",
         CanonicalType::path(["crate", "app", "session", "Session"]),
     );
-    let t = infer(&f, "Session::new()").expect("alias resolved");
-    assert_eq!(
-        t,
-        CanonicalType::path(["crate", "app", "session", "Session"])
-    );
+    assert_infers_path(&f, "Session::new()", ["crate", "app", "session", "Session"]);
 }
 
 #[test]
 fn test_call_ctor_returning_result() {
-    let mut f = TypeInferFixture::new();
-    f.local_symbols.insert("Session".to_string());
-    f.index.insert_method_return(
-        "crate::app::test::Session",
-        "open",
-        CanonicalType::Result(Box::new(CanonicalType::path([
-            "crate", "app", "test", "Session",
-        ]))),
-    );
+    let f = local_session_open_returning(CanonicalType::Result(Box::new(CanonicalType::path([
+        "crate", "app", "test", "Session",
+    ]))));
     let t = infer(&f, "Session::open()").expect("ctor resolved");
     assert!(matches!(t, CanonicalType::Result(_)));
 }
@@ -136,8 +122,7 @@ fn test_call_self_substitutes_to_impl_type() {
         "new",
         CanonicalType::path(["crate", "app", "Session"]),
     );
-    let t = infer(&f, "Self::new()").expect("Self::new resolved");
-    assert_eq!(t, CanonicalType::path(["crate", "app", "Session"]));
+    assert_infers_path(&f, "Self::new()", ["crate", "app", "Session"]);
 }
 
 #[test]
@@ -187,8 +172,7 @@ fn test_method_call_chained_via_fn_return() {
         "diff",
         CanonicalType::path(["crate", "app", "Response"]),
     );
-    let t = infer(&f, "make_session().diff()").expect("chain resolved");
-    assert_eq!(t, CanonicalType::path(["crate", "app", "Response"]));
+    assert_infers_path(&f, "make_session().diff()", ["crate", "app", "Response"]);
 }
 
 #[test]
@@ -199,8 +183,7 @@ fn test_method_call_stdlib_combinator_resolves() {
         CanonicalType::Result(Box::new(CanonicalType::path(["crate", "app", "T"]))),
     );
     // `.unwrap()` on Result<T,_> → T via the combinator table.
-    let t = infer(&f, "res.unwrap()").expect("unwrap resolved");
-    assert_eq!(t, CanonicalType::path(["crate", "app", "T"]));
+    assert_infers_path(&f, "res.unwrap()", ["crate", "app", "T"]);
 }
 
 #[test]
@@ -244,8 +227,11 @@ fn type_qualified_assoc_call_resolves_via_method_returns() {
         "open",
         CanonicalType::path(["crate", "app", "Session"]),
     );
-    let t = infer(&f, "crate::app::Session::open()").expect("3-seg assoc call resolved");
-    assert_eq!(t, CanonicalType::path(["crate", "app", "Session"]));
+    assert_infers_path(
+        &f,
+        "crate::app::Session::open()",
+        ["crate", "app", "Session"],
+    );
 }
 
 // ── lookup_trait_method_return: dyn-Trait receiver dispatch ───────
@@ -278,6 +264,5 @@ fn trait_bound_receiver_resolves_via_impl_return() {
         "handle",
         CanonicalType::path(["crate", "app", "Outcome"]),
     );
-    let t = infer(&f, "h.handle()").expect("trait-bound method dispatch resolved");
-    assert_eq!(t, CanonicalType::path(["crate", "app", "Outcome"]));
+    assert_infers_path(&f, "h.handle()", ["crate", "app", "Outcome"]);
 }

@@ -1,6 +1,7 @@
 pub mod cohesion;
 mod collect;
 pub mod module;
+pub(crate) mod production_lines;
 mod union_find;
 
 // rustc reports these as unused: the consumers reach them through a
@@ -46,6 +47,8 @@ pub struct ModuleSrpWarning {
     pub module: String,
     pub file: String,
     pub production_lines: usize,
+    /// The `file_length` this file was measured against: `[srp]` or `[tests]`.
+    pub length_limit: usize,
     pub length_score: f64,
     /// Number of independent function clusters (0 = not computed or fully connected).
     pub independent_clusters: usize,

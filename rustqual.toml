@@ -99,6 +99,7 @@ enabled = true
 [tests]
 # max_function_lines = 60      # overrides [complexity].max_function_lines (LONG_FN)
 # file_length        = 300     # overrides [srp].file_length (SRP_MODULE)
+# min_tokens         = 100     # overrides [duplicates].min_tokens (DRY-001, DRY-003)
 
 # ── Suppression-marker quality ─────────────────────────────────────────
 #

@@ -32,11 +32,11 @@ pub(super) fn format_boilerplate_table(rows: &[BoilerplateRow]) -> String {
         &["Pattern", "Struct", "File", "Line", "Message", "Suggestion"],
         rows,
         |r| {
-            let name = if r.struct_name.is_empty() {
-                "(anonymous)"
-            } else {
-                r.struct_name.as_str()
-            };
+            let name = r
+                .struct_name
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("(anonymous)");
             format!(
                 "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td>\
                  <td>{}</td><td>{}</td></tr>\n",

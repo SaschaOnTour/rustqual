@@ -39,26 +39,18 @@ fn build_srp_emit_dimension_specific_categories() {
 #[test]
 fn report_coupling_cycle_emits_arrow_chain() {
     let cycle = CouplingFinding {
-        common: Finding {
-            file: "".into(),
-            line: 0,
-            column: 0,
-            dimension: crate::findings::Dimension::Coupling,
-            rule_id: "coupling/cycle".into(),
-            message: "x".into(),
-            severity: crate::domain::Severity::Medium,
-            suppressed: false,
-        },
+        common: finding_at(
+            crate::findings::Dimension::Coupling,
+            "coupling/cycle",
+            "",
+            0,
+        ),
         kind: CouplingFindingKind::Cycle,
         details: CouplingFindingDetails::Cycle {
             modules: vec!["a".into(), "b".into(), "a".into()],
         },
     };
-    let config = Config::default();
-    let data = crate::domain::AnalysisData::default();
-    let reporter = make_reporter(&config, &data);
-    let rows = reporter.build_coupling(&[cycle]);
-    let entries: Vec<Value> = rows.into_iter().map(format_coupling_entry).collect();
+    let entries = entries(|r| r.build_coupling(&[cycle]), format_coupling_entry);
     assert_eq!(entries[0]["category"], "cycle");
     let detail = entries[0]["detail"].as_str().unwrap();
     assert!(detail.contains("a -> b -> a"), "got: {detail}");

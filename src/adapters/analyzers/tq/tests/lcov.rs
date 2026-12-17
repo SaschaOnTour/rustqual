@@ -10,11 +10,15 @@ fn write_lcov(content: &str) -> (TempDir, std::path::PathBuf) {
     (tmp, path)
 }
 
+/// Write `content` as an LCOV file and parse it back.
+fn parse_content(content: &str) -> std::collections::HashMap<String, LcovFileData> {
+    let (_tmp, path) = write_lcov(content);
+    parse_lcov(&path).unwrap()
+}
+
 #[test]
 fn test_parse_basic_lcov() {
-    let (_tmp, path) =
-        write_lcov("SF:src/lib.rs\nFNDA:5,my_func\nDA:10,3\nDA:11,0\nend_of_record\n");
-    let result = parse_lcov(&path).unwrap();
+    let result = parse_content("SF:src/lib.rs\nFNDA:5,my_func\nDA:10,3\nDA:11,0\nend_of_record\n");
     assert!(result.contains_key("src/lib.rs"));
     let data = &result["src/lib.rs"];
     assert_eq!(data.function_hits.get("my_func"), Some(&5));
@@ -88,8 +92,7 @@ fn test_parse_unknown_line_within_record_does_not_split() {
     // be ignored *while a file is open* — a record is closed only on a real
     // `end_of_record`, never merely because a file is currently open. Both line
     // hits must land in the single `src/lib.rs` record.
-    let (_tmp, path) = write_lcov("SF:src/lib.rs\nDA:1,1\nLF:1\nDA:2,1\nend_of_record\n");
-    let result = parse_lcov(&path).unwrap();
+    let result = parse_content("SF:src/lib.rs\nDA:1,1\nLF:1\nDA:2,1\nend_of_record\n");
     assert_eq!(
         result.len(),
         1,

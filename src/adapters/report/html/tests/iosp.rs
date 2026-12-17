@@ -1,5 +1,6 @@
 //! HTML IOSP section: the violation-row filter (`!suppressed && classification
 //! == Violation`) and the finding↔function join (`file == … && line == …`).
+use crate::adapters::report::tests::fixtures::function_record;
 use crate::domain::analysis_data::{FunctionClassification, FunctionRecord};
 use crate::report::html::iosp::{build_iosp_data_view, format_iosp_section};
 use crate::report::html::views::{HtmlIospFindingRow, HtmlIospView};
@@ -8,20 +9,9 @@ use crate::report::Summary;
 fn record(classification: FunctionClassification, suppressed: bool) -> FunctionRecord {
     FunctionRecord {
         name: "f".into(),
-        file: "a.rs".into(),
-        line: 5,
-        qualified_name: "viol_fn".into(),
-        parent_type: None,
-        classification,
         severity: Some(crate::domain::Severity::High),
-        complexity: None,
-        parameter_count: 0,
-        own_calls: vec![],
-        is_trait_impl: false,
-        is_test: false,
-        effort_score: None,
         suppressed,
-        complexity_suppressed: false,
+        ..function_record("a.rs", 5, "viol_fn", classification)
     }
 }
 

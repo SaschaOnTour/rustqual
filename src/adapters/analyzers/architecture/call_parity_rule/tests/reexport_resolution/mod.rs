@@ -14,3 +14,16 @@ pub(super) use std::collections::HashSet;
 
 mod basic_and_trait_dispatch;
 mod impl_and_value_reexport;
+
+/// Build the call graph of `files` under the three-layer layout and assert
+/// that it contains the edge `caller` → `callee`. `why` explains the edge
+/// in the failure message, which also lists the callees actually emitted.
+pub(super) fn assert_call_edge(files: &[(&str, &str)], caller: &str, callee: &str, why: &str) {
+    let ws = build_workspace(files);
+    let graph = build_graph_only(&ws, &three_layer(), &empty_cfg_test(), &HashSet::new());
+    assert!(
+        graph_contains_edge(&graph, caller, callee),
+        "{why}\nexpected edge `{caller}` → `{callee}`; callees: {:?}",
+        callees_of(&graph, caller),
+    );
+}

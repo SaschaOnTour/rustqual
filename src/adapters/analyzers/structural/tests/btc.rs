@@ -140,21 +140,12 @@ fn stub_impl_in_inline_cfg_test_module_excluded() {
 
 #[test]
 fn test_disabled_check() {
-    let syntax = syn::parse_file(
+    super::assert_single_check_disabled(
         "trait Foo { fn bar(&self); } impl Foo for M { fn bar(&self) { todo!() } } struct M;",
-    )
-    .expect("test source");
-    let parsed = vec![("test.rs".to_string(), String::new(), syntax)];
-    let config = StructuralConfig {
-        check_btc: false,
-        ..StructuralConfig::default()
-    };
-    let mut warnings = Vec::new();
-    detect_btc(
-        &mut warnings,
-        &parsed,
-        &config,
-        &std::collections::HashSet::new(),
+        StructuralConfig {
+            check_btc: false,
+            ..StructuralConfig::default()
+        },
+        detect_btc,
     );
-    assert!(warnings.is_empty());
 }

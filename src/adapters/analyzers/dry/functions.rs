@@ -3,8 +3,11 @@ use std::collections::HashMap;
 use syn::spanned::Spanned;
 use syn::visit::Visit;
 
+use super::near_duplicates::find_near_duplicates;
+use super::token_threshold::{TestCode, TokenThreshold};
 use super::{qualify_name, FunctionHashEntry};
 use crate::adapters::shared::file_visitor::FileVisitor;
+use crate::adapters::shared::item_shape::{impl_item_attrs, item_attrs, trait_item_attrs};
 use crate::config::sections::DuplicatesConfig;
 
 // ── FunctionCollector (for DRY hashing) ─────────────────────────
@@ -12,6 +15,7 @@ use crate::config::sections::DuplicatesConfig;
 /// AST visitor that collects function bodies and computes their normalized hashes.
 pub(crate) struct FunctionCollector<'a> {
     pub(crate) config: &'a DuplicatesConfig,
+    threshold: TokenThreshold<'a>,
     pub(crate) file: String,
     pub(crate) entries: Vec<FunctionHashEntry>,
     parent_type: Option<String>,
@@ -19,9 +23,10 @@ pub(crate) struct FunctionCollector<'a> {
 }
 
 impl<'a> FunctionCollector<'a> {
-    pub(crate) fn new(config: &'a DuplicatesConfig) -> Self {
+    pub(crate) fn new(config: &'a DuplicatesConfig, test_code: &TestCode<'a>) -> Self {
         Self {
             config,
+            threshold: TokenThreshold::new(config.min_tokens, test_code),
             file: String::new(),
             entries: Vec::new(),
             parent_type: None,
@@ -33,6 +38,7 @@ impl<'a> FunctionCollector<'a> {
 impl FileVisitor for FunctionCollector<'_> {
     fn reset_for_file(&mut self, file_path: &str) {
         self.file = file_path.to_string();
+        self.threshold.enter_file(file_path);
         self.parent_type = None;
         self.is_trait_impl = false;
     }
@@ -61,7 +67,7 @@ impl FunctionCollector<'_> {
         };
         let (tokens, hash) = compute(body);
 
-        if tokens.len() < self.config.min_tokens {
+        if tokens.is_empty() || tokens.len() < self.threshold.min_tokens() {
             return None;
         }
 
@@ -80,13 +86,32 @@ impl FunctionCollector<'_> {
             file: self.file.clone(),
             line,
             hash,
-            token_count: tokens.len(),
             tokens,
         })
     }
 }
 
 impl<'ast> Visit<'ast> for FunctionCollector<'_> {
+    // `#[cfg(test)]` and the test attributes scope whatever they are on, and
+    // these three dispatches see every item and associated item.
+    fn visit_item(&mut self, node: &'ast syn::Item) {
+        let outer = self.threshold.enter(item_attrs(node));
+        syn::visit::visit_item(self, node);
+        self.threshold.leave(outer);
+    }
+
+    fn visit_impl_item(&mut self, node: &'ast syn::ImplItem) {
+        let outer = self.threshold.enter(impl_item_attrs(node));
+        syn::visit::visit_impl_item(self, node);
+        self.threshold.leave(outer);
+    }
+
+    fn visit_trait_item(&mut self, node: &'ast syn::TraitItem) {
+        let outer = self.threshold.enter(trait_item_attrs(node));
+        syn::visit::visit_trait_item(self, node);
+        self.threshold.leave(outer);
+    }
+
     fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
         if let Some(entry) = self.build_hash_entry(&node.sig, &node.block, false) {
             self.entries.push(entry);
@@ -126,13 +151,6 @@ impl<'ast> Visit<'ast> for FunctionCollector<'_> {
     }
 }
 
-/// Near-duplicate bucket size: functions with token counts within this range
-/// are compared pairwise for Jaccard similarity.
-const NEAR_DUP_BUCKET_SIZE: usize = 10;
-
-/// Maximum entries per near-duplicate bucket before skipping pairwise comparison.
-const MAX_BUCKET_SIZE: usize = 50;
-
 // ── Result types ────────────────────────────────────────────────
 
 /// A group of functions identified as duplicates.
@@ -152,13 +170,32 @@ pub struct DuplicateEntry {
     pub line: usize,
 }
 
+/// The finding entries for the collected functions at `indices`.
+/// Operation: entry construction, no own calls.
+pub(crate) fn members<'a>(
+    entries: &[FunctionHashEntry],
+    indices: impl IntoIterator<Item = &'a usize>,
+) -> Vec<DuplicateEntry> {
+    indices
+        .into_iter()
+        .map(|&i| DuplicateEntry {
+            name: entries[i].name.clone(),
+            qualified_name: entries[i].qualified_name.clone(),
+            file: entries[i].file.clone(),
+            line: entries[i].line,
+        })
+        .collect()
+}
+
 /// Classification of a duplicate group.
 #[derive(Debug, Clone)]
 pub enum DuplicateKind {
     /// Functions with identical normalized structure.
     Exact,
-    /// Functions with high structural similarity.
-    NearDuplicate { similarity: f64 },
+    /// Functions with high structural similarity. A finding has two sides,
+    /// each a set of exact copies of one body; the first `first_side` entries
+    /// are one side and the rest are the other.
+    NearDuplicate { similarity: f64, first_side: usize },
 }
 
 // ── Detection API ───────────────────────────────────────────────
@@ -168,10 +205,12 @@ pub enum DuplicateKind {
 pub fn detect_duplicates(
     parsed: &[(String, String, syn::File)],
     config: &DuplicatesConfig,
+    test_code: &TestCode<'_>,
 ) -> Vec<DuplicateGroup> {
-    let entries = super::collect_function_hashes(parsed, config);
-    let (exact, remaining_indices) = group_exact_duplicates(&entries);
-    let near = find_near_duplicates(&entries, &remaining_indices, config.similarity_threshold);
+    let entries = super::collect_function_hashes(parsed, config, test_code);
+    let classes = hash_classes(&entries);
+    let exact = group_exact_duplicates(&entries, &classes);
+    let near = find_near_duplicates(&entries, &classes, config.similarity_threshold);
     merge_groups(exact, near)
 }
 
@@ -184,100 +223,35 @@ fn merge_groups(mut exact: Vec<DuplicateGroup>, near: Vec<DuplicateGroup>) -> Ve
 
 // ── Exact duplicate grouping ────────────────────────────────────
 
-/// Group entries by structural hash, returning groups with 2+ members.
+/// Partition entry indices by structural hash. Classes come in order of their
+/// first member, so the output does not depend on hash-map iteration order.
 /// Operation: hash-based grouping logic, no own calls.
-/// Also returns indices of entries NOT in any exact group (for near-dup search).
-pub(crate) fn group_exact_duplicates(
-    entries: &[FunctionHashEntry],
-) -> (Vec<DuplicateGroup>, Vec<usize>) {
-    let mut hash_groups: HashMap<u64, Vec<usize>> = HashMap::new();
+pub(crate) fn hash_classes(entries: &[FunctionHashEntry]) -> Vec<Vec<usize>> {
+    let mut class_of: HashMap<u64, usize> = HashMap::new();
+    let mut classes: Vec<Vec<usize>> = Vec::new();
     for (i, entry) in entries.iter().enumerate() {
-        hash_groups.entry(entry.hash).or_default().push(i);
-    }
-
-    let mut groups = Vec::new();
-    let mut remaining = Vec::new();
-
-    for indices in hash_groups.values() {
-        if indices.len() >= 2 {
-            let group_entries: Vec<DuplicateEntry> = indices
-                .iter()
-                .map(|&i| DuplicateEntry {
-                    name: entries[i].name.clone(),
-                    qualified_name: entries[i].qualified_name.clone(),
-                    file: entries[i].file.clone(),
-                    line: entries[i].line,
-                })
-                .collect();
-            groups.push(DuplicateGroup {
-                entries: group_entries,
-                kind: DuplicateKind::Exact,
-                suppressed: false,
-            });
-        } else {
-            remaining.extend(indices);
+        let class = *class_of.entry(entry.hash).or_insert(classes.len());
+        if class == classes.len() {
+            classes.push(Vec::new());
         }
+        classes[class].push(i);
     }
-
-    (groups, remaining)
+    classes
 }
 
-// ── Near-duplicate detection ────────────────────────────────────
-
-/// Find near-duplicate functions using token-count bucketing + Jaccard similarity.
-/// Operation: bucketing + pairwise comparison logic; jaccard_similarity called
-/// via closure (lenient mode).
-fn find_near_duplicates(
+/// One exact-duplicate group per class with 2+ members.
+/// Operation: filter + entry construction, no own calls.
+pub(crate) fn group_exact_duplicates(
     entries: &[FunctionHashEntry],
-    candidate_indices: &[usize],
-    threshold: f64,
+    classes: &[Vec<usize>],
 ) -> Vec<DuplicateGroup> {
-    // Bucket candidates by quantized token count
-    let mut buckets: HashMap<usize, Vec<usize>> = HashMap::new();
-    for &idx in candidate_indices {
-        let bucket_key = entries[idx].token_count / NEAR_DUP_BUCKET_SIZE;
-        buckets.entry(bucket_key).or_default().push(idx);
-    }
-
-    // Closure hides own call to jaccard_similarity (lenient mode)
-    let compute_sim = |a: &[crate::adapters::shared::normalize::NormalizedToken],
-                       b: &[crate::adapters::shared::normalize::NormalizedToken]|
-     -> f64 { crate::adapters::shared::normalize::jaccard_similarity(a, b) };
-
-    let mut groups = Vec::new();
-
-    for indices in buckets.values() {
-        if indices.len() < 2 || indices.len() > MAX_BUCKET_SIZE {
-            continue;
-        }
-        for i in 0..indices.len() {
-            for j in (i + 1)..indices.len() {
-                let a = indices[i];
-                let b = indices[j];
-                let sim = compute_sim(&entries[a].tokens, &entries[b].tokens);
-                if sim >= threshold {
-                    groups.push(DuplicateGroup {
-                        entries: vec![
-                            DuplicateEntry {
-                                name: entries[a].name.clone(),
-                                qualified_name: entries[a].qualified_name.clone(),
-                                file: entries[a].file.clone(),
-                                line: entries[a].line,
-                            },
-                            DuplicateEntry {
-                                name: entries[b].name.clone(),
-                                qualified_name: entries[b].qualified_name.clone(),
-                                file: entries[b].file.clone(),
-                                line: entries[b].line,
-                            },
-                        ],
-                        kind: DuplicateKind::NearDuplicate { similarity: sim },
-                        suppressed: false,
-                    });
-                }
-            }
-        }
-    }
-
-    groups
+    classes
+        .iter()
+        .filter(|indices| indices.len() >= 2)
+        .map(|indices| DuplicateGroup {
+            entries: members(entries, indices),
+            kind: DuplicateKind::Exact,
+            suppressed: false,
+        })
+        .collect()
 }

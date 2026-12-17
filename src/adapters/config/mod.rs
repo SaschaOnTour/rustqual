@@ -256,5 +256,34 @@ pub fn validate_suppression(config: &Config) -> Result<(), String> {
     Ok(())
 }
 
+/// Validate thresholds whose out-of-range values would not fail but silently
+/// switch a check off or make it meaningless.
+/// Operation: range checks, no own calls.
+pub fn validate_thresholds(config: &Config) -> Result<(), String> {
+    let similarity = config.duplicates.similarity_threshold;
+    let checks = [
+        (
+            (0.0..=1.0).contains(&similarity),
+            format!("[duplicates].similarity_threshold must be between 0.0 and 1.0, but is {similarity}."),
+        ),
+        (
+            config.duplicates.min_statements > 0,
+            "[duplicates].min_statements must be at least 1.".to_string(),
+        ),
+        (
+            config.srp.file_length > 0,
+            "[srp].file_length must be at least 1.".to_string(),
+        ),
+        (
+            config.tests.file_length != Some(0),
+            "[tests].file_length must be at least 1.".to_string(),
+        ),
+    ];
+    match checks.into_iter().find(|(valid, _)| !valid) {
+        Some((_, message)) => Err(format!("{message} Check rustqual.toml.")),
+        None => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests;

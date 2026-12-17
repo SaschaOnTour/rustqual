@@ -55,6 +55,15 @@ impl<'a> AiReporter<'a> {
             .map(|fr| fr.qualified_name.clone())
             .unwrap_or_default()
     }
+
+    /// The function a DRY finding is reported at: by line, else by the
+    /// participant the finding sits on.
+    fn dry_function_name(&self, f: &DryFinding) -> String {
+        Some(self.function_name_at(&f.common.file, f.common.line))
+            .filter(|name| !name.is_empty())
+            .or_else(|| f.participant_name().map(str::to_string))
+            .unwrap_or_default()
+    }
 }
 
 impl<'a> ReporterImpl for AiReporter<'a> {
@@ -99,7 +108,7 @@ impl<'a> ReporterImpl for AiReporter<'a> {
             .iter()
             .filter(|f| !f.common.suppressed)
             .map(|f| AiDryRow {
-                function_name: self.function_name_at(&f.common.file, f.common.line),
+                function_name: self.dry_function_name(f),
                 finding: f.clone(),
             })
             .collect()

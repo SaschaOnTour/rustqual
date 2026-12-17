@@ -40,9 +40,9 @@ pub(crate) struct DeadCodeRow {
 /// Atomic boilerplate row.
 pub(crate) struct BoilerplateRow {
     pub pattern_id: String,
-    /// Empty string when finding has no struct context (rendered as
-    /// "(anonymous)" by formatters).
-    pub struct_name: String,
+    /// `None` when the finding has no struct context (rendered as
+    /// "(anonymous)" by the human-facing formatters).
+    pub struct_name: Option<String>,
     pub file: String,
     pub line: usize,
     pub message: String,
@@ -78,15 +78,19 @@ pub(crate) fn split_dry_findings(findings: &[DryFinding]) -> DryBuckets {
         fragment_groups: build_fragment_groups(findings),
         repeated_match_groups: build_repeated_match_groups(findings),
         dead_code: build_dead_code(findings),
-        boilerplate: build_boilerplate(findings),
-        wildcards: build_wildcards(findings),
+        boilerplate: boilerplate_rows(findings),
+        wildcards: wildcard_rows(findings),
     }
 }
 
 fn dup_participants(p: &[DuplicateParticipant]) -> Vec<ParticipantRow> {
     p.iter()
         .map(|p| ParticipantRow {
-            function_name: p.function_name.clone(),
+            function_name: match p.side {
+                Some(1) => format!("[A] {}", p.function_name),
+                Some(_) => format!("[B] {}", p.function_name),
+                None => p.function_name.clone(),
+            },
             file: p.file.clone(),
             line: p.line,
         })
@@ -217,7 +221,7 @@ fn dead_row(f: &DryFinding) -> Option<DeadCodeRow> {
     })
 }
 
-fn build_boilerplate(findings: &[DryFinding]) -> Vec<BoilerplateRow> {
+pub(crate) fn boilerplate_rows(findings: &[DryFinding]) -> Vec<BoilerplateRow> {
     findings
         .iter()
         .filter(|f| !f.common.suppressed)
@@ -228,7 +232,7 @@ fn build_boilerplate(findings: &[DryFinding]) -> Vec<BoilerplateRow> {
                 suggestion,
             } => Some(BoilerplateRow {
                 pattern_id: pattern_id.clone(),
-                struct_name: struct_name.clone().unwrap_or_default(),
+                struct_name: struct_name.clone(),
                 file: f.common.file.clone(),
                 line: f.common.line,
                 message: f.common.message.clone(),
@@ -239,7 +243,7 @@ fn build_boilerplate(findings: &[DryFinding]) -> Vec<BoilerplateRow> {
         .collect()
 }
 
-fn build_wildcards(findings: &[DryFinding]) -> Vec<WildcardRow> {
+pub(crate) fn wildcard_rows(findings: &[DryFinding]) -> Vec<WildcardRow> {
     findings
         .iter()
         .filter(|f| !f.common.suppressed)

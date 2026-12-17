@@ -1,6 +1,8 @@
 //! DRY-dimension projection: 7 sub-categories (duplicate, fragment, dead-code,
 //! dead-type, wildcard, boilerplate, repeated-match) → typed `Vec<DryFinding>`.
 
+use std::sync::Arc;
+
 use crate::adapters::analyzers::dry::boilerplate::BoilerplateFind;
 use crate::adapters::analyzers::dry::dead_code::{DeadCodeKind, DeadCodeWarning};
 use crate::adapters::analyzers::dry::dead_types::{DeadTypeKind, DeadTypeWarning};
@@ -46,21 +48,34 @@ pub(crate) fn project_dry(secondary: &SecondaryResults) -> Vec<DryFinding> {
 }
 
 fn project_duplicate_group(group: &DuplicateGroup) -> Vec<DryFinding> {
-    let (rule_id, kind, similarity) = match &group.kind {
-        DuplicateKind::Exact => ("dry/duplicate/exact", DryFindingKind::DuplicateExact, None),
-        DuplicateKind::NearDuplicate { similarity } => (
+    let (rule_id, kind, similarity, first_side) = match &group.kind {
+        DuplicateKind::Exact => (
+            "dry/duplicate/exact",
+            DryFindingKind::DuplicateExact,
+            None,
+            None,
+        ),
+        DuplicateKind::NearDuplicate {
+            similarity,
+            first_side,
+        } => (
             "dry/duplicate/similar",
             DryFindingKind::DuplicateSimilar,
             Some(*similarity),
+            Some(*first_side),
         ),
     };
-    let participants: Vec<DuplicateParticipant> = group
+    // Shared by every finding of the group: a copy per finding grows with the
+    // square of the group size.
+    let participants: Arc<[DuplicateParticipant]> = group
         .entries
         .iter()
-        .map(|e| DuplicateParticipant {
+        .enumerate()
+        .map(|(index, e)| DuplicateParticipant {
             function_name: e.qualified_name.clone(),
             file: e.file.clone(),
             line: e.line,
+            side: first_side.map(|n| if index < n { 1 } else { 2 }),
         })
         .collect();
     group
@@ -86,15 +101,36 @@ fn project_duplicate_group(group: &DuplicateGroup) -> Vec<DryFinding> {
         .collect()
 }
 
-fn project_fragment_group(group: &FragmentGroup) -> Vec<DryFinding> {
-    let participants: Vec<FragmentParticipant> = group
+/// The used markers of each entry's file, each handed to one entry only.
+/// Operation: dedup by `(file, line)` over the entries.
+fn markers_by_entry(group: &FragmentGroup) -> Vec<Vec<usize>> {
+    let mut taken: std::collections::HashSet<&(String, usize)> = Default::default();
+    group
         .entries
         .iter()
-        .map(|e| FragmentParticipant {
+        .map(|e| {
+            group
+                .used_markers
+                .iter()
+                .filter(|m| m.0 == e.file && taken.insert(m))
+                .map(|m| m.1)
+                .collect()
+        })
+        .collect()
+}
+
+fn project_fragment_group(group: &FragmentGroup) -> Vec<DryFinding> {
+    let markers = markers_by_entry(group);
+    let participants: Arc<[FragmentParticipant]> = group
+        .entries
+        .iter()
+        .zip(markers)
+        .map(|(e, used_markers)| FragmentParticipant {
             function_name: e.qualified_name.clone(),
             file: e.file.clone(),
             line: e.start_line,
             end_line: e.end_line,
+            used_markers,
         })
         .collect();
     group

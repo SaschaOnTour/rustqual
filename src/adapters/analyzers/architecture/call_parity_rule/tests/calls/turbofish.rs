@@ -74,17 +74,16 @@ fn test_turbofish_in_impl_method_body_resolves() {
 fn test_turbofish_via_child_module_qualified_path_resolves() {
     // Pattern that may bite when use is in a sibling/child module:
     // qualified-path call with turbofish, no `use` at the call site.
-    let fctx = load_with_roots(
+    let calls = calls_in_roots(
         r#"
         pub fn cmd_search() {
             crate::middleware::record_symbol_query::<RefsQuery>(0);
         }
         "#,
         &["middleware"],
+        "src/cli/handlers.rs",
+        "cmd_search",
     );
-    let fs = fctx.file_scope("src/cli/handlers.rs");
-    let ctx = ctx_for_fn(&fctx, &fs, "cmd_search");
-    let calls = collect_canonical_calls(&ctx);
     assert!(
         calls.contains("crate::middleware::record_symbol_query"),
         "qualified-path turbofish must resolve, got {calls:?}"

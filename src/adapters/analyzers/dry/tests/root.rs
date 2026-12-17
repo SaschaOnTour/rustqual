@@ -20,7 +20,11 @@ fn hashes_of(
         ignore_trait_impls,
         ..DuplicatesConfig::default()
     };
-    collect_function_hashes(&parse(code), &config)
+    collect_function_hashes(
+        &parse(code),
+        &config,
+        &crate::adapters::analyzers::dry::token_threshold::TestCode::default(),
+    )
 }
 
 // (label, code, min_tokens, min_lines, ignore_trait_impls, expected_len,

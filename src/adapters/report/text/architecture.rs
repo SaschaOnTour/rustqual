@@ -8,22 +8,15 @@ use std::fmt::Write;
 
 use colored::Colorize;
 
-use super::views::{ArchitectureRow, ArchitectureView};
+use super::views::ArchitectureView;
+use crate::adapters::report::projections::architecture::architecture_rows;
 use crate::domain::findings::ArchitectureFinding;
 
 /// Project finding slice into the typed text View.
 pub(super) fn build_architecture_view(findings: &[ArchitectureFinding]) -> ArchitectureView {
-    let rows: Vec<ArchitectureRow> = findings
-        .iter()
-        .filter(|f| !f.common.suppressed)
-        .map(|f| ArchitectureRow {
-            file: f.common.file.clone(),
-            line: f.common.line,
-            rule_id: f.common.rule_id.clone(),
-            message: f.common.message.clone(),
-        })
-        .collect();
-    ArchitectureView { findings: rows }
+    ArchitectureView {
+        findings: architecture_rows(findings),
+    }
 }
 
 /// Format the Architecture findings section. Empty View → empty output

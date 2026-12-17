@@ -1,4 +1,6 @@
 use super::*;
+use crate::adapters::report::test_support::violation;
+use crate::adapters::report::tests::fixtures::suppressed_violation;
 
 #[test]
 fn test_summary_counts() {
@@ -44,24 +46,7 @@ fn test_summary_empty() {
 
 #[test]
 fn test_suppressed_not_counted_as_violation() {
-    let mut func = make_result(
-        "suppressed_fn",
-        Classification::Violation {
-            has_logic: true,
-            has_own_calls: true,
-            logic_locations: vec![LogicOccurrence {
-                kind: "if".into(),
-                line: 1,
-            }],
-            call_locations: vec![CallOccurrence {
-                name: "foo".into(),
-                line: 2,
-            }],
-        },
-    );
-    func.suppressed = true;
-    let results = vec![func];
-    let summary = Summary::from_results(&results);
+    let summary = Summary::from_results(&[suppressed_violation("foo")]);
     assert_eq!(summary.violations, 0);
     assert_eq!(summary.suppressed, 1);
 }
@@ -250,21 +235,7 @@ fn test_summary_total_matches() {
 fn test_baseline_roundtrip() {
     let results = vec![
         make_result("good_fn", Classification::Integration),
-        make_result(
-            "bad_fn",
-            Classification::Violation {
-                has_logic: true,
-                has_own_calls: true,
-                logic_locations: vec![LogicOccurrence {
-                    kind: "if".into(),
-                    line: 1,
-                }],
-                call_locations: vec![CallOccurrence {
-                    name: "helper".into(),
-                    line: 2,
-                }],
-            },
-        ),
+        make_result("bad_fn", violation("if", "helper")),
     ];
     let summary = Summary::from_results(&results);
     let baseline_json = create_baseline(&results, &summary);

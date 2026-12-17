@@ -131,28 +131,11 @@ fn suppressed_srp_param_over_threshold_is_not_orphan() {
     // `apply_parameter_warnings` now records the warning with
     // suppressed=true (it used to filter them out), so the orphan
     // checker finds a matching SRP position.
-    use crate::findings::Suppression;
-    let mut sups = HashMap::new();
-    sups.insert(
-        "src/x.rs".to_string(),
-        vec![Suppression {
-            line: 5,
-            dimensions: vec![crate::findings::Dimension::Srp],
-            reason: None,
-            target: None,
-        }],
-    );
-    let mut analysis = empty_analysis();
-    analysis
-        .findings
-        .srp
-        .push(make_srp_param_finding("src/x.rs", 6, true));
-    let orphans = crate::app::orphan_suppressions::detect_orphan_suppressions(
-        &sups,
-        &std::collections::HashMap::new(),
-        &analysis,
-        &Config::default(),
-    );
+    let findings = crate::domain::AnalysisFindings {
+        srp: vec![make_srp_param_finding("src/x.rs", 6, true)],
+        ..Default::default()
+    };
+    let orphans = blanket_marker_orphans("src/x.rs", 5, crate::findings::Dimension::Srp, findings);
     assert!(
         orphans.is_empty(),
         "SRP param marker must match even on suppressed warnings, got: {orphans:?}"
@@ -166,27 +149,15 @@ fn coupling_marker_is_not_orphan_for_structural_coupling_finding() {
     // coupling-marker window DOES suppress them. The orphan
     // checker must treat coupling-only markers as verifiable when a
     // line-anchored coupling position is available in the file.
-    use crate::findings::Suppression;
-    let mut sups = HashMap::new();
-    sups.insert(
-        "src/foo.rs".to_string(),
-        vec![Suppression {
-            line: 10,
-            dimensions: vec![crate::findings::Dimension::Coupling],
-            reason: None,
-            target: None,
-        }],
-    );
-    let mut analysis = empty_analysis();
-    analysis
-        .findings
-        .coupling
-        .push(make_structural_coupling_finding("src/foo.rs", 12));
-    let orphans = crate::app::orphan_suppressions::detect_orphan_suppressions(
-        &sups,
-        &std::collections::HashMap::new(),
-        &analysis,
-        &Config::default(),
+    let findings = crate::domain::AnalysisFindings {
+        coupling: vec![make_structural_coupling_finding("src/foo.rs", 12)],
+        ..Default::default()
+    };
+    let orphans = blanket_marker_orphans(
+        "src/foo.rs",
+        10,
+        crate::findings::Dimension::Coupling,
+        findings,
     );
     assert!(
         orphans.is_empty(),
@@ -200,23 +171,11 @@ fn coupling_only_marker_with_no_line_anchored_finding_is_skipped() {
     // coupling-only marker is unverifiable (pure module-level
     // coupling is global). We skip it rather than emit a
     // potentially-false orphan.
-    use crate::findings::Suppression;
-    let mut sups = HashMap::new();
-    sups.insert(
-        "src/foo.rs".to_string(),
-        vec![Suppression {
-            line: 5,
-            dimensions: vec![crate::findings::Dimension::Coupling],
-            reason: None,
-            target: None,
-        }],
-    );
-    let analysis = empty_analysis();
-    let orphans = crate::app::orphan_suppressions::detect_orphan_suppressions(
-        &sups,
-        &std::collections::HashMap::new(),
-        &analysis,
-        &Config::default(),
+    let orphans = blanket_marker_orphans(
+        "src/foo.rs",
+        5,
+        crate::findings::Dimension::Coupling,
+        Default::default(),
     );
     assert!(
         orphans.is_empty(),

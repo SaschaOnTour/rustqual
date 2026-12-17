@@ -260,3 +260,10 @@ fn test_test_config_deserialize() {
     assert!(c.enabled);
     assert_eq!(c.coverage_file.as_deref(), Some("lcov.info"));
 }
+
+#[test]
+fn tests_config_reads_min_tokens_and_leaves_it_unset_by_default() {
+    let set: TestsConfig = toml::from_str("min_tokens = 60").unwrap();
+    assert_eq!(set.min_tokens, Some(60));
+    assert_eq!(TestsConfig::default().min_tokens, None);
+}

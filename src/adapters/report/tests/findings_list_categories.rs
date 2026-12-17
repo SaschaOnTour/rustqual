@@ -91,7 +91,7 @@ fn dry_cases() -> Vec<DryCase> {
         (
             DryFindingKind::DuplicateSimilar,
             DryFindingDetails::Duplicate {
-                participants: vec![],
+                participants: vec![].into(),
                 similarity: Some(0.9),
             },
             "DUPLICATE",
@@ -100,7 +100,7 @@ fn dry_cases() -> Vec<DryCase> {
         (
             DryFindingKind::Fragment,
             DryFindingDetails::Fragment {
-                participants: vec![],
+                participants: vec![].into(),
                 statement_count: 3,
             },
             "FRAGMENT",
@@ -188,6 +188,7 @@ fn srp_category_and_detail_per_kind() {
         SrpFindingDetails::ModuleLength {
             module: "m".into(),
             production_lines: 900,
+            length_limit: 300,
             independent_clusters: 0,
             cluster_names: vec![],
             length_score: 0.0,
@@ -260,23 +261,12 @@ fn frec(
     line: usize,
     qualified_name: &str,
 ) -> crate::domain::analysis_data::FunctionRecord {
-    crate::domain::analysis_data::FunctionRecord {
-        name: qualified_name.into(),
-        file: file.into(),
+    super::fixtures::function_record(
+        file,
         line,
-        qualified_name: qualified_name.into(),
-        parent_type: None,
-        classification: crate::domain::analysis_data::FunctionClassification::Operation,
-        severity: None,
-        complexity: None,
-        parameter_count: 0,
-        own_calls: vec![],
-        is_trait_impl: false,
-        is_test: false,
-        effort_score: None,
-        suppressed: false,
-        complexity_suppressed: false,
-    }
+        qualified_name,
+        crate::domain::analysis_data::FunctionClassification::Operation,
+    )
 }
 
 fn cog_entry_with_functions(

@@ -118,6 +118,7 @@ fn srp_split_buckets_each_kind_and_drops_suppressed() {
         SrpFindingDetails::ModuleLength {
             module: "m".into(),
             production_lines: 900,
+            length_limit: 300,
             independent_clusters: 2,
             cluster_names: vec![],
             length_score: 0.0,

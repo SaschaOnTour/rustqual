@@ -111,12 +111,12 @@ fn find_unused(
     production: &HashSet<String>,
     tests: &HashSet<String>,
 ) -> Vec<DeadTypeWarning> {
-    declared
-        .iter()
-        .filter(|d| !excluded(d))
-        .filter(|d| !production.contains(&d.name) && !tests.contains(&d.name))
-        .map(|d| warning(d, DeadTypeKind::Unused, "never used; consider removing"))
-        .collect()
+    warnings_where(
+        declared,
+        DeadTypeKind::Unused,
+        "never used; consider removing",
+        |d| !production.contains(&d.name) && !tests.contains(&d.name),
+    )
 }
 
 /// Declarations only test code refers to.
@@ -126,19 +126,28 @@ fn find_test_only(
     production: &HashSet<String>,
     tests: &HashSet<String>,
 ) -> Vec<DeadTypeWarning> {
+    warnings_where(
+        declared,
+        DeadTypeKind::TestOnly,
+        "only used from test code (a doc example counts); annotate with \
+         // qual:api if it is public API, // qual:test_helper if it serves \
+         the tests, or move it to the tests",
+        |d| !d.is_test_helper && tests.contains(&d.name) && !production.contains(&d.name),
+    )
+}
+
+/// One warning per declaration that is not exempt and that `applies` to.
+/// Operation: filtering, own calls hidden in the closures.
+fn warnings_where(
+    declared: &[DeclaredType],
+    kind: DeadTypeKind,
+    advice: &str,
+    applies: impl Fn(&DeclaredType) -> bool,
+) -> Vec<DeadTypeWarning> {
     declared
         .iter()
-        .filter(|d| !d.is_test_helper && !excluded(d))
-        .filter(|d| tests.contains(&d.name) && !production.contains(&d.name))
-        .map(|d| {
-            warning(
-                d,
-                DeadTypeKind::TestOnly,
-                "only used from test code (a doc example counts); annotate with \
-                 // qual:api if it is public API, // qual:test_helper if it serves \
-                 the tests, or move it to the tests",
-            )
-        })
+        .filter(|d| !excluded(d) && applies(d))
+        .map(|d| warning(d, kind, advice))
         .collect()
 }
 

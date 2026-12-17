@@ -79,6 +79,55 @@ pub(super) fn make_reporter<'a>(
     }
 }
 
+/// A visible, medium-severity `Finding` at `file:line` with message `x`.
+pub(super) fn finding_at(
+    dimension: crate::findings::Dimension,
+    rule_id: &str,
+    file: &str,
+    line: usize,
+) -> Finding {
+    Finding {
+        file: file.into(),
+        line,
+        column: 0,
+        dimension,
+        rule_id: rule_id.into(),
+        message: "x".into(),
+        severity: crate::domain::Severity::Medium,
+        suppressed: false,
+    }
+}
+
+/// Build one dimension's rows with a default-config reporter over `data` and
+/// format each row into its AI entry.
+pub(super) fn entries_with_data<R>(
+    data: &crate::domain::AnalysisData,
+    build: impl FnOnce(&AiReporter) -> Vec<R>,
+    format: impl FnMut(R) -> Value,
+) -> Vec<Value> {
+    let config = Config::default();
+    let rows = build(&make_reporter(&config, data));
+    rows.into_iter().map(format).collect()
+}
+
+/// [`entries_with_data`] without any function records.
+pub(super) fn entries<R>(
+    build: impl FnOnce(&AiReporter) -> Vec<R>,
+    format: impl FnMut(R) -> Value,
+) -> Vec<Value> {
+    entries_with_data(&crate::domain::AnalysisData::default(), build, format)
+}
+
+/// The `fn` field of the entry for an IOSP finding at `src/lib.rs:finding_line`,
+/// with a single violation record (`MyType::bad_fn`) at `src/lib.rs:40`.
+pub(super) fn resolved_iosp_fn(finding_line: usize) -> Value {
+    let mut data = crate::domain::AnalysisData::default();
+    data.functions.push(violation_record("src/lib.rs", 40));
+    let f = iosp_finding("src/lib.rs", finding_line);
+    let entries = entries_with_data(&data, |r| r.build_iosp(&[f]), format_iosp_entry);
+    entries[0]["fn"].clone()
+}
+
 /// A Violation `FunctionRecord` for the IOSP function-name-resolution tests.
 pub(super) fn violation_record(file: &str, line: usize) -> FunctionRecord {
     use crate::domain::analysis_data::FunctionClassification;
@@ -104,16 +153,12 @@ pub(super) fn violation_record(file: &str, line: usize) -> FunctionRecord {
 /// An IOSP violation `Finding` at `file:line` with no logic/call locations.
 pub(super) fn iosp_finding(file: &str, line: usize) -> IospFinding {
     IospFinding {
-        common: Finding {
-            file: file.into(),
+        common: finding_at(
+            crate::findings::Dimension::Iosp,
+            "iosp/violation",
+            file,
             line,
-            column: 0,
-            dimension: crate::findings::Dimension::Iosp,
-            rule_id: "iosp/violation".into(),
-            message: "x".into(),
-            severity: crate::domain::Severity::Medium,
-            suppressed: false,
-        },
+        ),
         logic_locations: vec![],
         call_locations: vec![],
         effort_score: None,

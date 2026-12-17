@@ -51,6 +51,14 @@ fn untested_via_graph(
     detect_untested_functions(&declared, &prod_calls, &tested, &[], &HashSet::new())
 }
 
+/// TQ-003 warnings for a single declaration that production calls by name,
+/// with `tested` as the set of names tests reach.
+fn untested_when_prod_called(declared: DeclaredFunction, tested: &[&str]) -> Vec<TqWarning> {
+    let prod_calls = HashSet::from([declared.name.clone()]);
+    let tested: HashSet<String> = tested.iter().map(|s| s.to_string()).collect();
+    detect_untested_functions(&[declared], &prod_calls, &tested, &[], &HashSet::new())
+}
+
 #[test]
 fn test_untested_prod_fn_emits_warning() {
     let declared = vec![make_declared("process", false)];
@@ -68,11 +76,7 @@ fn test_untested_prod_fn_emits_warning() {
 
 #[test]
 fn test_tested_fn_no_warning() {
-    let declared = vec![make_declared("process", false)];
-    let prod_calls: HashSet<String> = ["process".to_string()].into();
-    let tested: HashSet<String> = ["process".to_string()].into();
-
-    let warnings = detect_untested_functions(&declared, &prod_calls, &tested, &[], &HashSet::new());
+    let warnings = untested_when_prod_called(make_declared("process", false), &["process"]);
     assert!(warnings.is_empty());
 }
 
@@ -91,33 +95,23 @@ fn test_uncalled_fn_no_warning() {
 
 #[test]
 fn test_test_fn_excluded() {
-    let declared = vec![make_declared("test_helper", true)];
-    let prod_calls: HashSet<String> = ["test_helper".to_string()].into();
-    let tested = HashSet::new();
-
-    let warnings = detect_untested_functions(&declared, &prod_calls, &tested, &[], &HashSet::new());
+    let warnings = untested_when_prod_called(make_declared("test_helper", true), &[]);
     assert!(warnings.is_empty());
 }
 
 #[test]
 fn test_main_fn_excluded() {
-    let mut declared = vec![make_declared("main", false)];
-    declared[0].is_main = true;
-    let prod_calls: HashSet<String> = ["main".to_string()].into();
-    let tested = HashSet::new();
-
-    let warnings = detect_untested_functions(&declared, &prod_calls, &tested, &[], &HashSet::new());
+    let mut declared = make_declared("main", false);
+    declared.is_main = true;
+    let warnings = untested_when_prod_called(declared, &[]);
     assert!(warnings.is_empty());
 }
 
 #[test]
 fn test_api_fn_excluded() {
-    let mut declared = vec![make_declared("handle_overview", false)];
-    declared[0].is_api = true;
-    let prod_calls: HashSet<String> = ["handle_overview".to_string()].into();
-    let tested = HashSet::new();
-
-    let warnings = detect_untested_functions(&declared, &prod_calls, &tested, &[], &HashSet::new());
+    let mut declared = make_declared("handle_overview", false);
+    declared.is_api = true;
+    let warnings = untested_when_prod_called(declared, &[]);
     assert!(
         warnings.is_empty(),
         "qual:api functions should be excluded from TQ-003"
@@ -126,12 +120,9 @@ fn test_api_fn_excluded() {
 
 #[test]
 fn test_test_helper_fn_excluded() {
-    let mut declared = vec![make_declared("shared_asserter", false)];
-    declared[0].is_test_helper = true;
-    let prod_calls: HashSet<String> = ["shared_asserter".to_string()].into();
-    let tested = HashSet::new();
-
-    let warnings = detect_untested_functions(&declared, &prod_calls, &tested, &[], &HashSet::new());
+    let mut declared = make_declared("shared_asserter", false);
+    declared.is_test_helper = true;
+    let warnings = untested_when_prod_called(declared, &[]);
     assert!(
         warnings.is_empty(),
         "qual:test_helper functions should be excluded from TQ-003"
@@ -140,12 +131,9 @@ fn test_test_helper_fn_excluded() {
 
 #[test]
 fn test_trait_impl_excluded() {
-    let mut declared = vec![make_declared("fmt", false)];
-    declared[0].is_trait_impl = true;
-    let prod_calls: HashSet<String> = ["fmt".to_string()].into();
-    let tested = HashSet::new();
-
-    let warnings = detect_untested_functions(&declared, &prod_calls, &tested, &[], &HashSet::new());
+    let mut declared = make_declared("fmt", false);
+    declared.is_trait_impl = true;
+    let warnings = untested_when_prod_called(declared, &[]);
     assert!(warnings.is_empty());
 }
 

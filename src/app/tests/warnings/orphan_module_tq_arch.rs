@@ -6,28 +6,12 @@ fn srp_module_marker_anywhere_in_file_is_not_orphan() {
     // `mark_srp_suppressions` — any qual:allow(srp) anywhere in the
     // file matches. The orphan checker must not require line
     // proximity for module-level SRP findings.
-    use crate::findings::Suppression;
-    let mut sups = HashMap::new();
-    sups.insert(
-        "src/big.rs".to_string(),
-        vec![Suppression {
-            line: 500,
-            dimensions: vec![crate::findings::Dimension::Srp],
-            reason: None,
-            target: None,
-        }],
-    );
-    let mut analysis = empty_analysis();
-    analysis
-        .findings
-        .srp
-        .push(make_srp_module_finding("src/big.rs"));
-    let orphans = crate::app::orphan_suppressions::detect_orphan_suppressions(
-        &sups,
-        &std::collections::HashMap::new(),
-        &analysis,
-        &Config::default(),
-    );
+    let findings = crate::domain::AnalysisFindings {
+        srp: vec![make_srp_module_finding("src/big.rs")],
+        ..Default::default()
+    };
+    let orphans =
+        blanket_marker_orphans("src/big.rs", 500, crate::findings::Dimension::Srp, findings);
     assert!(
         orphans.is_empty(),
         "SRP module marker at any line must match the file-global module finding, got: {orphans:?}"
@@ -37,28 +21,16 @@ fn srp_module_marker_anywhere_in_file_is_not_orphan() {
 #[test]
 fn tq_marker_within_5_line_window_is_not_orphan() {
     // TQ suppressions use a 5-line window (mark_tq_suppressions).
-    use crate::findings::Suppression;
-    let mut sups = HashMap::new();
-    sups.insert(
-        "src/foo.rs".to_string(),
-        vec![Suppression {
-            line: 10,
-            dimensions: vec![crate::findings::Dimension::TestQuality],
-            reason: None,
-            target: None,
-        }],
-    );
-    let mut analysis = empty_analysis();
-    analysis.findings.test_quality.push(make_tq_finding(
+    let kind = crate::domain::findings::TqFindingKind::NoAssertion;
+    let findings = crate::domain::AnalysisFindings {
+        test_quality: vec![make_tq_finding("src/foo.rs", 15, kind)],
+        ..Default::default()
+    };
+    let orphans = blanket_marker_orphans(
         "src/foo.rs",
-        15,
-        crate::domain::findings::TqFindingKind::NoAssertion,
-    ));
-    let orphans = crate::app::orphan_suppressions::detect_orphan_suppressions(
-        &sups,
-        &std::collections::HashMap::new(),
-        &analysis,
-        &Config::default(),
+        10,
+        crate::findings::Dimension::TestQuality,
+        findings,
     );
     assert!(
         orphans.is_empty(),

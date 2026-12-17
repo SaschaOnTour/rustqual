@@ -1,6 +1,6 @@
 //! Tests for `patterns::extract_bindings`.
 
-use super::support::{parse_pat, TypeInferFixture};
+use super::support::{assert_binds_indexed_field, parse_pat, TypeInferFixture};
 use crate::adapters::analyzers::architecture::call_parity_rule::type_infer::{
     extract_bindings, CanonicalType,
 };
@@ -202,16 +202,13 @@ fn test_struct_pattern_missing_field_binds_opaque() {
 
 #[test]
 fn test_struct_pattern_with_rest() {
-    let mut f = TypeInferFixture::new();
-    f.index.insert_struct_field(
-        "crate::app::Ctx",
-        "a",
-        CanonicalType::path(["crate", "app", "A"]),
-    );
     let matched = CanonicalType::path(["crate", "app", "Ctx"]);
-    let b = bindings(&f, "Ctx { a, .. }", matched);
-    assert_eq!(b.len(), 1);
-    assert_eq!(b[0].0, "a");
+    assert_binds_indexed_field(
+        extract_bindings,
+        ("Ctx", "a", "A"),
+        "Ctx { a, .. }",
+        matched,
+    );
 }
 
 // ── Pat::Tuple ───────────────────────────────────────────────────

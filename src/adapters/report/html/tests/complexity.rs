@@ -110,21 +110,13 @@ fn frec_with(
     metrics: crate::domain::analysis_data::ComplexityMetricsRecord,
 ) -> crate::domain::analysis_data::FunctionRecord {
     crate::domain::analysis_data::FunctionRecord {
-        name: "f".into(),
-        file: "a.rs".into(),
-        line: 1,
-        qualified_name: "f".into(),
-        parent_type: None,
-        classification: crate::domain::analysis_data::FunctionClassification::Operation,
-        severity: None,
         complexity: Some(metrics),
-        parameter_count: 0,
-        own_calls: vec![],
-        is_trait_impl: false,
-        is_test: false,
-        effort_score: None,
-        suppressed: false,
-        complexity_suppressed: false,
+        ..crate::adapters::report::tests::fixtures::function_record(
+            "a.rs",
+            1,
+            "f",
+            crate::domain::analysis_data::FunctionClassification::Operation,
+        )
     }
 }
 
