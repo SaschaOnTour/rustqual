@@ -8,6 +8,7 @@ use crate::report::AnalysisResult;
 mod alias_markers;
 mod coupling;
 mod file_collection;
+mod markers_in_test_files;
 mod run_analysis;
 mod suppression_collection;
 mod suppression_counting;

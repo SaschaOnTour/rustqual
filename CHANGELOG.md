@@ -73,6 +73,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   counts against a marker or as an untested call. And
   the message for a marker on a crate-internal function no longer tells you to
   delete the function.
+- **Functions in test files are test code for TQ and the marker check too.** In
+  a `#[cfg(test)] mod t { … }` they were, in `tests/*.rs` or a `t.rs` behind
+  `#[cfg(test)] mod t;` they were not. A `// qual:api` or `// qual:test_helper`
+  there silences nothing and is now reported as stale wherever the module lives:
+  remove it.
 
 ## [1.9.0] - 2026-12-16
 

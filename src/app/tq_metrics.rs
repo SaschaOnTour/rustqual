@@ -28,17 +28,14 @@ pub(super) fn compute_tq(
         .map(|(path, _, file)| (path.as_str(), file))
         .collect();
     let scope = crate::adapters::shared::project_scope::ProjectScope::from_files(&scope_refs);
-    let mut declared_fns = crate::adapters::analyzers::dry::collect_declared_functions(parsed);
-    crate::adapters::analyzers::dry::dead_code::mark_api_declarations(
-        &mut declared_fns,
-        annotation_lines.api,
-    );
-    crate::adapters::analyzers::dry::dead_code::mark_test_helper_declarations(
-        &mut declared_fns,
-        annotation_lines.test_helper,
-    );
     let cfg_test_files =
         crate::adapters::analyzers::dry::dead_code::collect_cfg_test_file_paths(parsed);
+    let declared_fns = crate::adapters::analyzers::dry::dead_code::marked_functions(
+        parsed,
+        annotation_lines.api,
+        annotation_lines.test_helper,
+        &cfg_test_files,
+    );
     let uses =
         crate::adapters::analyzers::dry::dead_code::collect_function_uses(parsed, &cfg_test_files);
     // "Production calls it, no test does": on the production side an extra name
