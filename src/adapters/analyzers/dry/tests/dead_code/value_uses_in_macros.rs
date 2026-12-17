@@ -92,6 +92,9 @@ fn a_name_handed_to_a_foreign_macro_is_a_use() {
             // No separator between one value and the next label.
             "fn work() {} fn main() { select! { v = fut => { each(work) } _ = tick() => {} } }",
             "fn work() {} fn main() { select! { v = fut => { each(work); } w = tick() => {} else => {} } }",
+            "fn work() {} fn main() { cfg_if! { if #[cfg(unix)] { fn a(v: &mut V) { v.push(work); } pub const N: usize = 3; } } }",
+            "fn work() {} fn app() { html! { <div>{ work }</div><p class=\"b\"/> } } fn main() {}",
+            "mod m { pub fn work() {} } fn app() { view! { <button on:click=m::work class=\"a\">\"x\"</button> } } fn main() {}",
             "fn work() {} fn app() { view! { <button on:click=work>\"x\"</button> } } fn main() {}",
             "fn work() {} fn app() { view! { <button on:click=work class=\"a\">\"x\"</button> } } fn main() {}",
         ],

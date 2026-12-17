@@ -180,7 +180,10 @@ fn an_item_nearer_than_the_local_is_the_function() {
     );
     // A `let` is nearer than an item of the same block, wherever that stands.
     check(
-        &["fn main() { let work = 1; let x = work; fn work() {} }"],
+        &[
+            "fn main() { let work = 1; let x = work; fn work() {} }",
+            "fn work() {} fn main() { use m::*; let work = 1; let x = work; }",
+        ],
         Some(DeadCodeKind::Uncalled),
     );
 }

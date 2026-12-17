@@ -130,15 +130,17 @@ impl CallTargetCollector {
 
     /// Names in call or construction position in a macro's tokens: calls the
     /// structured walk misses where they do not parse, and components in struct
-    /// syntax (`Component { .. }`). Possible uses only inside a quotation, and
-    /// for a local's name, where `len(` may be the closure or `x.len(`.
+    /// syntax (`Component { .. }`). Possible uses only: where the walk read it
+    /// all, a name it did not record is a local or a declaration; inside a
+    /// quotation; and for a local's name, where `len(` may be `x.len(`.
     /// Operation: set choice per name, own calls in closures.
-    fn harvest_calls(&mut self, node: &syn::Macro) {
+    fn harvest_calls(&mut self, node: &syn::Macro, is_read: bool) {
         let in_test = self.names.in_test;
         self.possible.in_test = in_test;
         let quoted = self.surroundings == Surroundings::Quoted || macro_tokens::only_quotes(node);
+        let possible = is_read || quoted;
         macro_tokens::idents_in_call_position(&node.tokens).for_each(|name| {
-            if quoted || self.locals.lookup(&name, in_test) != Named::Function {
+            if possible || self.locals.lookup(&name, in_test) != Named::Function {
                 self.possible.record_head(name);
             } else {
                 self.names.record_head(name);
@@ -147,11 +149,11 @@ impl CallTargetCollector {
     }
 
     /// Walk a binding that its attributes may take out of some builds.
-    /// Operation: state switch around the closure.
+    /// Operation: stack mark around the closure.
     fn binding(&mut self, attrs: &[syn::Attribute], inner: impl FnOnce(&mut Self)) {
-        let outer = self.locals.pattern_under(attrs);
+        let before = self.locals.depth();
         inner(self);
-        self.locals.resume(outer);
+        self.locals.bound_under(attrs, before);
     }
 
     /// A function handed on — as an argument (`.for_each(some_fn)`) or a field
@@ -179,9 +181,10 @@ impl CallTargetCollector {
         self.locals = outer;
     }
 
-    /// Walk what a macro receives as the syntax it is.
+    /// Walk what a macro receives as the syntax it is. Whether all of it could
+    /// be read as Rust.
     /// Operation: surroundings switch around the walk, own calls in the arms.
-    fn walk_macro_input(&mut self, node: &syn::Macro) {
+    fn walk_macro_input(&mut self, node: &syn::Macro) -> bool {
         let outer = self.surroundings;
         let input = macro_input(node, &self.own_macros);
         self.surroundings = outer.inside(node, &input);
@@ -193,6 +196,7 @@ impl CallTargetCollector {
             MacroInput::Match(matched) => self.visit_expr_match(matched),
         }
         self.surroundings = outer;
+        !matches!(input, MacroInput::Pieces(_))
     }
 
     /// A macro invoked from a test runs what its definition names, so those
@@ -270,7 +274,7 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
 
     fn visit_pat_ident(&mut self, node: &'ast syn::PatIdent) {
         self.locals
-            .bind_pattern(node.ident.to_string(), self.names.in_test);
+            .bind(node.ident.to_string(), self.names.in_test, Named::Local);
         syn::visit::visit_pat_ident(self, node);
     }
 
@@ -390,8 +394,8 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
         if node.path.segments.last().is_some_and(|s| s.ident == "cfg") {
             return;
         }
-        self.walk_macro_input(node);
-        self.harvest_calls(node);
+        let is_read = self.walk_macro_input(node);
+        self.harvest_calls(node, is_read);
         self.arguments_of_a_call_through(node);
         self.reach_through_macro(node);
         // A `use` a `macro_rules!` transcriber generates binds a name like a

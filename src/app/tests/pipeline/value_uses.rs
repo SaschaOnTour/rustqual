@@ -113,6 +113,31 @@ const NOT_A_USE: &[(&str, &str)] = &[
         "{ ext::map! { \"a\" => quote!(wrap(config)) }; 1 }",
     ),
     ("a quoted call", "{ let t = quote! { config() }; 1 }"),
+    (
+        "a call quoted for syn",
+        "{ let t = parse_quote! { config() }; 1 }",
+    ),
+    (
+        "a quotation inside a list",
+        "{ let t = vec![quote! { config() }]; 1 }",
+    ),
+    (
+        "a quoted call that does not read as Rust",
+        "{ let t = quote! { #a config() }; 1 }",
+    ),
+    // Parsed as Rust, so the walk knows what the tokens alone do not say.
+    (
+        "a closure parameter in a macro",
+        "{ assert!(xs().iter().any(|config| config(3))); 1 }",
+    ),
+    (
+        "a called local of a block macro",
+        "{ spawn!({ let config = o(); config(2) }); 1 }",
+    ),
+    (
+        "a declaration in a macro",
+        "{ fns! { pub fn config(d: u64) -> u64 { d >> 8 } } 1 }",
+    ),
     ("a nested cfg option", "{ let b = cfg!(any(config)); 1 }"),
     // Possibly a use, and no more than that: it must not accuse the marker.
     ("a foreign macro's argument", "{ ext::log!(config); 1 }"),

@@ -72,7 +72,10 @@ pub(super) fn macro_input(node: &syn::Macro, own_macros: &HashSet<String>) -> Ma
     let own = is_own(&node.path, own_macros);
     let keep = |expr: &syn::Expr| !own || bare_path(expr).is_none();
     let is_definition = name.as_deref() == Some("macro_rules");
-    let pieces = || readable_pieces(tokens).into_iter().filter(keep);
+    let pieces = || {
+        let read = (!is_definition).then(|| readable_pieces(tokens));
+        read.into_iter().flatten().filter(keep).collect()
+    };
     let list = Punctuated::<syn::Expr, Token![,]>::parse_terminated;
     if let Some(matched) = is_matches.then(matched).flatten() {
         MacroInput::Match(matched)
@@ -81,7 +84,7 @@ pub(super) fn macro_input(node: &syn::Macro, own_macros: &HashSet<String>) -> Ma
     } else if let Ok(block) = syn::parse2(quote::quote! { { #tokens } }) {
         MacroInput::Block(block)
     } else {
-        MacroInput::Pieces(pieces().filter(|_| !is_definition).collect())
+        MacroInput::Pieces(pieces())
     }
 }
 

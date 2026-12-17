@@ -5,7 +5,7 @@
 //! function read as a local reports one in use. Where the source does not say
 //! which it is, neither does the answer.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use syn::{Block, Item, Stmt};
 
@@ -15,8 +15,8 @@ use crate::adapters::shared::{cfg_test, macro_tokens, use_tree};
 #[derive(Default)]
 pub(super) struct Locals {
     bound: Vec<Bound>,
-    /// How sure the pattern being walked binds — see `bound_under`.
-    binds: Option<Named>,
+    /// Where each name stands in `bound`.
+    places: HashMap<String, Vec<usize>>,
 }
 
 /// Stands for whatever a `use m::*` brings in: it may shadow any name from
@@ -40,25 +40,10 @@ pub(super) enum Named {
 }
 
 impl Locals {
-    /// A name a pattern binds.
-    /// Integration: the state of the pattern, then the push.
-    pub(super) fn bind_pattern(&mut self, name: String, test_only: bool) {
-        self.bind(name, test_only, self.binds.unwrap_or(Named::Local));
-    }
-
-    /// Start a pattern under `attrs`; returns the state to `resume` after it.
-    /// Integration: state swap.
-    pub(super) fn pattern_under(&mut self, attrs: &[syn::Attribute]) -> Option<Named> {
-        self.binds.replace(bound_under(attrs))
-    }
-
-    /// Operation: store, no own calls.
-    pub(super) fn resume(&mut self, outer: Option<Named>) {
-        self.binds = outer;
-    }
-
-    /// Operation: push, no own calls.
-    fn bind(&mut self, name: String, test_only: bool, names: Named) {
+    /// Operation: push and index, no own calls.
+    pub(super) fn bind(&mut self, name: String, test_only: bool, names: Named) {
+        let place = self.bound.len();
+        self.places.entry(name.clone()).or_default().push(place);
         self.bound.push(Bound {
             name,
             test_only,
@@ -66,21 +51,34 @@ impl Locals {
         });
     }
 
+    /// What was bound since `depth` stands under `attrs`. A `cfg` other than
+    /// `test` is absent from some builds, and there the name is the function's.
+    /// Operation: attribute scan + update, own call in the closure.
+    pub(super) fn bound_under(&mut self, attrs: &[syn::Attribute], depth: usize) {
+        let is_test = |attr: &syn::Attribute| cfg_test::has_cfg_test(std::slice::from_ref(attr));
+        let is_unsure = |attr: &syn::Attribute| attr.path().is_ident("cfg") && !is_test(attr);
+        if attrs.iter().any(is_unsure) {
+            let since = self.bound.iter_mut().skip(depth);
+            since.for_each(|bound| bound.names = Named::Unclear);
+        }
+    }
+
     /// What `name` stands for here: the nearest binding that is sure decides,
-    /// and an unclear one in front of a function leaves it open.
-    /// Operation: backwards scan, no own calls.
+    /// and an unclear one in front of a function leaves it open. So does a
+    /// glob import in front of a local.
+    /// Operation: backwards scan over the name's places, no own calls.
     pub(super) fn lookup(&self, name: &str, in_test: bool) -> Named {
+        let places = |of: &str| self.places.get(of).map_or(&[][..], Vec::as_slice);
+        let glob = places(GLOB).last();
         let mut unclear = false;
-        let mut behind_glob = false;
-        for bound in self.bound.iter().rev() {
-            behind_glob |= bound.name == GLOB;
-            if bound.name != name || (bound.test_only && !in_test) {
+        for place in places(name).iter().rev() {
+            let bound = &self.bound[*place];
+            if bound.test_only && !in_test {
                 continue;
             }
             match bound.names {
-                Named::Unclear => unclear = true,
-                Named::Local if behind_glob => unclear = true,
-                Named::Local => return Named::Local,
+                Named::Local if glob < Some(place) => return Named::Local,
+                Named::Local | Named::Unclear => unclear = true,
                 Named::Function => break,
             }
         }
@@ -133,24 +131,13 @@ impl Locals {
     }
 
     /// Forget what was bound since `depth`.
-    /// Operation: truncate, no own calls.
+    /// Operation: drain and un-index, no own calls.
     pub(super) fn leave(&mut self, depth: usize) {
-        self.bound.truncate(depth);
-    }
-}
-
-/// What a `let` or a parameter with these attributes binds. A `cfg` other than
-/// `test` is absent from some builds, and there the name is the function's.
-/// Operation: attribute scan, own call in the closure.
-fn bound_under(attrs: &[syn::Attribute]) -> Named {
-    let is_test = |attr| cfg_test::has_cfg_test(std::slice::from_ref(attr));
-    let unclear = attrs
-        .iter()
-        .any(|attr| attr.path().is_ident("cfg") && !is_test(attr));
-    if unclear {
-        Named::Unclear
-    } else {
-        Named::Local
+        for bound in self.bound.drain(depth..) {
+            if let Some(places) = self.places.get_mut(&bound.name) {
+                places.pop();
+            }
+        }
     }
 }
 

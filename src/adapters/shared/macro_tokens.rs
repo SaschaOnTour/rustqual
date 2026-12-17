@@ -222,7 +222,13 @@ fn is_metavariable_at(trees: &[TokenTree], at: usize) -> bool {
 /// evaluated or quoted by its own definition, and rustqual does not expand. It
 /// only has to be complete for the ones that quote — `quote_spanned!` was
 /// missing while `quote!` was there, which is exactly how such a list rots.
-const NON_EXECUTING: [&str; 3] = ["stringify", "quote", "quote_spanned"];
+const NON_EXECUTING: [&str; 5] = [
+    "stringify",
+    "quote",
+    "quote_spanned",
+    "parse_quote",
+    "parse_quote_spanned",
+];
 
 /// Whether the macro only quotes its input.
 /// Operation: list lookup on the last segment, no own calls.

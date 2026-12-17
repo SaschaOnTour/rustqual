@@ -1,7 +1,7 @@
 //! Rust expressions inside a macro's own syntax: the `work` of
 //! `phf_map! { "a" => work }`.
 
-use proc_macro2::{Punct, Spacing, TokenStream, TokenTree};
+use proc_macro2::{Delimiter, Punct, Spacing, TokenStream, TokenTree};
 
 /// A run of tokens between two separators.
 #[derive(Default)]
@@ -9,8 +9,8 @@ struct Piece {
     trees: Vec<TokenTree>,
     /// It follows `=` or `=>`, so it starts with a value.
     is_value: bool,
-    /// It precedes `:` or `=`, so it ends with a label: a key, a type or what
-    /// is bound.
+    /// It precedes `:` or `=`, so it is a label — a key, a type or what is
+    /// bound — or at least ends with one.
     has_label: bool,
 }
 
@@ -37,7 +37,8 @@ pub(super) fn readable_pieces(tokens: &TokenStream) -> Vec<syn::Expr> {
 
 /// The expression a piece holds, and the tokens that are not part of it. Not
 /// everyone separates a value from the next label — `select!` arms with a
-/// block, markup attributes — so a value is then read as its first token.
+/// block, markup attributes — so a value is then read as the path or the one
+/// token it starts with, and of a label the braces are code in front of it.
 /// Operation: parse attempts in order, no own calls.
 fn read_piece(piece: Piece) -> (Option<syn::Expr>, Vec<TokenTree>) {
     let Piece {
@@ -51,14 +52,27 @@ fn read_piece(piece: Piece) -> (Option<syn::Expr>, Vec<TokenTree>) {
         }
     }
     if !is_value {
-        return (None, if has_label { Vec::new() } else { trees });
+        trees.retain(|tree| !has_label || is_braced(tree));
+        return (None, trees);
     }
-    let first = trees.first().cloned().into_iter().collect();
-    let expr = syn::parse2(first).ok();
-    if expr.is_some() {
-        trees.remove(0);
+    let in_path = |pair: &&[TokenTree]| pair.iter().any(is_colon);
+    let path = 1 + trees.windows(2).take_while(in_path).count();
+    let rest = trees.split_off(path.min(trees.len()));
+    match syn::parse2(trees.iter().cloned().collect()) {
+        Ok(expr) => (Some(expr), rest),
+        Err(_) => (None, trees.into_iter().chain(rest).collect()),
     }
-    (expr, trees)
+}
+
+/// Operation: shape check, no own calls.
+fn is_braced(tree: &TokenTree) -> bool {
+    matches!(tree, TokenTree::Group(g) if g.delimiter() == Delimiter::Brace)
+}
+
+/// Half of the `::` in `handlers::work`.
+/// Operation: shape check, no own calls.
+fn is_colon(tree: &TokenTree) -> bool {
+    matches!(tree, TokenTree::Punct(p) if p.as_char() == ':')
 }
 
 /// Cut a group at `,`, `;`, `=>` and at the `:` or `=` after a label.
