@@ -118,7 +118,8 @@ pub fn idents_in_call_position(tokens: &TokenStream) -> impl Iterator<Item = Str
                 TokenTree::Ident(id)
                     if is_call_position(id, token_after(&trees, i))
                         && !is_metavariable_at(&trees, i)
-                        && !is_declared_at(&trees, i) =>
+                        && !is_declared_at(&trees, i)
+                        && !is_shorthand_tag_at(&trees, i) =>
                 {
                     out.push(id.to_string());
                 }
@@ -128,6 +129,46 @@ pub fn idents_in_call_position(tokens: &TokenStream) -> impl Iterator<Item = Str
         }
     }
     out.into_iter()
+}
+
+/// The tokens from one path segment to the next: `:`, `:`, the ident.
+const PATH_STEP: usize = 3;
+
+/// The `::` in front of a path from the root.
+const LEADING_COLONS: usize = 2;
+
+/// UpperCamelCase names right after a `<`, at the end of a path: the tag of a
+/// component in markup (`html! { <Comp a=1 /> }`, `<ui::Comp />`) or a type
+/// argument (`run::<Comp>()`). A lower-case name there is an element or a type
+/// of the language.
+/// Operation: token scan, own calls in the guard.
+pub fn tag_names(tokens: &TokenStream) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack: Vec<TokenStream> = vec![tokens.clone()];
+    while let Some(stream) = stack.pop() {
+        let trees: Vec<TokenTree> = stream.into_iter().collect();
+        let opens = |i: usize| matches!(&trees[i], TokenTree::Punct(p) if p.as_char() == '<');
+        for start in (0..trees.len()).filter(|&i| opens(i)) {
+            let colon =
+                |i: usize| matches!(trees.get(i), Some(TokenTree::Punct(p)) if p.as_char() == ':');
+            // A leading `::`: `<::app::Comp />`.
+            let leading = colon(start + 1) && colon(start + 2);
+            let mut at = start + 1 + LEADING_COLONS * usize::from(leading);
+            while colon(at + 1) && colon(at + 2) {
+                at += PATH_STEP;
+            }
+            match trees.get(at) {
+                Some(TokenTree::Ident(id)) if is_component_name(id) => out.push(id.to_string()),
+                _ => {}
+            }
+        }
+        let groups = trees.into_iter().filter_map(|tt| match tt {
+            TokenTree::Group(g) => Some(g.stream()),
+            _ => None,
+        });
+        stack.extend(groups);
+    }
+    out
 }
 
 /// Whether `id`, given the token immediately after it, is in call/construction
@@ -250,6 +291,26 @@ fn is_declared_at(trees: &[TokenTree], at: usize) -> bool {
     matches!(before, Some(TokenTree::Ident(keyword)) if keyword == "fn")
 }
 
+/// Whether the name at `at` is the tag a `<` opens, a `{…}` after it: yew's
+/// shorthand `<Comp {x} />` for `<Comp x={x} />`, which renders through the
+/// type, not dioxus's `Comp { x }`.
+/// Operation: backward scan over the path, no own calls.
+fn is_shorthand_tag_at(trees: &[TokenTree], at: usize) -> bool {
+    let is =
+        |i: usize, c: char| matches!(trees.get(i), Some(TokenTree::Punct(p)) if p.as_char() == c);
+    let braced = matches!(
+        trees.get(at + 1),
+        Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Brace
+    );
+    let mut start = at;
+    while start >= LEADING_COLONS && is(start - 1, ':') && is(start - 2, ':') {
+        start -= LEADING_COLONS;
+        let segment = start.checked_sub(1).and_then(|i| trees.get(i));
+        start -= usize::from(matches!(segment, Some(TokenTree::Ident(_))));
+    }
+    braced && start.checked_sub(1).is_some_and(|i| is(i, '<'))
+}
+
 /// Macros whose body is turned into tokens or text rather than run. `$f()`
 /// inside one of these is not a call, and reading it as one lets the
 /// invocation excuse a function nothing ever executes.
@@ -271,6 +332,14 @@ const NON_EXECUTING: [&str; 5] = [
 pub fn only_quotes(invoked: &syn::Macro) -> bool {
     let name = invoked.path.segments.last().map(|s| &s.ident);
     name.is_some_and(|n| NON_EXECUTING.iter().any(|quoting| n == quoting))
+}
+
+/// Whether the macro makes text of its input, which unlike quoted tokens no
+/// code can run.
+/// Operation: last segment check, no own calls.
+pub fn only_spells(invoked: &syn::Macro) -> bool {
+    let name = invoked.path.segments.last();
+    name.is_some_and(|name| name.ident == "stringify")
 }
 
 /// Whether the tree at `at` is the body of a macro that only quotes its input.

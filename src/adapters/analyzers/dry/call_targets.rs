@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use syn::visit::Visit;
 
 use super::attribute_refs::attribute_refs;
+use super::components::{collect_components, Components};
 use super::expr_shape::{bare_path, is_named_place};
 use super::function_uses::FunctionUses;
 use super::locals::{injected_fixtures, Locals, Named};
@@ -31,6 +32,7 @@ pub(crate) fn collect_function_uses(
         call_through: super::macro_reach::call_through_macros(&bodies),
         own_macros: bodies.into_keys().collect(),
         declared: collect_declared_names(parsed),
+        components: collect_components(parsed, cfg_test_files),
         ..Default::default()
     };
     FunctionUses {
@@ -84,6 +86,8 @@ pub(super) struct CallTargetCollector {
     /// The workspace's module names, for the head rule — see `heads_of` — and
     /// which paths lead out of it.
     pub(super) declared: DeclaredNames,
+    /// What a type path may name — see `name_type`.
+    pub(super) components: Components,
 }
 
 /// Put a path into `names`: the last segment, the qualified `Type::method` form
@@ -111,7 +115,7 @@ impl CallTargetCollector {
     /// Operation: exemption + lookup, own call in the closure.
     pub(super) fn named_bare(&self, name: &str) -> Named {
         let lookup = || self.locals.lookup(name, self.names.in_test);
-        if self.surroundings == Surroundings::Quoted {
+        if self.surroundings.is_quotation() {
             Named::Function
         } else {
             lookup()
@@ -146,9 +150,10 @@ impl CallTargetCollector {
     fn record(&mut self, path: &syn::Path, position: Position) {
         let in_test = self.names.in_test;
         let target = match (self.named(path, position), self.surroundings, position) {
-            (Named::Local, _, _) | (_, Surroundings::Quoted, Position::Value) => return,
+            (Named::Local, _, _) => return,
+            (_, around, Position::Value) if around.is_quotation() => return,
             (Named::Unclear, _, _)
-            | (_, Surroundings::Attribute | Surroundings::Quoted, _)
+            | (_, Surroundings::Attribute | Surroundings::Quoted | Surroundings::Spelled, _)
             | (_, Surroundings::MacroSyntax, Position::HandedOn)
             | (_, Surroundings::Macro | Surroundings::MacroSyntax, Position::Value) => {
                 &mut self.possible
@@ -242,7 +247,7 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
     }
 
     fn visit_type_path(&mut self, node: &'ast syn::TypePath) {
-        self.mention_type(&node.path, true);
+        self.name_type(&node.path);
         syn::visit::visit_type_path(self, node);
     }
 
@@ -257,6 +262,7 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
     }
 
     fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
+        self.record_component_renames(node);
         self.of_one_test(node, |v| {
             v.possible.in_test = true;
             let fixtures = injected_fixtures(node).into_iter();

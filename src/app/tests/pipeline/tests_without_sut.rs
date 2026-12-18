@@ -50,6 +50,7 @@ const TOUCHES: &[&str] = &[
     "let Kind::C { c } = next() else { panic!() }; assert_eq!(c, 1);",
     "assert_eq!(next(), Pair { a: 1 });",
     "use crate::Pair as P; assert_eq!(next(), P { a: 1 });",
+    "use crate::Pair as P; let p: P = next(); assert_eq!(p.a, 1);",
     "use crate::Kind as K; assert_eq!(next(), K::B);",
     "use crate::Kind::B; assert_eq!(next(), B);",
     "use crate::Kind::B as Other; assert_eq!(next(), Other);",
@@ -61,6 +62,11 @@ const TOUCHES: &[&str] = &[
     "assert!(\"1\".parse::<Meters>().is_ok());",
     "let all = read::<Vec<Pair>>(\"[]\"); assert!(all.is_empty());",
     "assert!(<Kind as Default>::default().is_ok());",
+    // Quoted code, unlike the text of `stringify!`: a test hands it to a runner.
+    "run(quote! { assert_eq!(Pair::default().a, 0); });",
+    "let e: syn::Expr = syn::parse_quote!(Pair::default()); assert!(eval(e));",
+    "run(quote! { let p: Pair = Default::default(); });",
+    "run(quote! { match x { Pair::A => 1 } });",
 ];
 
 #[test]
@@ -81,12 +87,19 @@ const TOUCHES_NOTHING: &[&str] = &[
     "assert_eq!(stringify!(work), \"work\");",
     "assert_eq!(stringify!(Unit), \"Unit\");",
     "assert!(!cfg!(work));",
+    "let _ = ext::m!(1 => Result::<std::fmt::Wrap, u8>::Err(0)); assert!(true);",
     "assert!(matches!(1, work));",
     "assert_eq!(format!(\"{work}\", work = 1), \"1\");",
     "use crate::work as task; assert!(true);",
     "use crate::work as task; assert!(Ext::task());",
     "assert_eq!(next(), Some(1));",
     "use crate::Kind::B; assert!(true);",
+    // Not a component, or no tag: a type, a comparison, a quotation.
+    "let v: Option<Wrap> = None; assert!(v.is_none());",
+    "assert_eq!(stringify!(x as Wrap), \"x as Wrap\");",
+    "let Wrap = 2; assert!(ext::take!(key: 1 < Wrap));",
+    "let Wrap = 2; assert!(ext::take!(key: 1 << Wrap));",
+    "let v = html! { <p>{ stringify!(<Wrap />) }</p> }; assert!(v);",
     // Of the standard library, whatever the program calls its own.
     "assert_eq!(std::hint::work(1), 1);",
     "let e = std::fmt::Unit; assert!(true);",

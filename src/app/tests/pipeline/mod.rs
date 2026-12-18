@@ -6,6 +6,7 @@ use crate::config::Config;
 use crate::report::AnalysisResult;
 
 mod alias_markers;
+mod components;
 mod coupling;
 mod file_collection;
 mod markers_in_test_files;

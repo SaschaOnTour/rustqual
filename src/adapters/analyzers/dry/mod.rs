@@ -2,6 +2,7 @@ pub(crate) mod allow_scope;
 pub(crate) mod attribute_refs;
 pub mod boilerplate;
 pub(crate) mod call_targets;
+pub(crate) mod components;
 pub mod dead_code;
 pub mod dead_types;
 pub(crate) mod declared_types;

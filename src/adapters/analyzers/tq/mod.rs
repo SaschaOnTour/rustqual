@@ -10,11 +10,14 @@ use std::path::Path;
 
 use syn::visit::Visit;
 
+use crate::adapters::analyzers::dry::components::{component_names, rendered_tags};
 use crate::adapters::analyzers::dry::dead_code::DeadCodeWarning;
 use crate::adapters::analyzers::dry::test_uses::TestUses;
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
 use crate::adapters::shared::declared_function::DeclaredFunction;
+use crate::adapters::shared::macro_tokens;
 use crate::adapters::shared::project_scope::ProjectScope;
+use crate::adapters::shared::use_tree::leaves;
 use crate::config::Config;
 
 /// A single test quality warning.
@@ -77,6 +80,31 @@ struct FullCallGraphCollector {
     functions: Vec<(String, Vec<String>)>,
     current_fn: Option<String>,
     current_calls: Vec<String>,
+    /// Inside `stringify!`.
+    spelled: bool,
+}
+
+/// The graph's name for a component's type. Apart from the functions: a type
+/// path leads to no plain function it shares a name with.
+/// Operation: formatting, no own calls.
+fn component_type(name: &str) -> String {
+    format!("type {name}")
+}
+
+/// The types a path is given: `Comp` of `Renderer::<Comp>::new`.
+/// Operation: argument selection, no own calls.
+fn type_arguments(path: &syn::Path) -> impl Iterator<Item = String> + '_ {
+    let arguments = path.segments.iter().filter_map(|s| match &s.arguments {
+        syn::PathArguments::AngleBracketed(given) => Some(&given.args),
+        _ => None,
+    });
+    arguments.flatten().filter_map(|argument| match argument {
+        syn::GenericArgument::Type(syn::Type::Path(named)) => {
+            let last = named.path.segments.last();
+            last.map(|last| last.ident.to_string())
+        }
+        _ => None,
+    })
 }
 
 impl<'ast> Visit<'ast> for FullCallGraphCollector {
@@ -86,6 +114,12 @@ impl<'ast> Visit<'ast> for FullCallGraphCollector {
         let name = node.sig.ident.to_string();
         self.current_fn = Some(name.clone());
         syn::visit::visit_item_fn(self, node);
+        // The names a component goes by lead to it, as a type and, in leptos,
+        // as the function `MyCard()`.
+        let names = component_names(node).into_iter();
+        let nodes = names.flat_map(|(alias, _)| [component_type(&alias), alias]);
+        self.functions
+            .extend(nodes.map(|node| (node, vec![name.clone()])));
         self.functions
             .push((name, std::mem::take(&mut self.current_calls)));
         self.current_fn = prev_fn;
@@ -129,16 +163,32 @@ impl<'ast> Visit<'ast> for FullCallGraphCollector {
                 self.current_calls.push(last.ident.to_string());
             }
         }
+        // A component handed to what renders it: `Renderer::<Comp>::new()`.
+        if self.current_fn.is_some() && !self.spelled {
+            let given = type_arguments(&node.path).map(|name| component_type(&name));
+            self.current_calls.extend(given);
+        }
         syn::visit::visit_expr_path(self, node);
     }
 
+    /// A renamed component is rendered by its new name.
+    fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
+        let renames = leaves(&node.tree).renames.into_iter();
+        let types = |(alias, original): (String, String)| {
+            (component_type(&alias), vec![component_type(&original)])
+        };
+        self.functions.extend(renames.map(types));
+    }
+
     fn visit_macro(&mut self, node: &'ast syn::Macro) {
+        let outer = self.spelled;
+        self.spelled |= macro_tokens::only_spells(node);
         // Macro bodies are opaque to syn's visitor; recover embedded exprs so
         // calls inside vec![], assert!(), format!() — including the `;`-repeat
         // and block-bodied forms — become edges in the graph. Without this,
         // TQ-003 misses reachability through macro-wrapped calls
         // (e.g. `vec![make_unmatched(path)]`).
-        crate::adapters::shared::macro_tokens::recover_exprs(&node.tokens)
+        macro_tokens::recover_exprs(&node.tokens)
             .iter()
             .for_each(|expr| syn::visit::visit_expr(self, expr));
         // Always also harvest call/construction-position idents so reachability
@@ -148,11 +198,18 @@ impl<'ast> Visit<'ast> for FullCallGraphCollector {
         // keeps it tight; for TQ-003 it can only suppress a false "untested",
         // never raise one.
         if self.current_fn.is_some() {
-            self.current_calls.extend(
-                crate::adapters::shared::macro_tokens::idents_in_call_position(&node.tokens),
-            );
+            self.current_calls
+                .extend(macro_tokens::idents_in_call_position(&node.tokens));
+        }
+        // So does a tag, which renders through the type a component macro made
+        // of the function. Other names in a foreign syntax are no edges yet.
+        if self.current_fn.is_some() && !self.spelled {
+            let tags = rendered_tags(node).into_iter();
+            self.current_calls
+                .extend(tags.flat_map(|tag| [component_type(&tag), tag]));
         }
         syn::visit::visit_macro(self, node);
+        self.spelled = outer;
     }
 }
 

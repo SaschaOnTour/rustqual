@@ -108,10 +108,12 @@ impl CallTargetCollector {
     }
 
     /// Remember the type a path names: its last segment if `itself` (a type, or
-    /// a value built or taken apart), and what stands in front of it.
+    /// a value built or taken apart), and what stands in front of it. What
+    /// `stringify!` spells names nothing.
     /// Operation: segment selection, no own calls.
     pub(super) fn mention_type(&mut self, path: &syn::Path, itself: bool) {
-        if self.names.in_test && !self.declared.leads_to_std(path) {
+        let spelled = self.surroundings == Surroundings::Spelled;
+        if self.names.in_test && !spelled && !self.declared.leads_to_std(path) {
             let skipped = usize::from(!itself);
             let named = path.segments.iter().rev().skip(skipped);
             let named = named.take(2 - skipped);

@@ -431,7 +431,7 @@ fn widen_from(set: &mut HashSet<String>, heads: &HashSet<String>, implied: &[&(S
 /// Bring into `set` every name it implies. Runs to a fixpoint, so
 /// `use a as b; use b as c;` resolves through both hops.
 /// Operation: fixpoint over the pairs, no own calls.
-fn widen_by(set: &mut HashSet<String>, implied: &[&(String, String)]) {
+pub(super) fn widen_by(set: &mut HashSet<String>, implied: &[&(String, String)]) {
     loop {
         let reached: Vec<String> = implied
             .iter()
