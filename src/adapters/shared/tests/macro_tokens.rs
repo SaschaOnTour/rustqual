@@ -2,7 +2,7 @@
 //! re-derives calls/idents/`self` from a macro's opaque token stream.
 
 use crate::adapters::shared::macro_tokens::{
-    idents_in_call_position, recover_exprs, tokens_reference_ident,
+    idents_in_call_position, recover_exprs, tag_names, tokens_reference_ident,
 };
 use proc_macro2::TokenStream;
 use syn::visit::Visit;
@@ -236,4 +236,29 @@ fn idents_in_call_position_excludes_prop_named_like_a_function() {
         !ids.iter().any(|i| i == "helper"),
         "prop key `helper` must NOT be harvested, got {ids:?}"
     );
+}
+
+#[test]
+fn tag_names_are_upper_camel_case_after_an_angle_bracket() {
+    let tokens = ts("<div><Comp a={x::<Item>()} /><ui::Head/><span/></div> a < b");
+    let mut found = tag_names(&tokens);
+    found.sort();
+    assert_eq!(found, ["Comp", "Head", "Item"]);
+    // A single colon ends the path.
+    assert_eq!(tag_names(&ts("<T: Bound>")), ["T"]);
+    assert_eq!(tag_names(&ts("<::app::Comp />")), ["Comp"]);
+}
+
+#[test]
+fn idents_in_call_position_reads_a_tag_with_a_shorthand_prop_as_no_render() {
+    // yew's `<Comp {x} />` is `<Comp x={x} />`, not dioxus's `Comp { x }`.
+    let ids: Vec<String> = idents_in_call_position(&ts(
+        "<Comp {x} /> <ui::Head {y} /> a < helper(b) Body { z }",
+    ))
+    .collect();
+    let mut ids = ids;
+    ids.sort();
+    assert_eq!(ids, ["Body", "helper"]);
+    let rooted = idents_in_call_position(&ts("<::app::Comp {x} /> <::Head {y}/>"));
+    assert_eq!(rooted.count(), 0);
 }

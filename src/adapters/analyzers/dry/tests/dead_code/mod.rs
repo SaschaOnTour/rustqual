@@ -3,6 +3,8 @@ mod basics;
 mod call_forms;
 mod call_through_macros;
 mod called_positions;
+mod component_names;
+mod components;
 mod indirect_calls;
 mod lint_exemptions;
 mod markers;

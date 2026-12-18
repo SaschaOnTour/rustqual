@@ -146,11 +146,13 @@ impl<'ast> Visit<'ast> for FullCallGraphCollector {
         // (`Component { .. }`) the structured visit parses but does not record as
         // a call. Harvesting only call/construction position (not prop keys)
         // keeps it tight; for TQ-003 it can only suppress a false "untested",
-        // never raise one.
+        // never raise one. So does a tag: markup renders `<Comp {x} />`
+        // through the type a component macro made of the function.
         if self.current_fn.is_some() {
-            self.current_calls.extend(
-                crate::adapters::shared::macro_tokens::idents_in_call_position(&node.tokens),
-            );
+            use crate::adapters::shared::macro_tokens::{idents_in_call_position, tag_names};
+            self.current_calls
+                .extend(idents_in_call_position(&node.tokens));
+            self.current_calls.extend(tag_names(&node.tokens));
         }
         syn::visit::visit_macro(self, node);
     }

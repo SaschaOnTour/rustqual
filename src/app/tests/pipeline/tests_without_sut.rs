@@ -50,6 +50,7 @@ const TOUCHES: &[&str] = &[
     "let Kind::C { c } = next() else { panic!() }; assert_eq!(c, 1);",
     "assert_eq!(next(), Pair { a: 1 });",
     "use crate::Pair as P; assert_eq!(next(), P { a: 1 });",
+    "use crate::Pair as P; let p: P = next(); assert_eq!(p.a, 1);",
     "use crate::Kind as K; assert_eq!(next(), K::B);",
     "use crate::Kind::B; assert_eq!(next(), B);",
     "use crate::Kind::B as Other; assert_eq!(next(), Other);",
@@ -87,6 +88,13 @@ const TOUCHES_NOTHING: &[&str] = &[
     "use crate::work as task; assert!(Ext::task());",
     "assert_eq!(next(), Some(1));",
     "use crate::Kind::B; assert!(true);",
+    // Not a component, or no tag: a type, a comparison, a quotation.
+    "let v: Option<Wrap> = None; assert!(v.is_none());",
+    "assert_eq!(stringify!(x as Wrap), \"x as Wrap\");",
+    "let Wrap = 2; assert!(ext::take!(key: 1 < Wrap));",
+    "let Wrap = 2; assert!(ext::take!(key: 1 << Wrap));",
+    "let Wrap = 2; assert!(ext::m!(a = 1 < Wrap b = 2));",
+    "let v = html! { <p>{ stringify!(<Wrap />) }</p> }; assert!(v);",
     // Of the standard library, whatever the program calls its own.
     "assert_eq!(std::hint::work(1), 1);",
     "let e = std::fmt::Unit; assert!(true);",

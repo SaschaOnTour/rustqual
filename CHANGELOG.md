@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.2] - unreleased
+
+### Fixed
+- **A yew or leptos component used only as a tag or a type was reported as dead
+  (DRY-002, #65).** `html! { <Comp a=1 /> }`, `<Comp {x} />`, `<ui::Comp />`,
+  `view! { <Comp/> }` and `yew::Renderer::<App>::new()` now count as a possible
+  use of the function: the proc macro behind it makes the function a type, and
+  rustqual does not expand it. The component takes the name its attribute gives
+  it — `#[component(Comp)] fn build()` (yew 0.22+, and the older
+  `#[function_component(Comp)]`, stylist's `#[styled_component]`), leptos's `MyCard` for `#[component] fn
+  my_card()`, also under a `cfg_attr` — and a `use … as` alias of that name. A
+  tag is read only in the markup itself: Rust inside it (`{ (1 < limit) }`, a
+  nested `stringify!`) is read as the Rust it is. A type path counts only for a
+  component, so `let v: Vec<u8>` keeps no `fn Vec` alive, and a component of a
+  test module names no type of a production build. Possible means it silences
+  DRY-002 and counts for a test that renders it, but does not ask TQ-003 for a
+  test of its own; yew's shorthand `<Comp {x} />` no longer reads as dioxus's
+  `Comp { x }` render, which did. What a rendered component calls counts as
+  reached by a test of the code that renders it (TQ-003).
+
 ## [1.9.1] - 2026-12-17
 
 ### Fixed

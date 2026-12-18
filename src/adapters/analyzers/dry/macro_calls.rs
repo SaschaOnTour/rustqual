@@ -6,7 +6,7 @@ use syn::visit::Visit;
 
 use super::call_targets::CallTargetCollector;
 use super::locals::Named;
-use super::macro_input::{macro_input, MacroInput};
+use super::macro_input::{macro_input, MacroInput, Surroundings};
 use crate::adapters::shared::{macro_params, macro_tokens};
 
 impl CallTargetCollector {
@@ -46,6 +46,45 @@ impl CallTargetCollector {
         macro_tokens::idents_in_call_position(unread).for_each(record);
     }
 
+    /// A component a macro's markup renders (`html! { <Comp /> }`): the proc
+    /// macro behind it turned the function into a type, which is not expanded
+    /// here, so possible at most. Only in `unread`, what no expression covers:
+    /// Rust inside the markup (`{ (1 < limit).to_string() }`, a nested
+    /// `stringify!`) is walked as what it is. Quoted markup renders nothing,
+    /// and a local is no component: `a = 1 < limit b = 2`.
+    /// Operation: one pass over the tokens, own calls in the scan and guard.
+    fn record_tags(&mut self, unread: &TokenStream) {
+        if self.surroundings != Surroundings::Quoted {
+            self.possible.in_test = self.names.in_test;
+            for name in macro_tokens::tag_names(unread) {
+                if self.named_bare(&name) != Named::Local {
+                    self.possible.record_head(name);
+                }
+            }
+        }
+    }
+
+    /// A type named by a path: for a test, see `mention_type`; and a function
+    /// component, which a proc macro turned into the type, is possibly used.
+    /// Only a component's name: `Stat` after `use libc::stat as Stat`, or
+    /// `Vec<u8>` beside a `fn Vec`, stands for no function. A quoted type
+    /// names nothing.
+    /// Operation: one possible record, own calls in the guard.
+    pub(super) fn name_type(&mut self, path: &syn::Path) {
+        self.mention_type(path, true);
+        let last = path
+            .segments
+            .last()
+            .map(|segment| segment.ident.to_string());
+        let in_test = self.names.in_test;
+        let named = last.filter(|name| self.components.may_name(name, in_test));
+        let quoted = self.surroundings == Surroundings::Quoted;
+        if let Some(name) = named.filter(|_| !quoted && !self.declared.leads_to_std(path)) {
+            self.possible.in_test = in_test;
+            self.possible.record_head(name);
+        }
+    }
+
     /// Walk what a macro receives as the syntax it is, then look for calls in
     /// what could not be read.
     /// Operation: surroundings switch around the walk, own calls in the arms.
@@ -60,6 +99,7 @@ impl CallTargetCollector {
             MacroInput::Arguments(exprs) => visit(&exprs),
             MacroInput::Pieces(exprs, rest) => {
                 visit(&exprs);
+                self.record_tags(&rest);
                 unread = rest;
             }
             MacroInput::Block(block) => self.visit_block(&block),
