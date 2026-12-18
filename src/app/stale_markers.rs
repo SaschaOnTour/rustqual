@@ -6,11 +6,11 @@
 //! code nobody noticed" — and genuinely dead code hides behind the second
 //! reading indefinitely.
 //!
-//! Both markers exist to excuse a function that *production never calls*:
+//! Both markers exist to excuse a function that *production never uses*:
 //! `qual:api` for an entry point called from outside the crate, and
 //! `qual:test_helper` for a helper only integration tests use. So the rule is
-//! simply: **once production calls the function, the excuse is spent** and the
-//! marker silences nothing.
+//! simply: **once production uses the function — calls it, or takes it as a value
+//! — the excuse is spent** and the marker silences nothing.
 //!
 //! It deliberately does not also require the function to be tested. The two
 //! markers suppress DRY-002 (dead code) *and* TQ-003 (untested), but TQ-003
@@ -21,9 +21,10 @@
 //! marker can therefore surface an `untested` finding; that is the honest
 //! signal, and the reported message says so.
 //!
-//! When a caller is invisible to the call graph (dynamic dispatch, macros),
-//! the function reads as having no production callers and the marker is left
-//! alone — the safe direction: under-report, never a false "delete me".
+//! Only certain uses count. Where one is invisible or merely possible (dynamic
+//! dispatch, a `use … as` alias, a name handed to a macro), the function reads
+//! as unused and the marker is left alone — the safe direction. The same doubt
+//! is why no message here tells anyone to delete the function.
 //!
 //! Note: this rides along with the TQ pass because that is where the marked
 //! declarations and the production call set already exist; with
@@ -41,7 +42,7 @@ use crate::domain::findings::{MarkerKind, OrphanKind, OrphanSuppression};
 pub(crate) struct MarkerContext<'a> {
     pub declared_fns: &'a [DeclaredFunction],
     pub declared_types: &'a [DeclaredType],
-    /// Names production calls — the evidence for a function.
+    /// Names production calls or uses as a value — the evidence for a function.
     pub prod_calls: &'a HashSet<String>,
     /// Names production refers to — the evidence for a type or constant.
     pub prod_refs: &'a HashSet<String>,
@@ -77,7 +78,7 @@ struct Marked<'a> {
 /// finding on a struct.
 #[derive(Clone, Copy)]
 struct Kind {
-    /// "calls" a function, "refers to" a type.
+    /// "uses" a function (a call, or as a value), "refers to" a type.
     verb: &'static str,
     /// "dead-code" for DRY-002, "dead-type" for DRY-006.
     finding: &'static str,
@@ -85,7 +86,7 @@ struct Kind {
 
 /// Operation: constant, no own calls.
 const FUNCTION: Kind = Kind {
-    verb: "calls",
+    verb: "uses",
     finding: "dead-code",
 };
 
@@ -137,8 +138,8 @@ fn marked_fns<'a>(ctx: &'a MarkerContext<'a>, ambiguous: &HashSet<&str>) -> Vec<
             // `tq::untested`.
             exempt: (d.is_main || d.is_test || d.is_trait_impl || d.dead_code_exempt).then_some(
                 "it is `main`, a test, a trait-impl method, or exempt from dead-code \
-                 analysis (an #[allow(dead_code)] in force, or an export such as \
-                 #[no_mangle])",
+                 analysis (an #[allow(dead_code)] in force, or an entry point the \
+                 linker or compiler calls, such as #[no_mangle])",
             ),
             used: attributed_use(&d.qualified_name, &d.name, ctx.prod_calls, ambiguous),
             kind: FUNCTION,
@@ -417,9 +418,9 @@ fn never_applied_reason(what: &str, name: &str, called: Option<bool>, kind: Kind
     match called {
         Some(true) => format!("{head}, and production already {verb} it — remove the marker"),
         Some(false) => format!(
-            "{head}, so there is no external consumer to excuse — use it from \
-             production or delete it (removing the marker will surface the \
-             {finding} finding)"
+            "{head}, so there is no external consumer to excuse — remove the \
+             marker (if nothing in the crate uses it either, a {finding} \
+             finding will surface)"
         ),
         None => format!(
             "{head} — remove the marker; another declaration shares this name, so \
@@ -446,7 +447,8 @@ fn reason_for(verdict: Verdict, what: &str, name: &str, kind: Kind) -> String {
         Verdict::NeverApplied { called } => never_applied_reason(what, name, called, kind),
         Verdict::Spent => format!(
             "production {verb} {name}, so {what} excuses nothing — remove the marker \
-             (if it is untested, an untested finding will surface: that is the point)"
+             (if production calls it and nothing tests it, an untested finding will \
+             surface: that is the point)"
         ),
     }
 }

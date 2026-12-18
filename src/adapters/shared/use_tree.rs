@@ -39,6 +39,7 @@ impl AliasTarget {
     /// build that never touches it. rustqual still judges it — `cfg_attr` is
     /// invisible to `dead_code_level`, deliberately, so the day the last test
     /// goes it surfaces as DRY-002/DRY-006 rather than staying silent.
+    // qual:test_helper
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn relative(segments: Vec<String>) -> Self {
         Self {

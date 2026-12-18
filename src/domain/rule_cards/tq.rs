@@ -23,7 +23,8 @@ pub(super) const CARDS: &[RuleCard] = &[
         title: "Test function does not call any production function",
         detects: "A test that never calls into production code — macro \
             bodies are scanned, so a SUT call inside assert!(…) or rsx!{…} \
-            counts.",
+            counts, and so does a function used as a value (for f in [parse]) \
+            or a production type the test builds, matches on or names.",
         why: "A test without a system-under-test only tests its own \
             fixtures; it passes forever and verifies nothing.",
         fix: "Call the unit under test directly and assert on its result; \

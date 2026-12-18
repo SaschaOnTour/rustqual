@@ -5,6 +5,99 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.1] - 2026-12-17
+
+### Fixed
+- **A function used only as a value was reported as dead (DRY-002, #51).**
+  `let f: fn() = work;`, `[work]` in a dispatch table, `vec![work]`, a match
+  arm or a tail expression `work` now count as a use, as they do for rustc. A
+  local of the same name does not: parameters, `let`, closures, `for`, match
+  arms, `if let` and `while let` are tracked, each only where it is in scope.
+  Functions only tests use as a value move from "uncalled" to "testonly".
+  Macros from other crates get the benefit of the doubt: a function named in
+  `criterion_group!(benches, work)`, `phf_map! { "a" => work }`, `lazy_static!`
+  or a `select!` arm is in use. A `macro_rules!` of the workspace can be read,
+  and one that may only spell its argument (`name_of!(work)`) proves nothing,
+  unless it is named like a macro of the standard library (`vec`, `assert`, …),
+  since which of the two is in scope is not known.
+  Still reported: a function used as a value only inside a `macro_rules!` body
+  or through the workspace's own macro.
+- **A local variable no longer counts as a call to the function it is named
+  like.** `drop(config)`, `X { config }` or a closure called as `config()` kept
+  an unrelated `fn config` — or any method of that name — alive, and could make
+  TQ-003 report it as untested or the marker check report its `qual:api` as
+  spent. **Expect new findings (DRY-002) on code that has not changed**, most
+  often for getters and builder methods nothing in the workspace calls; a
+  library marks those with `// qual:api`. TQ-003 can report a function that
+  only such a local in a test seemed to test. Where the source does not say
+  whether a local exists (`#[cfg(unix)] let config = …`, or a macro such as
+  `tokio::pin!` that may bind it), no finding is based on it either way.
+- **A path into the standard library names no function of yours.**
+  `std::mem::swap(…)` kept an unrelated `fn swap` alive, could make TQ-003 ask
+  for a test of it and the marker check report its `qual:api` as spent. The same
+  for `core::` and `alloc::`, unless a module, an alias or a library directory
+  (`crates/core`) of the workspace is called that.
+- **`cfg!(name)` is not a use of a function `name`**, and a declaration inside a
+  macro (`cfg_if! { … fn open() { … } }`) is not a call of another `open`.
+- **Functions only an attribute names were reported as dead (DRY-002).** A
+  serde key after one that names no function was lost
+  (`#[serde(rename = "p", default = "port")]`), `skip_serializing_if` and
+  `getter` were not known, and containers, variants and `cfg_attr` not read. A
+  path given to any other attribute now counts as a use too:
+  `#[arg(value_parser = parse_port)]`, `#[darling(map = Foo::bar)]`,
+  `#[error("{}", work(.0))]`, `#[case(work)]`. And TQ-003 no longer asks for a
+  test of a function only serde calls, since no test can be seen to reach it.
+  What only a test build's `cfg_attr(test, …)` names is used by tests only.
+- **Functions the compiler or the test harness calls were reported as dead
+  (DRY-002):** `#[proc_macro]`, `#[proc_macro_derive]`,
+  `#[proc_macro_attribute]`, `#[panic_handler]`, `#[alloc_error_handler]`,
+  `#[bench]` (also `#[divan::bench]`); for DRY-006 `#[global_allocator]`. A
+  `// qual:api` you put on such a function silences nothing any more and is
+  reported as stale: remove it.
+- **A test behind a `cfg_attr` is a test, in every dimension.**
+  `#[cfg_attr(not(miri), test)]` and `#[cfg_attr(unix, tokio::test)]` were not
+  recognised, and the function was reported as dead.
+- **`#[cfg(all(test, …))]` is test code, in every dimension.** Only the plain
+  `#[cfg(test)]` was recognised, so a test module with a feature or platform
+  condition was judged as production code. This can also bring findings: what
+  only such a module calls is now reported as used by tests only (DRY-002,
+  DRY-006), and the rule against inline test modules sees it, if you use it.
+- **A test that uses a function as a value tests it (TQ-003).**
+  `let f = super::work; f()` no longer leaves `work` untested. A value use in
+  *production* does not make a function need a test of its own: calls cannot be
+  followed through a table, so a function tested that way would be reported.
+  One handed on as an argument or a field value (`each(work)`, `S { f: work }`)
+  still counts as called.
+- **TQ-002 reads a test the way DRY-002 reads the code.** Reported as calling no
+  production function, though they do: a test that reaches it only through a
+  macro of the workspace (`json!(null)`, `check!(parse, "1")`) or a
+  `#[case(parse("1"))]`, uses it only as a value
+  (`for f in [parse, parse_fast] { … }`), through an alias
+  (`use crate::parse as p; p(x)`) or inside another crate's macro syntax, and
+  one that builds or matches a tuple struct, a unit struct or an enum variant
+  with named fields, also by an alias or an imported variant, or only names a
+  type of yours (`let c: Config = toml::from_str(…)?`, `"1".parse::<Port>()`). A
+  `qual:allow(test_quality, no_sut)` on such a test is now reported as stale.
+  In return, a local closure named like a function
+  (`let parse = || 1; parse()`) no longer makes a test touch that function.
+- **A call with generic arguments in a macro's own syntax is seen.**
+  `select! { … => work::<u8>(x) }` and `rsx! { Router::<Route> {} }` were lost,
+  which could report the function as dead or untested.
+- **The stale-marker check knows value uses too.** It no longer asks to delete
+  a function with a `qual:api` that production uses as a value. In return, such
+  a marker on a public function is now reported as spent, since nothing would
+  be reported without it: `--fail-on-warnings` may turn red until it is removed.
+  What only may be a use — a name handed to a macro of another crate, a call
+  inside `quote!`, a local closure handed to the workspace's own macro — never
+  counts against a marker or as an untested call. And
+  the message for a marker on a crate-internal function no longer tells you to
+  delete the function.
+- **Functions in test files are test code for TQ and the marker check too.** In
+  a `#[cfg(test)] mod t { … }` they were, in `tests/*.rs` or a `t.rs` behind
+  `#[cfg(test)] mod t;` they were not. A `// qual:api` or `// qual:test_helper`
+  there silences nothing and is now reported as stale wherever the module lives:
+  remove it.
+
 ## [1.9.0] - 2026-12-16
 
 Near-duplicate detection is exhaustive, test code can have its own token

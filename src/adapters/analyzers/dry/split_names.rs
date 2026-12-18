@@ -78,6 +78,17 @@ impl SplitNames {
         refs
     }
 
+    /// Add what another walk over the same files found.
+    /// Operation: set unions, no own calls.
+    pub(crate) fn absorb(&mut self, other: SplitNames) {
+        self.refs.production.extend(other.refs.production);
+        self.refs.tests.extend(other.refs.tests);
+        self.heads.production.extend(other.heads.production);
+        self.heads.tests.extend(other.heads.tests);
+        self.uses.production.extend(other.uses.production);
+        self.uses.tests.extend(other.uses.tests);
+    }
+
     /// Record a name that is both a reference and a head.
     /// Operation: two inserts, no own calls.
     pub(crate) fn record_head(&mut self, name: String) {
@@ -116,6 +127,10 @@ impl SplitNames {
 /// A visitor that keeps its names split by context.
 pub(crate) trait SplitCollector {
     fn names(&mut self) -> &mut SplitNames;
+
+    /// The walk enters the file at `path`.
+    /// Trivial: nothing to do unless a collector cares.
+    fn enter_file(&mut self, _path: &str) {}
 }
 
 /// The `Visit` methods that switch test context, one per node kind that can
@@ -127,10 +142,6 @@ pub(crate) trait SplitCollector {
 /// and foreign items), each time in only one of the two collectors. Adding a
 /// kind here fixes both at once, and the list itself is the documentation of
 /// what is covered.
-///
-/// `visit_field` is **not** here: one collector reads serde attributes off a
-/// field, so writing it out keeps that visible to the call graph rather than
-/// hiding it behind a macro the analyzer cannot see through.
 ///
 /// Body nodes are in the list too. An earlier version left them out on the
 /// grounds that "the enclosing item already decided", which confused *the item
@@ -189,6 +200,12 @@ macro_rules! test_scoped_visits {
             self.names.leave(previous);
         }
 
+        fn visit_field(&mut self, node: &'ast syn::Field) {
+            let previous = self.names.enter(&node.attrs);
+            syn::visit::visit_field(self, node);
+            self.names.leave(previous);
+        }
+
         fn visit_variant(&mut self, node: &'ast syn::Variant) {
             let previous = self.names.enter(&node.attrs);
             crate::adapters::analyzers::dry::split_names::walk_variant_members(self, node);
@@ -228,6 +245,13 @@ macro_rules! test_scoped_visits {
         fn visit_field_value(&mut self, node: &'ast syn::FieldValue) {
             let previous = self.names.enter(&node.attrs);
             syn::visit::visit_field_value(self, node);
+            self.names.leave(previous);
+        }
+
+        /// A parameter (`fn f(#[cfg(test)] x: T)`) carries its attributes here.
+        fn visit_pat_type(&mut self, node: &'ast syn::PatType) {
+            let previous = self.names.enter(&node.attrs);
+            syn::visit::visit_pat_type(self, node);
             self.names.leave(previous);
         }
 
@@ -288,6 +312,7 @@ where
 {
     parsed.iter().for_each(|(path, _, file)| {
         collector.names().in_test = cfg_test_files.contains(path);
+        collector.enter_file(path);
         // Through the trait, not `syn::visit::visit_file` — same reason as
         // `file_visitor::visit_all_files`: a collector that overrides
         // `visit_file` to read a file's inner attributes must actually see it.

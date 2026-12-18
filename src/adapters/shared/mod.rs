@@ -21,7 +21,6 @@ pub(crate) mod marked_declaration;
 pub mod normalize;
 pub mod project_scope;
 pub(crate) mod reachability;
-pub mod test_references;
 pub(crate) mod text_names;
 pub mod use_tree;
 

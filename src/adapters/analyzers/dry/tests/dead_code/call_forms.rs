@@ -1,6 +1,6 @@
 use super::*;
 
-// `collect_all_calls` must see calls in various syntactic forms and route them
+// the collector must see calls in various syntactic forms and route them
 // to the production vs test set by scope: calls inside `assert!` / `assert_eq!`
 // within a `#[test]` count as TEST calls; a `&fn` passed as an argument and a
 // bare fn name in a struct field count as PRODUCTION calls.
@@ -69,7 +69,7 @@ const CALL_FORM_CASES: &[(&str, &str, bool, &str)] = &[
 ];
 
 #[test]
-fn collect_all_calls_recognizes_call_forms() {
+fn the_collector_recognizes_call_forms() {
     for (label, code, in_test_scope, callee) in CALL_FORM_CASES {
         let (prod_calls, test_calls) = collected_calls(code);
         let set = if *in_test_scope {

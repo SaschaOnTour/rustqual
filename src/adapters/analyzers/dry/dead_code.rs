@@ -209,33 +209,46 @@ pub fn detect_dead_code(
     test_helper_lines: &std::collections::HashMap<String, std::collections::HashSet<usize>>,
     cfg_test_files: &std::collections::HashSet<String>,
 ) -> Vec<DeadCodeWarning> {
+    let declared = marked_functions(parsed, api_lines, test_helper_lines, cfg_test_files);
+    // A re-export is exposure, not consumption — it does not keep a function
+    // alive; what a `use` implies once its binding is consumed is resolved by
+    // `widened`. See `call_targets::visit_item_use`.
+    let uses = collect_function_uses(parsed, cfg_test_files).any();
+    let prod_calls = uses.production;
+    let test_calls = uses.tests;
+    let uncalled = find_uncalled(&declared, &prod_calls, &test_calls);
+    let test_only = find_test_only(&declared, &prod_calls, &test_calls);
+    merge_warnings(uncalled, test_only)
+}
+
+/// Every declared function, with its markers and whether it is test code.
+/// DRY-002, TQ-003 and the stale-marker check all start from this list.
+/// Integration: collect, then mark.
+pub(crate) fn marked_functions(
+    parsed: &[(String, String, syn::File)],
+    api_lines: &MarkerLines,
+    test_helper_lines: &MarkerLines,
+    cfg_test_files: &HashSet<String>,
+) -> Vec<DeclaredFunction> {
     let declared = super::collect_declared_functions(parsed);
     let mut declared = mark_cfg_test_declarations(declared, cfg_test_files);
     mark_api_declarations(&mut declared, api_lines);
     mark_test_helper_declarations(&mut declared, test_helper_lines);
-    // A re-export is exposure, not consumption — it does not keep a function
-    // alive; what a `use` implies once its binding is consumed is resolved by
-    // `widened`. See `call_targets::visit_item_use`.
-    let calls = collect_all_calls(parsed, cfg_test_files).widened();
-    let prod_calls = calls.production;
-    let test_calls = calls.tests;
-    let uncalled = find_uncalled(&declared, &prod_calls, &test_calls);
-    let test_only = find_test_only(&declared, &prod_calls, &test_calls);
-    merge_warnings(uncalled, test_only)
+    declared
 }
 
 /// Mark functions that have a `// qual:api` annotation within the annotation
 /// window. The window rule is shared with DRY-006 and the stale-marker check,
 /// so the three cannot disagree about what a marker attaches to.
 /// Trivial: delegates to `mark_annotated`.
-pub(crate) fn mark_api_declarations(declared: &mut [DeclaredFunction], api_lines: &MarkerLines) {
+fn mark_api_declarations(declared: &mut [DeclaredFunction], api_lines: &MarkerLines) {
     mark_annotated(declared, api_lines, |d| d.is_api = true);
 }
 
 /// Mark functions that have a `// qual:test_helper` annotation within
 /// the annotation window.
 /// Trivial: delegates to `mark_annotated`.
-pub(crate) fn mark_test_helper_declarations(
+fn mark_test_helper_declarations(
     declared: &mut [DeclaredFunction],
     test_helper_lines: &MarkerLines,
 ) {
@@ -269,7 +282,7 @@ fn mark_cfg_test_declarations(
 }
 
 // Call target collection is in super::call_targets.
-pub(crate) use super::call_targets::collect_all_calls;
+pub(crate) use super::call_targets::collect_function_uses;
 
 // ── Finding logic ───────────────────────────────────────────────
 

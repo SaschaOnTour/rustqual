@@ -5,15 +5,78 @@
 //! keeps the rule simple (no cross-analyzer imports) and the semantics
 //! uniform across IOSP, DRY, TQ, Structural, and Architecture.
 
-/// True if `attrs` contains `#[cfg(test)]`.
-/// Operation: attribute inspection logic, no own calls.
+use syn::parse::ParseStream;
+use syn::punctuated::Punctuated;
+use syn::Token;
+
+/// True if `attrs` contains a `cfg` that only a test build can satisfy:
+/// `#[cfg(test)]`, `#[cfg(all(test, feature = "x"))]`. Not `any(test, …)`,
+/// which other builds satisfy too.
+/// Operation: attribute inspection logic, own call in the closure.
 pub fn has_cfg_test(attrs: &[syn::Attribute]) -> bool {
+    let needs_test = |predicate| requires_test(&predicate);
     attrs.iter().any(|attr| {
-        attr.path().is_ident("cfg")
-            && attr
-                .parse_args::<syn::Ident>()
-                .is_ok_and(|ident| ident == "test")
+        attr.path().is_ident("cfg") && attr.parse_args::<syn::Meta>().is_ok_and(needs_test)
     })
+}
+
+// qual:recursive
+/// Whether a `cfg` predicate holds in test builds only. `not(…)` never counts:
+/// what it would take to turn it into `test` nobody writes.
+/// Operation: predicate dispatch, recursion over its operands.
+fn requires_test(predicate: &syn::Meta) -> bool {
+    let operands = |list: &syn::MetaList| {
+        list.parse_args_with(Punctuated::<syn::Meta, Token![,]>::parse_terminated)
+            .unwrap_or_default()
+    };
+    match predicate {
+        syn::Meta::Path(path) => path.is_ident("test"),
+        syn::Meta::List(list) if list.path.is_ident("all") => {
+            operands(list).iter().any(requires_test)
+        }
+        syn::Meta::List(list) if list.path.is_ident("any") => {
+            let alternatives = operands(list);
+            !alternatives.is_empty() && alternatives.iter().all(requires_test)
+        }
+        _ => false,
+    }
+}
+
+/// What `attr` puts on its item: itself, or everything a `cfg_attr` would add —
+/// never its condition. Each with whether only a test build gets it.
+/// Operation: worklist over nested `cfg_attr`s, own call in the closure.
+pub(crate) fn applied_metas(attr: &syn::Attribute) -> Vec<(syn::Meta, bool)> {
+    let needs_test = |predicate| requires_test(&predicate);
+    let mut applied = Vec::new();
+    let mut open = vec![(attr.meta.clone(), false)];
+    while let Some((meta, in_test)) = open.pop() {
+        match &meta {
+            syn::Meta::List(list) if list.path.is_ident("cfg_attr") => {
+                let parts = list.parse_args_with(cfg_attr_parts);
+                let (condition, added) = parts.unwrap_or_default();
+                let in_test = in_test || condition.is_some_and(needs_test);
+                open.extend(added.into_iter().map(|meta| (meta, in_test)));
+            }
+            _ => applied.push((meta, in_test)),
+        }
+    }
+    applied
+}
+
+/// The arguments of a `cfg_attr`: its condition, unless that is `true`, and the
+/// attributes it adds, none after `false`.
+/// Operation: sequential parse, no own calls.
+fn cfg_attr_parts(input: ParseStream<'_>) -> syn::Result<(Option<syn::Meta>, Vec<syn::Meta>)> {
+    let literal: Option<syn::LitBool> = input.parse()?;
+    let condition = match literal {
+        Some(_) => None,
+        None => Some(input.parse()?),
+    };
+    input.parse::<Token![,]>()?;
+    let added = Punctuated::<syn::Meta, Token![,]>::parse_terminated(input)?;
+    let applies = literal.is_none_or(|literal| literal.value);
+    let added = added.into_iter().filter(|_| applies).collect();
+    Ok((condition, added))
 }
 
 /// True if `attrs` contains a test-entry-point attribute.
@@ -24,14 +87,22 @@ pub fn has_cfg_test(attrs: &[syn::Attribute]) -> bool {
 /// macros `#[rstest]`, `#[test_case]` and `#[quickcheck]`. Matching on
 /// the last path segment keeps both bare and fully-qualified forms
 /// (`#[rstest::rstest]`) in scope without an exhaustive crate list.
-/// Operation: attribute inspection logic, no own calls.
+/// Behind a `cfg_attr` they count too: some build runs the test.
+/// Operation: attribute inspection logic, own call in the closure.
 pub fn has_test_attr(attrs: &[syn::Attribute]) -> bool {
-    attrs.iter().any(|attr| {
-        attr.path().segments.last().is_some_and(|seg| {
+    let is_test = |path: &syn::Path| {
+        path.segments.last().is_some_and(|seg| {
             seg.ident == "test"
                 || seg.ident == "rstest"
                 || seg.ident == "test_case"
                 || seg.ident == "quickcheck"
         })
+    };
+    let applies_test = |attr: &syn::Attribute| {
+        let applied = applied_metas(attr);
+        applied.iter().any(|(meta, _)| is_test(meta.path()))
+    };
+    attrs.iter().any(|attr| {
+        is_test(attr.path()) || (attr.path().is_ident("cfg_attr") && applies_test(attr))
     })
 }

@@ -1,3 +1,4 @@
+use crate::adapters::analyzers::dry::dead_code::collect_function_uses;
 use crate::adapters::analyzers::tq::sut::*;
 use crate::adapters::analyzers::tq::{TqWarning, TqWarningKind};
 use crate::adapters::shared::declared_function::DeclaredFunction;
@@ -33,7 +34,8 @@ fn detect_in(
     let scope_refs = vec![("lib.rs", &scope_syntax)];
     let scope = ProjectScope::from_files(&scope_refs);
     let reaches_prod: HashSet<String> = reaches.iter().map(|s| s.to_string()).collect();
-    detect_no_sut_tests(&parsed, &scope, declared, &reaches_prod)
+    let tests = collect_function_uses(&parsed, &HashSet::new()).by_test();
+    detect_no_sut_tests(&tests, &scope, declared, &reaches_prod)
 }
 
 fn parse_and_detect(source: &str, declared: &[DeclaredFunction]) -> Vec<TqWarning> {
@@ -163,22 +165,13 @@ fn calls_prod_fn_known_only_via_declared_set() {
     // `prod_only` is a production fn (declared, not a test) that is absent from
     // the parsed scope, so recognition must come from the declared-name set
     // alone — guarding the `!f.is_test` filter and the first `||` branch.
-    let declared = vec![make_declared("prod_only", false)];
-    let warnings = detect_in(
-        r#"
-        #[test]
-        fn test_it() {
-            prod_only();
-        }
-        "#,
-        &declared,
-        "fn unrelated() {}",
-        &[],
-    );
-    assert!(
-        warnings.is_empty(),
-        "a call to a declared production fn is a SUT call"
-    );
+    let reported = |is_test: bool| {
+        let code = "#[test] fn test_it() { prod_only(); }";
+        let declared = [make_declared("prod_only", is_test)];
+        detect_in(code, &declared, "fn unrelated() {}", &[]).len()
+    };
+    assert_eq!(reported(false), 0, "a declared production fn is a SUT");
+    assert_eq!(reported(true), 1, "another test is none");
 }
 
 #[test]
@@ -241,9 +234,8 @@ fn tq_no_sut_satisfied_by_component_render_in_dsl_macro() {
 #[test]
 fn tq_no_sut_satisfied_by_repeat_macro_call() {
     // Regression guard for the repeat-macro SUT blindness fixed in the
-    // macro-token sweep. The SUT mapper routes macro bodies through
-    // `recover_exprs` (in `test_references.rs`), whose block fallback handles the
-    // `;`-repeat form a comma-only parse missed. So `target()` inside
+    // macro-token sweep. `macro_input` reads the `;`-repeat form a comma-only
+    // parse missed as a block. So `target()` inside
     // `vec![target(); 1]` IS a real SUT call and TQ_NO_SUT must stay silent.
     let declared = vec![make_declared("target", false)];
     let warnings = detect_in(

@@ -8,9 +8,13 @@ use crate::report::AnalysisResult;
 mod alias_markers;
 mod coupling;
 mod file_collection;
+mod markers_in_test_files;
 mod run_analysis;
 mod suppression_collection;
 mod suppression_counting;
+mod tests_without_sut;
+mod value_uses;
+mod value_uses_and_markers;
 
 fn test_dir() -> tempfile::TempDir {
     tempfile::Builder::new()
@@ -21,7 +25,13 @@ fn test_dir() -> tempfile::TempDir {
 
 /// Run the analysis, under the default config, over `code` as the only file.
 pub(super) fn analysed_as(path: &str, code: &str) -> AnalysisResult {
-    let syntax = syn::parse_file(code).unwrap();
-    let parsed = vec![(path.to_string(), code.to_string(), syntax)];
-    run_analysis(parsed, &Config::default())
+    analysed_files(&[(path, code)])
+}
+
+pub(super) fn analysed_files(files: &[(&str, &str)]) -> AnalysisResult {
+    let parse = |(path, code): &(&str, &str)| {
+        let syntax = syn::parse_file(code).unwrap();
+        (path.to_string(), code.to_string(), syntax)
+    };
+    run_analysis(files.iter().map(parse).collect(), &Config::default())
 }

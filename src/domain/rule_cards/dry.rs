@@ -36,17 +36,20 @@ pub(super) const CARDS: &[RuleCard] = &[
             'uncalled' (no callers at all) or 'testonly' (only tests reach \
             it). Macro bodies are scanned, so calls inside vec!/format!/rsx! \
             count as references. A macro that applies a metavariable \
-            ($test(&$make())), or forwards one to a macro that does, counts \
-            every ident at its invocation as a possible callee — the \
-            functions a run_suite!(make; a, b) really runs arrive as bare \
-            names nothing syntactic marks as calls. An import or a pub use is \
+            ($test(&$make())), or forwards one to a macro that does, calls \
+            what its invocation names at that position — the functions a \
+            run_suite!(make; a, b) really runs arrive as bare names nothing \
+            syntactic marks as calls. An import or a pub use is \
             not a call: a re-exported function nothing calls is dead, and a \
             genuine entry point for code outside the workspace says qual:api. \
             A renamed import is followed, so a call to the alias — bare, or \
             qualified by the module that re-exports it — counts for the \
             function it stands for; Type::alias() is an associated function \
-            and does not. A function used only as a value (let f = work) \
-            is not seen as called. Names are matched by bare name, so two \
+            and does not. A function used as a value (let f = work, [work], \
+            vec![work]) is in use, unless a local of that name is in scope. \
+            Named in a macro from another crate (criterion_group!(b, work)) it \
+            is in use too; the workspace's own macro_rules! may only spell the \
+            name, so there a bare name proves nothing. Names are matched by bare name, so two \
             functions sharing one name pool — the check errs toward a missed \
             finding, never a false one.",
         why: "Dead code is maintained, reviewed, and refactored without ever \
@@ -54,9 +57,9 @@ pub(super) const CARDS: &[RuleCard] = &[
             what the system does.",
         fix: "Delete the function, or wire it to its intended caller. Public \
             API entry points: mark // qual:api. Integration-test helpers \
-            living in src/: mark // qual:test_helper. Exports \
-            (#[no_mangle], #[used], #[export_name]) are already exempt — \
-            their caller is the linker.",
+            living in src/: mark // qual:test_helper. What the linker, \
+            the compiler or the test harness calls (#[no_mangle], \
+            #[proc_macro], #[bench], …) is already exempt.",
         suppress: "// qual:api (public API) or // qual:test_helper — DRY-002 \
             is deliberately NOT suppressible via qual:allow(dry, …).",
         config: "[duplicates] detect_dead_code (default true).",
@@ -94,8 +97,8 @@ pub(super) const CARDS: &[RuleCard] = &[
             mark // qual:api — one marker on the entry point clears everything it \
             reaches. Types serving integration tests from src/: mark \
             // qual:test_helper. Deliberate exceptions: #[allow(dead_code)]. \
-            Exports (#[no_mangle], #[used], #[export_name]) are already \
-            exempt — their caller is the linker.",
+            Exports (#[no_mangle], #[used], #[export_name]) and a \
+            #[global_allocator] are already exempt.",
         suppress: "// qual:api (public API) or // qual:test_helper — DRY-006 \
             is deliberately NOT suppressible via qual:allow(dry, …), matching \
             DRY-002.",

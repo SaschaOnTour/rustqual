@@ -341,14 +341,6 @@ impl<'ast> Visit<'ast> for TypeReferenceCollector {
     }
 
     test_scoped_visits!();
-
-    /// The one attributed kind the shared list leaves out, because the call
-    /// graph needs extra work here and a macro would hide it.
-    fn visit_field(&mut self, node: &'ast syn::Field) {
-        let previous = self.names.enter(&node.attrs);
-        syn::visit::visit_field(self, node);
-        self.names.leave(previous);
-    }
 }
 
 /// The text of a `#[doc = "…"]` attribute; `None` for any other name-value

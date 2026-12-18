@@ -169,6 +169,34 @@ fn idents_in_call_position_harvests_calls_and_component_renders() {
 }
 
 #[test]
+fn idents_in_call_position_steps_over_generic_arguments() {
+    let found = |src: &str| idents_in_call_position(&ts(src)).collect::<Vec<_>>();
+    for call in [
+        "work::<u8>(x)",
+        "a::work::<Vec<Vec<u8>>, 3>()",
+        "work::<fn(u8) -> u8>(f)",
+        "Work::<Route> {}",
+    ] {
+        let names = found(call);
+        assert!(
+            names.iter().any(|name| name.eq_ignore_ascii_case("work")),
+            "{call}: {names:?}"
+        );
+    }
+    for no_call in [
+        "work::<u8>",
+        "fn work(x: u8) -> u8 { x }",
+        "fn work<T>(x: T);",
+        "work::<u8>; (x)",
+        "work::<u8; (x)",
+        "div::<u8> {}",
+        "work::other",
+    ] {
+        assert_eq!(found(no_call), Vec::<String>::new(), "{no_call}");
+    }
+}
+
+#[test]
 fn idents_in_call_position_excludes_lowercase_dsl_element_tag() {
     // `div { class: "log", Widget {} }` — `div` is a lowercase DSL element tag,
     // not a component/struct, so it must NOT be harvested (else an unused

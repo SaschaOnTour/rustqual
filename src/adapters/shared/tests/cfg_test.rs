@@ -1,4 +1,4 @@
-use crate::adapters::shared::cfg_test::{has_cfg_test, has_test_attr};
+use crate::adapters::shared::cfg_test::{applied_metas, has_cfg_test, has_test_attr};
 use proptest::prelude::*;
 
 /// Parse a single free function and return its attributes.
@@ -83,6 +83,27 @@ const ATTR_MATRIX: &[(&str, bool, bool)] = &[
     ("#[quickcheck] fn p(x: u8) -> bool { true }", true, false),
     ("#[cfg(test)] fn t() {}", false, true),
     ("#[cfg(test)]\n#[test] fn t() {}", true, true),
+    // Compiled in test builds only, whatever else is required.
+    ("#[cfg(all(test, feature = \"x\"))] fn t() {}", false, true),
+    (
+        "#[cfg(all(unix, all(not(miri), test)))] fn t() {}",
+        false,
+        true,
+    ),
+    ("#[cfg(any(test))] fn t() {}", false, true),
+    (
+        "#[cfg(any(all(test, unix), all(test, windows)))] fn t() {}",
+        false,
+        true,
+    ),
+    // Compiled in some other build too.
+    ("#[cfg(any(test, feature = \"x\"))] fn t() {}", false, false),
+    ("#[cfg(any())] fn t() {}", false, false),
+    ("#[cfg(not(test))] fn t() {}", false, false),
+    ("#[cfg(not(all(test, loom)))] fn t() {}", false, false),
+    ("#[cfg(all(unix, not(test)))] fn t() {}", false, false),
+    ("#[cfg(feature = \"test\")] fn t() {}", false, false),
+    ("#[cfg_attr(test, inline)] fn t() {}", false, false),
     ("#[inline] fn t() {}", false, false),
     ("#[allow(dead_code)] fn t() {}", false, false),
     ("#[doc = \"x\"] fn t() {}", false, false),
@@ -128,4 +149,45 @@ proptest! {
         let code = format!("#[{attr}] fn t() {{}}");
         prop_assert!(!has_test_attr(&fn_attrs(&code)), "false positive: {code}");
     }
+}
+
+#[test]
+fn a_cfg_attr_applies_its_attributes_never_its_conditions() {
+    let attr: syn::Attribute =
+        syn::parse_quote!(#[cfg_attr(test, inline, cfg_attr(unix, cold), must_use)]);
+    let mut applied: Vec<(String, bool)> = applied_metas(&attr)
+        .iter()
+        .map(|(meta, in_test)| (meta.path().segments[0].ident.to_string(), *in_test))
+        .collect();
+    applied.sort();
+    let expected = ["cold", "inline", "must_use"].map(|name| (name.to_string(), true));
+    assert_eq!(applied, expected);
+    let other: syn::Attribute = syn::parse_quote!(#[cfg_attr(not(test), cold)]);
+    assert!(!applied_metas(&other)[0].1);
+}
+
+#[test]
+fn a_test_attribute_behind_a_cfg_attr_counts() {
+    for attr in [
+        "#[cfg_attr(test, test)]",
+        "#[cfg_attr(not(miri), test)]",
+        "#[cfg_attr(unix, test, ignore)]",
+        "#[cfg_attr(unix, tokio::test(flavor = \"current_thread\"))]",
+    ] {
+        assert!(
+            has_test_attr(&fn_attrs(&format!("{attr} fn t() {{}}"))),
+            "{attr}"
+        );
+    }
+    assert!(!has_test_attr(&fn_attrs(
+        "#[cfg_attr(test, inline)] fn t() {}"
+    )));
+}
+
+#[test]
+fn a_cfg_attr_may_have_a_literal_condition() {
+    let always: syn::Attribute = syn::parse_quote!(#[cfg_attr(true, unsafe(no_mangle), cold)]);
+    assert_eq!(applied_metas(&always).len(), 2);
+    let never: syn::Attribute = syn::parse_quote!(#[cfg_attr(false, unsafe(no_mangle))]);
+    assert!(applied_metas(&never).is_empty());
 }

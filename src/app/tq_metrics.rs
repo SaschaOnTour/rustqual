@@ -28,27 +28,25 @@ pub(super) fn compute_tq(
         .map(|(path, _, file)| (path.as_str(), file))
         .collect();
     let scope = crate::adapters::shared::project_scope::ProjectScope::from_files(&scope_refs);
-    let mut declared_fns = crate::adapters::analyzers::dry::collect_declared_functions(parsed);
-    crate::adapters::analyzers::dry::dead_code::mark_api_declarations(
-        &mut declared_fns,
-        annotation_lines.api,
-    );
-    crate::adapters::analyzers::dry::dead_code::mark_test_helper_declarations(
-        &mut declared_fns,
-        annotation_lines.test_helper,
-    );
     let cfg_test_files =
         crate::adapters::analyzers::dry::dead_code::collect_cfg_test_file_paths(parsed);
-    let calls =
-        crate::adapters::analyzers::dry::dead_code::collect_all_calls(parsed, &cfg_test_files);
-    // Does production *call* it — literally. A `pub use` is exposure, not a
-    // call, and counting it here reported a `qual:api` on a merely re-exported
-    // item as spent; the alias implications DRY-002 resolves are left out for
-    // the same reason, since here an extra name invents a finding. The test
-    // side is read widened: a test calling `w()` after `use work as w` does
-    // test `work`.
-    let test_calls = calls.widened().tests;
-    let prod_calls = calls.refs.production;
+    let declared_fns = crate::adapters::analyzers::dry::dead_code::marked_functions(
+        parsed,
+        annotation_lines.api,
+        annotation_lines.test_helper,
+        &cfg_test_files,
+    );
+    let mut uses =
+        crate::adapters::analyzers::dry::dead_code::collect_function_uses(parsed, &cfg_test_files);
+    // "Production calls it, no test does": on the production side an extra name
+    // invents a finding, so only literal calls count — no value use, no alias
+    // implication, nothing a macro may merely spell. On the test side an extra
+    // name can only silence one, so everything counts: a test calling `w()`
+    // after `use work as w`, or running `work` through a table, tests it.
+    let prod_calls = uses.calls.refs.production.clone();
+    let prod_uses = uses.certain_in_production();
+    let test_uses = uses.by_test();
+    let test_calls = uses.any().tests;
     let coverage_path = config
         .test_quality
         .coverage_file
@@ -61,12 +59,13 @@ pub(super) fn compute_tq(
         declared_fns: &declared_fns,
         prod_calls: &prod_calls,
         test_calls: &test_calls,
+        test_uses: &test_uses,
         all_results,
         dead_code,
         coverage_path,
     };
     let analysis = crate::adapters::analyzers::tq::analyze_test_quality(&ctx);
-    let stale = detect_stale_markers(parsed, annotation_lines, &declared_fns, &prod_calls);
+    let stale = detect_stale_markers(parsed, annotation_lines, &declared_fns, &prod_uses);
     (Some(analysis), stale)
 }
 
@@ -76,7 +75,7 @@ fn detect_stale_markers(
     parsed: &[(String, String, syn::File)],
     annotation_lines: &super::metrics::AnnotationLines<'_>,
     declared_fns: &[crate::adapters::shared::declared_function::DeclaredFunction],
-    prod_calls: &std::collections::HashSet<String>,
+    prod_uses: &std::collections::HashSet<String>,
 ) -> Vec<crate::domain::findings::OrphanSuppression> {
     use crate::adapters::shared::marked_declaration::mark_annotated;
     let cfg_test_files =
@@ -102,7 +101,7 @@ fn detect_stale_markers(
         &crate::app::stale_markers::MarkerContext {
             declared_fns,
             declared_types: &declared_types,
-            prod_calls,
+            prod_calls: prod_uses,
             prod_refs: &prod_refs,
             api_lines: annotation_lines.api,
             test_helper_lines: annotation_lines.test_helper,

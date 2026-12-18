@@ -18,6 +18,7 @@ use std::collections::{HashMap, HashSet};
 use syn::visit::Visit;
 
 use super::split_names::ContextRefs;
+use crate::adapters::shared::crate_roots::{crate_root_of, CrateRootKind};
 use crate::adapters::shared::macro_params;
 use crate::adapters::shared::use_tree::{leaves, UseLeaves};
 
@@ -43,7 +44,22 @@ pub(crate) struct DeclaredNames {
     /// consumes an unrelated rename — a missed finding, never an invented
     /// one, since TQ-003 and the marker check do not read the widened set.
     pub(crate) modules: HashSet<String>,
+    /// The crates of the standard library, without those whose name a module, an
+    /// alias or a library directory of the workspace takes. What a path from one of them names is
+    /// nothing of the workspace.
+    pub(crate) std_crates: HashSet<String>,
 }
+
+impl DeclaredNames {
+    /// `std::mem::swap`: nothing of the workspace, whatever it calls its own.
+    /// Operation: root lookup, no own calls.
+    pub(super) fn leads_to_std(&self, path: &syn::Path) -> bool {
+        let root = path.segments.first().map(|root| root.ident.to_string());
+        path.segments.len() > 1 && root.is_some_and(|root| self.std_crates.contains(&root))
+    }
+}
+
+const STD_CRATES: [&str; 3] = ["std", "core", "alloc"];
 
 /// The path roots: modules by definition, so an alias of one is a module too.
 const PATH_ROOTS: [&str; 3] = ["crate", "self", "super"];
@@ -60,6 +76,8 @@ pub(crate) fn collect_declared_names(parsed: &[(String, String, syn::File)]) -> 
     parsed
         .iter()
         .for_each(|(_, _, file)| collector.visit_file(file));
+    // Before any `use` adds the crates themselves to the modules.
+    collector.names.std_crates = collector.untaken_std_crates(parsed);
     // A `use` path starts at a module, an external crate, or a type in scope
     // — and the last of these cannot be told from a same-named crate here, so
     // every root counts as a module. Aliases resolve below, not here.
@@ -95,6 +113,30 @@ struct DeclaredNamesCollector {
     use_roots: Vec<String>,
 }
 
+impl DeclaredNamesCollector {
+    /// The crates of the standard library whose name nothing here takes. The
+    /// package name of a library is not in the sources, its directory is.
+    /// Operation: one filter, own call in the closure.
+    fn untaken_std_crates(&self, parsed: &[(String, String, syn::File)]) -> HashSet<String> {
+        let is_std = |name: &str| STD_CRATES.contains(&name);
+        let libraries: HashSet<&str> = parsed
+            .iter()
+            .filter_map(|(path, _, _)| crate_root_of(path))
+            .filter(|(_, kind)| *kind == CrateRootKind::Lib)
+            .filter_map(|(package, _)| package.rsplit('/').next())
+            .collect();
+        let renamed = |name: &str| {
+            let mut renames = self.renames.iter();
+            renames.any(|(alias, original)| alias == name && !is_std(original))
+        };
+        let taken = |name: &str| {
+            self.names.modules.contains(name) || libraries.contains(name) || renamed(name)
+        };
+        let untaken = STD_CRATES.into_iter().filter(|name| !taken(name));
+        untaken.map(str::to_string).collect()
+    }
+}
+
 impl<'ast> Visit<'ast> for DeclaredNamesCollector {
     /// Operation: one map insert, then the default walk.
     fn visit_item_enum(&mut self, node: &'ast syn::ItemEnum) {
@@ -128,11 +170,11 @@ impl<'ast> Visit<'ast> for DeclaredNamesCollector {
             .for_each(|file| self.visit_file(file));
     }
 
-    /// An `extern crate` names a module, and `extern crate self as API` or
-    /// `extern crate dep as API` renames one.
-    /// Operation: one insert, one optional push, no own calls.
+    /// An `extern crate` names a crate like the start of a `use` path, and
+    /// `extern crate self as API` or `extern crate dep as API` renames one.
+    /// Operation: two pushes, one of them optional, no own calls.
     fn visit_item_extern_crate(&mut self, node: &'ast syn::ItemExternCrate) {
-        self.names.modules.insert(node.ident.to_string());
+        self.use_roots.push(node.ident.to_string());
         if let Some((_, alias)) = &node.rename {
             self.renames
                 .push((alias.to_string(), node.ident.to_string()));

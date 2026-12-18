@@ -1,3 +1,4 @@
+mod attributes;
 mod basics;
 mod call_forms;
 mod call_through_macros;
@@ -9,6 +10,8 @@ mod name_resolution;
 mod serde_attrs;
 mod test_scope;
 mod use_exposure;
+mod value_uses;
+mod value_uses_in_macros;
 
 use crate::adapters::analyzers::dry::dead_code::*;
 use crate::config::Config;
@@ -45,7 +48,7 @@ fn collected_calls(code: &str) -> (HashSet<String>, HashSet<String>) {
     let parsed = parse(code);
     let cfg_test_files =
         crate::adapters::shared::cfg_test_files::collect_cfg_test_file_paths(&parsed);
-    let calls = collect_all_calls(&parsed, &cfg_test_files);
+    let calls = collect_function_uses(&parsed, &cfg_test_files).calls;
     (calls.refs.production, calls.refs.tests)
 }
 

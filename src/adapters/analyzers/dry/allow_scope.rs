@@ -11,6 +11,7 @@
 //! own visitor, so the inherited context lives here rather than in either.
 
 use super::dead_code_level;
+use crate::adapters::shared::cfg_test::applied_metas;
 
 /// The `dead_code` lint level in force. Rust resolves levels innermost-first,
 /// so an inner `deny` really does revoke an outer `allow` — modelling the
@@ -93,25 +94,42 @@ impl AllowScope {
 /// it is a false finding. Since reachability, the mistake no longer costs one
 /// line but everything the export names.
 ///
+/// The compiler and the test harness call in from outside just the same:
+/// `#[proc_macro]`, `#[panic_handler]`, `#[bench]`, `#[divan::bench]`.
+///
 /// Rust 2024 requires the `#[unsafe(no_mangle)]` spelling, so both forms are
 /// read — a check that knew only the bare one would expire at the next edition
-/// bump.
+/// bump. Behind a `cfg_attr` they count too, unless only a test build gets them.
 /// Operation: attribute scan, own calls in the closure.
 pub(crate) fn is_export_root(attrs: &[syn::Attribute]) -> bool {
-    attrs.iter().any(|a| {
-        let path = a.path();
-        EXPORT_ATTRS.iter().any(|n| path.is_ident(n))
-            || (path.is_ident("unsafe") && wraps_export(a))
+    attrs.iter().flat_map(applied_metas).any(|(meta, in_test)| {
+        let path = meta.path();
+        let name = path.segments.last().map(|segment| &segment.ident);
+        let exports = name.is_some_and(|name| EXPORT_ATTRS.iter().any(|n| name == n))
+            || (path.is_ident("unsafe") && wraps_export(&meta));
+        exports && !in_test
     })
 }
 
-/// The attribute names that make an item a linker-visible root.
-const EXPORT_ATTRS: [&str; 3] = ["no_mangle", "used", "export_name"];
+/// The attribute names that make an item a root for the linker, the compiler or
+/// the test harness.
+const EXPORT_ATTRS: [&str; 10] = [
+    "no_mangle",
+    "used",
+    "export_name",
+    "proc_macro",
+    "proc_macro_derive",
+    "proc_macro_attribute",
+    "panic_handler",
+    "alloc_error_handler",
+    "global_allocator",
+    "bench",
+];
 
 /// Whether an `#[unsafe(…)]` wrapper carries one of them.
 /// Operation: token scan, own call in the closure.
-fn wraps_export(attr: &syn::Attribute) -> bool {
-    let syn::Meta::List(list) = &attr.meta else {
+fn wraps_export(meta: &syn::Meta) -> bool {
+    let syn::Meta::List(list) = meta else {
         return false;
     };
     crate::adapters::shared::macro_tokens::all_idents(&list.tokens)
