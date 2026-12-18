@@ -10,7 +10,7 @@ use super::macro_syntax::readable_pieces;
 use super::use_bindings::widen_by;
 use crate::adapters::shared::cfg_test::{applied_metas, has_cfg_test, has_test_attr};
 use crate::adapters::shared::item_shape::item_attrs;
-use crate::adapters::shared::macro_tokens::{only_spells, tag_names};
+use crate::adapters::shared::macro_tokens::{only_spells, recover_exprs, tag_names};
 use crate::adapters::shared::use_tree::{leaves, UseLeaves};
 
 /// The attributes that make a function a component (yew, stylist, leptos).
@@ -61,14 +61,25 @@ pub(crate) fn rendered_tags(node: &syn::Macro) -> Vec<String> {
 struct RenderedTags(Vec<String>);
 
 impl<'ast> Visit<'ast> for RenderedTags {
-    /// Markup that is only spelled renders nothing.
-    /// Operation: macro check, own calls in the branch.
+    /// Markup that is only spelled renders nothing, and what reads as Rust
+    /// (`dbg!(Result::<Error, u8>::Err(0))`) is no markup. A body is walked
+    /// whole: `recover_exprs` leaves its items out.
+    /// Operation: parse attempts in order, own calls in the branches.
     fn visit_macro(&mut self, node: &'ast syn::Macro) {
-        if !only_spells(node) {
-            let (exprs, markup) = readable_pieces(&node.tokens);
-            self.0.extend(tag_names(&markup));
-            exprs.iter().for_each(|expr| self.visit_expr(expr));
+        if only_spells(node) {
+            return;
         }
+        let tokens = &node.tokens;
+        if let Ok(body) = syn::parse2::<syn::Block>(quote::quote! { { #tokens } }) {
+            return self.visit_block(&body);
+        }
+        let mut exprs = recover_exprs(tokens);
+        if exprs.is_empty() {
+            let (pieces, markup) = readable_pieces(tokens);
+            self.0.extend(tag_names(&markup));
+            exprs = pieces;
+        }
+        exprs.iter().for_each(|expr| self.visit_expr(expr));
     }
 }
 

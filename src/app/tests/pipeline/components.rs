@@ -133,6 +133,10 @@ fn a_test_of_the_renderer_reaches_a_component_by_the_name_it_goes_by() {
     for (decl, tag) in [
         ("#[component]\nfn my_card() -> u8 { helper() }", "<MyCard/>"),
         (
+            "#[component]\nfn my_card() -> u8 { helper() }",
+            "<div>{ MyCard() }</div>",
+        ),
+        (
             "#[component(Comp)]\nfn build() -> u8 { helper() }",
             "<Comp/>",
         ),
@@ -159,6 +163,10 @@ fn a_spelled_name_is_no_edge_to_what_it_names() {
         "let _ = dbg!(None::<std::fmt::Comp>);",
         "let Comp = 2; let _ = ext::take!(key: Comp);",
         "let _ = stringify!(key: Comp);",
+        // Read as the Rust it is, not cut at the comma.
+        "let _ = dbg!(Result::<std::fmt::Comp, u8>::Err(0));",
+        "let _ = vec![Result::<std::fmt::Comp, u8>::Err(0)];",
+        "let _ = html! { <p>{ format!(\"{:?}\", Result::<std::fmt::Comp, u8>::Err(0)) }</p> };",
         "let _ = html! { <p>{ stringify!(key: Comp) }</p> };",
     ] {
         let code = format!(
@@ -180,6 +188,8 @@ fn a_test_of_the_renderer_reaches_a_component_from_the_rust_in_its_markup() {
         "html! { <ul>{ vec![html! { <Comp x={x} /> }] }</ul> };",
         "emit(quote! { html! { <Comp {x} /> } });",
         "emit(quote! { html! { <Comp x={x} /> } });",
+        "ext::stream! { fn row(x: u8) -> Html { html! { <Comp {x}/> } } yield_all(v, row) };",
+        "ext::run! { static V: Html = html! { <Comp x=1/> }; let y = 1; y };",
         "ext::pick!(v, 1 => <Comp {x}/>, _ => <p/>);",
         "yew::ServerRenderer::<Comp>::new().render();",
         "yew::ServerRenderer::<crate::Comp>::new().render();",
@@ -213,11 +223,15 @@ fn a_tag_after_a_quotation_is_an_edge_by_whatever_name() {
 
 #[test]
 fn a_component_in_a_signature_or_an_annotation_is_not_rendered() {
-    for (params, body) in [("_: Option<Comp>", ""), ("", "let _: Option<Comp> = None;")] {
+    for (params, arg, body) in [
+        ("_: Option<Comp>", "None", ""),
+        ("", "", "let _: Option<Comp> = None;"),
+    ] {
         let code = format!(
             "fn helper() -> u8 {{ 1 }}\n#[function_component]\nfn Comp() -> u8 {{ helper() }}\n\
              fn page({params}) -> u8 {{ {body} 1 }}\n\
-             fn main() {{ page(None); Comp(); }}\n#[test] fn unit() {{ assert_eq!(page(None), 1); }}"
+             fn main() {{ page({arg}); html! {{ <Comp/> }}; }}\n\
+             #[test] fn unit() {{ assert_eq!(page({arg}), 1); }}"
         );
         assert!(
             untested(&code).contains(&"helper".to_string()),

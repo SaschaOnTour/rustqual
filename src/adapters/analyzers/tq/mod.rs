@@ -114,10 +114,12 @@ impl<'ast> Visit<'ast> for FullCallGraphCollector {
         let name = node.sig.ident.to_string();
         self.current_fn = Some(name.clone());
         syn::visit::visit_item_fn(self, node);
-        // The names a component goes by lead to it.
+        // The names a component goes by lead to it, as a type and, in leptos,
+        // as the function `MyCard()`.
         let names = component_names(node).into_iter();
-        let types = names.map(|(alias, _)| (component_type(&alias), vec![name.clone()]));
-        self.functions.extend(types);
+        let nodes = names.flat_map(|(alias, _)| [component_type(&alias), alias]);
+        self.functions
+            .extend(nodes.map(|node| (node, vec![name.clone()])));
         self.functions
             .push((name, std::mem::take(&mut self.current_calls)));
         self.current_fn = prev_fn;
