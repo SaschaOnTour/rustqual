@@ -62,6 +62,11 @@ const TOUCHES: &[&str] = &[
     "assert!(\"1\".parse::<Meters>().is_ok());",
     "let all = read::<Vec<Pair>>(\"[]\"); assert!(all.is_empty());",
     "assert!(<Kind as Default>::default().is_ok());",
+    // Quoted code, unlike the text of `stringify!`: a test hands it to a runner.
+    "run(quote! { assert_eq!(Pair::default().a, 0); });",
+    "let e: syn::Expr = syn::parse_quote!(Pair::default()); assert!(eval(e));",
+    "run(quote! { let p: Pair = Default::default(); });",
+    "run(quote! { match x { Pair::A => 1 } });",
 ];
 
 #[test]
@@ -82,6 +87,7 @@ const TOUCHES_NOTHING: &[&str] = &[
     "assert_eq!(stringify!(work), \"work\");",
     "assert_eq!(stringify!(Unit), \"Unit\");",
     "assert!(!cfg!(work));",
+    "let _ = ext::m!(1 => Result::<std::fmt::Wrap, u8>::Err(0)); assert!(true);",
     "assert!(matches!(1, work));",
     "assert_eq!(format!(\"{work}\", work = 1), \"1\");",
     "use crate::work as task; assert!(true);",
@@ -93,7 +99,6 @@ const TOUCHES_NOTHING: &[&str] = &[
     "assert_eq!(stringify!(x as Wrap), \"x as Wrap\");",
     "let Wrap = 2; assert!(ext::take!(key: 1 < Wrap));",
     "let Wrap = 2; assert!(ext::take!(key: 1 << Wrap));",
-    "let Wrap = 2; assert!(ext::m!(a = 1 < Wrap b = 2));",
     "let v = html! { <p>{ stringify!(<Wrap />) }</p> }; assert!(v);",
     // Of the standard library, whatever the program calls its own.
     "assert_eq!(std::hint::work(1), 1);",

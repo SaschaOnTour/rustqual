@@ -3,6 +3,7 @@ mod basics;
 mod call_forms;
 mod call_through_macros;
 mod called_positions;
+mod component_contexts;
 mod component_names;
 mod components;
 mod indirect_calls;

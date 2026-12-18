@@ -78,23 +78,29 @@ fn a_test_that_renders_a_component_touches_production() {
 const SPELLS_THE_COMPONENT: &[&str] = &[
     "assert_eq!(stringify!(x as Comp), \"x as Comp\");",
     "let v = html! { <p>{ stringify!(<Comp />) }</p> }; assert!(v);",
+    "assert_eq!(stringify!(Comp::new), \"Comp::new\");",
 ];
 
 #[test]
 fn a_test_that_only_spells_a_component_touches_nothing() {
-    for body in SPELLS_THE_COMPONENT {
-        let program = "#[function_component]\nfn Comp() {}\nfn main() { html! { <Comp /> }; }";
-        let code = format!("{program}\n#[test] fn unit() {{ {body} }}");
-        let findings = analysed_as("src/main.rs", &code).findings;
-        let tq = findings.test_quality.iter();
-        let no_sut: Vec<_> = tq.filter(|f| f.kind == TqFindingKind::NoSut).collect();
-        assert_eq!(no_sut.len(), 1, "{body}");
-        let marked = format!(
-            "{program}\n// qual:allow(test_quality, no_sut) reason: \"spelling only\"\n\
-             #[test] fn unit() {{ {body} }}"
-        );
-        let findings = analysed_as("src/main.rs", &marked).findings;
-        assert!(findings.orphan_suppressions.is_empty(), "{body}");
+    for decl in [
+        "#[function_component]\nfn Comp() {}",
+        "#[component(Comp)]\nfn build() {}",
+    ] {
+        for body in SPELLS_THE_COMPONENT {
+            let program = format!("{decl}\nfn main() {{ html! {{ <Comp /> }}; }}");
+            let code = format!("{program}\n#[test] fn unit() {{ {body} }}");
+            let findings = analysed_as("src/main.rs", &code).findings;
+            let tq = findings.test_quality.iter();
+            let no_sut: Vec<_> = tq.filter(|f| f.kind == TqFindingKind::NoSut).collect();
+            assert_eq!(no_sut.len(), 1, "{decl} {body}");
+            let marked = format!(
+                "{program}\n// qual:allow(test_quality, no_sut) reason: \"spelling only\"\n\
+                 #[test] fn unit() {{ {body} }}"
+            );
+            let findings = analysed_as("src/main.rs", &marked).findings;
+            assert!(findings.orphan_suppressions.is_empty(), "{decl} {body}");
+        }
     }
 }
 
@@ -110,5 +116,112 @@ fn what_a_rendered_component_calls_is_reached_by_a_test_of_the_renderer() {
         let mut tq = findings.test_quality.iter();
         let untested = tq.any(|f| f.kind == TqFindingKind::Untested);
         assert!(!untested, "{tag}");
+    }
+}
+
+/// The functions TQ-003 reports untested in `code`.
+fn untested(code: &str) -> Vec<String> {
+    let findings = analysed_as("src/main.rs", code).findings;
+    let tq = findings.test_quality.into_iter();
+    tq.filter(|f| f.kind == TqFindingKind::Untested)
+        .map(|f| f.function_name)
+        .collect()
+}
+
+#[test]
+fn a_test_of_the_renderer_reaches_a_component_by_the_name_it_goes_by() {
+    for (decl, tag) in [
+        ("#[component]\nfn my_card() -> u8 { helper() }", "<MyCard/>"),
+        (
+            "#[component(Comp)]\nfn build() -> u8 { helper() }",
+            "<Comp/>",
+        ),
+        (
+            "#[function_component(Comp)]\nfn build() -> u8 { helper() }",
+            "<Comp {x}/>",
+        ),
+    ] {
+        let code = format!(
+            "fn helper() -> u8 {{ 1 }}\n{decl}\n\
+             fn page() -> u8 {{ let x = 1; view! {{ {tag} }}; 1 }}\n\
+             fn main() {{ page(); }}\n#[test] fn unit() {{ assert_eq!(page(), 1); }}"
+        );
+        assert_eq!(untested(&code), Vec::<String>::new(), "{decl}");
+    }
+}
+
+#[test]
+fn a_spelled_name_is_no_edge_to_what_it_names() {
+    for body in [
+        "let _ = stringify!(<Comp/>);",
+        "let _ = stringify!(html! { <Comp/> });",
+        "let _ = html! { <p>{ stringify!(<Comp/>) }</p> };",
+        "let _ = dbg!(None::<std::fmt::Comp>);",
+        "let Comp = 2; let _ = ext::take!(key: Comp);",
+        "let _ = stringify!(key: Comp);",
+        "let _ = html! { <p>{ stringify!(key: Comp) }</p> };",
+    ] {
+        let code = format!(
+            "fn helper() -> u8 {{ 1 }}\nfn Comp() -> u8 {{ helper() }}\n\
+             fn page() -> u8 {{ {body} 1 }}\n\
+             fn main() {{ page(); Comp(); }}\n#[test] fn unit() {{ assert_eq!(page(), 1); }}"
+        );
+        assert!(untested(&code).contains(&"helper".to_string()), "{body}");
+    }
+}
+
+#[test]
+fn a_test_of_the_renderer_reaches_a_component_from_the_rust_in_its_markup() {
+    for body in [
+        "html! { <ul>{ for v.iter().map(|x| html! { <Comp {x} /> }) }</ul> };",
+        "html! { <ul>{ for v.iter().map(|x| html! { <Comp x={x} /> }) }</ul> };",
+        "html! { <p>{ match v { Some(x) => html! { <Comp {x}/> }, None => html! {} } }</p> };",
+        "html! { <Wrap render={ move |x| html! { <Comp {x} /> } } /> };",
+        "html! { <ul>{ vec![html! { <Comp x={x} /> }] }</ul> };",
+        "emit(quote! { html! { <Comp {x} /> } });",
+        "emit(quote! { html! { <Comp x={x} /> } });",
+        "ext::pick!(v, 1 => <Comp {x}/>, _ => <p/>);",
+        "yew::ServerRenderer::<Comp>::new().render();",
+        "yew::ServerRenderer::<crate::Comp>::new().render();",
+    ] {
+        let code = format!(
+            "fn helper() -> u8 {{ 1 }}\n#[function_component]\nfn Comp() -> u8 {{ helper() }}\n\
+             fn page(v: u8, x: u8) -> u8 {{ {body} 1 }}\n\
+             fn main() {{ page(1, 1); }}\n#[test] fn unit() {{ assert_eq!(page(1, 1), 1); }}"
+        );
+        assert_eq!(untested(&code), Vec::<String>::new(), "{body}");
+    }
+}
+
+#[test]
+fn a_tag_after_a_quotation_is_an_edge_by_whatever_name() {
+    for user in [
+        "html! { <Comp/> };",
+        "html! { <Panel/> };",
+        "html! { <nested::Root/> };",
+        "Renderer::<Panel>::new();",
+    ] {
+        let code = format!(
+            "use crate::Comp as Panel;\nmod nested {{ pub use crate::Panel as Root; }}\n\
+             fn helper() -> u8 {{ 1 }}\n#[function_component]\nfn Comp() -> u8 {{ helper() }}\n\
+             fn page() -> u8 {{ let _ = stringify!(x); {user} 1 }}\n\
+             fn main() {{ page(); }}\n#[test] fn unit() {{ assert_eq!(page(), 1); }}"
+        );
+        assert_eq!(untested(&code), Vec::<String>::new(), "{user}");
+    }
+}
+
+#[test]
+fn a_component_in_a_signature_or_an_annotation_is_not_rendered() {
+    for (params, body) in [("_: Option<Comp>", ""), ("", "let _: Option<Comp> = None;")] {
+        let code = format!(
+            "fn helper() -> u8 {{ 1 }}\n#[function_component]\nfn Comp() -> u8 {{ helper() }}\n\
+             fn page({params}) -> u8 {{ {body} 1 }}\n\
+             fn main() {{ page(None); Comp(); }}\n#[test] fn unit() {{ assert_eq!(page(None), 1); }}"
+        );
+        assert!(
+            untested(&code).contains(&"helper".to_string()),
+            "{params} {body}"
+        );
     }
 }

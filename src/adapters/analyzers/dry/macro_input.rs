@@ -60,16 +60,25 @@ pub(super) enum Surroundings {
     /// An attribute's arguments: whatever is named there, the macro reading it
     /// may use or not.
     Attribute,
-    /// Turned into tokens or text (`quote!`): a name there is no use, a call
-    /// only a possible one — the generated code may run it.
+    /// Turned into tokens (`quote!`): a name there is no use, a call, a tag or
+    /// a type only a possible one — the generated code may run it.
     Quoted,
+    /// Turned into text (`stringify!`): nothing runs, so a tag or a type there
+    /// is none. A call still reads as a possible one.
+    Spelled,
 }
 
 impl Surroundings {
     /// Whether even a call is only a possible one here.
     /// Trivial: variant check.
     pub(super) fn is_generated(self) -> bool {
-        matches!(self, Self::Quoted | Self::Attribute)
+        self.is_quotation() || self == Self::Attribute
+    }
+
+    /// Whether this is the input of `quote!` or `stringify!`.
+    /// Trivial: variant check.
+    pub(super) fn is_quotation(self) -> bool {
+        matches!(self, Self::Quoted | Self::Spelled)
     }
 
     /// What surrounds the input of a macro invoked here. Quoting holds for
@@ -82,8 +91,11 @@ impl Surroundings {
         own_macros: &HashSet<String>,
     ) -> Self {
         let quotes = || macro_tokens::only_quotes(node);
+        let spells = || macro_tokens::only_spells(node);
         let is_std = || is_std_macro(&node.path, own_macros);
         match (self, input) {
+            (Self::Spelled, _) => Self::Spelled,
+            _ if spells() => Self::Spelled,
             (Self::Quoted, _) => Self::Quoted,
             _ if quotes() => Self::Quoted,
             (Self::Attribute, _) => Self::Attribute,

@@ -38,7 +38,6 @@ fn a_snake_case_component_is_used_by_its_pascal_case_name() {
         "component(transparent)",
         "component(lazy)",
         "island",
-        "styled_component",
     ];
     for attr in attrs {
         let code = |user: &str| format!("#[{attr}]\nfn my_card() {{}}\nfn main() {{ {user}; }}");
@@ -114,27 +113,8 @@ fn two_components_of_one_name_pool_known_limit() {
     assert_eq!(dead(code), Vec::<String>::new());
 }
 
-#[test]
-fn only_a_snake_case_name_without_a_given_one_is_pascal_cased() {
-    for (program, user, expected) in [
-        (
-            "#[component]\nfn Comp_x() {}",
-            "yew::Renderer::<CompX>::new();",
-            "Comp_x",
-        ),
-        (
-            "#[component(Comp)]\nfn build() {}",
-            "yew::Renderer::<Build>::new();",
-            "build",
-        ),
-    ] {
-        let code = format!("{program}\nfn main() {{ {user} }}");
-        assert_eq!(dead(&code), [expected], "{program}");
-    }
-}
-
 /// Each reported function with its kind.
-fn kinds(code: &str) -> Vec<(String, String)> {
+pub(super) fn kinds(code: &str) -> Vec<(String, String)> {
     let warnings = detect_unmarked(code).into_iter();
     let mut found: Vec<_> = warnings
         .map(|w| (w.function_name, format!("{:?}", w.kind)))
@@ -209,5 +189,55 @@ fn a_renamed_attribute_or_a_raw_name_is_not_followed_known_limit() {
         ),
     ] {
         assert_eq!(dead(code), [expected], "{code}");
+    }
+}
+
+#[test]
+fn a_name_the_attribute_gives_is_never_an_option() {
+    // `lazy` and `transparent` are leptos's options, but yew takes them as names.
+    for (attr, name) in [
+        ("yew::component(lazy)", "lazy"),
+        ("function_component(transparent)", "transparent"),
+        ("component(lazy)", "lazy"),
+    ] {
+        let code =
+            format!("#[{attr}]\nfn build() {{}}\nfn main() {{ yew::Renderer::<{name}>::new(); }}");
+        assert_eq!(dead(&code), Vec::<String>::new(), "{attr}");
+    }
+}
+
+#[test]
+fn a_snake_case_name_is_pascal_cased_word_by_word() {
+    for (own, used) in [
+        ("größe", "Größe"),
+        ("foo_äpfel", "FooÄpfel"),
+        ("foo_2_bar", "Foo2Bar"),
+        ("type_", "Type"),
+    ] {
+        let code = format!("#[component]\nfn {own}() {{}}\nfn main() {{ view! {{ <{used}/> }}; }}");
+        assert_eq!(dead(&code), Vec::<String>::new(), "{own}");
+    }
+}
+
+#[test]
+fn a_pascal_case_name_the_macro_does_not_give_pools_known_limit() {
+    // yew renames nothing, leptos keeps `user2_card`: a name too many only
+    // keeps a dead component of that shape unreported.
+    for (decl, used) in [
+        ("#[function_component]\nfn my_card() {}", "MyCard"),
+        ("#[component]\nfn user2_card() {}", "User2Card"),
+    ] {
+        let code = format!("{decl}\nfn main() {{ yew::Renderer::<{used}>::new(); }}");
+        assert_eq!(dead(&code), Vec::<String>::new(), "{decl}");
+    }
+}
+
+#[test]
+fn a_component_with_a_given_name_has_no_pascal_case_one() {
+    // Else `Option<u8>` keeps it alive.
+    for attr in ["component", "yew::component", "function_component"] {
+        let code =
+            format!("#[{attr}(Card)]\nfn option() {{}}\nfn main() {{ let _: Option<u8> = None; }}");
+        assert_eq!(dead(&code), ["option"], "{attr}");
     }
 }

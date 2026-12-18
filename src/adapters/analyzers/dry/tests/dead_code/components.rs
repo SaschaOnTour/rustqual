@@ -135,8 +135,22 @@ fn a_tag_under_cfg_test_inside_markup_serves_only_tests() {
 }
 
 #[test]
-fn a_local_in_markup_is_no_tag() {
-    // The value runs into the next label, so the piece is left unread.
+fn a_local_does_not_hide_a_tag() {
+    // A tag names a type; a local is a value.
+    for user in [
+        "html! { <Comp /> };",
+        "html! { <ui::Comp /> };",
+        "view! { <crate::Comp/> };",
+    ] {
+        let code =
+            format!("#[function_component]\nfn Comp() {{}}\nfn main() {{ let Comp = 2; {user} }}");
+        assert_eq!(judged(&code), None, "{user}");
+    }
+}
+
+#[test]
+fn a_comparison_left_unread_reads_as_a_tag_known_limit() {
+    // The value runs into the next label, so the piece is not read as Rust.
     let code = "fn Comp() {}\nfn main() { let Comp = 2; ext::take!(a = 1 < Comp b = 2); }";
-    assert_eq!(judged(code).as_deref(), Some("Uncalled"));
+    assert_eq!(judged(code), None);
 }

@@ -97,12 +97,11 @@ fn read_piece(piece: Piece) -> (Option<syn::Expr>, Vec<TokenTree>) {
     let path = 1 + trees.windows(2).take_while(in_path).count();
     let path = path + usize::from(trees.get(path).is_some_and(is_arguments));
     let rest = trees.split_off(path.min(trees.len()));
-    // Cut inside a turbofish: `work::<String, i32>`.
-    while trees
-        .last()
-        .is_some_and(|tree| is_colon(tree) || is_mark(tree, '<'))
-    {
-        trees.pop();
+    // Cut inside a turbofish: `work::<String, i32>`. What starts with the `<`
+    // is a tag, and keeps it.
+    let is_open = |tree: &TokenTree| is_colon(tree) || is_mark(tree, '<');
+    if let Some(end) = trees.iter().rposition(|tree| !is_open(tree)) {
+        trees.truncate(end + 1);
     }
     match syn::parse2(trees.iter().cloned().collect()) {
         Ok(expr) => (Some(expr), rest),

@@ -334,6 +334,14 @@ pub fn only_quotes(invoked: &syn::Macro) -> bool {
     name.is_some_and(|n| NON_EXECUTING.iter().any(|quoting| n == quoting))
 }
 
+/// Whether the macro makes text of its input, which unlike quoted tokens no
+/// code can run.
+/// Operation: last segment check, no own calls.
+pub fn only_spells(invoked: &syn::Macro) -> bool {
+    let name = invoked.path.segments.last();
+    name.is_some_and(|name| name.ident == "stringify")
+}
+
 /// Whether the tree at `at` is the body of a macro that only quotes its input.
 /// Operation: two-token lookback, no own calls.
 pub fn is_quoted_at(trees: &[TokenTree], at: usize) -> bool {
