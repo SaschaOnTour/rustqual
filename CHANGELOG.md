@@ -17,7 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Macros from other crates get the benefit of the doubt: a function named in
   `criterion_group!(benches, work)`, `phf_map! { "a" => work }`, `lazy_static!`
   or a `select!` arm is in use. A `macro_rules!` of the workspace can be read,
-  and one that may only spell its argument (`name_of!(work)`) proves nothing.
+  and one that may only spell its argument (`name_of!(work)`) proves nothing,
+  unless it is named like a macro of the standard library (`vec`, `assert`, …),
+  since which of the two is in scope is not known.
   Still reported: a function used as a value only inside a `macro_rules!` body
   or through the workspace's own macro.
 - **A local variable no longer counts as a call to the function it is named

@@ -110,6 +110,10 @@ fn each_test_answers_for_itself() {
          #[test] fn outer() { let f = work; #[test] fn inner() { assert!(true); } assert_eq!(f(), 1); }",
     );
     assert_eq!(found, ["second", "inner"]);
+    let found = without_sut(
+        "#[test] fn outer() { #[test] fn inner() { assert_eq!(work(), 1); } assert!(true); }",
+    );
+    assert_eq!(found, ["outer"]);
 }
 
 #[test]

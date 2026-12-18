@@ -12,8 +12,8 @@ use super::expr_shape::{bare_path, is_named_place};
 use super::function_uses::FunctionUses;
 use super::locals::{injected_fixtures, Locals, Named};
 use super::macro_input::{is_std_macro, Surroundings};
-use super::split_names::{collect_split, test_scoped_visits, SplitCollector, SplitNames};
-use super::test_uses::TestRecord;
+use super::split_names::{collect_split, test_scoped_visits, SplitNames};
+use super::test_uses::{Sets, TestRecord};
 use super::use_bindings::{self, collect_declared_names, leaf_head, DeclaredNames};
 use crate::adapters::shared::{cfg_test, macro_params, macro_tokens, use_tree};
 
@@ -65,6 +65,9 @@ pub(super) struct CallTargetCollector {
     pub(super) file: String,
     /// The tests walked so far, and the types the current one names.
     pub(super) tests: Vec<TestRecord>,
+    /// Inside a test: the sets of the tests nested in it, added to the rest
+    /// when the outermost ends.
+    pub(super) nested: Option<Vec<Sets>>,
     pub(super) types: HashSet<String>,
     /// What each `macro_rules!` macro's body names. A test that invokes a macro
     /// runs whatever the definition names, and that edge is invisible to a
@@ -81,16 +84,6 @@ pub(super) struct CallTargetCollector {
     /// The workspace's module names, for the head rule — see `heads_of` — and
     /// which paths lead out of it.
     pub(super) declared: DeclaredNames,
-}
-
-impl SplitCollector for CallTargetCollector {
-    fn names(&mut self) -> &mut SplitNames {
-        &mut self.names
-    }
-
-    fn enter_file(&mut self, path: &str) {
-        self.file = path.to_string();
-    }
 }
 
 /// Put a path into `names`: the last segment, the qualified `Type::method` form

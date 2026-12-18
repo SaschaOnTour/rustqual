@@ -109,7 +109,9 @@ pub(super) enum MacroInput {
 
 /// Read what `node` receives; `own_macros` are those the workspace defines. In
 /// a test even what they are given as a bare name stays: `check!(parse, "1")`
-/// runs it more often than not, and there a name too many only silences.
+/// runs it more often than not, and there a name too many only silences. So
+/// does it for an own macro named like one of the standard library: which of
+/// the two is in scope is not modelled.
 /// Operation: parser dispatch in order, own calls in closures.
 pub(super) fn macro_input(
     node: &syn::Macro,
@@ -120,7 +122,10 @@ pub(super) fn macro_input(
     let name = node.path.segments.last().map(|s| s.ident.to_string());
     let is_matches = matches!(name.as_deref(), Some("matches" | "assert_matches"));
     let matched = || matches_input.parse2(tokens.clone()).ok();
-    let own = is_own(&node.path, own_macros);
+    let std_named = name
+        .as_deref()
+        .is_some_and(|name| STD_MACROS.contains(&name));
+    let own = is_own(&node.path, own_macros) && !std_named;
     let keep = |expr: &syn::Expr| !own || in_test || bare_path(expr).is_none();
     let is_definition = name.as_deref() == Some("macro_rules");
     let pieces = || {

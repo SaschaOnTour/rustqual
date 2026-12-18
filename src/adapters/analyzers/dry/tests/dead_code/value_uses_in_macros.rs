@@ -84,6 +84,8 @@ fn a_name_handed_to_a_foreign_macro_is_a_use() {
             // Its name is also that of a macro the workspace defines elsewhere.
             "#[cfg(test)] mod t { macro_rules! vec { () => { 1 } } } \
              fn work() {} fn main() { let v: Vec<fn()> = std::vec![work]; }",
+            "#[cfg(test)] mod t { macro_rules! vec { ($f:ident) => { stringify!($f) } } } \
+             fn work() {} fn main() { let v: Vec<fn()> = vec![work]; }",
             "mod m { macro_rules! map { () => { 1 } } } \
              fn work() {} fn main() { let v = ext::map!(work); }",
             "mod m { pub fn work() {} } static T: M = phf_map! { \"a\" => m::work }; fn main() {}",
@@ -126,6 +128,20 @@ fn a_name_that_is_no_value_in_a_foreign_macros_syntax_keeps_nothing_alive() {
             "fn work() {} fn main() { let work = |x| x; ext::map! { \"a\" => work(1), @ b }; }",
             "fn work() {} fn main() { select! { Some(work) = fut => {} } }",
             "fn work() {} fn main() { select! { v = fut => { let work = 1; work } _ = tick() => {} } }",
+        ],
+        Some(DeadCodeKind::Uncalled),
+    );
+}
+
+#[test]
+fn a_macro_of_another_crate_named_like_an_own_one_is_taken_for_it_known_limit() {
+    // `work` is in use: `map!` here is the one `ext` exports, not the
+    // workspace's. Which definition is in scope is not modelled; only for the
+    // standard library's names, known in advance, is the ambiguity resolved.
+    check(
+        &[
+            "mod m { macro_rules! map { ($f:ident) => { stringify!($f) } } } \
+           use ext::map; fn work() {} fn main() { let v = map!(work); }",
         ],
         Some(DeadCodeKind::Uncalled),
     );

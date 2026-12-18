@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use super::call_targets::CallTargetCollector;
 use super::function_uses::FunctionUses;
 use super::macro_input::Surroundings;
-use super::split_names::{ContextRefs, SplitNames};
+use super::split_names::{ContextRefs, SplitCollector, SplitNames};
 use crate::adapters::shared::cfg_test::has_test_attr;
 
 /// What one test function uses.
@@ -29,11 +29,22 @@ pub(super) struct TestRecord {
 
 /// The sets one walk fills.
 #[derive(Default)]
-struct Sets {
+pub(super) struct Sets {
     calls: SplitNames,
     values: SplitNames,
     possible: SplitNames,
     types: HashSet<String>,
+}
+
+/// The file a test is in is where its record says it is.
+impl SplitCollector for CallTargetCollector {
+    fn names(&mut self) -> &mut SplitNames {
+        &mut self.names
+    }
+
+    fn enter_file(&mut self, path: &str) {
+        self.file = path.to_string();
+    }
 }
 
 impl CallTargetCollector {
@@ -56,15 +67,18 @@ impl CallTargetCollector {
         }
     }
 
-    /// Walk the test `name` into sets of its own, then add them to the rest.
+    /// Walk the test `name` into sets of its own, then add them to the rest —
+    /// not to a test around it, which does not run what it declares.
     /// Operation: sets swapped around the walk, own calls in closures.
     fn recorded(&mut self, name: &syn::Ident, inner: impl FnOnce(&mut Self)) {
         let swap = |collector: &mut Self, sets: &mut Sets| collector.swap_sets(sets);
         let mut own = Sets::default();
         own.calls.in_test = self.names.in_test;
+        let outer = self.nested.replace(Vec::new());
         swap(self, &mut own);
         inner(self);
         swap(self, &mut own);
+        let mut done = std::mem::replace(&mut self.nested, outer).unwrap_or_default();
         let all = |set: fn(&SplitNames) -> &ContextRefs| {
             let sets = [&own.calls, &own.values, &own.possible].into_iter();
             sets.flat_map(|names| &set(names).tests).cloned().collect()
@@ -75,13 +89,22 @@ impl CallTargetCollector {
                 line: name.span().start().line,
                 name: name.to_string(),
                 functions: all(|names| &names.refs),
-                types: own.types,
+                types: std::mem::take(&mut own.types),
             },
             heads: all(|names| &names.heads),
         });
-        self.names.absorb(own.calls);
-        self.values.absorb(own.values);
-        self.possible.absorb(own.possible);
+        done.push(own);
+        match &mut self.nested {
+            Some(nested) => nested.extend(done),
+            None => done.into_iter().for_each(|sets| self.absorb_sets(sets)),
+        }
+    }
+
+    /// Operation: three unions, no own calls.
+    fn absorb_sets(&mut self, sets: Sets) {
+        self.names.absorb(sets.calls);
+        self.values.absorb(sets.values);
+        self.possible.absorb(sets.possible);
     }
 
     /// Remember the type a path names: its last segment if `itself` (a type, or
