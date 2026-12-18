@@ -48,6 +48,10 @@ pub(crate) struct DeclaredNames {
     /// alias or a library directory of the workspace takes. What a path from one of them names is
     /// nothing of the workspace.
     pub(crate) std_crates: HashSet<String>,
+    /// The traits of the workspace.
+    pub(crate) traits: HashSet<String>,
+    /// The structs of the workspace.
+    pub(crate) structs: HashSet<String>,
 }
 
 impl DeclaredNames {
@@ -153,6 +157,18 @@ impl<'ast> Visit<'ast> for DeclaredNamesCollector {
     fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
         self.names.modules.insert(node.ident.to_string());
         syn::visit::visit_item_mod(self, node);
+    }
+
+    /// Operation: one set insert, then the default walk.
+    fn visit_item_struct(&mut self, node: &'ast syn::ItemStruct) {
+        self.names.structs.insert(node.ident.to_string());
+        syn::visit::visit_item_struct(self, node);
+    }
+
+    /// Operation: one set insert, then the default walk.
+    fn visit_item_trait(&mut self, node: &'ast syn::ItemTrait) {
+        self.names.traits.insert(node.ident.to_string());
+        syn::visit::visit_item_trait(self, node);
     }
 
     /// Operation: two extends, own calls in the operands.

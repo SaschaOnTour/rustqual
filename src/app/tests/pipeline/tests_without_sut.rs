@@ -58,6 +58,7 @@ const TOUCHES: &[&str] = &[
     "assert_eq!(format!(\"{}\", Meters(1)), \"1 m\");",
     "let Meters(n) = next(); assert_eq!(n, 1);",
     "assert_eq!(Unit.to_string(), \"unit\");",
+    "const C: Pair = Pair { a: 1 }; assert_eq!(C.a, 1);",
     "let pair: Pair = read(\"a = 1\"); assert_eq!(pair.a, 1);",
     "assert!(\"1\".parse::<Meters>().is_ok());",
     "let all = read::<Vec<Pair>>(\"[]\"); assert!(all.is_empty());",
@@ -158,6 +159,18 @@ fn a_test_reaches_methods_and_aliases_of_production() {
         let found = analysed_as("src/main.rs", code).findings.test_quality;
         let without_sut = found.iter().any(|f| f.kind == TqFindingKind::NoSut);
         assert!(!without_sut, "{code}");
+    }
+}
+
+#[test]
+fn an_import_a_macro_writes_counts_wherever_the_macro_is_defined() {
+    let import = "macro_rules! imp { () => { use crate::work as task; }; }";
+    let test = "imp!(); #[test] fn unit() { assert_eq!(task(), 1); }";
+    for tests in [
+        format!("{import} #[cfg(test)] mod t {{ {test} }}"),
+        format!("#[cfg(test)] mod t {{ {import} {test} }}"),
+    ] {
+        assert_eq!(without_sut(&tests), Vec::<String>::new(), "{tests}");
     }
 }
 

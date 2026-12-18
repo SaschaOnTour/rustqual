@@ -291,6 +291,34 @@ fn is_declared_at(trees: &[TokenTree], at: usize) -> bool {
     matches!(before, Some(TokenTree::Ident(keyword)) if keyword == "fn")
 }
 
+/// The macros invoked in the tokens, quoted ones left out: the `run` of
+/// `run!(…)`.
+/// Operation: positional token scan over the groups, own call in the guard.
+pub fn invoked_names(tokens: &TokenStream) -> Vec<String> {
+    let quoted = |trees: &[TokenTree], at: usize| is_quoted_at(trees, at);
+    let mut out = Vec::new();
+    let mut stack = vec![tokens.clone()];
+    while let Some(stream) = stack.pop() {
+        let trees: Vec<TokenTree> = stream.into_iter().collect();
+        for (at, tree) in trees.iter().enumerate() {
+            match (tree, trees.get(at + 1), trees.get(at + 2)) {
+                (
+                    TokenTree::Ident(name),
+                    Some(TokenTree::Punct(bang)),
+                    Some(TokenTree::Group(_)),
+                ) if bang.as_char() == '!' => {
+                    out.push(name.to_string());
+                }
+                (TokenTree::Group(group), _, _) if !quoted(&trees, at) => {
+                    stack.push(group.stream());
+                }
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
 /// Whether the name at `at` is the tag a `<` opens, a `{…}` after it: yew's
 /// shorthand `<Comp {x} />` for `<Comp x={x} />`, which renders through the
 /// type, not dioxus's `Comp { x }`.

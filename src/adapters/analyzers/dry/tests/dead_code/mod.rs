@@ -8,6 +8,7 @@ mod component_names;
 mod components;
 mod indirect_calls;
 mod lint_exemptions;
+mod macro_bodies;
 mod markers;
 mod name_resolution;
 mod serde_attrs;

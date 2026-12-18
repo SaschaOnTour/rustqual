@@ -4,6 +4,7 @@
 use proc_macro2::TokenStream;
 use syn::visit::Visit;
 
+use super::body_uses::invocation_of;
 use super::call_targets::CallTargetCollector;
 use super::locals::Named;
 use super::macro_input::{macro_input, MacroInput, Surroundings};
@@ -44,6 +45,7 @@ impl CallTargetCollector {
         }
         let record = |name| self.record_spelled_call(name);
         macro_tokens::idents_in_call_position(unread).for_each(record);
+        self.record_invocations(macro_tokens::invoked_names(unread).into_iter());
     }
 
     /// A component a macro's markup renders (`html! { <Comp /> }`): the proc
@@ -82,6 +84,20 @@ impl CallTargetCollector {
         }
     }
 
+    /// Record that one of the workspace's macros is invoked: what its body uses
+    /// is used here. Generated code only may invoke it.
+    /// Operation: filter + set choice, no own calls.
+    fn record_invocations(&mut self, names: impl Iterator<Item = String>) {
+        let in_test = self.names.in_test;
+        let target = match self.surroundings.is_generated() {
+            true => &mut self.possible,
+            false => &mut self.names,
+        };
+        target.in_test = in_test;
+        let own = names.filter(|name| self.own_macros.contains(name));
+        target.target().extend(own.map(invocation_of));
+    }
+
     /// Walk what a macro receives as the syntax it is, then look for calls in
     /// what could not be read.
     /// Operation: surroundings switch around the walk, own calls in the arms.
@@ -106,12 +122,28 @@ impl CallTargetCollector {
         self.surroundings = outer;
     }
 
+    /// What the invocation of one of the workspace's macros runs: what stands
+    /// at the positions it calls, what else it is given, and its body.
+    /// Integration: four records.
+    pub(super) fn record_own_macro(&mut self, node: &syn::Macro) {
+        self.record_invocations(
+            node.path
+                .segments
+                .last()
+                .map(|s| s.ident.to_string())
+                .into_iter(),
+        );
+        self.arguments_of_a_call_through(node);
+        self.lead_to_arguments(node);
+        self.reach_through_macro(node);
+    }
+
     /// A macro invoked from a test runs what its definition names, so those
     /// names are test-reached. Only from test context: the same generosity on
     /// the production side would hide dead code, whereas here it can only
     /// suppress a finding.
     /// Operation: lookup + bulk insert, no own calls.
-    pub(super) fn reach_through_macro(&mut self, node: &syn::Macro) {
+    fn reach_through_macro(&mut self, node: &syn::Macro) {
         if !self.names.in_test {
             return;
         }
@@ -136,7 +168,7 @@ impl CallTargetCollector {
     /// the result against declared function names, and an ordinary `assert_eq!`
     /// never reaches here at all.
     /// Operation: membership check, own call in the closure.
-    pub(super) fn arguments_of_a_call_through(&mut self, node: &syn::Macro) {
+    fn arguments_of_a_call_through(&mut self, node: &syn::Macro) {
         let invoked = node.path.segments.last().map(|s| s.ident.to_string());
         let Some(positions) = invoked.and_then(|name| self.call_through.get(&name).cloned()) else {
             return;

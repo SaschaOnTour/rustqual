@@ -18,7 +18,7 @@ use syn::Token;
 
 use super::expr_shape::bare_path;
 use super::macro_syntax::readable_pieces;
-use crate::adapters::shared::macro_tokens;
+use crate::adapters::shared::{macro_samples, macro_tokens};
 
 /// The standard library's macros. They take plain Rust and bind no name.
 const STD_MACROS: [&str; 22] = [
@@ -141,8 +141,10 @@ pub(super) fn macro_input(
     let keep = |expr: &syn::Expr| !own || in_test || bare_path(expr).is_none();
     let is_definition = name.as_deref() == Some("macro_rules");
     let pieces = || {
-        let read = (!is_definition).then(|| readable_pieces(tokens));
-        let (exprs, unread) = read.unwrap_or_else(|| (Vec::new(), tokens.clone()));
+        let (exprs, unread) = match is_definition {
+            true => definition_pieces(tokens),
+            false => readable_pieces(tokens),
+        };
         MacroInput::Pieces(exprs.into_iter().filter(keep).collect(), unread)
     };
     let list = Punctuated::<syn::Expr, Token![,]>::parse_terminated;
@@ -155,6 +157,22 @@ pub(super) fn macro_input(
     } else {
         pieces()
     }
+}
+
+/// What an invocation puts in place, rule by rule: as a block where it reads as
+/// Rust. Where it does not, its own locals cannot be told, so all that is left
+/// is what looks like a call.
+/// Operation: fold over the samples, no own calls.
+fn definition_pieces(definition: &TokenStream) -> (Vec<syn::Expr>, TokenStream) {
+    let mut read = Vec::new();
+    let mut unread = TokenStream::new();
+    for body in macro_samples::sample_expansions(definition) {
+        match syn::parse2::<syn::Expr>(quote::quote! { { #body } }) {
+            Ok(block) => read.push(block),
+            Err(_) => unread.extend(body),
+        }
+    }
+    (read, unread)
 }
 
 /// Whether the workspace defines the macro at `path`. A path from another root

@@ -90,12 +90,10 @@ fn full_call_graph_recovers_repeat_form_macro_call_edge() {
     let src = "fn helper() {} fn caller() { let _ = vec![helper(); 3]; }";
     let ast = syn::parse_file(src).expect("parse");
     let parsed = vec![("lib.rs".to_string(), src.to_string(), ast)];
-    let graph = crate::adapters::analyzers::tq::build_full_call_graph(&parsed);
-    assert!(
-        graph
-            .get("caller")
-            .is_some_and(|callees| callees.iter().any(|c| c == "helper")),
-        "caller must have a macro-embedded edge to helper, got: {:?}",
-        graph.get("caller")
-    );
+    let uses = crate::adapters::analyzers::dry::dead_code::collect_function_uses;
+    let (graph, _) = uses(&parsed, &HashSet::new()).by_body();
+    let uses_of = |name: &String| graph.get(name).cloned().unwrap_or_default();
+    let body = uses_of(&"caller".to_string());
+    let uses: Vec<String> = body.iter().flat_map(uses_of).collect();
+    assert!(uses.contains(&"helper".to_string()), "{uses:?}");
 }

@@ -148,21 +148,6 @@ fn a_macro_of_another_crate_named_like_an_own_one_is_taken_for_it_known_limit() 
 }
 
 #[test]
-fn a_value_an_own_macros_body_uses_is_not_read_known_limit() {
-    // Both functions are in use, so the finding is wrong: what an invocation
-    // makes of the body, or of a name it is given, is not resolved for values
-    // (nor for calls, see #54). Reading the definition alone instead would keep
-    // whatever an unused macro names alive.
-    check(
-        &[
-            "fn work() {} macro_rules! t { () => { [work as fn()] } } fn main() { t!(); }",
-            "fn work() {} macro_rules! t { ($f:path) => { [$f] } } fn main() { t!(work); }",
-        ],
-        Some(DeadCodeKind::Uncalled),
-    );
-}
-
-#[test]
 fn a_local_an_own_macro_binds_is_not_seen_known_limit() {
     // rustc sees the local; without expansion it stays unclear what `work` is,
     // and the dead function goes unreported.

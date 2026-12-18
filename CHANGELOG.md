@@ -31,6 +31,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `use … as` alias.
 - **A type only spelled in `stringify!` no longer counts as what a test tests
   (TQ-002).** A test of nothing but `stringify!(x as Config)` is now reported.
+- **Code a test does reach was reported as untested (TQ-003, #54).** The call
+  graph behind it now comes from the same walk DRY-002 uses, so it follows a
+  function handed on inside markup or a foreign macro
+  (`{ for items.iter().map(row) }`, `table!("a" => work)`), a `use … as` alias,
+  the default method of a trait, the initialiser of a `static` or a `const`
+  (`lazy_static!` and `thread_local!` included), and the body of the workspace's
+  own `macro_rules!` together with what that macro is given.
+- **Code that runs without being called by name was reported as untested
+  (TQ-003, #54).** Nothing calls `Display::fmt`, `Drop::drop`, `Index::index`,
+  `From::from` or `Iterator::next` by name. A test that handles a type now
+  reaches what the type's implementations of foreign traits do. This is
+  deliberately generous: it can miss an untested function, it does not invent
+  one.
+- **A local no longer makes a test reach the function it is named like
+  (TQ-003).** `let data = …; send(data)` led to a `fn data`, and from there to
+  everything that calls. **Expect new findings on code that has not changed**,
+  alongside the ones that disappear: across 1,072 crates from crates.io 6,355
+  are gone and 860 are new. A name in `stringify!` and a path into `std` lead
+  nowhere either.
+- **The body of a `macro_rules!` counts where the macro is invoked (#54).** What
+  only an unused macro calls is no longer taken for a production call, which
+  reported a valid `qual:api` as spent and the function as untested. Such a name
+  still keeps its function alive, since an invocation may be out of sight.
+- **A function a `macro_rules!` body uses as a value was reported as dead
+  (DRY-002).** The body is now read with placeholders for its metavariables, so
+  its own locals are told apart, and what it uses in a `#[test]` it writes is a
+  test use. Still reported: a function handed to the workspace's own macro by
+  name that the macro only stores (`[$f]`).
 
 ## [1.9.1] - 2026-12-17
 

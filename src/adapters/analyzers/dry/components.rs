@@ -6,11 +6,9 @@ use std::collections::HashSet;
 use syn::visit::Visit;
 
 use super::call_targets::CallTargetCollector;
-use super::macro_syntax::readable_pieces;
 use super::use_bindings::widen_by;
 use crate::adapters::shared::cfg_test::{applied_metas, has_cfg_test, has_test_attr};
 use crate::adapters::shared::item_shape::item_attrs;
-use crate::adapters::shared::macro_tokens::{only_spells, recover_exprs, tag_names};
 use crate::adapters::shared::use_tree::{leaves, UseLeaves};
 
 /// The attributes that make a function a component (yew, stylist, leptos).
@@ -25,7 +23,7 @@ const COMPONENT_ATTRIBUTES: [&str; 4] = [
 const LEPTOS_OPTIONS: [&str; 2] = ["transparent", "lazy"];
 
 /// A name a component goes by, and whether only a test build gives it.
-pub(crate) type ComponentName = (String, bool);
+type ComponentName = (String, bool);
 
 /// The names `node` may go by as a component: its own, the one an attribute
 /// gives (`#[component(Comp)]`), and leptos's PascalCase where that gives none.
@@ -33,7 +31,7 @@ pub(crate) type ComponentName = (String, bool);
 /// show: an option of leptos counts as a name too, and a yew component without
 /// one may be PascalCase. A name too many only silences.
 /// Operation: attribute scan, own calls in closures.
-pub(crate) fn component_names(node: &syn::ItemFn) -> Vec<ComponentName> {
+fn component_names(node: &syn::ItemFn) -> Vec<ComponentName> {
     let own = node.sig.ident.to_string();
     let renamed = pascal_case(&own);
     let names = |(meta, test_only): (syn::Meta, bool)| {
@@ -45,42 +43,6 @@ pub(crate) fn component_names(node: &syn::ItemFn) -> Vec<ComponentName> {
     let metas = node.attrs.iter().flat_map(applied_metas);
     let of_components = metas.filter(|(meta, _)| is_component_attribute(meta));
     of_components.flat_map(names).flatten().collect()
-}
-
-/// The components a macro renders as tags: in its markup, and in that of the
-/// macros in the Rust inside it, as in
-/// `html! { <ul>{ for rows.map(|x| html! { <Row {x} /> }) }</ul> }`.
-/// Integration: the walk below.
-pub(crate) fn rendered_tags(node: &syn::Macro) -> Vec<String> {
-    let mut tags = RenderedTags::default();
-    tags.visit_macro(node);
-    tags.0
-}
-
-#[derive(Default)]
-struct RenderedTags(Vec<String>);
-
-impl<'ast> Visit<'ast> for RenderedTags {
-    /// Markup that is only spelled renders nothing, and what reads as Rust
-    /// (`dbg!(Result::<Error, u8>::Err(0))`) is no markup. A body is walked
-    /// whole: `recover_exprs` leaves its items out.
-    /// Operation: parse attempts in order, own calls in the branches.
-    fn visit_macro(&mut self, node: &'ast syn::Macro) {
-        if only_spells(node) {
-            return;
-        }
-        let tokens = &node.tokens;
-        if let Ok(body) = syn::parse2::<syn::Block>(quote::quote! { { #tokens } }) {
-            return self.visit_block(&body);
-        }
-        let mut exprs = recover_exprs(tokens);
-        if exprs.is_empty() {
-            let (pieces, markup) = readable_pieces(tokens);
-            self.0.extend(tag_names(&markup));
-            exprs = pieces;
-        }
-        exprs.iter().for_each(|expr| self.visit_expr(expr));
-    }
 }
 
 /// Operation: last segment check, no own calls.

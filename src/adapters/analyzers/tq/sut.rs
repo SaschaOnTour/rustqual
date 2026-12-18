@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::adapters::analyzers::dry::test_uses::TestUses;
+use crate::adapters::analyzers::dry::body_uses::TestUses;
 use crate::adapters::shared::declared_function::DeclaredFunction;
 use crate::adapters::shared::project_scope::ProjectScope;
 
