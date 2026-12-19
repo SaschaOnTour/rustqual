@@ -79,7 +79,7 @@ declaration *production never uses*, so rustqual reports it as
 | Reachable from outside the crate, nothing in the workspace uses it | Silent — the marker is doing its job |
 | Production uses the function (calls it, or takes it as a value) / refers to the type | *spent* — remove the marker (an `untested` finding may surface; that is the point) |
 | Item can't be named from outside (private `mod`, not `pub`, or in a binary) | *never applied* — remove the marker; if nothing in the crate uses the item either, a dead-code finding surfaces |
-| The marker reaches no declaration at all (a `pub use`, a module, a trait) | *not attached* — it silences nothing; remove it |
+| The marker reaches no declaration at all (a `pub use`, a module, a trait, an `impl`) | *not attached* — it silences nothing; move it to the function or type it is meant for, or remove it |
 
 Reachability is derived from the sources alone: the `mod` visibility chain
 from a library root plus `pub use` re-exports. Anything rustqual cannot

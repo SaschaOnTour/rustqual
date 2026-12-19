@@ -83,7 +83,7 @@ check_iet = true
 
 ## Suppression
 
-Coupling **metric** findings (instability, fan-in, fan-out) are *module-level*, not function-level. Suppress one for a whole module with an inner doc-comment that names the metric — a bare `allow(coupling)` is rejected since coupling has targets:
+Coupling **metric** findings (instability, fan-in, fan-out) are *module-level*, not function-level. Suppress one for a whole module with an ordinary `//` comment at the top of the file that names the metric — a bare `allow(coupling)` is rejected since coupling has targets:
 
 ```rust
 // At the top of the module file:
