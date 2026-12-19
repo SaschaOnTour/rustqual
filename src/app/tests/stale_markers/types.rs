@@ -12,7 +12,7 @@ use super::*;
 fn detect_type(
     declared: &[DeclaredType],
     prod_refs: &HashSet<String>,
-    api_lines: &HashMap<String, HashSet<usize>>,
+    api_lines: &MarkerLines,
     reach: &ExternalReach,
 ) -> Vec<OrphanSuppression> {
     crate::app::stale_markers::detect_stale_marker_orphans(&MarkerContext {
@@ -198,7 +198,10 @@ fn a_marker_on_a_public_method_is_not_accused() {
     d.file = "src/auth.rs".to_string();
     d.qualified_name = "Provider::resolve".to_string();
     let mut lines = HashMap::new();
-    lines.insert("src/auth.rs".to_string(), [9].into_iter().collect());
+    lines.insert(
+        "src/auth.rs".to_string(),
+        vec![crate::report::test_support::marker_above(9)],
+    );
     let out = crate::app::stale_markers::detect_stale_marker_orphans(&MarkerContext {
         declared_fns: &[d],
         declared_types: &[],

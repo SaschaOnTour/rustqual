@@ -61,7 +61,7 @@ fn dry_targeted_suppression_is_per_kind() {
         [(
             "test.rs".to_string(),
             vec![Suppression {
-                line: 4,
+                spot: crate::domain::MarkerSpot::at(4),
                 dimensions: vec![crate::findings::Dimension::Dry],
                 reason: Some("r".to_string()),
                 target: Some(SuppressionTarget::Boolean {
@@ -165,8 +165,15 @@ fn test_inverse_annotation_suppresses_duplicate() {
     }];
 
     // qual:inverse(parse) on line 4 (one before as_str at line 5)
-    let inverse_lines: std::collections::HashMap<String, Vec<(usize, String)>> =
-        [("test.rs".to_string(), vec![(4, "parse".to_string())])].into();
+    let inverse_lines: std::collections::HashMap<String, Vec<(crate::domain::MarkerSpot, String)>> =
+        [(
+            "test.rs".to_string(),
+            vec![(
+                crate::report::test_support::marker_above(4),
+                "parse".to_string(),
+            )],
+        )]
+        .into();
 
     mark_inverse_suppressions(&mut groups, &inverse_lines, &Default::default());
     assert!(
@@ -197,7 +204,7 @@ fn dry_suppression_must_cover_the_dry_dimension() {
     let sups: std::collections::HashMap<String, Vec<Suppression>> = [(
         "test.rs".to_string(),
         vec![Suppression {
-            line: 4,
+            spot: crate::domain::MarkerSpot::at(4),
             dimensions: vec![crate::findings::Dimension::Complexity],
             reason: None,
             target: None,
@@ -238,8 +245,15 @@ fn inverse_suppressed(inv_line: usize, as_line: usize) -> bool {
         },
         suppressed: false,
     }];
-    let inverse_lines: std::collections::HashMap<String, Vec<(usize, String)>> =
-        [("test.rs".to_string(), vec![(inv_line, "parse".to_string())])].into();
+    let inverse_lines: std::collections::HashMap<String, Vec<(crate::domain::MarkerSpot, String)>> =
+        [(
+            "test.rs".to_string(),
+            vec![(
+                crate::report::test_support::marker_above(inv_line),
+                "parse".to_string(),
+            )],
+        )]
+        .into();
     mark_inverse_suppressions(&mut groups, &inverse_lines, &Default::default());
     groups[0].suppressed
 }
@@ -288,8 +302,15 @@ fn test_inverse_annotation_must_target_group_member() {
     }];
 
     // qual:inverse(baz) targets a function not in the group
-    let inverse_lines: std::collections::HashMap<String, Vec<(usize, String)>> =
-        [("test.rs".to_string(), vec![(4, "baz".to_string())])].into();
+    let inverse_lines: std::collections::HashMap<String, Vec<(crate::domain::MarkerSpot, String)>> =
+        [(
+            "test.rs".to_string(),
+            vec![(
+                crate::report::test_support::marker_above(4),
+                "baz".to_string(),
+            )],
+        )]
+        .into();
 
     mark_inverse_suppressions(&mut groups, &inverse_lines, &Default::default());
     assert!(

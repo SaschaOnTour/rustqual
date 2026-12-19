@@ -36,7 +36,7 @@ fn sups(target: Option<SuppressionTarget>) -> ModuleCouplingSuppressions {
     sl.insert(
         "foo.rs".to_string(),
         vec![Suppression {
-            line: 1,
+            spot: crate::domain::MarkerSpot::at(1),
             dimensions: vec![Dimension::Coupling],
             reason: Some("r".to_string()),
             target,

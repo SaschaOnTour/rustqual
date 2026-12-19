@@ -34,6 +34,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::adapters::shared::declared_function::DeclaredFunction;
 use crate::adapters::shared::declared_type::DeclaredType;
+use crate::adapters::shared::marked_declaration::{marker_of, MarkerLines};
 use crate::adapters::shared::reachability::ExternalReach;
 use crate::domain::findings::{MarkerKind, OrphanKind, OrphanSuppression};
 
@@ -46,8 +47,8 @@ pub(crate) struct MarkerContext<'a> {
     pub prod_calls: &'a HashSet<String>,
     /// Names production refers to — the evidence for a type or constant.
     pub prod_refs: &'a HashSet<String>,
-    pub api_lines: &'a HashMap<String, HashSet<usize>>,
-    pub test_helper_lines: &'a HashMap<String, HashSet<usize>>,
+    pub api_lines: &'a MarkerLines,
+    pub test_helper_lines: &'a MarkerLines,
     pub reach: &'a ExternalReach,
 }
 
@@ -198,14 +199,14 @@ fn attached_orphans(
 /// Operation: nearest-wins fold over the marked declarations.
 fn nearest_owners<'a>(
     marked: &'a [Marked<'a>],
-    lines: &HashMap<String, HashSet<usize>>,
+    lines: &MarkerLines,
     marker: MarkerKind,
 ) -> Vec<(usize, &'a Marked<'a>)> {
     let mut owners: HashMap<(&str, usize), &Marked<'_>> = HashMap::new();
     marked
         .iter()
         .filter(|m| carries(m, marker))
-        .filter_map(|m| marker_line(lines, m.file, m.line).map(|line| (m, line)))
+        .filter_map(|m| marker_of(lines, m.file, m.line).map(|line| (m, line)))
         .for_each(|(m, line)| {
             let entry = owners.entry((m.file, line)).or_insert(m);
             if m.line < entry.line {
@@ -219,10 +220,7 @@ fn nearest_owners<'a>(
 }
 
 /// Operation: marker → line index, no own calls.
-fn lines_for<'a>(
-    ctx: &'a MarkerContext<'a>,
-    marker: MarkerKind,
-) -> &'a HashMap<String, HashSet<usize>> {
+fn lines_for<'a>(ctx: &'a MarkerContext<'a>, marker: MarkerKind) -> &'a MarkerLines {
     match marker {
         MarkerKind::TestHelper => ctx.test_helper_lines,
         _ => ctx.api_lines,
@@ -243,13 +241,13 @@ fn carries(m: &Marked<'_>, marker: MarkerKind) -> bool {
 /// provably changes nothing — and would otherwise stay an unverified silencer
 /// forever.
 ///
-/// Attachment mirrors the marking passes exactly (same annotation window): a
-/// marker counts as claimed precisely when `mark_annotated` would have picked
-/// it up, so this can never call a working marker unattached.
+/// Attachment is the one of the marking passes (`marker_of`): a marker counts
+/// as claimed precisely when `mark_annotated` picked it up, so this can never
+/// call a working marker unattached.
 /// Operation: set difference over the claimed lines.
 fn unattached_orphans(
     marked: &[Marked<'_>],
-    lines: &HashMap<String, HashSet<usize>>,
+    lines: &MarkerLines,
     marker: MarkerKind,
 ) -> Vec<OrphanSuppression> {
     let what = marker_word(marker);
@@ -259,11 +257,11 @@ fn unattached_orphans(
     let claimed: HashSet<(&str, usize)> = marked
         .iter()
         .filter(|m| carries(m, marker))
-        .filter_map(|m| marker_line(lines, m.file, m.line).map(|l| (m.file, l)))
+        .filter_map(|m| marker_of(lines, m.file, m.line).map(|l| (m.file, l)))
         .collect();
     lines
         .iter()
-        .flat_map(|(file, file_lines)| file_lines.iter().map(move |l| (file, *l)))
+        .flat_map(|(file, file_lines)| file_lines.iter().map(move |l| (file, l.line)))
         .filter(|(file, line)| !claimed.contains(&(file.as_str(), *line)))
         .map(|(file, line)| OrphanSuppression {
             marker,
@@ -284,9 +282,7 @@ enum Verdict {
     /// The marker reaches no declaration at all — it sits on a module, a
     /// trait, a `pub use` re-export … A `use` is exposure, not a declaration:
     /// the `qual:api` belongs on the function or type it re-exports, where the
-    /// dead-code checks decide. Note the window: a marker on a `pub use` that
-    /// is followed by a declaration within `ANNOTATION_WINDOW` lines attaches
-    /// to *that* declaration instead and is judged there.
+    /// dead-code checks decide.
     NotAttached,
     /// Attached, but that declaration is excluded from its checks anyway. The
     /// text names which exemption applies, since it differs by kind.
@@ -367,22 +363,6 @@ fn ambiguous_names<'a>(ctx: &'a MarkerContext<'a>) -> HashSet<&'a str> {
     twice
 }
 
-/// The line the marker itself sits on: the closest annotation line at or above
-/// the declaration within the annotation window. Reported instead of the
-/// function line so the author can jump straight to the comment to delete.
-/// Operation: window scan, no own calls.
-fn marker_line(
-    lines: &HashMap<String, HashSet<usize>>,
-    file: &str,
-    fn_line: usize,
-) -> Option<usize> {
-    let file_lines = lines.get(file)?;
-    (0..=crate::findings::ANNOTATION_WINDOW)
-        .filter(|off| fn_line >= *off)
-        .map(|off| fn_line - off)
-        .find(|candidate| file_lines.contains(candidate))
-}
-
 /// Operation: marker → its spelling, no own calls.
 fn marker_word(marker: MarkerKind) -> &'static str {
     match marker {
@@ -437,8 +417,9 @@ fn reason_for(verdict: Verdict, what: &str, name: &str, kind: Kind) -> String {
     match verdict {
         Verdict::NotAttached => format!(
             "{what} is not attached to any declaration — it only affects the \
-             declaration-level checks (dead code, dead types, untested), so on a \
-             `pub use` re-export, a module or a trait it does nothing: remove it"
+             declaration-level checks (dead code, dead types, untested), so above a \
+             `pub use` re-export, a module, a trait or an `impl` it does nothing: put \
+             it directly above the function or type it is meant for, or remove it"
         ),
         Verdict::NoEffectOnExempt { why } => format!(
             "{what} changes nothing for {name}: it is already exempt from the \

@@ -43,7 +43,12 @@ fn inverse(shape: (&[&str], usize), markers: &[(&str, &str)]) -> bool {
     let mut groups = finding(shape);
     let lines = markers
         .iter()
-        .map(|(at, target)| (line_above(shape, at), target.to_string()))
+        .map(|(at, target)| {
+            (
+                crate::report::test_support::marker_above(line_above(shape, at)),
+                target.to_string(),
+            )
+        })
         .collect();
     mark_inverse_suppressions(
         &mut groups,
@@ -59,7 +64,7 @@ fn allow(shape: (&[&str], usize), marked: &[&str]) -> bool {
     let sups = marked
         .iter()
         .map(|name| Suppression {
-            line: line_above(shape, name),
+            spot: crate::domain::MarkerSpot::at(line_above(shape, name)),
             dimensions: vec![crate::findings::Dimension::Dry],
             reason: None,
             target: None,
@@ -113,7 +118,7 @@ fn marked(mut groups: Vec<DuplicateGroup>, allowed: &[usize], inverses: &[(usize
     let sups = allowed
         .iter()
         .map(|&i| Suppression {
-            line: at(i),
+            spot: crate::domain::MarkerSpot::at(at(i)),
             dimensions: vec![crate::findings::Dimension::Dry],
             reason: None,
             target: None,
@@ -121,7 +126,12 @@ fn marked(mut groups: Vec<DuplicateGroup>, allowed: &[usize], inverses: &[(usize
         .collect();
     let lines = inverses
         .iter()
-        .map(|(i, target)| (at(*i), target.to_string()))
+        .map(|(i, target)| {
+            (
+                crate::report::test_support::marker_above(at(*i)),
+                target.to_string(),
+            )
+        })
         .collect();
     let sups = [("codec.rs".to_string(), sups)].into();
     mark_dry_suppressions(&mut groups, &sups);
@@ -219,7 +229,7 @@ fn fragment_in(functions: &[&str], marked: &[usize]) -> bool {
     let sups = marked
         .iter()
         .map(|&i| Suppression {
-            line: line_of(i) - 1,
+            spot: crate::domain::MarkerSpot::at(line_of(i) - 1),
             dimensions: vec![crate::findings::Dimension::Dry],
             reason: None,
             target: None,
@@ -257,7 +267,10 @@ fn only_an_allow_for_duplicates_completes_an_inverse_link() {
             &format!("// qual:allow(dry, {target}) reason: \"x\""),
         );
         let sups = [("codec.rs".to_string(), vec![parsed.unwrap()])].into();
-        let lines = vec![(line_of(1) - 1, "c".to_string())];
+        let lines = vec![(
+            crate::report::test_support::marker_above(line_of(1) - 1),
+            "c".to_string(),
+        )];
         mark_inverse_suppressions(
             &mut groups,
             &[("codec.rs".to_string(), lines)].into(),

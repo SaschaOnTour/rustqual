@@ -86,7 +86,11 @@ fn detect_marked(
     let markers = |lines: &[usize]| {
         std::collections::HashMap::from([(
             "test.rs".to_string(),
-            lines.iter().copied().collect::<HashSet<usize>>(),
+            lines
+                .iter()
+                .copied()
+                .map(crate::report::test_support::marker_above)
+                .collect(),
         )])
     };
     detect_dead_code(

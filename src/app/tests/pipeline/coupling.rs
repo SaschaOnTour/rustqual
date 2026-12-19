@@ -52,7 +52,7 @@ fn make_coupling_analysis() -> crate::adapters::analyzers::coupling::CouplingAna
 fn test_mark_coupling_suppressions_marks_module() {
     let mut analysis = make_coupling_analysis();
     let sup = Suppression {
-        line: 1,
+        spot: crate::domain::MarkerSpot::at(1),
         dimensions: vec![crate::findings::Dimension::Coupling],
         reason: Some("orchestrator module".to_string()),
         target: None,
@@ -77,7 +77,7 @@ fn coupling_metric0_suppressed_by(dims: Vec<crate::findings::Dimension>) -> bool
     suppression_lines.insert(
         "pipeline.rs".to_string(),
         vec![Suppression {
-            line: 1,
+            spot: crate::domain::MarkerSpot::at(1),
             dimensions: dims,
             reason: None,
             target: None,
@@ -130,7 +130,7 @@ fn test_mark_coupling_suppressions_submodule_file() {
         graph: crate::adapters::analyzers::coupling::ModuleGraph::default(),
     };
     let sup = Suppression {
-        line: 1,
+        spot: crate::domain::MarkerSpot::at(1),
         dimensions: vec![crate::findings::Dimension::Coupling],
         reason: None,
         target: None,
@@ -178,7 +178,7 @@ fn test_count_coupling_warnings_skips_suppressed() {
     suppression_lines.insert(
         "pipeline.rs".to_string(),
         vec![Suppression {
-            line: 1,
+            spot: crate::domain::MarkerSpot::at(1),
             dimensions: vec![crate::findings::Dimension::Coupling],
             reason: Some("orchestrator".to_string()),
             target: None,

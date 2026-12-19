@@ -15,6 +15,7 @@ pub(super) use std::collections::{HashMap, HashSet};
 
 pub(super) use crate::adapters::shared::declared_function::DeclaredFunction;
 pub(super) use crate::adapters::shared::declared_type::{DeclaredType, TypeItemKind};
+pub(super) use crate::adapters::shared::marked_declaration::MarkerLines;
 use crate::adapters::shared::reachability::compute_external_reach;
 pub(super) use crate::adapters::shared::reachability::ExternalReach;
 pub(super) use crate::app::stale_markers::MarkerContext;
@@ -24,8 +25,8 @@ pub(super) use crate::app::stale_markers::MarkerContext;
 pub(super) fn detect_stale_marker_orphans(
     declared: &[DeclaredFunction],
     prod_calls: &HashSet<String>,
-    api_lines: &HashMap<String, HashSet<usize>>,
-    test_helper_lines: &HashMap<String, HashSet<usize>>,
+    api_lines: &MarkerLines,
+    test_helper_lines: &MarkerLines,
     reach: &ExternalReach,
 ) -> Vec<OrphanSuppression> {
     crate::app::stale_markers::detect_stale_marker_orphans(&MarkerContext {
@@ -75,16 +76,26 @@ pub(super) fn names(items: &[&str]) -> HashSet<String> {
 }
 
 /// Marker lines for `src/lib.rs`.
-pub(super) fn marker_lines(lines: &[usize]) -> HashMap<String, HashSet<usize>> {
+pub(super) fn marker_lines(lines: &[usize]) -> MarkerLines {
     let mut m = HashMap::new();
-    m.insert("src/lib.rs".to_string(), lines.iter().copied().collect());
+    m.insert(
+        "src/lib.rs".to_string(),
+        lines
+            .iter()
+            .copied()
+            .map(crate::report::test_support::marker_above)
+            .collect(),
+    );
     m
 }
 
 /// Marker lines for one arbitrary file.
-pub(super) fn lines_in(file: &str, line: usize) -> HashMap<String, HashSet<usize>> {
+pub(super) fn lines_in(file: &str, line: usize) -> MarkerLines {
     let mut m = HashMap::new();
-    m.insert(file.to_string(), [line].into_iter().collect());
+    m.insert(
+        file.to_string(),
+        vec![crate::report::test_support::marker_above(line)],
+    );
     m
 }
 

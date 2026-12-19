@@ -8,10 +8,11 @@
 pub(super) use crate::adapters::analyzers::iosp::{
     Classification, ComplexityMetrics, FunctionAnalysis,
 };
+pub(super) use crate::adapters::shared::marked_declaration::MarkerLines;
 pub(super) use crate::app::warnings::*;
 pub(super) use crate::config::Config;
 pub(super) use crate::report::Summary;
-pub(super) use std::collections::{HashMap, HashSet};
+pub(super) use std::collections::HashMap;
 
 mod complexity_flags;
 mod complexity_targeted;
@@ -43,7 +44,7 @@ pub(super) fn make_func_with_metrics(metrics: ComplexityMetrics) -> FunctionAnal
 pub(super) fn apply_warnings(
     func: FunctionAnalysis,
     config: &Config,
-    unsafe_lines: &HashMap<String, HashSet<usize>>,
+    unsafe_lines: &MarkerLines,
 ) -> (FunctionAnalysis, Summary) {
     let mut summary = Summary::default();
     let mut results = vec![func];
@@ -88,6 +89,7 @@ pub(super) fn make_fa_with_complexity(
         severity: None,
         cognitive_warning: false,
         cyclomatic_warning: false,
+        magic_number_warning: false,
         nesting_depth_warning: false,
         function_length_warning: false,
         unsafe_warning: false,
@@ -112,7 +114,7 @@ pub(super) fn complexity_sup_orphans(
     sups.insert(
         "src/x.rs".to_string(),
         vec![crate::findings::Suppression {
-            line: sup_line,
+            spot: crate::domain::MarkerSpot::at(sup_line),
             dimensions: vec![crate::findings::Dimension::Complexity],
             reason: None,
             target: None,

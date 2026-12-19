@@ -41,7 +41,7 @@ pub(super) fn mark_structural_suppressions(
     structural.warnings.iter_mut().for_each(|w| {
         if let Some(sups) = suppression_lines.get(&w.file) {
             w.suppressed = sups.iter().any(|sup| {
-                let in_window = sup.line <= w.line && w.line - sup.line <= window;
+                let in_window = sup.spot.reaches(w.line, window);
                 in_window && sup.suppresses(w.dimension, w.kind.target_name(), None)
             });
         }

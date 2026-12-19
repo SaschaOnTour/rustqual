@@ -28,7 +28,7 @@ fn port_requires_send_and_sync() {
 fn fake_parser_returns_injected_suppressions() {
     const FIXTURE_LINE: usize = 10;
     let sup = Suppression {
-        line: FIXTURE_LINE,
+        spot: crate::domain::MarkerSpot::at(FIXTURE_LINE),
         dimensions: vec![Dimension::Architecture],
         reason: Some("migration".into()),
         target: None,

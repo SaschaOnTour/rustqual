@@ -12,7 +12,7 @@ fn file_suppressed(fa_line: usize, sup_line: usize, dim: Dimension) -> (bool, bo
     let mut fa = make_func_with_metrics(ComplexityMetrics::default());
     fa.line = fa_line;
     let sup = Suppression {
-        line: sup_line,
+        spot: crate::domain::MarkerSpot::at(sup_line),
         dimensions: vec![dim],
         reason: None,
         target: None,
@@ -64,8 +64,11 @@ fn recursive_annotation_drops_self_calls_only() {
     fa.qualified_name = "Foo::f".to_string();
     fa.line = 7;
     fa.own_calls = vec!["f".to_string(), "Foo::f".to_string(), "other".to_string()];
-    let recursive_lines: HashMap<String, HashSet<usize>> =
-        [("test.rs".to_string(), HashSet::from([7]))].into();
+    let recursive_lines: MarkerLines = [(
+        "test.rs".to_string(),
+        vec![crate::report::test_support::marker_above(7)],
+    )]
+    .into();
     apply_recursive_annotations(std::slice::from_mut(&mut fa), &recursive_lines);
     assert_eq!(fa.own_calls, vec!["other".to_string()]);
 }

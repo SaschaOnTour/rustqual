@@ -14,7 +14,7 @@ fn marker(file: &str, line: usize, dims: &[Dimension]) -> HashMap<String, Vec<Su
     sups.insert(
         file.to_string(),
         vec![Suppression {
-            line,
+            spot: crate::domain::MarkerSpot::at(line),
             dimensions: dims.to_vec(),
             reason: None,
             target: None,

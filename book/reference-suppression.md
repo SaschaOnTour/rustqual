@@ -12,7 +12,12 @@ Annotation forms, ordered from most-restricted to least:
 | `// qual:inverse(<fn>)` | Suppresses `DRY-001` (exact and near-duplicate) for inverse pairs | No |
 | `// qual:recursive` | Removes self-calls from own-calls before leaf reclassification | No |
 
-Each annotation lives in a `//`-comment block immediately above the item it applies to. The block extends upward until a blank line or a non-`//` line breaks it. `#[derive(...)]` and other attributes between the comment block and the item are fine — they don't break the block.
+Each annotation lives in a `//`-comment block immediately above the item it applies to. The block extends upward until a blank line or a non-`//` line breaks it. `#[derive(...)]` and other attributes between the comment block and the item are fine, however many lines they take.
+
+A marker holds for that item and never for the one after it:
+
+- `// qual:api`, `// qual:test_helper`, `// qual:recursive` and `// qual:inverse(…)` name the one declaration below them. Above a `pub use`, a module, a trait or an `impl` they do nothing; `qual:api` and `qual:test_helper` are then reported as not attached. Put the marker on the function or type itself, not on its re-export.
+- `// qual:allow(<dim>, <target>)` and `// qual:allow(unsafe)` cover what is reported on the first lines of the item, also at something inside it: above an `impl From<…>` it covers the boilerplate finding at `fn from`.
 
 **Removed in 1.2.3:** the bare `// qual:allow` (no parens) and `// qual:allow()` forms no longer suppress anything — they're silently ignored.
 
@@ -74,7 +79,7 @@ declaration *production never uses*, so rustqual reports it as
 | Reachable from outside the crate, nothing in the workspace uses it | Silent — the marker is doing its job |
 | Production uses the function (calls it, or takes it as a value) / refers to the type | *spent* — remove the marker (an `untested` finding may surface; that is the point) |
 | Item can't be named from outside (private `mod`, not `pub`, or in a binary) | *never applied* — remove the marker; if nothing in the crate uses the item either, a dead-code finding surfaces |
-| The marker reaches no declaration at all (a `pub use`, a module, a trait) | *not attached* — it silences nothing; remove it |
+| The marker reaches no declaration at all (a `pub use`, a module, a trait, an `impl`) | *not attached* — it silences nothing; move it to the function or type it is meant for, or remove it |
 
 Reachability is derived from the sources alone: the `mod` visibility chain
 from a library root plus `pub use` re-exports. Anything rustqual cannot
@@ -133,10 +138,10 @@ Removes self-calls from `own_calls` before the leaf-reclassification pass. Usefu
 
 ## Module-level suppression
 
-*Coupling* findings are module-global, not function-local, so a coupling marker applies to the whole module. Use the inner-doc form, and — since coupling has targets — name the metric you mean (a bare `allow(coupling)` is rejected by the flip):
+*Coupling* findings are module-global, not function-local, so a coupling marker applies to the whole module. Put it at the top of the file as an ordinary `//` comment (in a `//!` doc comment it is not read), and — since coupling has targets — name the metric you mean (a bare `allow(coupling)` is rejected by the flip):
 
 ```rust
-//! qual:allow(coupling, max_instability=0.95) reason: "orchestration layer, intentionally depends on every adapter."
+// qual:allow(coupling, max_instability=0.95) reason: "orchestration layer, intentionally depends on every adapter."
 
 use crate::adapters::a;
 use crate::adapters::b;
@@ -183,7 +188,7 @@ Files marked as reexport points in `[architecture.reexport_points]` (typically `
 | To accept structurally-similar inverse pairs | `// qual:inverse(<peer>)` |
 | To allow a recursive helper through IOSP | `// qual:recursive` |
 | To accept FFI / `unsafe` blocks | `// qual:allow(unsafe)` |
-| To exempt a module's coupling metric | `//! qual:allow(coupling, max_instability=N)` with `reason:` |
+| To exempt a module's coupling metric | `// qual:allow(coupling, max_instability=N)` with `reason:` |
 
 ## Related
 

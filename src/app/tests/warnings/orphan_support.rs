@@ -243,7 +243,7 @@ pub(crate) fn blanket_marker_orphans(
     let sups = HashMap::from([(
         file.to_string(),
         vec![crate::findings::Suppression {
-            line,
+            spot: crate::domain::MarkerSpot::at(line),
             dimensions: vec![dimension],
             reason: None,
             target: None,
@@ -269,7 +269,7 @@ pub(crate) fn srp_orphan_count(
     sups.insert(
         "src/foo.rs".to_string(),
         vec![crate::findings::Suppression {
-            line: 5,
+            spot: crate::domain::MarkerSpot::at(5),
             dimensions: dims.to_vec(),
             reason: None,
             target: None,
@@ -311,7 +311,7 @@ pub(crate) fn complexity_orphans_for(fa: FunctionAnalysis) -> usize {
     sups.insert(
         fa.file.clone(),
         vec![crate::findings::Suppression {
-            line: fa.line,
+            spot: crate::domain::MarkerSpot::at(fa.line),
             dimensions: vec![crate::findings::Dimension::Complexity],
             reason: None,
             target: None,

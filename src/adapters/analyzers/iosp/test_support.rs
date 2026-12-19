@@ -18,6 +18,7 @@ pub(crate) fn make_result(name: &str, classification: Classification) -> Functio
         severity,
         cognitive_warning: false,
         cyclomatic_warning: false,
+        magic_number_warning: false,
         nesting_depth_warning: false,
         function_length_warning: false,
         unsafe_warning: false,

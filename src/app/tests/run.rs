@@ -201,6 +201,7 @@ fn test_extract_init_metrics_with_complexity() {
         severity: None,
         cognitive_warning: false,
         cyclomatic_warning: false,
+        magic_number_warning: false,
         nesting_depth_warning: false,
         function_length_warning: false,
         unsafe_warning: false,

@@ -93,8 +93,11 @@ fn test_unsafe_suppressed_by_allow_annotation() {
     let mut results = vec![fa];
 
     // qual:allow(unsafe) on line 4 (one line before fn at line 5)
-    let unsafe_lines: HashMap<String, HashSet<usize>> =
-        [("test.rs".to_string(), [4].into_iter().collect())].into();
+    let unsafe_lines: MarkerLines = [(
+        "test.rs".to_string(),
+        vec![crate::report::test_support::marker_above(4)],
+    )]
+    .into();
 
     apply_extended_warnings(
         &mut results,

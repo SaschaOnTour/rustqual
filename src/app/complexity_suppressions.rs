@@ -27,7 +27,7 @@ pub(crate) fn cx_target_suppressed(
     let window = crate::findings::ANNOTATION_WINDOW;
     suppression_lines.get(&fa.file).is_some_and(|sups| {
         sups.iter().any(|s| {
-            let adjacent = s.line <= fa.line && fa.line - s.line <= window;
+            let adjacent = s.spot.reaches(fa.line, window);
             adjacent && s.target.is_some() && s.suppresses(Dimension::Complexity, target, value)
         })
     })

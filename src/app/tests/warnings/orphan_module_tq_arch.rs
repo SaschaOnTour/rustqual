@@ -51,7 +51,7 @@ fn architecture_marker_only_matches_findings_in_window() {
     sups.insert(
         "src/foo.rs".to_string(),
         vec![Suppression {
-            line: 1,
+            spot: crate::domain::MarkerSpot::at(1),
             dimensions: vec![crate::findings::Dimension::Architecture],
             reason: None,
             target: None,
@@ -87,7 +87,7 @@ fn complexity_marker_without_any_overshoot_is_orphan() {
     sups.insert(
         "src/x.rs".to_string(),
         vec![Suppression {
-            line: 5,
+            spot: crate::domain::MarkerSpot::at(5),
             dimensions: vec![crate::findings::Dimension::Complexity],
             reason: None,
             target: None,

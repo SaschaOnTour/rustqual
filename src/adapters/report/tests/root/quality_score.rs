@@ -291,6 +291,7 @@ fn test_complexity_in_function_analysis() {
         severity: None,
         cognitive_warning: false,
         cyclomatic_warning: false,
+        magic_number_warning: false,
         nesting_depth_warning: false,
         function_length_warning: false,
         unsafe_warning: false,

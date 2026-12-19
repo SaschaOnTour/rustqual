@@ -11,7 +11,7 @@ fn srp_sups(line: usize, dim: Dimension) -> HashMap<String, Vec<Suppression>> {
     [(
         "test.rs".to_string(),
         vec![Suppression {
-            line,
+            spot: crate::domain::MarkerSpot::at(line),
             dimensions: vec![dim],
             reason: None,
             target: None,

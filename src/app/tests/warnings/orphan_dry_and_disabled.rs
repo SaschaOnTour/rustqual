@@ -32,7 +32,7 @@ fn dry_marker_orphan_depends_on_finding_kind_and_window() {
         sups.insert(
             "src/foo.rs".to_string(),
             vec![crate::findings::Suppression {
-                line: *sup_line,
+                spot: crate::domain::MarkerSpot::at(*sup_line),
                 dimensions: vec![crate::findings::Dimension::Dry],
                 reason: None,
                 target: None,
@@ -62,7 +62,7 @@ fn complexity_marker_is_orphan_when_complexity_dimension_disabled() {
     sups.insert(
         "src/x.rs".to_string(),
         vec![Suppression {
-            line: 5,
+            spot: crate::domain::MarkerSpot::at(5),
             dimensions: vec![crate::findings::Dimension::Complexity],
             reason: None,
             target: None,
@@ -102,7 +102,7 @@ fn srp_marker_is_orphan_when_srp_dimension_disabled() {
     sups.insert(
         "src/foo.rs".to_string(),
         vec![Suppression {
-            line: 2,
+            spot: crate::domain::MarkerSpot::at(2),
             dimensions: vec![crate::findings::Dimension::Srp],
             reason: None,
             target: None,
@@ -155,7 +155,7 @@ fn srp_marker_within_5_line_window_is_not_orphan() {
         sups.insert(
             "src/foo.rs".to_string(),
             vec![crate::findings::Suppression {
-                line: *sup_line,
+                spot: crate::domain::MarkerSpot::at(*sup_line),
                 dimensions: vec![crate::findings::Dimension::Srp],
                 reason: None,
                 target: None,

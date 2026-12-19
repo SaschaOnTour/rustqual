@@ -4,24 +4,8 @@ use crate::domain::{target_kind, target_names, SuppressionTarget, TargetKind};
 pub use crate::domain::{Dimension, Suppression};
 
 /// Maximum number of lines between an annotation comment and the function/struct it applies to.
-/// Allows stacking multiple annotations (e.g., `// qual:api` + `// qual:allow(iosp)`) and
-/// accommodates `#[derive]` attributes between comment and definition.
+/// Attributes in between do not count, see `MarkerSpot`.
 pub const ANNOTATION_WINDOW: usize = 3;
-
-/// Check if `target_line` is within the annotation window below `annotation_line`.
-/// Operation: arithmetic comparison.
-pub fn is_within_window(annotation_line: usize, target_line: usize) -> bool {
-    annotation_line <= target_line && target_line - annotation_line <= ANNOTATION_WINDOW
-}
-
-/// Check if any line in a set is within the annotation window above `target_line`.
-/// Operation: range iteration with set lookup.
-pub fn has_annotation_in_window(
-    lines: &std::collections::HashSet<usize>,
-    target_line: usize,
-) -> bool {
-    (0..=ANNOTATION_WINDOW).any(|off| target_line >= off && lines.contains(&(target_line - off)))
-}
 
 /// Check if a trimmed line is a `// qual:api` marker.
 /// Operation: string prefix check.
@@ -337,7 +321,7 @@ fn classify_metric(
         });
     }
     AllowParse::Valid(Suppression {
-        line,
+        spot: crate::domain::MarkerSpot::at(line),
         dimensions: vec![dim],
         reason,
         target: Some(SuppressionTarget::Metric {
@@ -369,7 +353,7 @@ fn classify_boolean(
         });
     }
     AllowParse::Valid(Suppression {
-        line,
+        spot: crate::domain::MarkerSpot::at(line),
         dimensions: vec![dim],
         reason,
         target: Some(SuppressionTarget::Boolean {

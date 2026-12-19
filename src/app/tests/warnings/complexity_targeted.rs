@@ -9,7 +9,7 @@ fn targeted(name: &str, pin: Option<f64>) -> HashMap<String, Vec<Suppression>> {
     [(
         "test.rs".to_string(),
         vec![Suppression {
-            line: 1,
+            spot: crate::domain::MarkerSpot::at(1),
             dimensions: vec![Dimension::Complexity],
             reason: Some("r".to_string()),
             target: Some(target_of(name, pin)),

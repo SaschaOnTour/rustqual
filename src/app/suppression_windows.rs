@@ -5,25 +5,22 @@
 //! `// qual:allow(...)` marker can sit and still count as suppressing
 //! it. The marking code (`app::metrics::mark_*`,
 //! `app::structural_metrics::mark_*`, `app::tq_metrics::mark_*`,
-//! `adapters::suppression::qual_allow::is_within_window`) and the
+//! `domain::MarkerSpot::reaches`) and the
 //! orphan detector (`app::orphan_suppressions`) both read from this
 //! module. Without that sharing the two paths would drift — the
 //! marker would suppress a finding that the orphan detector then
 //! reports as orphan (or vice versa).
 //!
-//! Semantics: a suppression on line `sup_line` matches a finding on
-//! line `finding_line` iff
-//! `sup_line <= finding_line && finding_line - sup_line <= WINDOW`.
+//! A window counts from the name of the item the marker stands above, so
+//! attributes cost nothing, and ends where another item begins: see
+//! `domain::MarkerSpot`.
 
 /// Default window for IOSP violations, Complexity warnings, and the
 /// majority of DRY findings (duplicates, fragments, boilerplate,
-/// repeated matches, plus the `qual:api` / `qual:test_helper`
-/// annotations).
+/// repeated matches).
 pub(crate) const DEFAULT: usize = crate::findings::ANNOTATION_WINDOW;
 
-/// SRP struct + parameter warnings. Wider than the default so a
-/// `qual:allow(srp)` above a `#[derive(...)]` attribute group still
-/// reaches the struct or function below it.
+/// SRP struct + parameter warnings.
 pub(crate) const SRP_STRUCT_PARAM: usize = 5;
 
 /// Test-quality warnings. Matches the hard-coded `5` in
@@ -35,7 +32,7 @@ pub(crate) const TQ: usize = 5;
 /// `app::structural_metrics::mark_structural_suppressions`.
 pub(crate) const STRUCTURAL: usize = 5;
 
-/// Wildcard-import warnings. Tightest window — a marker on the same
-/// line as the `use mod::*;` or exactly one line above it.
+/// Wildcard-import warnings. Tightest window: a marker directly above the
+/// `use mod::*;`.
 /// `app::metrics::mark_wildcard_suppressions` enforces the same.
 pub(crate) const WILDCARD: usize = 1;

@@ -5,7 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.9.3] - unreleased
+## [1.9.4] - 2026-12-19
+
+### Fixed
+- **A marker holds for the item directly below it, and for no other (#52).** It
+  used to hold for whatever stood in the next three to five lines:
+  - **A valid marker was reported as stale**, and its item as dead, when more
+    than three lines of attributes stood between, such as a `#[derive(…)]`
+    over several lines. Attributes no longer count, nor does a `/** … */`.
+  - **A marker silenced its neighbour.** `// qual:api` above a `pub use`, a
+    module, a trait or a one-line item excused the function after it, and a
+    `// qual:allow(unsafe)` the unsafe code of the next function. **This can
+    bring up findings on code that has not changed**, where a marker covered
+    more than it was written for.
+  - `// qual:api` and `// qual:test_helper` name exactly one declaration. Above
+    a `pub use`, a module, a trait, an `impl` or a statement they are now
+    always reported as not attached.
+  - A `// qual:allow(…)` still covers what is reported inside its item, such as
+    a trivial `From` reported at its method.
+- **`// qual:allow(unsafe)`, `// qual:recursive` and `// qual:inverse(…)` may be
+  followed by a longer comment**, as the other markers could.
+- **The book showed `//! qual:allow(coupling, …)`**, a form that was never read.
+  It is `// qual:allow(coupling, …)`.
+- **A marker in a string literal is text**, also for `qual:allow(…)`.
+- **`// qual:allow(complexity, magic_numbers)` hid the magic numbers from the
+  count but not from the list of findings.**
+
+## [1.9.3] - 2026-12-19
 
 ### Fixed
 - **Code a test does reach was reported as untested (TQ-003, #54).** The call

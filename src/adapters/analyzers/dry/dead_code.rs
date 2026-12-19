@@ -205,8 +205,8 @@ pub enum DeadCodeKind {
 /// Note: the `detect_dead_code` config flag is checked by the pipeline caller.
 pub fn detect_dead_code(
     parsed: &[(String, String, syn::File)],
-    api_lines: &std::collections::HashMap<String, std::collections::HashSet<usize>>,
-    test_helper_lines: &std::collections::HashMap<String, std::collections::HashSet<usize>>,
+    api_lines: &MarkerLines,
+    test_helper_lines: &MarkerLines,
     cfg_test_files: &std::collections::HashSet<String>,
 ) -> Vec<DeadCodeWarning> {
     let declared = marked_functions(parsed, api_lines, test_helper_lines, cfg_test_files);

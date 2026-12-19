@@ -22,7 +22,7 @@ pub(super) fn one_suppression(
     [(
         "test.rs".to_string(),
         vec![crate::findings::Suppression {
-            line,
+            spot: crate::domain::MarkerSpot::at(line),
             dimensions: vec![dim],
             reason: None,
             target: None,

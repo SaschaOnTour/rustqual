@@ -39,8 +39,14 @@ fn findings_are_sorted_by_file_then_line() {
     let mut second = declared("b", 30, true, false);
     second.file = "src/a.rs".to_string();
     let mut lines = HashMap::new();
-    lines.insert("src/b.rs".to_string(), [9].into_iter().collect());
-    lines.insert("src/a.rs".to_string(), [29].into_iter().collect());
+    lines.insert(
+        "src/b.rs".to_string(),
+        vec![crate::report::test_support::marker_above(9)],
+    );
+    lines.insert(
+        "src/a.rs".to_string(),
+        vec![crate::report::test_support::marker_above(29)],
+    );
     let reach = reach_of(&[
         ("src/lib.rs", "pub mod a; pub mod b;"),
         ("src/a.rs", "pub fn b() {}"),
@@ -154,7 +160,10 @@ fn colliding_handles(qualified: bool, call: &str, public: bool) -> Vec<OrphanSup
         b.qualified_name = "B::handle".to_string();
     }
     let mut lines = HashMap::new();
-    lines.insert("src/a.rs".to_string(), [9].into_iter().collect());
+    lines.insert(
+        "src/a.rs".to_string(),
+        vec![crate::report::test_support::marker_above(9)],
+    );
     let root = if public {
         "pub mod a; pub mod b;"
     } else {
