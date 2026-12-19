@@ -1,16 +1,14 @@
-use std::collections::HashSet;
-
 use syn::visit::Visit;
 
 use super::allow_scope::{is_export_root, AllowScope, DeadCodeLevel};
 use super::call_rings::CallRings;
 use super::inherited_allow::InheritedLevels;
 use super::split_names::ContextRefs;
+use super::usage::Usage;
 use super::{has_cfg_test, has_test_attr, qualify_name};
 use crate::adapters::shared::declared_function::DeclaredFunction;
 use crate::adapters::shared::file_visitor::FileVisitor;
 use crate::adapters::shared::item_shape::{impl_item_attrs, item_attrs, trait_item_attrs};
-use crate::adapters::shared::marked_declaration::{mark_annotated, MarkerLines};
 
 // ── DeclaredFnCollector (for dead code) ─────────────────────────
 
@@ -205,64 +203,23 @@ pub enum DeadCodeKind {
 
 // ── Detection API ───────────────────────────────────────────────
 
-/// Detect dead code across parsed files.
-/// Integration: orchestrates declaration collection, call collection, and finding.
+/// Detect dead code across the workspace.
+/// Integration: orchestrates ring search and finding.
 /// Note: the `detect_dead_code` config flag is checked by the pipeline caller.
-pub fn detect_dead_code(
-    parsed: &[(String, String, syn::File)],
-    api_lines: &MarkerLines,
-    test_helper_lines: &MarkerLines,
-    cfg_test_files: &std::collections::HashSet<String>,
-) -> Vec<DeadCodeWarning> {
-    let declared = marked_functions(parsed, api_lines, test_helper_lines, cfg_test_files);
+pub(crate) fn detect_dead_code(usage: &Usage<'_>) -> Vec<DeadCodeWarning> {
+    let declared = usage.functions();
     // A re-export is exposure, not consumption — it does not keep a function
-    // alive; what a `use` implies once its binding is consumed is resolved by
-    // `widened`. See `call_targets::visit_item_use`.
-    let mut uses = collect_function_uses(parsed, cfg_test_files);
-    let graph = std::mem::take(&mut uses.graph);
-    let mut used = uses.any();
+    // alive; what a `use` implies once its binding is consumed is in here.
+    // See `call_targets::visit_item_use`.
+    let mut used = usage.used_functions().any.clone();
     // A test helper has its user in the tests, if one of them names it.
     let serves = |d: &DeclaredFunction| d.is_test_helper && used.tests.contains(&d.name);
     let judged = |d: &DeclaredFunction| !should_exclude_uncalled(d) && !serves(d);
-    let rings = CallRings::among(graph, &used, &declared, parsed, judged);
+    let rings = CallRings::among(usage, judged);
     rings.take_out_of(&mut used);
-    let uncalled = find_uncalled(&declared, &used, &rings);
-    let test_only = find_test_only(&declared, &used, &rings);
+    let uncalled = find_uncalled(declared, &used, &rings);
+    let test_only = find_test_only(declared, &used, &rings);
     merge_warnings(uncalled, test_only)
-}
-
-/// Every declared function, with its markers and whether it is test code.
-/// DRY-002, TQ-003 and the stale-marker check all start from this list.
-/// Integration: collect, then mark.
-pub(crate) fn marked_functions(
-    parsed: &[(String, String, syn::File)],
-    api_lines: &MarkerLines,
-    test_helper_lines: &MarkerLines,
-    cfg_test_files: &HashSet<String>,
-) -> Vec<DeclaredFunction> {
-    let declared = super::collect_declared_functions(parsed);
-    let mut declared = mark_cfg_test_declarations(declared, cfg_test_files);
-    mark_api_declarations(&mut declared, api_lines);
-    mark_test_helper_declarations(&mut declared, test_helper_lines);
-    declared
-}
-
-/// Mark functions that have a `// qual:api` annotation within the annotation
-/// window. The window rule is shared with DRY-006 and the stale-marker check,
-/// so the three cannot disagree about what a marker attaches to.
-/// Trivial: delegates to `mark_annotated`.
-fn mark_api_declarations(declared: &mut [DeclaredFunction], api_lines: &MarkerLines) {
-    mark_annotated(declared, api_lines, |d| d.is_api = true);
-}
-
-/// Mark functions that have a `// qual:test_helper` annotation within
-/// the annotation window.
-/// Trivial: delegates to `mark_annotated`.
-fn mark_test_helper_declarations(
-    declared: &mut [DeclaredFunction],
-    test_helper_lines: &MarkerLines,
-) {
-    mark_annotated(declared, test_helper_lines, |d| d.is_test_helper = true);
 }
 
 /// Merge warning lists into one.
@@ -274,25 +231,6 @@ fn merge_warnings(
     uncalled.extend(test_only);
     uncalled
 }
-
-pub(crate) use crate::adapters::shared::cfg_test_files::collect_cfg_test_file_paths;
-
-/// Mark declared functions from cfg-test files as test code.
-/// Trivial: iteration + field mutation.
-fn mark_cfg_test_declarations(
-    mut declared: Vec<DeclaredFunction>,
-    cfg_test_files: &HashSet<String>,
-) -> Vec<DeclaredFunction> {
-    declared.iter_mut().for_each(|d| {
-        if cfg_test_files.contains(&d.file) {
-            d.is_test = true;
-        }
-    });
-    declared
-}
-
-// Call target collection is in super::call_targets.
-pub(crate) use super::call_targets::collect_function_uses;
 
 // ── Finding logic ───────────────────────────────────────────────
 

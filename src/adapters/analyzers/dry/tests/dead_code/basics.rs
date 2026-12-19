@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn test_detect_dead_code_empty() {
     let parsed = parse("");
-    let warnings = detect_dead_code(
+    let warnings = dead_code_in(
         &parsed,
         &std::collections::HashMap::new(),
         &std::collections::HashMap::new(),

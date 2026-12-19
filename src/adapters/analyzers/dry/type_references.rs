@@ -27,13 +27,14 @@
 //! somebody *else* names the declaration.
 
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use syn::visit::Visit;
 
 use super::doc_scan::{DocLine, DocScanner};
 use super::liveness::ReferenceGraph;
 use super::split_names::{collect_split, test_scoped_visits, SplitCollector, SplitNames};
-use super::use_bindings::{self, collect_declared_names, heads_of, DeclaredNames};
+use super::use_bindings::{self, heads_of, DeclaredNames};
 use crate::adapters::shared::{macro_tokens, use_tree};
 
 /// AST visitor collecting referenced names, split by production / test context
@@ -49,7 +50,7 @@ pub(crate) struct TypeReferenceCollector {
     /// walk, because deciding whether `Kind::Circle` is a use of the enum
     /// `Kind` or of a binding named `Circle` in a module `Kind` happens at
     /// the path.
-    declared: DeclaredNames,
+    declared: Rc<DeclaredNames>,
 }
 
 impl SplitCollector for TypeReferenceCollector {
@@ -357,6 +358,24 @@ fn doc_text(node: &syn::MetaNameValue) -> Option<String> {
     }
 }
 
+/// Where the workspace refers to its types and constants.
+pub(crate) struct UsedTypes {
+    /// What production names, with nothing an import implies: the marker check
+    /// takes a name in here as proof, and a pooled one would be none.
+    pub(crate) mentioned: HashSet<String>,
+    /// What refers to what, with everything the imports imply.
+    pub(crate) graph: ReferenceGraph,
+}
+
+impl UsedTypes {
+    /// Integration: flatten, then widen.
+    pub(crate) fn of(mut graph: ReferenceGraph) -> Self {
+        let mentioned = graph.flatten().production;
+        graph.widen();
+        Self { mentioned, graph }
+    }
+}
+
 /// Collect the reference graph across all parsed files.
 ///
 /// The driver's own `SplitNames` return value carries no *names* here — this
@@ -367,13 +386,14 @@ fn doc_text(node: &syn::MetaNameValue) -> Option<String> {
 /// `ReferenceGraph::implied`. What the shared driver contributes is the
 /// per-file test context and the `#[cfg(test)]` scoping, which is the part
 /// that must not exist twice.
-/// Integration: declared-names pre-pass, drive the walk, then take the graph.
+/// Integration: drive the walk, then take the graph.
 pub(crate) fn collect_reference_graph(
     parsed: &[(String, String, syn::File)],
     cfg_test_files: &HashSet<String>,
+    declared: &Rc<DeclaredNames>,
 ) -> ReferenceGraph {
     let mut collector = TypeReferenceCollector {
-        declared: collect_declared_names(parsed),
+        declared: Rc::clone(declared),
         ..Default::default()
     };
     let names = collect_split(parsed, cfg_test_files, &mut collector);

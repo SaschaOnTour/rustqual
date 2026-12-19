@@ -12,8 +12,8 @@ use super::call_targets::CallTargetCollector;
 use super::liveness::{self, ReferenceGraph};
 use super::macro_input::Surroundings;
 use super::split_names::ContextRefs;
+use super::usage::Usage;
 use crate::adapters::shared::declared_function::DeclaredFunction;
-use crate::adapters::shared::reachability::compute_external_reach;
 
 /// What the functions use: each on its own, and all of them together.
 #[derive(Default)]
@@ -92,35 +92,28 @@ pub(crate) struct CallRings {
 }
 
 impl CallRings {
-    /// The rings among the `declared` functions for which `judged` holds, in a
-    /// `graph` whose names taken together are `used`. A name two functions have
-    /// is not judged: `Term::hide` calling `sys::hide` would look like one that
-    /// calls itself.
+    /// The rings among the declared functions for which `judged` holds. A name
+    /// two functions have is not judged: `Term::hide` calling `sys::hide` would
+    /// look like one that calls itself.
     /// Operation: candidate selection, own calls in closures.
-    pub(crate) fn among(
-        mut graph: ReferenceGraph,
-        used: &ContextRefs,
-        declared: &[DeclaredFunction],
-        parsed: &[(String, String, syn::File)],
-        judged: impl Fn(&DeclaredFunction) -> bool,
-    ) -> Self {
+    pub(crate) fn among(usage: &Usage<'_>, judged: impl Fn(&DeclaredFunction) -> bool) -> Self {
+        let (declared, used) = (usage.functions(), usage.used_functions());
         let mut declarations: HashMap<&str, usize> = HashMap::new();
         for function in declared {
             *declarations.entry(&function.name).or_default() += 1;
         }
         let is_open = |d: &&DeclaredFunction| {
-            judged(d) && declarations[d.name.as_str()] == 1 && used.production.contains(&d.name)
+            judged(d) && declarations[d.name.as_str()] == 1 && used.any.production.contains(&d.name)
         };
         let open = declared.iter().filter(is_open);
         let candidates: HashSet<String> = open.map(|d| d.name.clone()).collect();
-        let find = |graph: &mut ReferenceGraph| {
-            graph.widen();
+        let find = |graph: &ReferenceGraph| {
             let tested = liveness::resolve(graph, &candidates, &HashSet::new()).tests;
             (liveness::rings(graph, &candidates), tested)
         };
-        let (rings, tested) = find(&mut graph);
+        let (rings, tested) = find(&used.graph);
         let outside = || {
-            let reach = compute_external_reach(parsed);
+            let reach = usage.reach();
             let named =
                 |d: &&DeclaredFunction| d.is_pub && reach.is_externally_reachable(&d.file, &d.name);
             let named = declared.iter().filter(named);

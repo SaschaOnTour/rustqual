@@ -3,11 +3,12 @@
 //! DRY-002, but makes TQ-003 and the marker check invent one.
 
 use std::collections::HashSet;
+use std::rc::Rc;
 
-use super::body_uses::BodyRecord;
+use super::body_uses::{BodyRecord, CallGraph, TestUses};
 use super::liveness::ReferenceGraph;
 use super::split_names::{ContextRefs, SplitNames};
-use super::use_bindings::EnumVariants;
+use super::use_bindings::DeclaredNames;
 
 /// How the workspace uses its functions, by how sure that is.
 pub(crate) struct FunctionUses {
@@ -24,15 +25,47 @@ pub(crate) struct FunctionUses {
     pub(super) bodies: Vec<BodyRecord>,
     /// Which function uses which — see `call_rings`.
     pub(crate) graph: ReferenceGraph,
-    /// The enums of the workspace, whose variants a `use` may import.
-    pub(super) enums: EnumVariants,
+    /// With the enums of the workspace, whose variants a `use` may import.
+    pub(super) declared: Rc<DeclaredNames>,
+}
+
+/// The same, as its readers take it.
+pub(crate) struct UsedFunctions {
+    /// What production calls, literally: for TQ-003 an extra name would invent
+    /// a finding, so no value use, no alias implication, nothing a macro may
+    /// merely spell.
+    pub(crate) called: HashSet<String>,
+    /// What production certainly uses, called or as a value.
+    pub(crate) certain: HashSet<String>,
+    /// Every use however sure, with what each `use` implies resolved.
+    pub(crate) any: ContextRefs,
+    /// Which function uses which, resolved likewise — see `call_rings`.
+    pub(crate) graph: ReferenceGraph,
+    /// What each body leads to, and each test.
+    pub(crate) call_graph: CallGraph,
+    pub(crate) tests: Vec<TestUses>,
 }
 
 impl FunctionUses {
+    /// Integration: each reader's part in turn.
+    pub(super) fn settled(mut self) -> UsedFunctions {
+        let (call_graph, tests) = self.by_body();
+        let mut graph = std::mem::take(&mut self.graph);
+        graph.widen();
+        UsedFunctions {
+            called: self.calls.refs.production.clone(),
+            certain: self.certain_in_production(),
+            any: self.any(),
+            graph,
+            call_graph,
+            tests,
+        }
+    }
+
     /// Every use however sure, with what each `use` implies resolved — for a
     /// reader an extra name can only silence.
     /// Integration: merge, then widen.
-    pub(crate) fn any(mut self) -> ContextRefs {
+    fn any(mut self) -> ContextRefs {
         self.calls.absorb(self.values);
         self.calls.absorb(self.possible);
         self.calls.widened()
@@ -40,7 +73,7 @@ impl FunctionUses {
 
     /// What production certainly uses, called or as a value.
     /// Operation: set union, no own calls.
-    pub(crate) fn certain_in_production(&self) -> HashSet<String> {
+    fn certain_in_production(&self) -> HashSet<String> {
         let (calls, values) = (&self.calls.refs, &self.values.refs);
         calls
             .production

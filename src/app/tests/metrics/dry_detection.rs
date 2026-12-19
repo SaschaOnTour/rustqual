@@ -2,6 +2,7 @@
 //! `if !config.<flag> { return vec![]; }` short-circuit; deleting the `!` would
 //! run the detector when the flag is off.
 use super::*;
+use crate::adapters::analyzers::dry::usage::Usage;
 
 fn parse(code: &str) -> Vec<(String, String, syn::File)> {
     vec![(
@@ -16,12 +17,9 @@ fn run_dry(config: &crate::config::Config, code: &str) -> DryResults {
     let sups = std::collections::HashMap::new();
     let api = std::collections::HashMap::new();
     let test_helper = std::collections::HashMap::new();
-    let annotation_lines = AnnotationLines {
-        api: &api,
-        test_helper: &test_helper,
-    };
     let cfg_test_files = std::collections::HashSet::new();
-    run_dry_detection(&parsed, config, &sups, &annotation_lines, &cfg_test_files)
+    let usage = Usage::of(&parsed, &api, &test_helper, &cfg_test_files);
+    run_dry_detection(&usage, config, &sups)
 }
 
 #[test]
@@ -109,17 +107,8 @@ fn dry_groups_with_test_min_tokens(min_tokens: Option<usize>, is_test: bool) -> 
         .into_iter()
         .collect();
     let empty = std::collections::HashMap::new();
-    let annotations = AnnotationLines {
-        api: &empty,
-        test_helper: &empty,
-    };
-    let dry = run_dry_detection(
-        &parsed,
-        &config,
-        &std::collections::HashMap::new(),
-        &annotations,
-        &cfg_test_files,
-    );
+    let usage = Usage::of(&parsed, &empty, &empty, &cfg_test_files);
+    let dry = run_dry_detection(&usage, &config, &std::collections::HashMap::new());
     (dry.duplicates.len(), dry.fragments.len())
 }
 

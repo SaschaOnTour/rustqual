@@ -5,6 +5,7 @@
 //! (`run_secondary_analysis`) walks the passes in dependency order and
 //! gathers their outputs into one `SecondaryResults` bundle.
 
+use crate::adapters::analyzers::dry::usage::Usage;
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
 use crate::config::Config;
 use crate::report::Summary;
@@ -64,17 +65,19 @@ pub(crate) fn run_secondary_analysis(
 ) -> SecondaryResults {
     let api_lines = markers::collect_api_lines(ctx.parsed);
     let test_helper_lines = markers::collect_test_helper_lines(ctx.parsed);
-    let annotation_lines = metrics::AnnotationLines {
-        api: &api_lines,
-        test_helper: &test_helper_lines,
-    };
+    let usage = Usage::of(
+        ctx.parsed,
+        &api_lines,
+        &test_helper_lines,
+        ctx.cfg_test_files,
+    );
 
     let coupling = run_coupling_pass(ctx, summary);
-    let (dry, repeated_matches) = run_dry_pass(ctx, &annotation_lines, summary);
+    let (dry, repeated_matches) = run_dry_pass(ctx, &usage, summary);
     metrics::count_sdp_violations(coupling.as_ref(), &ctx.config.coupling, summary);
 
     let srp = run_srp_pass(ctx, summary);
-    let (tq, stale_markers) = run_tq_pass(ctx, &annotation_lines, &dry.dead_code, summary);
+    let (tq, stale_markers) = run_tq_pass(ctx, &usage, &dry.dead_code, summary);
     let structural = run_structural_pass(ctx, summary);
 
     SecondaryResults {
@@ -117,19 +120,13 @@ fn run_coupling_pass(
 /// Integration: delegates detection + per-category suppressions + count.
 fn run_dry_pass(
     ctx: &SecondaryContext<'_>,
-    annotation_lines: &metrics::AnnotationLines<'_>,
+    usage: &Usage<'_>,
     summary: &mut Summary,
 ) -> (
     metrics::DryResults,
     Vec<crate::adapters::analyzers::dry::match_patterns::RepeatedMatchGroup>,
 ) {
-    let mut dry = run_dry_detection(
-        ctx.parsed,
-        ctx.config,
-        ctx.suppression_lines,
-        annotation_lines,
-        ctx.cfg_test_files,
-    );
+    let mut dry = run_dry_detection(usage, ctx.config, ctx.suppression_lines);
     dry_suppressions::mark_dry_suppressions(&mut dry.duplicates, ctx.suppression_lines);
     let inverse_lines = markers::collect_inverse_lines(ctx.parsed);
     dry_suppressions::mark_inverse_suppressions(
@@ -166,26 +163,18 @@ fn run_srp_pass(
 }
 
 /// Run Test-Quality analysis + suppressions + count.
-/// `annotation_lines` is threaded in from the shared collection above
-/// so `compute_tq` doesn't re-scan every source file for the `qual:api`
-/// and `qual:test_helper` markers that DRY already collected.
+/// It reads the same `usage` as the DRY pass, which has collected most of it.
 /// Integration: delegates scope build + compute + suppression + count.
 fn run_tq_pass(
     ctx: &SecondaryContext<'_>,
-    annotation_lines: &metrics::AnnotationLines<'_>,
+    usage: &Usage<'_>,
     dead_code: &[crate::adapters::analyzers::dry::dead_code::DeadCodeWarning],
     summary: &mut Summary,
 ) -> (
     Option<crate::adapters::analyzers::tq::TqAnalysis>,
     Vec<crate::domain::findings::OrphanSuppression>,
 ) {
-    let (mut tq, stale_markers) = compute_tq(
-        ctx.parsed,
-        ctx.config,
-        ctx.all_results,
-        dead_code,
-        annotation_lines,
-    );
+    let (mut tq, stale_markers) = compute_tq(usage, ctx.config, ctx.all_results, dead_code);
     mark_tq_suppressions(tq.as_mut(), ctx.suppression_lines);
     count_tq_warnings(tq.as_ref(), summary);
     (tq, stale_markers)

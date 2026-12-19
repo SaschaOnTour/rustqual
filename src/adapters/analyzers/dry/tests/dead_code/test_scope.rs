@@ -17,7 +17,7 @@ fn integration_test_entry_point_in_crate_tests_dir_not_dead_code() {
     )];
     let cfg_test_files =
         crate::adapters::shared::cfg_test_files::collect_cfg_test_file_paths(&parsed);
-    let warnings = detect_dead_code(
+    let warnings = dead_code_in(
         &parsed,
         &std::collections::HashMap::new(),
         &std::collections::HashMap::new(),
@@ -114,7 +114,7 @@ fn test_cfg_test_mod_calls_classified_as_test() {
     ];
     let cfg_test_files =
         crate::adapters::shared::cfg_test_files::collect_cfg_test_file_paths(&parsed);
-    let warnings = detect_dead_code(
+    let warnings = dead_code_in(
         &parsed,
         &std::collections::HashMap::new(),
         &std::collections::HashMap::new(),

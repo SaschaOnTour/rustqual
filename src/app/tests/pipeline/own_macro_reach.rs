@@ -1,10 +1,8 @@
 //! End to end: what a test reaches through what an own macro is given (TQ-003).
 
-use std::collections::HashSet;
-
 use super::analysed_as;
 use super::test_reach::{untested, with_page};
-use crate::adapters::analyzers::dry::dead_code::collect_function_uses;
+use crate::adapters::analyzers::dry::usage::Usage;
 
 /// An own macro passes on what it is given, or declares with it.
 const THROUGH_AN_ARGUMENT: &[(&str, &str)] = &[
@@ -101,8 +99,9 @@ fn the_call_graph_grows_with_the_input_of_an_item_macro_not_with_its_square() {
             code.clone(),
             syn::parse_file(&code).unwrap(),
         )];
-        let uses = collect_function_uses(&parsed, &HashSet::new());
-        let (graph, _) = { uses }.by_body();
+        let (no_markers, no_files) = Default::default();
+        let usage = Usage::of(&parsed, &no_markers, &no_markers, &no_files);
+        let graph = &usage.used_functions().call_graph;
         graph.values().map(Vec::len).sum::<usize>()
     };
     assert!(edges(400) < 5 * edges(100));
