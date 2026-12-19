@@ -1,5 +1,6 @@
 //! Reachability: transitive calls, cycles, and edges recovered from macros.
 
+use crate::adapters::analyzers::dry::usage::Usage;
 use std::collections::{HashMap, HashSet};
 
 use super::{make_declared, untested_via_graph};
@@ -90,8 +91,9 @@ fn full_call_graph_recovers_repeat_form_macro_call_edge() {
     let src = "fn helper() {} fn caller() { let _ = vec![helper(); 3]; }";
     let ast = syn::parse_file(src).expect("parse");
     let parsed = vec![("lib.rs".to_string(), src.to_string(), ast)];
-    let uses = crate::adapters::analyzers::dry::dead_code::collect_function_uses;
-    let (graph, _) = uses(&parsed, &HashSet::new()).by_body();
+    let (no_markers, no_files) = Default::default();
+    let usage = Usage::of(&parsed, &no_markers, &no_markers, &no_files);
+    let graph = &usage.used_functions().call_graph;
     let uses_of = |name: &String| graph.get(name).cloned().unwrap_or_default();
     let body = uses_of(&"caller".to_string());
     let uses: Vec<String> = body.iter().flat_map(uses_of).collect();

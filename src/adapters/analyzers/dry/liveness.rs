@@ -45,10 +45,10 @@ pub(crate) struct ReferenceGraph {
     /// the only ones that can consume what a `use` bound. See
     /// `ContextRefs::widen_by_implications`.
     heads: HashMap<Option<String>, ContextRefs>,
-    /// What every `use` implied, kept for `widen` to apply. The graph is
-    /// handed out unwidened: the marker check reads it with "production
-    /// refers to it" as the trigger, where a name pooled in by bare grain
-    /// would call a working marker spent. DRY-006 widens its own copy.
+    /// What every `use` implied, kept for `widen` to apply. That comes last:
+    /// the marker check takes "production refers to it" as its trigger, where
+    /// a name pooled in by bare grain would call a working marker spent, so it
+    /// reads what the graph held before (`UsedTypes::mentioned`).
     pub(crate) implied: Implications,
 }
 
@@ -114,10 +114,7 @@ impl ReferenceGraph {
     /// nothing *else* names the type.
     /// Operation: two filtered merges, own calls hidden in the closure.
     pub(crate) fn flatten(&self) -> ContextRefs {
-        let mut all = ContextRefs {
-            production: self.roots.production.clone(),
-            tests: self.roots.tests.clone(),
-        };
+        let mut all = self.roots.clone();
         self.owners.iter().for_each(|(owner, refs)| {
             let other = |set: &HashSet<String>| -> Vec<String> {
                 set.iter().filter(|n| *n != owner).cloned().collect()

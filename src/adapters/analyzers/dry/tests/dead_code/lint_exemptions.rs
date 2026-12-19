@@ -6,7 +6,7 @@ fn allow_dead_code_is_inherited_by_functions_too() {
     // two dead-code checks would disagree about one file.
     let cfg_test_files = HashSet::new();
     let empty = std::collections::HashMap::new();
-    let found = detect_dead_code(
+    let found = dead_code_in(
         &parse("#![allow(dead_code)]\nfn intentional() {}"),
         &empty,
         &empty,
@@ -17,7 +17,7 @@ fn allow_dead_code_is_inherited_by_functions_too() {
         "inherited allow covers functions: {found:?}"
     );
 
-    let in_mod = detect_dead_code(
+    let in_mod = dead_code_in(
         &parse("#[allow(dead_code)]\nmod generated { fn generated() {} }"),
         &empty,
         &empty,
@@ -34,7 +34,7 @@ fn allow_dead_code_is_inherited_from_an_enclosing_impl() {
     // The common generated-code shape: one attribute on the impl block rather
     // than one per method.
     let empty = std::collections::HashMap::new();
-    let found = detect_dead_code(
+    let found = dead_code_in(
         &parse("struct Generated;\n#[allow(dead_code)]\nimpl Generated { fn helper() {} }"),
         &empty,
         &empty,

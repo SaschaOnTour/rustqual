@@ -18,9 +18,24 @@ mod use_exposure;
 mod value_uses;
 mod value_uses_in_macros;
 
+use crate::adapters::analyzers::dry::call_targets::collect_function_uses;
 use crate::adapters::analyzers::dry::dead_code::*;
+use crate::adapters::analyzers::dry::usage::Usage;
+use crate::adapters::analyzers::dry::use_bindings::collect_declared_names;
+use crate::adapters::shared::cfg_test_files::collect_cfg_test_file_paths;
+use crate::adapters::shared::marked_declaration::MarkerLines;
 use crate::config::Config;
 use std::collections::HashSet;
+
+fn dead_code_in(
+    parsed: &[(String, String, syn::File)],
+    api: &MarkerLines,
+    test_helper: &MarkerLines,
+    cfg_test_files: &HashSet<String>,
+) -> Vec<DeadCodeWarning> {
+    let usage = Usage::of(parsed, api, test_helper, cfg_test_files);
+    detect_dead_code(&usage)
+}
 
 fn parse(code: &str) -> Vec<(String, String, syn::File)> {
     let syntax = syn::parse_file(code).expect("parse failed");
@@ -51,18 +66,17 @@ fn parse2(
 /// `(production_calls, test_calls)` collected from `code` (single file).
 fn collected_calls(code: &str) -> (HashSet<String>, HashSet<String>) {
     let parsed = parse(code);
-    let cfg_test_files =
-        crate::adapters::shared::cfg_test_files::collect_cfg_test_file_paths(&parsed);
-    let calls = collect_function_uses(&parsed, &cfg_test_files).calls;
+    let cfg_test_files = collect_cfg_test_file_paths(&parsed);
+    let names = collect_declared_names(&parsed).into();
+    let calls = collect_function_uses(&parsed, &cfg_test_files, &names).calls;
     (calls.refs.production, calls.refs.tests)
 }
 
 /// Run dead-code detection over `parsed` with the default config and no
 /// api/test-helper line markers.
 fn dead_code_warnings(parsed: &[(String, String, syn::File)]) -> Vec<DeadCodeWarning> {
-    let cfg_test_files =
-        crate::adapters::shared::cfg_test_files::collect_cfg_test_file_paths(parsed);
-    detect_dead_code(
+    let cfg_test_files = collect_cfg_test_file_paths(parsed);
+    dead_code_in(
         parsed,
         &std::collections::HashMap::new(),
         &std::collections::HashMap::new(),
@@ -94,7 +108,7 @@ fn detect_marked(
                 .collect(),
         )])
     };
-    detect_dead_code(
+    dead_code_in(
         &parse(code),
         &markers(api_lines),
         &markers(test_helper_lines),

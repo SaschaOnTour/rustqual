@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use syn::visit::Visit;
 
@@ -199,7 +199,7 @@ fn project_group(entries: Vec<CollectedMatch>) -> RepeatedMatchGroup {
 }
 
 pub(crate) fn group_repeated_patterns(collected: Vec<CollectedMatch>) -> Vec<RepeatedMatchGroup> {
-    let mut groups: HashMap<u64, Vec<CollectedMatch>> = HashMap::new();
+    let mut groups: BTreeMap<u64, Vec<CollectedMatch>> = BTreeMap::new();
     for entry in collected {
         groups.entry(entry.hash).or_default().push(entry);
     }
@@ -217,8 +217,8 @@ pub(crate) fn group_repeated_patterns(collected: Vec<CollectedMatch>) -> Vec<Rep
         .collect();
 
     // Group ordering: most-repeated first, ties broken by enum_name and then
-    // by the first entry's location. Without these tie-breakers, HashMap
-    // iteration order leaks into the output.
+    // by the first entry's location. Several on one line keep the order of
+    // their hashes.
     result.sort_by(|a, b| {
         b.entries
             .len()

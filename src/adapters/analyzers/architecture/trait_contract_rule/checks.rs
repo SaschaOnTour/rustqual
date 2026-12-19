@@ -198,7 +198,7 @@ pub(super) fn check_error_variants(
     if rule.forbidden_error_variant_contains.is_empty() {
         return;
     }
-    let distinct_errors: std::collections::HashSet<String> = site
+    let distinct_errors: std::collections::BTreeSet<String> = site
         .methods
         .iter()
         .filter_map(|m| extract_error_name(&m.sig.output, &rule.error_types))

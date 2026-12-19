@@ -14,9 +14,9 @@
 use std::collections::HashSet;
 
 use super::liveness::{self, ReferenceGraph};
-use super::type_references::collect_reference_graph;
+use super::type_references::UsedTypes;
+use super::usage::Usage;
 use crate::adapters::shared::declared_type::{DeclaredType, TypeItemKind};
-use crate::adapters::shared::marked_declaration::{mark_annotated, MarkerLines};
 
 /// Why a declaration is dead.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,31 +39,21 @@ pub struct DeadTypeWarning {
     pub suggestion: String,
 }
 
-/// Detect dead types and constants across parsed files.
-/// Integration: collection, marking, then the two findings.
+/// Detect dead types and constants across the workspace.
+/// Integration: the walk from the roots, then the two findings.
 /// Note: the `detect_dead_types` config flag is checked by the pipeline caller.
-pub fn detect_dead_types(
-    parsed: &[(String, String, syn::File)],
-    api_lines: &MarkerLines,
-    test_helper_lines: &MarkerLines,
-    cfg_test_files: &HashSet<String>,
-) -> Vec<DeadTypeWarning> {
-    let mut declared = super::collect_declared_types(parsed, cfg_test_files);
-    mark_annotated(&mut declared, api_lines, |d| d.is_api = true);
-    mark_annotated(&mut declared, test_helper_lines, |d| {
-        d.is_test_helper = true
-    });
-    let mut graph = collect_reference_graph(parsed, cfg_test_files);
-    graph.widen();
+pub(crate) fn detect_dead_types(usage: &Usage<'_>) -> Vec<DeadTypeWarning> {
+    let declared = usage.types();
+    let graph = &usage.used_types().graph;
     let mut alive = liveness::resolve(
-        &graph,
+        graph,
         &owner_candidates(declared.iter()),
-        &excused_names(&declared),
+        &excused_names(declared),
     );
-    let alone = helpers_without_a_user(&graph, &declared);
+    let alone = helpers_without_a_user(graph, declared);
     alive.production.retain(|name| !alone.contains(name));
-    let mut found = find_unused(&declared, &alive.production, &alive.tests);
-    found.extend(find_test_only(&declared, &alive.production, &alive.tests));
+    let mut found = find_unused(declared, &alive.production, &alive.tests);
+    found.extend(find_test_only(declared, &alive.production, &alive.tests));
     found
 }
 
@@ -90,22 +80,14 @@ fn helpers_without_a_user(graph: &ReferenceGraph, declared: &[DeclaredType]) -> 
 /// its own ring refers to, which the marker alone keeps from a finding. A
 /// mention from a declaration that is dead itself counts all the same.
 /// Operation: filter over the names, own calls in closures.
-pub(crate) fn refs_beyond_rings(
-    mut graph: ReferenceGraph,
-    declared: &[DeclaredType],
-) -> HashSet<String> {
+pub(crate) fn refs_beyond_rings(used: &UsedTypes, declared: &[DeclaredType]) -> HashSet<String> {
     let unmarked = |d: &&DeclaredType| !excused_unmarked(d);
     let candidates = || owner_candidates(declared.iter().filter(unmarked));
-    let in_rings = |graph: &mut ReferenceGraph| -> HashSet<String> {
-        graph.widen();
-        let rings = liveness::rings(graph, &candidates());
+    let in_rings = || -> HashSet<String> {
+        let rings = liveness::rings(&used.graph, &candidates());
         rings.into_iter().flatten().collect()
     };
-    let mentioned = |graph: &ReferenceGraph| graph.flatten().production;
-    let mut refs = mentioned(&graph);
-    let in_rings = in_rings(&mut graph);
-    refs.retain(|name| !in_rings.contains(name));
-    refs
+    used.mentioned.difference(&in_rings()).cloned().collect()
 }
 
 /// Every declaration that can own references. What the graph attributes to

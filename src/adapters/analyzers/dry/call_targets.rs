@@ -4,6 +4,7 @@
 //! One walk fills the three sets of `FunctionUses`.
 
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use syn::visit::Visit;
 
@@ -19,7 +20,7 @@ use super::macro_reach::collect_macro_bodies;
 use super::own_macros::OwnMacros;
 use super::path_uses::Position;
 use super::split_names::{collect_split, test_scoped_visits, SplitNames};
-use super::use_bindings::{self, collect_declared_names, DeclaredNames};
+use super::use_bindings::{self, DeclaredNames};
 use crate::adapters::shared::{cfg_test, macro_tokens, use_tree};
 
 /// Collect every use of a function from all parsed files, separated into
@@ -28,11 +29,11 @@ use crate::adapters::shared::{cfg_test, macro_tokens, use_tree};
 pub(crate) fn collect_function_uses(
     parsed: &[(String, String, syn::File)],
     cfg_test_files: &HashSet<String>,
+    declared: &Rc<DeclaredNames>,
 ) -> FunctionUses {
-    let declared = collect_declared_names(parsed);
     let mut collector = CallTargetCollector {
         own_macros: OwnMacros::of(collect_macro_bodies(parsed), &declared.renames),
-        declared,
+        declared: Rc::clone(declared),
         components: collect_components(parsed, cfg_test_files),
         ..Default::default()
     };
@@ -46,7 +47,7 @@ pub(crate) fn collect_function_uses(
         values: collector.values,
         possible: collector.possible,
         bodies: collector.bodies,
-        enums: collector.declared.enums,
+        declared: collector.declared,
     }
 }
 
@@ -83,7 +84,7 @@ pub(super) struct CallTargetCollector {
     pub(super) own_macros: OwnMacros,
     /// The workspace's module names, for the head rule — see `heads_of` — and
     /// which paths lead out of it.
-    pub(super) declared: DeclaredNames,
+    pub(super) declared: Rc<DeclaredNames>,
     /// What a type path may name — see `name_type`.
     pub(super) components: Components,
 }
@@ -249,9 +250,8 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
     }
 
     fn visit_item_const(&mut self, node: &'ast syn::ItemConst) {
-        self.of_one_body(vec![node.ident.to_string()], |v| {
-            v.in_own_scope(|v| syn::visit::visit_item_const(v, node));
-        });
+        let walk = |v: &mut Self| v.in_own_scope(|v| syn::visit::visit_item_const(v, node));
+        self.of_one_body(vec![node.ident.to_string()], walk);
     }
 
     fn visit_impl_item_const(&mut self, node: &'ast syn::ImplItemConst) {

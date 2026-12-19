@@ -150,7 +150,7 @@ fn test_serde_default_fn_cross_file_not_dead_code() {
         ),
         ("src/config.rs".to_string(), code_b.to_string(), ast_b),
     ];
-    let warnings = detect_dead_code(
+    let warnings = dead_code_in(
         &parsed,
         &std::collections::HashMap::new(),
         &std::collections::HashMap::new(),

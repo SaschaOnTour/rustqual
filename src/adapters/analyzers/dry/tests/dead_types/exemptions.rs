@@ -4,8 +4,8 @@
 
 use std::collections::HashSet;
 
+use super::dead_types_in;
 use super::{detect, detect_with, markers, names, Markers};
-use crate::adapters::analyzers::dry::dead_types::*;
 
 #[test]
 fn allow_dead_code_excludes_the_declaration() {
@@ -218,7 +218,7 @@ fn detect_tree(parent_path: &str, parent: &str, child_path: &str, child: &str) -
             syn::parse_file(child).expect("parse child"),
         ),
     ];
-    detect_dead_types(&parsed, &Markers::new(), &Markers::new(), &HashSet::new())
+    dead_types_in(&parsed, &Markers::new(), &Markers::new(), &HashSet::new())
         .into_iter()
         .map(|w| w.name)
         .collect()
@@ -282,7 +282,7 @@ fn an_inherited_allow_does_not_leak_to_a_sibling_module() {
         })
         .collect();
     let found: Vec<String> =
-        detect_dead_types(&parsed, &Markers::new(), &Markers::new(), &HashSet::new())
+        dead_types_in(&parsed, &Markers::new(), &Markers::new(), &HashSet::new())
             .into_iter()
             .map(|w| w.name)
             .collect();
@@ -320,7 +320,7 @@ fn the_inherited_allow_reaches_a_grandchild() {
             )
         })
         .collect();
-    let found = detect_dead_types(&parsed, &Markers::new(), &Markers::new(), &HashSet::new());
+    let found = dead_types_in(&parsed, &Markers::new(), &Markers::new(), &HashSet::new());
     assert!(found.is_empty(), "{found:?}");
 }
 

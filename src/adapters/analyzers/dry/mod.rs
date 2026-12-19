@@ -32,6 +32,7 @@ mod path_uses;
 pub(crate) mod split_names;
 pub mod token_threshold;
 pub(crate) mod type_references;
+pub(crate) mod usage;
 pub(crate) mod use_bindings;
 pub mod wildcards;
 
@@ -78,11 +79,6 @@ pub(crate) fn collect_declared_functions(
 
 /// Collect declared type and constant metadata from all parsed files, marking
 /// those from test-only files as test code.
-///
-/// The propagation belongs here rather than at each call site: DRY-006 and the
-/// stale-marker check both build their exemption from `is_test`, and when only
-/// one of them applied it the two silently disagreed about every declaration in
-/// an integration-test file.
 /// Operation: collection + flag pass, own calls hidden in the closures.
 pub(crate) fn collect_declared_types(
     parsed: &[(String, String, syn::File)],
@@ -104,8 +100,6 @@ pub(crate) fn collect_declared_types(
 // `has_cfg_test` and `has_test_attr` live in `adapters::shared::cfg_test`
 // (multi-dimension utility). Re-exports keep existing call sites working.
 pub(crate) use crate::adapters::shared::cfg_test::{has_cfg_test, has_test_attr};
-
-pub(crate) use type_references::collect_reference_graph;
 
 /// The `dead_code` lint level these attributes set, or `None` when they say
 /// nothing about it and the surrounding scope decides.

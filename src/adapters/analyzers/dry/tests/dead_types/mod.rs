@@ -11,9 +11,20 @@ mod reachability;
 use std::collections::HashSet;
 
 use crate::adapters::analyzers::dry::dead_types::*;
+use crate::adapters::analyzers::dry::usage::Usage;
 use crate::adapters::shared::declared_type::TypeItemKind;
 
 type Markers = crate::adapters::shared::marked_declaration::MarkerLines;
+
+fn dead_types_in(
+    parsed: &[(String, String, syn::File)],
+    api: &Markers,
+    test_helper: &Markers,
+    cfg_test_files: &HashSet<String>,
+) -> Vec<DeadTypeWarning> {
+    let usage = Usage::of(parsed, api, test_helper, cfg_test_files);
+    detect_dead_types(&usage)
+}
 
 fn detect(code: &str) -> Vec<DeadTypeWarning> {
     detect_with(code, &Markers::new(), &Markers::new(), &HashSet::new())
@@ -27,7 +38,7 @@ fn detect_with(
 ) -> Vec<DeadTypeWarning> {
     let syntax = syn::parse_file(code).expect("fixture must parse");
     let parsed = vec![("src/lib.rs".to_string(), code.to_string(), syntax)];
-    detect_dead_types(&parsed, api_lines, test_helper_lines, cfg_test_files)
+    dead_types_in(&parsed, api_lines, test_helper_lines, cfg_test_files)
 }
 
 /// Detect over several `(path, code)` files, with `test_files` classified as
@@ -41,7 +52,7 @@ fn detect_files(files: &[(&str, &str)], test_files: &[&str]) -> Vec<DeadTypeWarn
         })
         .collect();
     let cfg_test_files: HashSet<String> = test_files.iter().map(|p| p.to_string()).collect();
-    detect_dead_types(&parsed, &Markers::new(), &Markers::new(), &cfg_test_files)
+    dead_types_in(&parsed, &Markers::new(), &Markers::new(), &cfg_test_files)
 }
 
 fn names(code: &str) -> Vec<String> {

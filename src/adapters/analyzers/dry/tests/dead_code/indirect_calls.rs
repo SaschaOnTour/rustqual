@@ -85,7 +85,7 @@ fn blanket_dispatch_parsed() -> Vec<(String, String, syn::File)> {
 #[test]
 fn helper_reached_via_trait_blanket_dispatch_is_not_dead_code() {
     let parsed = blanket_dispatch_parsed();
-    let warnings = detect_dead_code(
+    let warnings = dead_code_in(
         &parsed,
         &std::collections::HashMap::new(),
         &std::collections::HashMap::new(),

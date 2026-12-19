@@ -1,6 +1,6 @@
 use super::BoilerplateFind;
 use crate::config::sections::BoilerplateConfig;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use syn::spanned::Spanned;
 use syn::visit::Visit;
 
@@ -59,12 +59,12 @@ pub(super) fn check_repetitive_struct_update(
         };
         syn::visit::visit_block(&mut c, block);
 
-        let mut by_type: HashMap<&str, Vec<&[String]>> = HashMap::new();
+        let mut by_type: BTreeMap<&str, Vec<&[String]>> = BTreeMap::new();
         c.entries
             .iter()
             .for_each(|(t, f, _)| by_type.entry(t.as_str()).or_default().push(f.as_slice()));
 
-        by_type.into_iter().find_map(|(type_name, groups)| {
+        let found = by_type.into_iter().find_map(|(type_name, groups)| {
             if groups.len() < MIN_CONSTRUCTIONS {
                 return None;
             }
@@ -85,7 +85,8 @@ pub(super) fn check_repetitive_struct_update(
                 suggestion: "Use struct update syntax: `Type { changed, ..base }`".to_string(),
                 suppressed: false,
             })
-        })
+        });
+        found
     };
 
     parsed.iter().for_each(|(file, _, syntax)| {

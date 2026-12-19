@@ -37,6 +37,25 @@ fn external_crates_split_by_glob_chars() {
 }
 
 #[test]
+fn the_most_specific_external_glob_decides() {
+    let mut cfg = minimal_cfg();
+    let globs = [
+        ("tokio*", "adapter"),
+        ("tokio_util*", "domain"),
+        ("*_util*", "adapter"),
+        ("a?", "domain"),
+        ("?b", "adapter"),
+    ];
+    let layers = globs.map(|(glob, layer)| (glob.to_string(), layer.to_string()));
+    cfg.external_crates.extend(layers);
+    let compiled = compile_architecture(&cfg).expect("compile");
+    let order = compiled.external_glob.iter();
+    let order: Vec<_> = order.map(|(glob, _)| glob.glob().glob()).collect();
+    // Of two equally long ones the first by name.
+    assert_eq!(order, ["tokio_util*", "*_util*", "tokio*", "?b", "a?"]);
+}
+
+#[test]
 fn forbidden_rules_compile() {
     let mut cfg = minimal_cfg();
     cfg.forbidden_rules.push(ForbiddenRule {

@@ -1,0 +1,111 @@
+//! What the workspace declares and where it uses that. DRY-002, DRY-006, TQ-003
+//! and the marker check all read it, and collecting it is the larger part of
+//! their work, so each piece is collected once: when first asked for.
+
+use std::cell::OnceCell;
+use std::collections::HashSet;
+use std::rc::Rc;
+
+use super::call_targets::collect_function_uses;
+use super::function_uses::UsedFunctions;
+use super::type_references::{collect_reference_graph, UsedTypes};
+use super::use_bindings::{collect_declared_names, DeclaredNames};
+use crate::adapters::shared::declared_function::DeclaredFunction;
+use crate::adapters::shared::declared_type::DeclaredType;
+use crate::adapters::shared::marked_declaration::{mark_annotated, MarkerLines};
+use crate::adapters::shared::reachability::{compute_external_reach, ExternalReach};
+
+pub(crate) struct Usage<'a> {
+    pub(crate) parsed: &'a [(String, String, syn::File)],
+    /// The lines of `// qual:api`.
+    pub(crate) api: &'a MarkerLines,
+    /// The lines of `// qual:test_helper`.
+    pub(crate) test_helper: &'a MarkerLines,
+    pub(crate) cfg_test_files: &'a HashSet<String>,
+    names: OnceCell<Rc<DeclaredNames>>,
+    functions: OnceCell<Vec<DeclaredFunction>>,
+    types: OnceCell<Vec<DeclaredType>>,
+    used_functions: OnceCell<UsedFunctions>,
+    used_types: OnceCell<UsedTypes>,
+    reach: OnceCell<ExternalReach>,
+}
+
+impl<'a> Usage<'a> {
+    /// Operation: struct construction, no own calls.
+    pub(crate) fn of(
+        parsed: &'a [(String, String, syn::File)],
+        api: &'a MarkerLines,
+        test_helper: &'a MarkerLines,
+        cfg_test_files: &'a HashSet<String>,
+    ) -> Self {
+        Self {
+            parsed,
+            api,
+            test_helper,
+            cfg_test_files,
+            names: OnceCell::new(),
+            functions: OnceCell::new(),
+            types: OnceCell::new(),
+            used_functions: OnceCell::new(),
+            used_types: OnceCell::new(),
+            reach: OnceCell::new(),
+        }
+    }
+
+    /// Trivial: one lookup around the collection.
+    fn names(&self) -> &Rc<DeclaredNames> {
+        self.names
+            .get_or_init(|| Rc::new(collect_declared_names(self.parsed)))
+    }
+
+    /// Every declared function, with its markers and whether it is test code.
+    /// Integration: collect, then mark.
+    pub(crate) fn functions(&self) -> &[DeclaredFunction] {
+        self.functions.get_or_init(|| {
+            let mut declared = super::collect_declared_functions(self.parsed);
+            declared
+                .iter_mut()
+                .filter(|d| self.cfg_test_files.contains(&d.file))
+                .for_each(|d| d.is_test = true);
+            mark_annotated(&mut declared, self.api, |d| d.is_api = true);
+            mark_annotated(&mut declared, self.test_helper, |d| d.is_test_helper = true);
+            declared
+        })
+    }
+
+    /// The same for every declared type and constant.
+    /// Integration: collect, then mark.
+    pub(crate) fn types(&self) -> &[DeclaredType] {
+        self.types.get_or_init(|| {
+            let mut declared = super::collect_declared_types(self.parsed, self.cfg_test_files);
+            mark_annotated(&mut declared, self.api, |d| d.is_api = true);
+            mark_annotated(&mut declared, self.test_helper, |d| d.is_test_helper = true);
+            declared
+        })
+    }
+
+    /// Integration: collect, then settle.
+    pub(crate) fn used_functions(&self) -> &UsedFunctions {
+        self.used_functions.get_or_init(|| {
+            collect_function_uses(self.parsed, self.cfg_test_files, self.names()).settled()
+        })
+    }
+
+    /// Integration: collect, then settle.
+    pub(crate) fn used_types(&self) -> &UsedTypes {
+        self.used_types.get_or_init(|| {
+            UsedTypes::of(collect_reference_graph(
+                self.parsed,
+                self.cfg_test_files,
+                self.names(),
+            ))
+        })
+    }
+
+    /// What can be named from outside the crate.
+    /// Trivial: one lookup around the computation.
+    pub(crate) fn reach(&self) -> &ExternalReach {
+        self.reach
+            .get_or_init(|| compute_external_reach(self.parsed))
+    }
+}

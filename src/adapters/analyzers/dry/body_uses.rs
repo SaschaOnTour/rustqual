@@ -305,8 +305,8 @@ impl FunctionUses {
     /// behind an alias, the enum behind an imported variant: the call graph,
     /// and each test on its own.
     /// Operation: a walk along the implications per body.
-    pub(crate) fn by_body(&mut self) -> (CallGraph, Vec<TestUses>) {
-        let implied = self.calls.uses.implications(&self.enums);
+    pub(super) fn by_body(&mut self) -> (CallGraph, Vec<TestUses>) {
+        let implied = self.calls.uses.implications(&self.declared.enums);
         let mut behind: HashMap<String, Vec<String>> = HashMap::new();
         for (name, implied) in implied.production.into_iter().chain(implied.tests) {
             behind.entry(name).or_default().push(implied);

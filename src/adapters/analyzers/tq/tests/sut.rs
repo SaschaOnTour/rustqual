@@ -1,4 +1,4 @@
-use crate::adapters::analyzers::dry::dead_code::collect_function_uses;
+use crate::adapters::analyzers::dry::usage::Usage;
 use crate::adapters::analyzers::tq::sut::*;
 use crate::adapters::analyzers::tq::{TqWarning, TqWarningKind};
 use crate::adapters::shared::declared_function::DeclaredFunction;
@@ -35,8 +35,14 @@ fn detect_in(
     let scope_refs = vec![("lib.rs", &scope_syntax)];
     let scope = ProjectScope::from_files(&scope_refs);
     let reaches_prod: HashSet<String> = reaches.iter().map(|s| s.to_string()).collect();
-    let (_, tests) = collect_function_uses(&parsed, &HashSet::new()).by_body();
-    detect_no_sut_tests(&tests, &scope, declared, &reaches_prod)
+    let (no_markers, no_files) = Default::default();
+    let usage = Usage::of(&parsed, &no_markers, &no_markers, &no_files);
+    detect_no_sut_tests(
+        &usage.used_functions().tests,
+        &scope,
+        declared,
+        &reaches_prod,
+    )
 }
 
 fn parse_and_detect(source: &str, declared: &[DeclaredFunction]) -> Vec<TqWarning> {

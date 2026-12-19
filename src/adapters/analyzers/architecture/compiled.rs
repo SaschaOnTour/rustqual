@@ -13,6 +13,7 @@ use crate::adapters::analyzers::architecture::trait_contract_rule::CompiledTrait
 use crate::config::architecture::{CallParityConfig, SingleTouchpointMode};
 use crate::config::ArchitectureConfig;
 use globset::{Glob, GlobMatcher, GlobSet, GlobSetBuilder};
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
 type ExternalCrates = (HashMap<String, String>, Vec<(GlobMatcher, String)>);
@@ -294,12 +295,15 @@ pub(super) fn is_exact_crate_key(key: &str) -> bool {
 /// Compile the `external_crates` map into an exact map and a glob list.
 /// Exact map = literal crate-name keys (`[A-Za-z0-9_]+`); glob list = any
 /// key containing glob meta (`*`, `?`, `[...]`, `{a,b}`, etc.) or a
-/// hyphen (Rust-code import form uses underscores).
+/// hyphen (Rust-code import form uses underscores). Of the globs the first that
+/// matches decides, so the longest, as the most specific, comes first.
 /// Operation: per-entry classification + compilation.
 fn compile_external_crates(raw: &HashMap<String, String>) -> Result<ExternalCrates, String> {
     let mut exact = HashMap::new();
     let mut globs = Vec::new();
-    for (key, layer) in raw {
+    let mut entries: Vec<_> = raw.iter().collect();
+    entries.sort_by_key(|(key, _)| (Reverse(key.len()), *key));
+    for (key, layer) in entries {
         if is_exact_crate_key(key) {
             exact.insert(key.clone(), layer.clone());
         } else {

@@ -1,24 +1,25 @@
 use crate::adapters::analyzers::dry::body_uses::TEST_CODE;
 use crate::adapters::analyzers::dry::call_rings::CallRings;
 use crate::adapters::analyzers::dry::dead_code::is_excused_unmarked;
+use crate::adapters::analyzers::dry::dead_types::refs_beyond_rings;
+use crate::adapters::analyzers::dry::usage::Usage;
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
+use crate::adapters::shared::declared_function::DeclaredFunction;
 use crate::config::Config;
 use crate::findings::Suppression;
 use crate::report::Summary;
 
 /// Compute test quality analysis if enabled, plus the `qual:api` /
 /// `qual:test_helper` markers that have gone stale. Both come from one pass
-/// because the staleness rule needs exactly what TQ already built — the
-/// marked declarations and the production call set — and recomputing them
-/// would mean a second walk over every file. With TQ disabled the pass does
+/// because the staleness rule needs what TQ reads too — the marked
+/// declarations and what production uses. With TQ disabled the pass does
 /// not run, so no marker is reported (silence, never a false "delete me").
 /// Operation: conditional check + data collection + module-qualified call.
 pub(super) fn compute_tq(
-    parsed: &[(String, String, syn::File)],
+    usage: &Usage<'_>,
     config: &Config,
     all_results: &[FunctionAnalysis],
     dead_code: &[crate::adapters::analyzers::dry::dead_code::DeadCodeWarning],
-    annotation_lines: &super::metrics::AnnotationLines<'_>,
 ) -> (
     Option<crate::adapters::analyzers::tq::TqAnalysis>,
     Vec<crate::domain::findings::OrphanSuppression>,
@@ -26,37 +27,17 @@ pub(super) fn compute_tq(
     if !config.test_quality.enabled {
         return (None, Vec::new());
     }
+    let parsed = usage.parsed;
     let scope_refs: Vec<(&str, &syn::File)> = parsed
         .iter()
         .map(|(path, _, file)| (path.as_str(), file))
         .collect();
     let scope = crate::adapters::shared::project_scope::ProjectScope::from_files(&scope_refs);
-    let cfg_test_files =
-        crate::adapters::analyzers::dry::dead_code::collect_cfg_test_file_paths(parsed);
-    let declared_fns = crate::adapters::analyzers::dry::dead_code::marked_functions(
-        parsed,
-        annotation_lines.api,
-        annotation_lines.test_helper,
-        &cfg_test_files,
-    );
-    let mut uses =
-        crate::adapters::analyzers::dry::dead_code::collect_function_uses(parsed, &cfg_test_files);
-    // "Production calls it, no test does": on the production side an extra name
-    // invents a finding, so only literal calls count — no value use, no alias
-    // implication, nothing a macro may merely spell. On the test side an extra
-    // name can only silence one, so everything counts: a test calling `w()`
-    // after `use work as w`, or running `work` through a table, tests it.
-    let prod_calls = uses.calls.refs.production.clone();
-    let prod_uses = uses.certain_in_production();
-    let (call_graph, test_uses) = uses.by_body();
-    let graph = std::mem::take(&mut uses.graph);
-    let used = uses.any();
-    // A marker on a function only its own ring calls is not spent.
-    let rings = CallRings::among(graph, &used, &declared_fns, parsed, |d| {
-        !is_excused_unmarked(d)
-    });
-    let prod_uses = rings.beyond(prod_uses);
-    let mut test_calls = used.tests;
+    let uses = usage.used_functions();
+    // "Production calls it, no test does": on the test side an extra name can
+    // only silence a finding, so everything counts: a test calling `w()` after
+    // `use work as w`, or running `work` through a table, tests it.
+    let mut test_calls = uses.any.tests.clone();
     test_calls.insert(TEST_CODE.to_string());
     let coverage_path = config
         .test_quality
@@ -67,52 +48,37 @@ pub(super) fn compute_tq(
         parsed,
         scope: &scope,
         config,
-        declared_fns: &declared_fns,
-        prod_calls: &prod_calls,
+        declared_fns: usage.functions(),
+        prod_calls: &uses.called,
         test_calls: &test_calls,
-        test_uses: &test_uses,
-        call_graph: &call_graph,
+        test_uses: &uses.tests,
+        call_graph: &uses.call_graph,
         all_results,
         dead_code,
         coverage_path,
     };
     let analysis = crate::adapters::analyzers::tq::analyze_test_quality(&ctx);
-    let stale = detect_stale_markers(parsed, annotation_lines, &declared_fns, &prod_uses);
-    (Some(analysis), stale)
+    (Some(analysis), detect_stale_markers(usage))
 }
 
-/// The `qual:api` / `qual:test_helper` markers that have gone stale.
-/// Integration: type collection + marking + the check itself.
-fn detect_stale_markers(
-    parsed: &[(String, String, syn::File)],
-    annotation_lines: &super::metrics::AnnotationLines<'_>,
-    declared_fns: &[crate::adapters::shared::declared_function::DeclaredFunction],
-    prod_uses: &std::collections::HashSet<String>,
-) -> Vec<crate::domain::findings::OrphanSuppression> {
-    use crate::adapters::shared::marked_declaration::mark_annotated;
-    let cfg_test_files =
-        crate::adapters::analyzers::dry::dead_code::collect_cfg_test_file_paths(parsed);
-    let mut declared_types =
-        crate::adapters::analyzers::dry::collect_declared_types(parsed, &cfg_test_files);
-    mark_annotated(&mut declared_types, annotation_lines.api, |d| {
-        d.is_api = true
-    });
-    mark_annotated(&mut declared_types, annotation_lines.test_helper, |d| {
-        d.is_test_helper = true
-    });
-    let graph = crate::adapters::analyzers::dry::collect_reference_graph(parsed, &cfg_test_files);
-    let prod_refs =
-        crate::adapters::analyzers::dry::dead_types::refs_beyond_rings(graph, &declared_types);
-    let reach = crate::adapters::shared::reachability::compute_external_reach(parsed);
+/// The `qual:api` / `qual:test_helper` markers that have gone stale. One on a
+/// function or a type only its own ring uses is not.
+/// Integration: what production uses beyond the rings, then the check itself.
+fn detect_stale_markers(usage: &Usage<'_>) -> Vec<crate::domain::findings::OrphanSuppression> {
+    let (declared_fns, declared_types) = (usage.functions(), usage.types());
+    let unmarked = |d: &DeclaredFunction| !is_excused_unmarked(d);
+    let rings = CallRings::among(usage, unmarked);
+    let prod_uses = rings.beyond(usage.used_functions().certain.clone());
+    let prod_refs = refs_beyond_rings(usage.used_types(), declared_types);
     crate::app::stale_markers::detect_stale_marker_orphans(
         &crate::app::stale_markers::MarkerContext {
             declared_fns,
-            declared_types: &declared_types,
-            prod_calls: prod_uses,
+            declared_types,
+            prod_calls: &prod_uses,
             prod_refs: &prod_refs,
-            api_lines: annotation_lines.api,
-            test_helper_lines: annotation_lines.test_helper,
-            reach: &reach,
+            api_lines: usage.api,
+            test_helper_lines: usage.test_helper,
+            reach: usage.reach(),
         },
     )
 }

@@ -22,7 +22,7 @@ use super::{has_cfg_test, has_test_attr};
 /// The pair on its own, without the walker state around it: `SplitNames` is one
 /// of these plus the switch, and `liveness::ReferenceGraph` keeps one per
 /// declaration. Both mean the same thing by the two sets, so they say it once.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct ContextRefs {
     pub(crate) production: HashSet<String>,
     pub(crate) tests: HashSet<String>,
@@ -76,10 +76,7 @@ impl SplitNames {
     /// side may always be read widened.
     /// Integration: clone, widen, return.
     pub(crate) fn widened(&self) -> ContextRefs {
-        let mut refs = ContextRefs {
-            production: self.refs.production.clone(),
-            tests: self.refs.tests.clone(),
-        };
+        let mut refs = self.refs.clone();
         refs.widen_by_implications(&self.heads, &self.uses.renames().by_alias());
         refs
     }

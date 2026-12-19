@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use crate::adapters::analyzers::dry::usage::Usage;
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
 use crate::config::Config;
 use crate::findings::Suppression;
@@ -70,14 +71,6 @@ pub(super) fn run_guarded_detection<T>(
     detect(parsed, config)
 }
 
-/// Per-file line numbers of the two annotation markers that DRY/TQ care
-/// about: `// qual:api` (excludes from dead-code + untested) and
-/// `// qual:test_helper` (same exclusions, different rationale).
-pub(super) struct AnnotationLines<'a> {
-    pub(super) api: &'a crate::adapters::shared::marked_declaration::MarkerLines,
-    pub(super) test_helper: &'a crate::adapters::shared::marked_declaration::MarkerLines,
-}
-
 /// Results from all DRY detection passes.
 pub(super) struct DryResults {
     pub(super) duplicates: Vec<crate::adapters::analyzers::dry::functions::DuplicateGroup>,
@@ -92,22 +85,13 @@ pub(super) struct DryResults {
 /// DRY-002: functions nothing calls.
 /// Operation: guarded detection, own calls hidden in the closure.
 fn run_dead_code_detection(
-    parsed: &[(String, String, syn::File)],
+    usage: &Usage<'_>,
     config: &Config,
-    annotation_lines: &AnnotationLines<'_>,
-    cfg_test_files: &std::collections::HashSet<String>,
 ) -> Vec<crate::adapters::analyzers::dry::dead_code::DeadCodeWarning> {
     run_guarded_detection(
         config.duplicates.enabled && config.duplicates.detect_dead_code,
-        |p, _| {
-            crate::adapters::analyzers::dry::dead_code::detect_dead_code(
-                p,
-                annotation_lines.api,
-                annotation_lines.test_helper,
-                cfg_test_files,
-            )
-        },
-        parsed,
+        |_, _| crate::adapters::analyzers::dry::dead_code::detect_dead_code(usage),
+        usage.parsed,
         config,
     )
 }
@@ -115,22 +99,13 @@ fn run_dead_code_detection(
 /// DRY-006: types and constants nothing refers to.
 /// Operation: guarded detection, own calls hidden in the closure.
 fn run_dead_type_detection(
-    parsed: &[(String, String, syn::File)],
+    usage: &Usage<'_>,
     config: &Config,
-    annotation_lines: &AnnotationLines<'_>,
-    cfg_test_files: &std::collections::HashSet<String>,
 ) -> Vec<crate::adapters::analyzers::dry::dead_types::DeadTypeWarning> {
     run_guarded_detection(
         config.duplicates.enabled && config.duplicates.detect_dead_types,
-        |p, _| {
-            crate::adapters::analyzers::dry::dead_types::detect_dead_types(
-                p,
-                annotation_lines.api,
-                annotation_lines.test_helper,
-                cfg_test_files,
-            )
-        },
-        parsed,
+        |_, _| crate::adapters::analyzers::dry::dead_types::detect_dead_types(usage),
+        usage.parsed,
         config,
     )
 }
@@ -139,15 +114,14 @@ fn run_dead_type_detection(
 /// boilerplate, wildcards).
 /// Integration: orchestrates detection sub-functions, no logic.
 pub(super) fn run_dry_detection(
-    parsed: &[(String, String, syn::File)],
+    usage: &Usage<'_>,
     config: &Config,
     suppression_lines: &std::collections::HashMap<String, Vec<Suppression>>,
-    annotation_lines: &AnnotationLines<'_>,
-    cfg_test_files: &std::collections::HashSet<String>,
 ) -> DryResults {
+    let parsed = usage.parsed;
     let test_code = crate::adapters::analyzers::dry::token_threshold::TestCode {
         min_tokens: config.tests.min_tokens,
-        files: Some(cfg_test_files),
+        files: Some(usage.cfg_test_files),
     };
     let duplicates = run_guarded_detection(
         config.duplicates.enabled,
@@ -161,8 +135,8 @@ pub(super) fn run_dry_detection(
         parsed,
         config,
     );
-    let dead_code = run_dead_code_detection(parsed, config, annotation_lines, cfg_test_files);
-    let dead_types = run_dead_type_detection(parsed, config, annotation_lines, cfg_test_files);
+    let dead_code = run_dead_code_detection(usage, config);
+    let dead_types = run_dead_type_detection(usage, config);
     let fragments = run_guarded_detection(
         config.duplicates.enabled,
         |p, c| {
