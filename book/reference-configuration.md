@@ -265,7 +265,11 @@ For multi-crate workspaces:
 [architecture.external_crates]
 my_domain_types = "domain"
 my_port_traits  = "ports"
+"my_infra_*"    = "infrastructure"
 ```
+
+A key may be a glob. An exact name comes before any glob, and of several globs
+that match, the longest decides.
 
 ### `[[architecture.forbidden]]`
 

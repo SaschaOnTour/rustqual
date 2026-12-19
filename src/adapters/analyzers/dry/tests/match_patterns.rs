@@ -243,3 +243,22 @@ fn repeated_struct_variant_matches_carry_enum_name() {
         "the enum name is extracted from struct-variant patterns"
     );
 }
+
+#[test]
+fn groups_on_one_line_come_in_the_same_order_every_time() {
+    let of = |n: usize| {
+        // A literal's value makes no difference, a method's name does.
+        let body = format!("match e {{ E::A => 1.m{n}(), E::B => 2, E::C => 3 }}");
+        let function = |i| format!("fn f{n}_{i}(e: E) -> i32 {{ {body} }} ");
+        [1, 2, 3].map(function).concat()
+    };
+    let code: String = (10..16).map(of).collect();
+    let found = || -> Vec<String> {
+        let groups = detect_repeated_matches(&parse(&code)).into_iter();
+        let first = groups.map(|group| group.entries[0].function_name.clone());
+        first.collect()
+    };
+    let first = found();
+    assert_eq!(first.len(), 6);
+    assert!((0..20).all(|_| found() == first));
+}

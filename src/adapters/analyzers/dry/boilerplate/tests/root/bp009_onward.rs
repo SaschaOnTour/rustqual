@@ -282,3 +282,30 @@ fn test_bp009_overlapping_constructions_in_impl_method_detected() {
         "overlapping constructions in an impl method are detected"
     );
 }
+
+#[test]
+fn several_findings_come_in_the_same_order_every_time() {
+    let types = ["Delta", "Alpha", "Echo", "Bravo", "Charlie"];
+    let per_type = |code: fn(&str) -> String| types.map(code).concat();
+    let from_impls = per_type(|t| {
+        let of = |n| format!("impl From<E{n}> for {t} {{ fn from(e: E{n}) -> Self {{ {t}(e) }} }}");
+        [1, 2, 3].map(of).concat()
+    });
+    let constructions = per_type(|t| format!("{t} {{ a: 1, b: 2, c: 3 }};").repeat(2));
+    let formats = per_type(|t| format!("println!(\"{t} {{}}\", x);").repeat(3));
+    for (pattern, code, expected) in [
+        ("BP-007", from_impls, types.len()),
+        ("BP-009", format!("fn f() {{ {constructions} }}"), 1),
+        ("BP-010", format!("fn f() {{ {formats} }}"), types.len()),
+    ] {
+        let found = || -> Vec<String> {
+            let found = detect_boilerplate(&parse(&code), &BoilerplateConfig::default());
+            let found = found.into_iter().filter(|f| f.pattern_id == pattern);
+            found.map(|f| f.description).collect()
+        };
+        let first = found();
+        assert_eq!(first.len(), expected, "{pattern}");
+        // Each run hashes differently, so twenty do not agree by chance.
+        assert!((0..20).all(|_| found() == first), "{pattern}");
+    }
+}

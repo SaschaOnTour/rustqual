@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   where it uses that was collected once for DRY-002 and DRY-006 and again for
   TQ-003 and the marker check. They now share it. The findings are the same.
 
+### Fixed
+- **The same code gave different findings from run to run.**
+  - If two globs in `[architecture.external_crates]` fit one crate (`"tokio*"`,
+    `"tokio_util*"`), either could decide its layer, and a layer violation came
+    and went. Now the longest decides.
+  - BP-009 named any one of several structs that fit.
+  - BP-007, BP-010, DRY-005 and the error types of a trait contract changed their
+    order.
+
 ## [1.9.5] - 2026-12-19
 
 ### Fixed

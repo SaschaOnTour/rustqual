@@ -32,9 +32,9 @@ pub(super) fn check_error_enum_boilerplate(
 
 /// Group trivial `From<_>` impls by their target type → `(count, first line)`.
 /// Operation: filter_map + fold via closures.
-fn count_from_impls(syntax: &syn::File) -> std::collections::HashMap<String, (usize, usize)> {
-    let mut counts: std::collections::HashMap<String, (usize, usize)> =
-        std::collections::HashMap::new();
+fn count_from_impls(syntax: &syn::File) -> std::collections::BTreeMap<String, (usize, usize)> {
+    let mut counts: std::collections::BTreeMap<String, (usize, usize)> =
+        std::collections::BTreeMap::new();
     syntax
         .items
         .iter()

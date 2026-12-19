@@ -38,3 +38,24 @@ fn error_variant_check_inspects_the_named_enum_not_the_first_one() {
         "must inspect MyError (clean), not the first-declared DecoyError: {hits:?}"
     );
 }
+
+#[test]
+fn several_error_enums_are_reported_in_the_same_order_every_time() {
+    let mut rule = empty();
+    rule.forbidden_error_variant_contains = vec!["syn::".into()];
+    let names = ["DError", "AError", "EError", "BError", "CError"];
+    let enums = names.map(|name| format!("pub enum {name} {{ Parse(syn::Error) }}"));
+    let methods = names.map(|name| format!("fn {name}(&self) -> Result<(), {name}>;"));
+    let src = format!(
+        "{} pub trait Svc {{ {} }}",
+        enums.concat(),
+        methods.concat()
+    );
+    let found = || -> Vec<String> {
+        let hits = run("any.rs", &src, &rule).into_iter();
+        hits.map(|hit| format!("{:?}", hit.kind)).collect()
+    };
+    let first = found();
+    assert_eq!(first.len(), names.len());
+    assert!((0..20).all(|_| found() == first));
+}

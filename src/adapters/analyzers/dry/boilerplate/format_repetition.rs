@@ -1,6 +1,6 @@
 use super::BoilerplateFind;
 use crate::config::sections::BoilerplateConfig;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use syn::spanned::Spanned;
 use syn::visit::Visit;
 
@@ -51,7 +51,7 @@ pub(super) fn check_format_repetition(
         };
         syn::visit::visit_file(&mut collector, syntax);
 
-        let mut by_format: HashMap<&str, Vec<usize>> = HashMap::new();
+        let mut by_format: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
         collector
             .formats
             .iter()
