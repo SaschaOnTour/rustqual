@@ -29,6 +29,12 @@ pub(crate) struct ContextRefs {
 }
 
 impl ContextRefs {
+    /// Operation: two unions, no own calls.
+    pub(crate) fn merge(&mut self, other: &ContextRefs) {
+        self.production.extend(other.production.iter().cloned());
+        self.tests.extend(other.tests.iter().cloned());
+    }
+
     /// The set for a given context.
     /// Operation: one branch, no own calls.
     pub(crate) fn set(&mut self, in_test: bool) -> &mut HashSet<String> {
@@ -74,7 +80,7 @@ impl SplitNames {
             production: self.refs.production.clone(),
             tests: self.refs.tests.clone(),
         };
-        refs.widen_by_implications(&self.heads, &self.uses.renames());
+        refs.widen_by_implications(&self.heads, &self.uses.renames().by_alias());
         refs
     }
 
@@ -102,19 +108,26 @@ impl SplitNames {
         self.refs.set(self.in_test)
     }
 
-    /// Enter an item that may be test-only, returning the context to restore
-    /// afterwards. Both spellings count — `#[cfg(test)]` on a module, impl or
-    /// free function, and `#[test]`-family attributes on a function — because
-    /// the switch has to happen on every attributed item: a reference from a
-    /// `#[cfg(test)] fn` that lands in the production set means a test-only
-    /// declaration produces no finding at all.
+    /// Enter a node that may be test-only, returning the context to restore
+    /// afterwards. The switch has to happen on every attributed node: a
+    /// reference from a `#[cfg(test)]` one that lands in the production set
+    /// means a test-only declaration produces no finding at all.
     ///
     /// Test context is sticky: an item inside an already test-only scope stays
     /// test-only whatever its own attributes say.
     /// Operation: attribute checks + flag update, no own calls.
     pub(crate) fn enter(&mut self, attrs: &[syn::Attribute]) -> bool {
         let previous = self.in_test;
-        self.in_test = previous || has_cfg_test(attrs) || has_test_attr(attrs);
+        self.in_test = previous || has_cfg_test(attrs);
+        previous
+    }
+
+    /// Enter an item. The `#[test]` family counts on a function only: on a type
+    /// `#[proptest(…)]` is what `#[derive(Arbitrary)]` reads there.
+    /// Operation: attribute checks + flag update, no own calls.
+    pub(crate) fn enter_item(&mut self, attrs: &[syn::Attribute], is_fn: bool) -> bool {
+        let previous = self.in_test;
+        self.in_test = previous || has_cfg_test(attrs) || (is_fn && has_test_attr(attrs));
         previous
     }
 
@@ -167,17 +180,17 @@ pub(crate) trait SplitCollector {
 macro_rules! test_scoped_visits {
     () => {
         fn visit_item(&mut self, node: &'ast syn::Item) {
-            let previous = self
-                .names
-                .enter(crate::adapters::shared::item_shape::item_attrs(node));
+            let attrs = crate::adapters::shared::item_shape::item_attrs(node);
+            let is_fn = matches!(node, syn::Item::Fn(_));
+            let previous = self.names.enter_item(attrs, is_fn);
             syn::visit::visit_item(self, node);
             self.names.leave(previous);
         }
 
         fn visit_impl_item(&mut self, node: &'ast syn::ImplItem) {
-            let previous = self
-                .names
-                .enter(crate::adapters::shared::item_shape::impl_item_attrs(node));
+            let attrs = crate::adapters::shared::item_shape::impl_item_attrs(node);
+            let is_fn = matches!(node, syn::ImplItem::Fn(_));
+            let previous = self.names.enter_item(attrs, is_fn);
             syn::visit::visit_impl_item(self, node);
             self.names.leave(previous);
         }

@@ -9,18 +9,24 @@ use super::call_targets::CallTargetCollector;
 use super::use_bindings::widen_by;
 use crate::adapters::shared::cfg_test::{applied_metas, has_cfg_test, has_test_attr};
 use crate::adapters::shared::item_shape::item_attrs;
+use crate::adapters::shared::macro_tokens::all_idents;
 use crate::adapters::shared::use_tree::{leaves, UseLeaves};
 
-/// The attributes that make a function a component (yew, stylist, leptos).
-const COMPONENT_ATTRIBUTES: [&str; 4] = [
+/// The attributes that make a type of a function: a component (yew, stylist,
+/// leptos) or a server function (leptos).
+const COMPONENT_ATTRIBUTES: [&str; 5] = [
     "component",
     "function_component",
     "styled_component",
     "island",
+    "server", // `#[server] fn add_todo`, used as `ServerAction::<AddTodo>`
 ];
 
 /// leptos's options of its attribute; yew takes the same words as names.
 const LEPTOS_OPTIONS: [&str; 2] = ["transparent", "lazy"];
+
+/// The attributes of a `#[derive(Routable)]` enum that name a component.
+const ROUTE_ATTRIBUTES: [&str; 2] = ["route", "layout"];
 
 /// A name a component goes by, and whether only a test build gives it.
 type ComponentName = (String, bool);
@@ -51,12 +57,24 @@ fn is_component_attribute(meta: &syn::Meta) -> bool {
     last.is_some_and(|last| COMPONENT_ATTRIBUTES.iter().any(|name| last.ident == name))
 }
 
-/// `Comp` of `#[component(Comp)]`.
-/// Operation: argument parse, no own calls.
+/// `Comp` of `#[component(Comp)]`, `#[server(Comp, "/api")]` and
+/// `#[server(prefix = "/api", name = Comp)]`.
+/// Operation: token scan, no own calls.
 fn given_name(meta: &syn::Meta) -> Option<String> {
-    let list = meta.require_list().ok()?;
-    let name = list.parse_args::<syn::Ident>().ok()?;
-    Some(name.to_string())
+    let tokens = meta.require_list().ok()?.tokens.clone().into_iter();
+    let args: Vec<String> = tokens.map(|token| token.to_string()).collect();
+    let args: Vec<&[String]> = args.split(|arg| arg == ",").collect();
+    let named = args.iter().find_map(|arg| match arg {
+        [key, equals, name] if key == "name" && equals == "=" => Some(name),
+        _ => None,
+    });
+    let given = named.or(match args.first()? {
+        [name] => Some(name),
+        _ => None,
+    });
+    given
+        .filter(|name| syn::parse_str::<syn::Ident>(name).is_ok())
+        .cloned()
 }
 
 /// leptos's name for a snake-case function: `my_card` → `MyCard`.
@@ -87,6 +105,32 @@ impl CallTargetCollector {
             }
         }
         self.names.in_test = outer;
+    }
+
+    /// A router's `enum Route` renders the components its variants are called
+    /// after and those `#[route("/", Comp)]` and `#[layout(Comp)]` name. They
+    /// need no attribute of their own where they take no props. It is no use by
+    /// the type: a test that reads a `Route` from a URL renders no page.
+    /// Operation: filter over the names, own calls in closures.
+    pub(super) fn record_routes(&mut self, node: &syn::ItemEnum) {
+        let words = |attrs: &[syn::Attribute], read: &[&str]| -> Vec<String> {
+            let metas = attrs.iter().flat_map(applied_metas).map(|(meta, _)| meta);
+            let read = metas.filter(|meta| read.iter().any(|name| meta.path().is_ident(name)));
+            let lists = read.filter_map(|meta| meta.require_list().ok().cloned());
+            lists.flat_map(|list| all_idents(&list.tokens)).collect()
+        };
+        let derived = words(&node.attrs, &["derive"]);
+        if !derived.iter().any(|name| name == "Routable") {
+            return;
+        }
+        let of_variant = |variant: &syn::Variant| {
+            let mut names = words(&variant.attrs, &ROUTE_ATTRIBUTES);
+            names.push(variant.ident.to_string());
+            names
+        };
+        let components = node.variants.iter().flat_map(of_variant);
+        self.possible.in_test = self.names.in_test;
+        components.for_each(|name| self.possible.record_head(name));
     }
 }
 

@@ -2,8 +2,10 @@ use std::collections::HashSet;
 
 use syn::visit::Visit;
 
-use super::allow_scope::{AllowScope, DeadCodeLevel};
+use super::allow_scope::{is_export_root, AllowScope, DeadCodeLevel};
+use super::call_rings::CallRings;
 use super::inherited_allow::InheritedLevels;
+use super::split_names::ContextRefs;
 use super::{has_cfg_test, has_test_attr, qualify_name};
 use crate::adapters::shared::declared_function::DeclaredFunction;
 use crate::adapters::shared::file_visitor::FileVisitor;
@@ -19,6 +21,8 @@ pub(crate) struct DeclaredFnCollector {
     in_test: bool,
     parent_type: Option<String>,
     is_trait_impl: bool,
+    /// In an `impl` block whose attribute exports its methods.
+    exported: bool,
     allow: AllowScope,
     /// The `dead_code` level each file arrives with, from the module that
     /// declares it — a lint level does not stop at a file boundary.
@@ -33,6 +37,7 @@ impl DeclaredFnCollector {
             in_test: false,
             parent_type: None,
             is_trait_impl: false,
+            exported: false,
             allow: AllowScope::default(),
             inherited,
         }
@@ -63,6 +68,7 @@ impl<'ast> Visit<'ast> for DeclaredFnCollector {
             is_main: name == "main",
             is_test: self.in_test || has_test_attr(&node.attrs) || has_cfg_test(&node.attrs),
             is_trait_impl: false,
+            is_pub: matches!(node.vis, syn::Visibility::Public(_)),
             dead_code_exempt: self.allow.covers(&node.attrs),
             is_api: false,
             is_test_helper: false,
@@ -76,11 +82,8 @@ impl<'ast> Visit<'ast> for DeclaredFnCollector {
     fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
         let prev_parent = self.parent_type.take();
         let prev_is_trait = self.is_trait_impl;
-        let prev_in_test = self.in_test;
-
-        if has_cfg_test(&node.attrs) {
-            self.in_test = true;
-        }
+        let is_export = || is_export_root(&node.attrs);
+        let prev_exported = std::mem::replace(&mut self.exported, is_export());
 
         self.is_trait_impl = node.trait_.is_some();
         if let syn::Type::Path(tp) = &*node.self_ty {
@@ -93,7 +96,7 @@ impl<'ast> Visit<'ast> for DeclaredFnCollector {
 
         self.parent_type = prev_parent;
         self.is_trait_impl = prev_is_trait;
-        self.in_test = prev_in_test;
+        self.exported = prev_exported;
     }
 
     fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
@@ -104,7 +107,8 @@ impl<'ast> Visit<'ast> for DeclaredFnCollector {
             is_main: false,
             is_test: self.in_test || has_test_attr(&node.attrs) || has_cfg_test(&node.attrs),
             is_trait_impl: self.is_trait_impl,
-            dead_code_exempt: self.allow.covers(&node.attrs),
+            is_pub: matches!(node.vis, syn::Visibility::Public(_)),
+            dead_code_exempt: self.allow.covers(&node.attrs) || self.exported,
             is_api: false,
             is_test_helper: false,
             name,
@@ -122,6 +126,7 @@ impl<'ast> Visit<'ast> for DeclaredFnCollector {
                 is_main: false,
                 is_test: self.in_test,
                 is_trait_impl: true,
+                is_pub: true,
                 dead_code_exempt: false,
                 is_api: false,
                 is_test_helper: false,
@@ -213,11 +218,16 @@ pub fn detect_dead_code(
     // A re-export is exposure, not consumption — it does not keep a function
     // alive; what a `use` implies once its binding is consumed is resolved by
     // `widened`. See `call_targets::visit_item_use`.
-    let uses = collect_function_uses(parsed, cfg_test_files).any();
-    let prod_calls = uses.production;
-    let test_calls = uses.tests;
-    let uncalled = find_uncalled(&declared, &prod_calls, &test_calls);
-    let test_only = find_test_only(&declared, &prod_calls, &test_calls);
+    let mut uses = collect_function_uses(parsed, cfg_test_files);
+    let graph = std::mem::take(&mut uses.graph);
+    let mut used = uses.any();
+    // A test helper has its user in the tests, if one of them names it.
+    let serves = |d: &DeclaredFunction| d.is_test_helper && used.tests.contains(&d.name);
+    let judged = |d: &DeclaredFunction| !should_exclude_uncalled(d) && !serves(d);
+    let rings = CallRings::among(graph, &used, &declared, parsed, judged);
+    rings.take_out_of(&mut used);
+    let uncalled = find_uncalled(&declared, &used, &rings);
+    let test_only = find_test_only(&declared, &used, &rings);
     merge_warnings(uncalled, test_only)
 }
 
@@ -294,9 +304,19 @@ pub(crate) use super::call_targets::collect_function_uses;
 /// Operation: set logic + filtering, no own calls.
 fn find_uncalled(
     declared: &[DeclaredFunction],
-    prod_calls: &HashSet<String>,
-    test_calls: &HashSet<String>,
+    used: &ContextRefs,
+    rings: &CallRings,
 ) -> Vec<DeadCodeWarning> {
+    let (prod_calls, test_calls) = (&used.production, &used.tests);
+    let is_api = |d: &DeclaredFunction| rings.may_have_a_caller_outside(&d.name);
+    let advice = |d: &DeclaredFunction| match (rings.contains(&d.name), is_api(d)) {
+        (true, true) => concat!(
+            "only called by itself or by functions nothing else calls; consider ",
+            "removing, or annotate with // qual:api (public API)"
+        ),
+        (true, _) => "only called by itself or by functions nothing else calls; consider removing",
+        (false, _) => "never called; consider removing",
+    };
     declared
         .iter()
         .filter(|d| !should_exclude_uncalled(d))
@@ -310,7 +330,7 @@ fn find_uncalled(
             file: d.file.clone(),
             line: d.line,
             kind: DeadCodeKind::Uncalled,
-            suggestion: "never called; consider removing".to_string(),
+            suggestion: advice(d).to_string(),
         })
         .collect()
 }
@@ -320,9 +340,14 @@ fn find_uncalled(
 /// Operation: set logic + filtering, no own calls.
 fn find_test_only(
     declared: &[DeclaredFunction],
-    prod_calls: &HashSet<String>,
-    test_calls: &HashSet<String>,
+    used: &ContextRefs,
+    rings: &CallRings,
 ) -> Vec<DeadCodeWarning> {
+    let (prod_calls, test_calls) = (&used.production, &used.tests);
+    let callers = |d: &DeclaredFunction| match rings.contains(&d.name) {
+        true => "only called from test code, and by itself or by functions only that code reaches",
+        false => "only called from test code",
+    };
     declared
         .iter()
         .filter(|d| !should_exclude_test_only(d))
@@ -340,11 +365,11 @@ fn find_test_only(
             file: d.file.clone(),
             line: d.line,
             kind: DeadCodeKind::TestOnly,
-            suggestion: concat!(
-                "only called from test code; move to tests/ or annotate with ",
-                "// qual:api (public API) or // qual:test_helper (test-only helper)"
-            )
-            .to_string(),
+            suggestion: format!(
+                "{}; move to tests/ or annotate with {}// qual:test_helper (test-only helper)",
+                callers(d),
+                rings.api_marker_for(&d.name)
+            ),
         })
         .collect()
 }
@@ -355,7 +380,13 @@ fn find_test_only(
 /// flagging so the user sees that their annotation is stale.
 /// Operation: boolean logic combining multiple exclusion criteria.
 fn should_exclude_uncalled(d: &DeclaredFunction) -> bool {
-    d.is_main || d.is_test || d.is_trait_impl || d.dead_code_exempt || d.is_api
+    d.is_api || is_excused_unmarked(d)
+}
+
+/// The exclusions that need no marker.
+/// Operation: boolean logic, no own calls.
+pub(crate) fn is_excused_unmarked(d: &DeclaredFunction) -> bool {
+    d.is_main || d.is_test || d.is_trait_impl || d.dead_code_exempt
 }
 
 /// Check if a declared function should be excluded from the TestOnly

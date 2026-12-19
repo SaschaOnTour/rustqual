@@ -28,7 +28,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::split_names::ContextRefs;
+use super::split_names::{ContextRefs, SplitNames};
 use super::use_bindings::Implications;
 
 /// Who refers to what.
@@ -70,6 +70,14 @@ impl ReferenceGraph {
             .insert(name);
     }
 
+    /// Record everything `owner` (or rooted code) names.
+    /// Integration: two merges.
+    pub(crate) fn add_all(&mut self, owner: Option<&str>, names: &SplitNames) {
+        self.bucket(owner).merge(&names.refs);
+        let heads = self.heads.entry(owner.map(str::to_string));
+        heads.or_default().merge(&names.heads);
+    }
+
     /// The pair of sets a reference from `owner` lands in.
     /// Operation: one branch over the owner, no own calls.
     fn bucket(&mut self, owner: Option<&str>) -> &mut ContextRefs {
@@ -85,7 +93,7 @@ impl ReferenceGraph {
     /// context, and only from the names it uses unqualified.
     /// Operation: iteration, own calls hidden in the closure.
     pub(crate) fn widen(&mut self) {
-        let implied = std::mem::take(&mut self.implied);
+        let implied = self.implied.by_alias();
         let none = ContextRefs::default();
         let heads_of = |owner: Option<&str>| self.heads.get(&owner.map(str::to_string));
         self.roots
@@ -93,7 +101,6 @@ impl ReferenceGraph {
         self.owners.iter_mut().for_each(|(owner, refs)| {
             refs.widen_by_implications(heads_of(Some(owner)).unwrap_or(&none), &implied)
         });
-        self.implied = implied;
     }
 
     /// Every name the graph holds, ignoring who referred to it — except a
@@ -187,4 +194,89 @@ fn followed<'a>(graph: &'a ReferenceGraph, name: &str, in_test: bool) -> Vec<(&'
                 .chain(refs.tests.iter().map(|n| (n.as_str(), true)))
         })
         .collect()
+}
+
+/// Who names whom in production, both ways, among some names.
+struct Edges<'a> {
+    from: HashMap<&'a str, Vec<&'a str>>,
+    to: HashMap<&'a str, Vec<&'a str>>,
+}
+
+impl<'a> Edges<'a> {
+    /// Operation: one insert each way per edge, no own calls.
+    fn among(graph: &'a ReferenceGraph, names: &HashSet<&'a str>) -> Self {
+        let mut edges = Self {
+            from: HashMap::new(),
+            to: HashMap::new(),
+        };
+        for user in names {
+            let uses = graph.owners.get(*user).into_iter();
+            let named = uses.flat_map(|refs| &refs.production).map(String::as_str);
+            for used in named.filter(|name| names.contains(name)) {
+                edges.from.entry(user).or_default().push(used);
+                edges.to.entry(used).or_default().push(user);
+            }
+        }
+        edges
+    }
+}
+
+/// What `next` leads to from `start` beyond what was `seen` before; `start` is
+/// among it if a way leads back.
+/// Operation: worklist, no own calls.
+fn led_to<'a>(
+    start: &'a str,
+    next: &HashMap<&'a str, Vec<&'a str>>,
+    seen: &mut HashSet<&'a str>,
+) -> HashSet<String> {
+    let mut found = HashSet::new();
+    let mut open = vec![start];
+    while let Some(name) = open.pop() {
+        for name in next.get(name).into_iter().flatten() {
+            if seen.insert(name) {
+                found.insert(name.to_string());
+                open.push(name);
+            }
+        }
+    }
+    found
+}
+
+/// Names that together lead to all others, none of them to another: going
+/// through `names`, whatever no earlier one led to, and of those going back
+/// whatever no later one leads to.
+/// Operation: two passes, own call in the closure.
+fn ways_in<'a>(mut names: Vec<&'a str>, next: &HashMap<&'a str, Vec<&'a str>>) -> Vec<&'a str> {
+    for _pass in ["forth", "back"] {
+        let mut seen = HashSet::new();
+        let mut starts_anew = |name: &&'a str| {
+            let is_new = seen.insert(*name);
+            if is_new {
+                led_to(name, next, &mut seen);
+            }
+            is_new
+        };
+        names.retain(|name| starts_anew(name));
+        names.reverse();
+    }
+    names
+}
+
+/// The rings among the `candidates`: names that lead to each other and that
+/// nothing else leads to, not the roots and no other ring either. A name such a
+/// ring merely uses is in none. Each name is visited a fixed number of times,
+/// however long the chains between them are.
+/// Operation: selection of the unreached, own calls in closures.
+pub(crate) fn rings(graph: &ReferenceGraph, candidates: &HashSet<String>) -> Vec<HashSet<String>> {
+    let resolved = || resolve(graph, candidates, &HashSet::new()).production;
+    let alive = resolved();
+    let names = candidates.iter().filter(|name| !alive.contains(*name));
+    let unreached: HashSet<&str> = names.map(String::as_str).collect();
+    let edges = || Edges::among(graph, &unreached);
+    let edges = edges();
+    let ways_in = || ways_in(unreached.iter().copied().collect(), &edges.from);
+    // Whatever leads to a way in, it leads to as well, or it were none.
+    let ring = |name| led_to(name, &edges.to, &mut HashSet::new());
+    let rings = ways_in().into_iter().map(ring);
+    rings.filter(|ring| !ring.is_empty()).collect()
 }

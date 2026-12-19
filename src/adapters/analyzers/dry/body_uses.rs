@@ -70,7 +70,7 @@ pub(super) struct Definition {
     invoked_as: Vec<String>,
     /// `#[macro_export]`: code outside the workspace may invoke it.
     exported: bool,
-    sets: Sets,
+    pub(super) sets: Sets,
 }
 
 /// How an invocation of the workspace's macro `name` is recorded among the
@@ -83,14 +83,28 @@ pub(super) fn invocation_of(name: impl std::fmt::Display) -> String {
 /// The sets one walk fills.
 #[derive(Default)]
 pub(super) struct Sets {
-    calls: SplitNames,
-    values: SplitNames,
-    possible: SplitNames,
+    pub(super) calls: SplitNames,
+    pub(super) values: SplitNames,
+    pub(super) possible: SplitNames,
+    /// What an own macro is handed by name. It may run these, which keeps no
+    /// function nothing calls; but one in a ring has a caller (see `call_rings`).
+    pub(super) handed: SplitNames,
     types: HashSet<String>,
     leads: HashSet<String>,
 }
 
 impl Sets {
+    /// Operation: six unions, own calls in closures.
+    pub(super) fn absorb(&mut self, other: Sets) {
+        let absorb = |names: &mut SplitNames, other| names.absorb(other);
+        absorb(&mut self.calls, other.calls);
+        absorb(&mut self.values, other.values);
+        absorb(&mut self.possible, other.possible);
+        absorb(&mut self.handed, other.handed);
+        self.types.extend(other.types);
+        self.leads.extend(other.leads);
+    }
+
     /// Operation: two unions over the sets, own calls in closures.
     fn record(&self, owners: Vec<String>, test: Option<TestSite>) -> BodyRecord {
         let all = |set: fn(&SplitNames) -> &ContextRefs| {
@@ -123,11 +137,12 @@ impl SplitCollector for CallTargetCollector {
 }
 
 impl CallTargetCollector {
-    /// Operation: five swaps, no own calls.
+    /// Operation: six swaps, no own calls.
     fn swap_sets(&mut self, other: &mut Sets) {
         std::mem::swap(&mut self.names, &mut other.calls);
         std::mem::swap(&mut self.values, &mut other.values);
         std::mem::swap(&mut self.possible, &mut other.possible);
+        std::mem::swap(&mut self.handed, &mut other.handed);
         std::mem::swap(&mut self.types, &mut other.types);
         std::mem::swap(&mut self.leads, &mut other.leads);
     }
@@ -135,11 +150,12 @@ impl CallTargetCollector {
     /// Walk a function with `inner`, keeping what it uses for itself as well.
     /// Integration: one of two walks.
     pub(super) fn of_one_fn(&mut self, node: &syn::ItemFn, inner: impl FnOnce(&mut Self)) {
+        let name = &node.sig.ident;
         // A test written inside a macro may not be one.
         if has_test_attr(&node.attrs) && self.surroundings == Surroundings::Code {
-            self.of_one_test(&node.sig.ident, inner);
+            self.of_one_test(name, inner);
         } else {
-            self.of_one_body(vec![node.sig.ident.to_string()], inner);
+            self.of_function(name, |v| v.of_one_body(vec![name.to_string()], inner));
         }
     }
 
@@ -177,11 +193,13 @@ impl CallTargetCollector {
 
     /// What `inner` adds, in fresh sets.
     /// Integration: sets swapped around the walk.
-    fn in_own_sets(&mut self, inner: impl FnOnce(&mut Self)) -> Sets {
+    pub(super) fn in_own_sets(&mut self, inner: impl FnOnce(&mut Self)) -> Sets {
         let mut own = Sets::default();
         own.calls.in_test = self.names.in_test;
         self.swap_sets(&mut own);
+        let outermost = std::mem::replace(&mut self.in_body, true);
         inner(self);
+        self.in_body = outermost;
         self.swap_sets(&mut own);
         own
     }
@@ -258,13 +276,13 @@ impl CallTargetCollector {
         }
     }
 
-    /// Operation: five unions, no own calls.
-    fn absorb_sets(&mut self, sets: Sets) {
-        self.leads.extend(sets.leads);
-        self.types.extend(sets.types);
-        self.names.absorb(sets.calls);
-        self.values.absorb(sets.values);
-        self.possible.absorb(sets.possible);
+    /// Add to the current sets.
+    /// Integration: sets swapped around the union.
+    pub(super) fn absorb_sets(&mut self, sets: Sets) {
+        let mut current = Sets::default();
+        self.swap_sets(&mut current);
+        current.absorb(sets);
+        self.swap_sets(&mut current);
     }
 
     /// Remember the type a path names: its last segment if `itself` (a type, or

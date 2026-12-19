@@ -104,6 +104,13 @@ impl CallTargetCollector {
         record_expr_path(target, &self.declared.modules, path);
     }
 
+    /// Record what an own macro is handed by name.
+    /// Trivial: one record in the current context.
+    pub(super) fn record_handed_to_macro(&mut self, path: &syn::Path) {
+        self.handed.in_test = self.names.in_test;
+        record_expr_path(&mut self.handed, &self.declared.modules, path);
+    }
+
     /// A function handed on — as an argument (`.for_each(some_fn)`) or a field
     /// value — counts as called: whoever receives it is there to call it.
     /// Operation: unwrapping, own call in the closure.

@@ -11,6 +11,7 @@ mod lint_exemptions;
 mod macro_bodies;
 mod markers;
 mod name_resolution;
+mod rings;
 mod serde_attrs;
 mod test_scope;
 mod use_exposure;

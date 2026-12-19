@@ -1,8 +1,10 @@
+mod alias_widening;
 pub(crate) mod allow_scope;
 pub(crate) mod attribute_refs;
 pub(crate) mod body_uses;
 pub mod boilerplate;
-pub(crate) mod call_targets;
+pub(crate) mod call_rings;
+mod call_targets;
 mod components;
 pub mod dead_code;
 pub mod dead_types;
@@ -129,7 +131,9 @@ pub(crate) fn dead_code_level(attrs: &[syn::Attribute]) -> Option<allow_scope::D
 /// Operation: path lookup + lint-list check, own call in the guard.
 fn attribute_level(attr: &syn::Attribute) -> Option<allow_scope::DeadCodeLevel> {
     let level = match () {
-        _ if attr.path().is_ident("allow") => allow_scope::DeadCodeLevel::Allow,
+        _ if attr.path().is_ident("allow") || attr.path().is_ident("expect") => {
+            allow_scope::DeadCodeLevel::Allow
+        }
         _ if attr.path().is_ident("forbid") => allow_scope::DeadCodeLevel::Forbid,
         _ if attr.path().is_ident("warn") || attr.path().is_ident("deny") => {
             allow_scope::DeadCodeLevel::Report
@@ -139,12 +143,15 @@ fn attribute_level(attr: &syn::Attribute) -> Option<allow_scope::DeadCodeLevel> 
     allow_contains_dead_code(attr).then_some(level)
 }
 
-/// True if this `#[allow(...)]` attribute's argument list contains
-/// `dead_code` as one of its (potentially many) path entries.
+/// True if this lint attribute names `dead_code`, or `unused`, the group it is
+/// in. A `reason = "…"` may follow.
 /// Operation: punctuated parse + any-match, no own calls.
 fn allow_contains_dead_code(attr: &syn::Attribute) -> bool {
-    attr.parse_args_with(syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated)
-        .is_ok_and(|paths| paths.iter().any(|p| p.is_ident("dead_code")))
+    attr.parse_args_with(syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated)
+        .is_ok_and(|lints| {
+            let mut lints = lints.iter().map(syn::Meta::path);
+            lints.any(|p| p.is_ident("dead_code") || p.is_ident("unused"))
+        })
 }
 
 /// Build qualified name from optional parent type and base name.

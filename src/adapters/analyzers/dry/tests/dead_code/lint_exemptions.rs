@@ -127,3 +127,81 @@ fn allow_dead_code_is_inherited_across_the_file_boundary() {
         "without the allow it is still dead"
     );
 }
+
+#[test]
+fn allowing_everything_unused_allows_dead_code() {
+    for code in [
+        "#![allow(unused)]\nfn a() {}",
+        "#[allow(unused, reason = \"an experiment\")]\nfn a() {}",
+        "#![deny(dead_code)]\n#[allow(unused)]\nfn a() {}",
+        "#[allow(dead_code, reason = \"used on Windows\")]\nfn a() {}",
+        "#[expect(dead_code)]\nfn a() {}",
+    ] {
+        assert!(detect_unmarked(code).is_empty(), "{code}");
+    }
+    // Other lints of that group say nothing about dead code.
+    assert_eq!(
+        detect_unmarked("#[allow(unused_variables)]\nfn a() {}").len(),
+        1
+    );
+    assert_eq!(
+        detect_unmarked("#![allow(unused)]\n#[warn(dead_code)]\nfn a() {}").len(),
+        1
+    );
+}
+
+#[test]
+fn what_a_framework_calls_from_outside_is_not_dead() {
+    for code in [
+        "#[pyfunction]\nfn parse() {}",
+        "#[pyo3::pyfunction]\nfn parse() {}",
+        "#[wasm_bindgen(js_name = parseAll)]\npub fn parse() {}",
+        "#[cfg_attr(feature = \"python\", pyfunction)]\nfn parse() {}",
+        "#[kani::proof]\nfn parse() {}",
+        "#[interrupt]\nfn TIM2() {}",
+        // Here the attribute of the block speaks for the methods.
+        "struct W;\n#[pymethods]\nimpl W { fn get(&self) { self.inner.get(); } }",
+        "struct W;\n#[wasm_bindgen]\nimpl W { pub fn get(&self) {} }",
+        "struct W;\n#[Object]\nimpl W { async fn get(&self) {} }",
+        "struct W;\n#[zbus::interface(name = \"a.B\")]\nimpl W { fn get(&self) {} }",
+        // And what those call is called.
+        "struct W;\n#[pymethods]\nimpl W { fn get(&self) { load(); } }\nfn load() {}",
+    ] {
+        assert!(detect_unmarked(code).is_empty(), "{code}");
+    }
+}
+
+#[test]
+fn an_attribute_that_calls_nothing_excuses_nothing() {
+    for code in [
+        // The next block, and the code after a block, is on its own.
+        "struct W;\n#[pymethods]\nimpl W {}\nimpl W { fn get(&self) {} }",
+        "struct W;\n#[pymethods]\nimpl W {}\nfn get() {}",
+        "#[instrument]\nfn get() {}",
+        // Registered by name, which a list without the name forgot.
+        "#[tauri::command]\nfn get() {}",
+        "#[get(\"/\")]\nfn index() {}",
+        "#[cfg_attr(test, pyfunction)]\nfn get() {}",
+    ] {
+        assert_eq!(detect_unmarked(code).len(), 1, "{code}");
+    }
+}
+
+#[test]
+fn a_test_attribute_makes_a_test_of_functions_only() {
+    // `#[proptest]` is a test on a function, and on a field or a type what
+    // `#[derive(Arbitrary)]` reads there.
+    for code in [
+        "struct C { #[serde(default = \"port\")] #[proptest(skip)] p: u8 }",
+        "struct C { #[serde(default = \"port\")] #[cfg_attr(test, proptest(skip))] p: u8 }",
+        "enum C { #[proptest(skip)] A { #[serde(default = \"port\")] p: u8 } }",
+        "#[proptest(params = \"u8\")] struct C { #[serde(default = \"port\")] p: u8 }",
+    ] {
+        let code = format!("{code}\nfn port() -> u8 {{ 1 }}");
+        assert!(detect_unmarked(&code).is_empty(), "{code}");
+    }
+    let test = "#[proptest] fn t(p: u8) { port(); }\nfn port() -> u8 { 1 }";
+    let found = detect_unmarked(test);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].kind, DeadCodeKind::TestOnly);
+}

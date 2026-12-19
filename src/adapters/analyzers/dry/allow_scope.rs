@@ -95,7 +95,8 @@ impl AllowScope {
 /// line but everything the export names.
 ///
 /// The compiler and the test harness call in from outside just the same:
-/// `#[proc_macro]`, `#[panic_handler]`, `#[bench]`, `#[divan::bench]`.
+/// `#[proc_macro]`, `#[panic_handler]`, `#[bench]`, `#[divan::bench]`. So does
+/// what a framework's macro registers, see `FRAMEWORK_ATTRS`.
 ///
 /// Rust 2024 requires the `#[unsafe(no_mangle)]` spelling, so both forms are
 /// read — a check that knew only the bare one would expire at the next edition
@@ -105,7 +106,8 @@ pub(crate) fn is_export_root(attrs: &[syn::Attribute]) -> bool {
     attrs.iter().flat_map(applied_metas).any(|(meta, in_test)| {
         let path = meta.path();
         let name = path.segments.last().map(|segment| &segment.ident);
-        let exports = name.is_some_and(|name| EXPORT_ATTRS.iter().any(|n| name == n))
+        let mut listed = EXPORT_ATTRS.iter().chain(&FRAMEWORK_ATTRS);
+        let exports = name.is_some_and(|name| listed.any(|n| name == n))
             || (path.is_ident("unsafe") && wraps_export(&meta));
         exports && !in_test
     })
@@ -124,6 +126,47 @@ const EXPORT_ATTRS: [&str; 10] = [
     "alloc_error_handler",
     "global_allocator",
     "bench",
+];
+
+/// The attributes whose macro writes the call from outside, on a function or on
+/// the `impl` block of its methods. Not in here: what is registered by name
+/// (`#[tauri::command]`, `#[get("/")]`), since a name left out is a finding.
+const FRAMEWORK_ATTRS: [&str; 32] = [
+    // Other languages
+    "wasm_bindgen",
+    "pyfunction",
+    "pymethods",
+    "pymodule",
+    "pymodule_init",
+    "napi",
+    "nif",
+    "export", // uniffi
+    "godot_api",
+    "pg_extern",
+    // GraphQL, OpenAPI, D-Bus, smart contracts, tools of a model
+    "Object",
+    "ComplexObject",
+    "Subscription",
+    "graphql_object",
+    "OpenApi",
+    "interface",
+    "dbus_interface",
+    "contract",
+    "contractimpl",
+    "near_bindgen",
+    "entry_point",
+    "tool",
+    "prompt",
+    // The hardware, the loader, the linker, a verifier
+    "entry",
+    "pre_init",
+    "exception",
+    "interrupt",
+    "ctor",
+    "dtor",
+    "distributed_slice",
+    "proof",
+    "proof_for_contract",
 ];
 
 /// Whether an `#[unsafe(…)]` wrapper carries one of them.

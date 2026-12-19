@@ -66,6 +66,10 @@ This suppresses the DRY-001 finding without counting against the suppression rat
 
 `DRY-002` builds a workspace-wide call graph. A function that nobody calls — and isn't a `pub` API entry point — is dead code. A function used as a value (`let f = work;`, `[work]` in a dispatch table) is in use too; a local variable that happens to share its name is not a use of it, wherever it stands. A function named in an attribute is in use as well: `#[serde(default = "port")]`, `#[arg(value_parser = parse_port)]`. So is one the body of a `macro_rules!` names.
 
+Functions that only call each other, or only themselves, are dead as well. If one of them is public API, only that one is reported: it may have callers outside the workspace, and a `// qual:api` on it settles the others. A name that two functions share is not judged this way, since a call does not say which of them it means.
+
+An `#[allow(dead_code)]` or `#[expect(dead_code)]` in force at the function excuses it, with a `reason = "…"` or without, and so does `unused`, the group the lint belongs to. The same holds for types (`DRY-006`).
+
 Two important escape hatches:
 
 ```rust
@@ -111,7 +115,25 @@ honoured exactly as rustc honours it. Exports — `#[no_mangle]`, `#[used]`,
 dead-code checks: their caller is a linker, so having no call site in the
 workspace is the normal state. So is what the compiler or the test harness
 calls: `#[proc_macro]` and its variants, `#[panic_handler]`,
-`#[global_allocator]`, `#[bench]`.
+`#[global_allocator]`, `#[bench]`. And so is what a framework's macro calls from
+outside:
+
+- **Other languages:** `#[wasm_bindgen]`, `#[pyfunction]`, `#[pymethods]`,
+  `#[pymodule]`, `#[napi]`, `#[nif]`, `#[uniffi::export]`, `#[godot_api]`,
+  `#[pg_extern]`
+- **Services:** `#[Object]`, `#[ComplexObject]`, `#[Subscription]`,
+  `#[graphql_object]`, `#[OpenApi]`, `#[interface]`, `#[dbus_interface]`,
+  `#[tool]`, `#[prompt]`
+- **Smart contracts:** `#[contract]`, `#[contractimpl]`, `#[near_bindgen]`,
+  `#[entry_point]`
+- **Start-up and hardware:** `#[entry]`, `#[pre_init]`, `#[exception]`,
+  `#[interrupt]`, `#[ctor]`, `#[dtor]`, `#[distributed_slice]`
+- **Verification:** `#[kani::proof]`, `#[kani::proof_for_contract]`
+
+On an `impl` block the attribute covers its methods. Handlers you register by
+name (`#[tauri::command]`, `#[get("/")]`) are not exempt: one that is missing where
+you register them is a finding. A framework that is not listed here takes
+`// qual:api` or `#[allow(dead_code)]`.
 
 Traits are out of scope: every `impl Trait for X` names the trait, so a trait
 with one implementation would always look used.

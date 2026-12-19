@@ -79,24 +79,33 @@ fn cfg_attr_parts(input: ParseStream<'_>) -> syn::Result<(Option<syn::Meta>, Vec
     Ok((condition, added))
 }
 
+/// The attributes that make a function a test.
+const TEST_ATTRIBUTES: [&str; 9] = [
+    "test",
+    "gtest",
+    "rstest",
+    "test_case",
+    "test_matrix",
+    "quickcheck",
+    "proptest",
+    "property_test",
+    "wasm_bindgen_test",
+];
+
 /// True if `attrs` contains a test-entry-point attribute.
 ///
 /// Recognises the bare `#[test]` plus the common framework variants:
 /// any attribute whose path ends in `test` (`#[tokio::test]`,
 /// `#[async_std::test]`, `#[googletest::test]`, …) and the renamed
-/// macros `#[rstest]`, `#[test_case]` and `#[quickcheck]`. Matching on
-/// the last path segment keeps both bare and fully-qualified forms
-/// (`#[rstest::rstest]`) in scope without an exhaustive crate list.
+/// macros in `TEST_ATTRIBUTES`. Matching on the last path segment keeps both
+/// bare and fully-qualified forms (`#[rstest::rstest]`) in scope without an
+/// exhaustive crate list.
 /// Behind a `cfg_attr` they count too: some build runs the test.
 /// Operation: attribute inspection logic, own call in the closure.
 pub fn has_test_attr(attrs: &[syn::Attribute]) -> bool {
     let is_test = |path: &syn::Path| {
-        path.segments.last().is_some_and(|seg| {
-            seg.ident == "test"
-                || seg.ident == "rstest"
-                || seg.ident == "test_case"
-                || seg.ident == "quickcheck"
-        })
+        let last = path.segments.last();
+        last.is_some_and(|last| TEST_ATTRIBUTES.iter().any(|name| last.ident == name))
     };
     let applies_test = |attr: &syn::Attribute| {
         let applied = applied_metas(attr);

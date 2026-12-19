@@ -3,6 +3,7 @@
 
 use crate::app::pipeline::run_analysis;
 use crate::config::Config;
+use crate::domain::findings::DryFindingKind;
 use crate::report::AnalysisResult;
 
 mod alias_markers;
@@ -14,6 +15,7 @@ mod macro_bodies_and_markers;
 mod marker_windows;
 mod markers_in_test_files;
 mod own_macro_reach;
+mod ring_markers;
 mod run_analysis;
 mod suppression_collection;
 mod suppression_counting;
@@ -40,4 +42,21 @@ pub(super) fn analysed_files(files: &[(&str, &str)]) -> AnalysisResult {
         (path.to_string(), code.to_string(), syntax)
     };
     run_analysis(files.iter().map(parse).collect(), &Config::default())
+}
+
+/// The number of dead functions and types in `code`, and the number of markers
+/// reported as silencing nothing.
+pub(super) fn dead_and_stale(code: &str) -> (usize, usize) {
+    let result = analysed_as("src/lib.rs", code);
+    let is_dead = |kind: &DryFindingKind| {
+        matches!(
+            kind,
+            DryFindingKind::DeadCodeUncalled
+                | DryFindingKind::DeadCodeTestOnly
+                | DryFindingKind::DeadTypeUnused
+                | DryFindingKind::DeadTypeTestOnly
+        )
+    };
+    let dead = result.findings.dry.iter().filter(|f| is_dead(&f.kind));
+    (dead.count(), result.findings.orphan_suppressions.len())
 }

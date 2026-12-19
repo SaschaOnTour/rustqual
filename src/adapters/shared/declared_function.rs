@@ -12,6 +12,8 @@ pub struct DeclaredFunction {
     pub is_test: bool,
     pub is_main: bool,
     pub is_trait_impl: bool,
+    /// Declared `pub`, not merely `pub(crate)`.
+    pub is_pub: bool,
     /// Excused from the dead-code question by an attribute: an
     /// `#[allow(dead_code)]` in force at the declaration, or an export
     /// (`#[no_mangle]` and friends), which rustc treats as a live root.

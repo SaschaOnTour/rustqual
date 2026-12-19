@@ -9,6 +9,7 @@ use syn::visit::Visit;
 
 use super::attribute_refs::attribute_refs;
 use super::body_uses::{BodyRecord, Definition, Sets};
+use super::call_rings::ByFunction;
 use super::components::{collect_components, Components};
 use super::expr_shape::{bare_path, is_named_place};
 use super::function_uses::FunctionUses;
@@ -36,8 +37,11 @@ pub(crate) fn collect_function_uses(
         ..Default::default()
     };
     collector.names = collect_split(parsed, cfg_test_files, &mut collector);
+    let mut graph = collector.graph_of_functions();
     collector.settle_definitions();
+    graph.implied = collector.names.uses.renames();
     FunctionUses {
+        graph,
         calls: collector.names,
         values: collector.values,
         possible: collector.possible,
@@ -53,11 +57,17 @@ pub(super) struct CallTargetCollector {
     pub(super) names: SplitNames,
     pub(super) values: SplitNames,
     pub(super) possible: SplitNames,
+    /// See `Sets::handed`.
+    pub(super) handed: SplitNames,
     pub(super) locals: Locals,
     pub(super) surroundings: Surroundings,
     pub(super) file: String,
     /// The bodies walked so far.
     pub(super) bodies: Vec<BodyRecord>,
+    /// Inside a body, which a function declared there is part of.
+    pub(super) in_body: bool,
+    /// What each function uses — see `of_function`.
+    pub(super) by_function: ByFunction,
     /// The `macro_rules!` definitions walked so far.
     pub(super) definitions: Vec<Definition>,
     /// Inside a test: the sets of the tests nested in it, added to the rest
@@ -115,9 +125,8 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
     }
 
     fn visit_expr_call(&mut self, node: &'ast syn::ExprCall) {
-        if let Some(callee) = bare_path(&node.func) {
-            self.record(callee, Position::Call);
-        }
+        let callee = bare_path(&node.func).into_iter();
+        callee.for_each(|path| self.record(path, Position::Call));
         node.args.iter().for_each(|arg| self.record_handed_on(arg));
         syn::visit::visit_expr_call(self, node);
     }
@@ -201,9 +210,9 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
     }
 
     fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
-        self.of_impl_item(&node.sig.ident, |v| {
-            v.in_own_scope(|v| syn::visit::visit_impl_item_fn(v, node));
-        });
+        let walk = |v: &mut Self| v.in_own_scope(|v| syn::visit::visit_impl_item_fn(v, node));
+        let name = &node.sig.ident;
+        self.of_function(name, |v| v.of_impl_item(name, walk));
     }
 
     fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
@@ -221,10 +230,12 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
     }
 
     fn visit_item_enum(&mut self, node: &'ast syn::ItemEnum) {
+        self.record_routes(node);
         self.of_one_type(&node.ident, |v| syn::visit::visit_item_enum(v, node));
     }
 
     fn visit_trait_item_fn(&mut self, node: &'ast syn::TraitItemFn) {
+        self.by_function.share_with(node);
         self.of_one_body(vec![node.sig.ident.to_string()], |v| {
             v.in_own_scope(|v| syn::visit::visit_trait_item_fn(v, node));
         });
@@ -253,9 +264,8 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
     }
 
     fn visit_trait_item_const(&mut self, node: &'ast syn::TraitItemConst) {
-        self.of_one_body(vec![node.ident.to_string()], |v| {
-            syn::visit::visit_trait_item_const(v, node);
-        });
+        let walk = |v: &mut Self| syn::visit::visit_trait_item_const(v, node);
+        self.of_one_body(vec![node.ident.to_string()], walk);
     }
 
     /// `lazy_static! { static ref CELL: u8 = work(); }`, or a definition,

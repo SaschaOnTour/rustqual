@@ -238,3 +238,26 @@ fn a_component_in_a_signature_counts_as_rendered_known_limit() {
         assert_eq!(untested(&code), Vec::<String>::new(), "{params} {body}");
     }
 }
+
+#[test]
+fn what_a_router_or_a_write_may_call_needs_no_test_and_keeps_its_marker() {
+    for code in [
+        "MARK\n#[component]\npub fn Home() {}\n// qual:api\n#[derive(Routable)]\npub enum Route { Home {} }",
+        "pub struct S;\nimpl S {\nMARK\npub fn write_fmt(&mut self, a: u8) {}\n}\n\
+         // qual:api\npub fn run(s: &mut S) { write!(s, \"x\"); }",
+    ] {
+        assert_eq!(untested(&code.replace("MARK", "")), Vec::<String>::new(), "{code}");
+        let marked = code.replace("MARK", "// qual:api");
+        let stale = analysed_as("src/lib.rs", &marked).findings.orphan_suppressions;
+        assert!(stale.is_empty(), "{marked}");
+    }
+}
+
+#[test]
+fn a_test_that_names_a_route_tests_no_page() {
+    let code = "fn helper() {}\nfn Home() -> Element { helper(); page() }\n\
+                #[derive(Routable)]\nenum Route { #[route(\"/\")] Home {} }\n\
+                fn main() { launch(); }\nfn launch() { Route::default().render(); }\n\
+                #[test] fn unit() { assert_eq!(\"/\".parse(), Ok(Route::Home {})); }";
+    assert_eq!(untested(code), ["helper", "launch"]);
+}

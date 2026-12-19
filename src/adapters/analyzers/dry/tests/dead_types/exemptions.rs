@@ -323,3 +323,40 @@ fn the_inherited_allow_reaches_a_grandchild() {
     let found = detect_dead_types(&parsed, &Markers::new(), &Markers::new(), &HashSet::new());
     assert!(found.is_empty(), "{found:?}");
 }
+
+#[test]
+fn a_test_helper_does_not_speak_for_itself() {
+    // Only its own ring refers to it, so nothing does.
+    for code in [
+        "// qual:test_helper\nstruct Node(Box<Node>);",
+        "// qual:test_helper\nstruct Node { l: Leaf }\n\n\n\nstruct Leaf { n: Box<Node> }",
+    ] {
+        let found = detect_with(code, &Markers::new(), &markers(&[1]), &HashSet::new());
+        let names: Vec<_> = found.iter().map(|w| w.name.as_str()).collect();
+        assert_eq!(names, ["Node"], "{code}");
+    }
+}
+
+#[test]
+fn a_test_helper_with_a_user_is_kept_in_a_ring() {
+    let ring = "// qual:test_helper\nstruct Node { l: Leaf }\n\n\n\nstruct Leaf { n: Box<Node> }\n";
+    for user in [
+        "#[cfg(test)] mod tests { fn t(n: super::Node) {} }",
+        "#[cfg(test)] mod tests { fn t(n: super::Leaf) {} }",
+        "fn run(n: Node) {}",
+        "#[allow(dead_code)] struct Kept { n: Node }",
+    ] {
+        let code = format!("{ring}{user}");
+        let found = detect_with(&code, &Markers::new(), &markers(&[1]), &HashSet::new());
+        assert!(found.is_empty(), "{code}");
+    }
+    // One of the ring is there for a reason of its own.
+    let code = ring.replace("struct Leaf", "#[allow(dead_code)] struct Leaf");
+    let found = detect_with(&code, &Markers::new(), &markers(&[1]), &HashSet::new());
+    assert!(found.is_empty(), "{code}");
+    // Named by a type that is dead itself: that one is the finding.
+    let code = format!("{ring}struct Old {{ n: Box<Node> }}");
+    let found = detect_with(&code, &Markers::new(), &markers(&[1]), &HashSet::new());
+    let names: Vec<_> = found.iter().map(|w| w.name.as_str()).collect();
+    assert_eq!(names, ["Old"]);
+}
