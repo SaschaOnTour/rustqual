@@ -3,8 +3,6 @@
 
 use std::collections::HashSet;
 
-use proc_macro2::TokenStream;
-use syn::parse::ParseStream;
 use syn::visit::Visit;
 
 use super::call_targets::CallTargetCollector;
@@ -57,22 +55,23 @@ fn is_component_attribute(meta: &syn::Meta) -> bool {
 }
 
 /// `Comp` of `#[component(Comp)]`, `#[server(Comp, "/api")]` and
-/// `#[server(name = Comp)]`.
-/// Operation: argument parse, no own calls.
+/// `#[server(prefix = "/api", name = Comp)]`.
+/// Operation: token scan, no own calls.
 fn given_name(meta: &syn::Meta) -> Option<String> {
-    let first = |input: ParseStream| {
-        let mut name: syn::Ident = input.parse()?;
-        if name == "name" && input.parse::<Option<syn::Token![=]>>()?.is_some() {
-            name = input.parse()?;
-        }
-        if !input.is_empty() {
-            input.parse::<syn::Token![,]>()?;
-        }
-        input.parse::<TokenStream>()?;
-        Ok(name)
-    };
-    let name = meta.require_list().ok()?.parse_args_with(first).ok()?;
-    Some(name.to_string())
+    let tokens = meta.require_list().ok()?.tokens.clone().into_iter();
+    let args: Vec<String> = tokens.map(|token| token.to_string()).collect();
+    let args: Vec<&[String]> = args.split(|arg| arg == ",").collect();
+    let named = args.iter().find_map(|arg| match arg {
+        [key, equals, name] if key == "name" && equals == "=" => Some(name),
+        _ => None,
+    });
+    let given = named.or(match args.first()? {
+        [name] => Some(name),
+        _ => None,
+    });
+    given
+        .filter(|name| syn::parse_str::<syn::Ident>(name).is_ok())
+        .cloned()
 }
 
 /// leptos's name for a snake-case function: `my_card` → `MyCard`.
@@ -106,10 +105,11 @@ impl CallTargetCollector {
     }
 
     /// A router's `enum Route` renders the components its variants are called
-    /// after and those `#[route("/", Comp)]` and `#[layout(Comp)]` name.
+    /// after and those `#[route("/", Comp)]` and `#[layout(Comp)]` name. They
+    /// need no attribute of their own where they take no props. It is no use by
+    /// the type: a test that reads a `Route` from a URL renders no page.
     /// Operation: filter over the names, own calls in closures.
     pub(super) fn record_routes(&mut self, node: &syn::ItemEnum) {
-        let in_test = self.names.in_test;
         let words = |attrs: &[syn::Attribute]| -> Vec<String> {
             let lists = attrs
                 .iter()
@@ -127,7 +127,11 @@ impl CallTargetCollector {
             names
         };
         let named = node.variants.iter().flat_map(of_variant);
-        let components = named.filter(|name| self.components.may_name(name, in_test));
+        let in_test = self.names.in_test;
+        let is_page = |name: &String| {
+            name.starts_with(char::is_uppercase) || self.components.may_name(name, in_test)
+        };
+        let components = named.filter(is_page);
         self.possible.in_test = in_test;
         components.for_each(|name| self.possible.record_head(name));
     }

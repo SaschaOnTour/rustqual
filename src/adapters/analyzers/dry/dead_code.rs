@@ -221,9 +221,10 @@ pub fn detect_dead_code(
     let mut uses = collect_function_uses(parsed, cfg_test_files);
     let graph = std::mem::take(&mut uses.graph);
     let mut used = uses.any();
-    let rings = CallRings::among(graph, &used, &declared, parsed, |d| {
-        !should_exclude_test_only(d)
-    });
+    // A test helper has its user in the tests, if one of them names it.
+    let serves = |d: &DeclaredFunction| d.is_test_helper && used.tests.contains(&d.name);
+    let judged = |d: &DeclaredFunction| !should_exclude_uncalled(d) && !serves(d);
+    let rings = CallRings::among(graph, &used, &declared, parsed, judged);
     rings.take_out_of(&mut used);
     let uncalled = find_uncalled(&declared, &used, &rings);
     let test_only = find_test_only(&declared, &used, &rings);
@@ -307,12 +308,14 @@ fn find_uncalled(
     rings: &CallRings,
 ) -> Vec<DeadCodeWarning> {
     let (prod_calls, test_calls) = (&used.production, &used.tests);
-    let advice = |d: &DeclaredFunction| match rings.contains(&d.name) {
-        true => concat!(
+    let is_api = |d: &DeclaredFunction| rings.may_have_a_caller_outside(&d.name);
+    let advice = |d: &DeclaredFunction| match (rings.contains(&d.name), is_api(d)) {
+        (true, true) => concat!(
             "only called by itself or by functions nothing else calls; consider ",
             "removing, or annotate with // qual:api (public API)"
         ),
-        false => "never called; consider removing",
+        (true, _) => "only called by itself or by functions nothing else calls; consider removing",
+        (false, _) => "never called; consider removing",
     };
     declared
         .iter()

@@ -55,14 +55,35 @@ pub fn detect_dead_types(
     });
     let mut graph = collect_reference_graph(parsed, cfg_test_files);
     graph.widen();
-    let alive = liveness::resolve(
+    let mut alive = liveness::resolve(
         &graph,
         &owner_candidates(declared.iter()),
         &excused_names(&declared),
     );
+    let alone = helpers_without_a_user(&graph, &declared);
+    alive.production.retain(|name| !alone.contains(name));
     let mut found = find_unused(&declared, &alive.production, &alive.tests);
     found.extend(find_test_only(&declared, &alive.production, &alive.tests));
     found
+}
+
+/// The test helpers only their own ring refers to in production. The marker speaks for what a
+/// helper names, and those refer back to it, which makes it no user of itself.
+/// Operation: filter over the rings, own calls in closures.
+fn helpers_without_a_user(graph: &ReferenceGraph, declared: &[DeclaredType]) -> HashSet<String> {
+    let judged = || owner_candidates(declared.iter().filter(|d| !excluded(d)));
+    let in_rings = || -> HashSet<String> {
+        let rings = liveness::rings(graph, &judged());
+        rings.into_iter().flatten().collect()
+    };
+    let helpers = declared.iter().filter(|d| d.is_test_helper);
+    let helpers: HashSet<&String> = helpers.map(|d| &d.name).collect();
+    if helpers.is_empty() {
+        return HashSet::new();
+    }
+    let mut alone = in_rings();
+    alone.retain(|name| helpers.contains(name));
+    alone
 }
 
 /// What production refers to, for a marker to be judged by: not a type only

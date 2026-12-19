@@ -109,7 +109,8 @@ fn a_marker_on_one_of_a_ring_keeps_the_others() {
     let code = "fn a() { b(); }\nfn b() { a(); }\nfn main() {}\n";
     assert_eq!(detect_marked(code, &[], &[], &HashSet::new()).len(), 2);
     assert!(detect_marked(code, &[1], &[], &HashSet::new()).is_empty());
-    assert!(detect_marked(code, &[], &[1], &HashSet::new()).is_empty());
+    // This one says that tests use it, and none does.
+    assert_eq!(detect_marked(code, &[], &[1], &HashSet::new()).len(), 2);
 }
 
 #[test]
@@ -176,6 +177,10 @@ fn a_ring_is_entered_by_every_kind_of_use() {
         "fn main() { let t = [a]; }",
         // Handed to a macro of another crate.
         "fn main() { criterion_group!(x, a); }",
+        // Handed to one of our own, which may only spell the name or run it.
+        "macro_rules! table { ($f:path) => { [$f] } } fn main() { table!(a)[0](); }",
+        "macro_rules! table { ($f:expr) => { [$f] } } fn main() { table!(&a)[0](); }",
+        "macro_rules! table { ($f:expr) => {{ let f = $f; f }} } fn main() { table!(a)(); }",
         // As a method, outside of any function.
         "static X: u8 = S.a();",
         "trait T { fn go(&self) { self.a(); } }",
@@ -234,4 +239,41 @@ fn methods_that_only_call_each_other_by_path_are_dead() {
         );
         assert_eq!(dead(&code).0, ["S::a", "S::b"], "{code}");
     }
+}
+
+#[test]
+fn a_test_helper_no_test_reaches_is_dead_in_a_ring_as_well() {
+    let detect = |code: &str| detect_marked(code, &[], &[1], &HashSet::new());
+    let helpers = |code: &str| {
+        let found = detect(code);
+        names_of_kind(&found, DeadCodeKind::Uncalled).join(" ")
+    };
+    let ring = "// qual:test_helper\nfn a() { b(); }\n\n\n\nfn b() { a(); }\nfn main() {}\n";
+    assert_eq!(helpers(ring), "a b");
+    assert_eq!(helpers("// qual:test_helper\nfn a() { a(); }"), "a");
+    // Where a test does, the marker speaks for what the helper calls too.
+    let test = "#[cfg(test)] mod tests { #[test] fn t() { super::a(); } }";
+    assert!(detect(&format!("{ring}{test}")).is_empty());
+}
+
+#[test]
+fn only_a_public_function_is_offered_the_marker_for_one() {
+    for (file, vis, offered) in [
+        ("src/lib.rs", "pub ", true),
+        ("src/lib.rs", "", false),
+        ("src/main.rs", "pub ", false),
+    ] {
+        let code = format!("{vis}fn a() {{ a(); }}");
+        let syntax = syn::parse_file(&code).expect("parse failed");
+        let found = dead_code_warnings(&[(file.to_string(), code, syntax)]);
+        let advice = &found[0].suggestion;
+        assert_eq!(advice.contains("qual:api"), offered, "{file} {vis}");
+    }
+}
+
+#[test]
+fn a_test_that_hands_a_ring_to_an_own_macro_is_a_test_entering_it() {
+    let code = "fn a() { b(); } fn b() { a(); } macro_rules! check { ($f:path) => { $f() } } \
+                #[cfg(test)] mod tests { use super::*; #[test] fn t() { check!(a); } }";
+    assert_eq!(dead(code), (vec![], vec!["a".into(), "b".into()]));
 }

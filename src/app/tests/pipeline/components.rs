@@ -252,3 +252,12 @@ fn what_a_router_or_a_write_may_call_needs_no_test_and_keeps_its_marker() {
         assert!(stale.is_empty(), "{marked}");
     }
 }
+
+#[test]
+fn a_test_that_names_a_route_tests_no_page() {
+    let code = "fn helper() {}\nfn Home() -> Element { helper(); page() }\n\
+                #[derive(Routable)]\nenum Route { #[route(\"/\")] Home {} }\n\
+                fn main() { launch(); }\nfn launch() { Route::default().render(); }\n\
+                #[test] fn unit() { assert_eq!(\"/\".parse(), Ok(Route::Home {})); }";
+    assert_eq!(untested(code), ["helper", "launch"]);
+}

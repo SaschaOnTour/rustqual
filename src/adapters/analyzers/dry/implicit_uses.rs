@@ -253,5 +253,8 @@ impl CallTargetCollector {
             .map(|segment| segment.ident.to_string())
             .collect();
         self.leads.extend(names.iter().flat_map(nodes_of));
+        if !self.names.in_test {
+            self.by_function.may_enter(names);
+        }
     }
 }

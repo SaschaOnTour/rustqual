@@ -32,6 +32,14 @@ impl ByFunction {
             root(&mut self.graph, node.sig.ident.to_string());
         }
     }
+
+    /// An own macro is handed these and may run them. That keeps no function
+    /// nothing calls, but what is in a ring has a caller.
+    /// Operation: iteration, own call in the closure.
+    pub(super) fn may_enter(&mut self, names: Vec<String>) {
+        let names = names.into_iter();
+        names.for_each(|name| self.graph.add(None, false, name));
+    }
 }
 
 impl Sets {
@@ -87,6 +95,8 @@ pub(crate) struct CallRings {
     names: HashSet<String>,
     /// What tests reach.
     tested: HashSet<String>,
+    /// What can be named from outside the crate.
+    outside: HashSet<String>,
 }
 
 impl CallRings {
@@ -133,12 +143,22 @@ impl CallRings {
             false => ring.intersection(&outside).cloned().collect(),
         };
         let names = rings.into_iter().flat_map(reported).collect();
-        Self { names, tested }
+        Self {
+            names,
+            tested,
+            outside,
+        }
     }
 
     /// Operation: lookup, no own calls.
     pub(crate) fn contains(&self, name: &str) -> bool {
         self.names.contains(name)
+    }
+
+    /// Whether a caller outside the crate could be what `name` is there for.
+    /// Operation: lookup, no own calls.
+    pub(crate) fn may_have_a_caller_outside(&self, name: &str) -> bool {
+        self.outside.contains(name)
     }
 
     /// The names of `used` that are called from outside a ring.

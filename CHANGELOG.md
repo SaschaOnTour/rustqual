@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A marker on such a function or type was reported as spent.** A recursive
   `pub fn walk` or a `pub struct Expr` that contains itself through another type
   needs its `// qual:api`, but was told to remove it.
+- **A `// qual:test_helper` no test uses is reported even if the item refers to
+  itself** (DRY-002, DRY-006), directly or through others.
 - **`#[allow(dead_code, reason = "…")]`, `#[allow(unused)]` and
   `#[expect(dead_code)]` excuse dead code** (DRY-002, DRY-006, TQ-003), as they do
   for the compiler.
@@ -32,8 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them either, as for other exports. A `// qual:api` written there as a workaround
   is now reported as unnecessary. The book has the full list.
 - **`#[wasm_bindgen_test]`, `#[proptest]`, `#[property_test]`, `#[gtest]` and
-  `#[test_matrix]` functions are tests**, in every dimension. They were judged as production code, and reported
-  as dead.
+  `#[test_matrix]` functions are tests**, in every dimension. They were judged as
+  production code, and reported as dead.
 - **A leptos `#[server]` function was reported as dead** although its type
   (`ServerAction::<AddTodo>`) was used.
 - **A method `write_fmt` was reported as dead although `write!` calls it.**

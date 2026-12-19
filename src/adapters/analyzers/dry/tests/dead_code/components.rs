@@ -181,6 +181,7 @@ fn a_server_function_is_used_through_the_type_made_of_it() {
         "#[server(AddTodo)]\nasync fn add() {}\n",
         "#[server(AddTodo, \"/api\")]\nasync fn add() {}\n",
         "#[server(name = AddTodo, prefix = \"/api\")]\nasync fn add() {}\n",
+        "#[server(prefix = \"/api\", name = AddTodo)]\nasync fn add() {}\n",
     ] {
         let code = format!("{server}{used}");
         assert!(detect_unmarked(&code).is_empty(), "{code}");
@@ -190,17 +191,23 @@ fn a_server_function_is_used_through_the_type_made_of_it() {
 }
 
 #[test]
-fn a_route_names_components_only_and_in_its_own_build() {
-    let routes = "#[derive(Routable)] enum Route { Home {} }";
-    for (code, kind) in [
-        // Not a component, so nothing the router could render.
-        (format!("fn Home() {{}} {routes}"), DeadCodeKind::Uncalled),
-        (
-            format!("#[component] fn Home() {{}} #[cfg(test)] {routes}"),
-            DeadCodeKind::TestOnly,
-        ),
-    ] {
-        let found = detect_unmarked(&code);
-        assert_eq!(names_of_kind(&found, kind), ["Home"], "{code}");
-    }
+fn a_route_names_what_may_be_a_page_and_in_its_own_build() {
+    let routes = "#[derive(Routable)] enum Route { #[redirect(\"/:id\", |id: u8| x)] Home {} }";
+    // dioxus asks for no `#[component]` where there are no props.
+    let home = format!("fn Home() -> Element {{ x }} fn id() {{}} #[cfg(test)] {routes}");
+    let found = detect_unmarked(&home);
+    assert_eq!(names_of_kind(&found, DeadCodeKind::TestOnly), ["Home"]);
+    assert_eq!(names_of_kind(&found, DeadCodeKind::Uncalled), ["id"]);
+    let found = detect_unmarked(&home.replace("#[cfg(test)]", ""));
+    assert_eq!(names_of_kind(&found, DeadCodeKind::Uncalled), ["id"]);
+}
+
+#[test]
+fn a_route_names_a_page_in_snake_case() {
+    let code = "#[derive(Routable)] enum Route { \
+                #[route(\"/\", home_page)] Home {}, #[layout(nav_bar)] #[route(\"/b\")] About {} }\n\
+                #[component] fn home_page() -> Element { x }\n\
+                #[component] fn nav_bar() -> Element { x }\n\
+                fn About() -> Element { x }";
+    assert!(detect_unmarked(code).is_empty());
 }
