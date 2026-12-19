@@ -5,32 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.9.2] - unreleased
+## [1.9.3] - unreleased
 
 ### Fixed
-- **A yew or leptos component used only as a tag or a type was reported as dead
-  (DRY-002, #65).** `html! { <Comp a=1 /> }`, `<Comp {x} />`, `<ui::Comp />`,
-  `view! { <Comp/> }` and `yew::Renderer::<App>::new()` now count as a possible
-  use of the function: the proc macro behind it makes the function a type, and
-  rustqual does not expand it. The component also goes by the name its attribute
-  gives it — `#[component(Comp)] fn build()` (yew 0.22+), the older
-  `#[function_component(Comp)]`, stylist's `#[styled_component]`, also under a
-  `cfg_attr` — by leptos's `MyCard` for `#[component] fn my_card()`, and by a
-  `use … as` alias of any of these.
-  A tag is read only in the markup itself: Rust inside it (`{ (1 < limit) }`, a
-  nested `stringify!`) is read as the Rust it is. A type path counts only for a
-  component, so `let v: Vec<u8>` keeps no `fn Vec` alive, and a component or an
-  alias only tests have names no type of a production build.
-  Possible means it silences DRY-002 and counts for a test that renders it, but
-  does not ask TQ-003 for a test of its own; yew's shorthand `<Comp {x} />` no
-  longer reads as dioxus's `Comp { x }` render, which did.
-- **What a rendered component calls was reported as untested (TQ-003)** although
-  a test runs the code that renders it. The component is now followed as a tag,
-  also from Rust inside the markup (`{ for v.iter().map(|x| html! { <Row {x} /> }) }`),
-  and where it is handed on as a type (`ServerRenderer::<App>::new()`), also by a
-  `use … as` alias.
-- **A type only spelled in `stringify!` no longer counts as what a test tests
-  (TQ-002).** A test of nothing but `stringify!(x as Config)` is now reported.
 - **Code a test does reach was reported as untested (TQ-003, #54).** The call
   graph behind it now comes from the same walk DRY-002 uses, so it follows a
   function handed on inside markup or a foreign macro
@@ -57,9 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A macro no longer vouches for what it does not do, and is followed where it
   was lost (#54).** Where two macros share a name, it is open which one an
   invocation runs, so neither counts as a certain production call; `std::dbg!`
-  is not the workspace's `dbg!`, and `log::debug!` may not be its `debug!`. What is handed to a macro that writes a
-  `#[test]` (`check!(parse)`) is test use, not production use. A macro renamed
-  by `use go as run` is followed, also from a test.
+  is not the workspace's `dbg!`, and `log::debug!` may not be its `debug!`. What
+  is handed to a macro that writes a `#[test]` (`check!(parse)`) is test use, not
+  production use. A macro renamed by `use go as run` is followed, also from a
+  test.
 - **A test of a function a macro writes was reported as touching no production
   code (TQ-002).** `getter!(foo)` declares `foo`, whatever its body is.
 - **A function a `macro_rules!` body uses as a value was reported as dead
@@ -67,6 +45,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its own locals are told apart, and what it uses in a `#[test]` it writes is a
   test use. Still reported: a function handed to the workspace's own macro by
   name that the macro only stores (`[$f]`).
+
+## [1.9.2] - 2026-12-18
+
+### Fixed
+- **A yew or leptos component used only as a tag or a type was reported as dead
+  (DRY-002, #65).** `html! { <Comp a=1 /> }`, `<Comp {x} />`, `<ui::Comp />`,
+  `view! { <Comp/> }` and `yew::Renderer::<App>::new()` now count as a possible
+  use of the function: the proc macro behind it makes the function a type, and
+  rustqual does not expand it. The component also goes by the name its attribute
+  gives it — `#[component(Comp)] fn build()` (yew 0.22+), the older
+  `#[function_component(Comp)]`, stylist's `#[styled_component]`, also under a
+  `cfg_attr` — by leptos's `MyCard` for `#[component] fn my_card()`, and by a
+  `use … as` alias of any of these.
+  A tag is read only in the markup itself: Rust inside it (`{ (1 < limit) }`, a
+  nested `stringify!`) is read as the Rust it is. A type path counts only for a
+  component, so `let v: Vec<u8>` keeps no `fn Vec` alive, and a component or an
+  alias only tests have names no type of a production build.
+  Possible means it silences DRY-002 and counts for a test that renders it, but
+  does not ask TQ-003 for a test of its own; yew's shorthand `<Comp {x} />` no
+  longer reads as dioxus's `Comp { x }` render, which did.
+- **What a rendered component calls was reported as untested (TQ-003)** although
+  a test runs the code that renders it. The component is now followed as a tag,
+  also from Rust inside the markup (`{ for v.iter().map(|x| html! { <Row {x} /> }) }`),
+  and where it is handed on as a type (`ServerRenderer::<App>::new()`), also by a
+  `use … as` alias.
+- **A type only spelled in `stringify!` no longer counts as what a test tests
+  (TQ-002).** A test of nothing but `stringify!(x as Config)` is now reported.
 
 ## [1.9.1] - 2026-12-17
 
