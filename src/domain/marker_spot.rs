@@ -6,7 +6,8 @@
 pub struct MarkerSpot {
     /// The last line of the comment block the annotation is in.
     pub line: usize,
-    /// The first line of code below it, an attribute included.
+    /// Where what follows of the item begins, its doc comment included, or the
+    /// first line of code below the annotation.
     pub start: usize,
     /// The line of the item's name. Attributes before it do not count towards
     /// a window, however many there are.

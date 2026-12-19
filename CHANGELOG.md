@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used to hold for whatever stood in the next three to five lines:
   - **A valid marker was reported as stale**, and its item as dead, when more
     than three lines of attributes stood between, such as a `#[derive(…)]`
-    over several lines. Attributes no longer count.
+    over several lines. Attributes no longer count, nor does a `/** … */`.
   - **A marker silenced its neighbour.** `// qual:api` above a `pub use`, a
     module, a trait or a one-line item excused the function after it, and a
     `// qual:allow(unsafe)` the unsafe code of the next function. **This can

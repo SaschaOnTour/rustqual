@@ -65,22 +65,30 @@ impl<'a> Places<'a> {
         };
         MarkerSpot {
             line,
-            start,
+            start: below.map_or(start, |item| item.start.max(line + 1)),
             header,
             last: below.map_or_else(up_to_the_next, |item| item.end),
         }
     }
 
-    /// The first line after `line` that is neither blank nor a comment.
+    /// The first line after `line` with code on it, behind a comment or not.
     /// Operation: scan with one state, no own calls.
     fn next_code(&self, line: usize) -> Option<usize> {
-        let mut in_comment = false;
+        const OPEN: &str = "/*";
+        const CLOSE: &str = "*/";
+        let mut depth = 0_usize;
         let mut is_code = |text: &str| {
-            let text = text.trim();
-            let opens = text.starts_with("/*");
-            let was_comment = in_comment || opens;
-            in_comment = was_comment && !text.contains("*/");
-            !(was_comment || text.is_empty() || text.starts_with("//"))
+            let mut text = text.trim_start();
+            while depth > 0 || text.starts_with(OPEN) {
+                let delimiters = [text.find(OPEN), text.find(CLOSE)];
+                let Some(at) = delimiters.into_iter().flatten().min() else {
+                    return false;
+                };
+                let opens = text[at..].starts_with(OPEN);
+                depth = if opens { depth + 1 } else { depth - 1 };
+                text = text[at + OPEN.len()..].trim_start();
+            }
+            !(text.is_empty() || text.starts_with("//"))
         };
         let mut below = self.lines.iter().skip(line);
         below.position(|text| is_code(text)).map(|at| line + at + 1)

@@ -73,7 +73,7 @@ impl LiteralSpans {
 }
 
 impl<'ast> syn::visit::Visit<'ast> for LiteralSpans {
-    fn visit_lit_str(&mut self, node: &'ast syn::LitStr) {
+    fn visit_lit(&mut self, node: &'ast syn::Lit) {
         self.push(syn::spanned::Spanned::span(node));
     }
 

@@ -147,3 +147,20 @@ fn marker_inside_a_nested_macro_group_literal_is_not_collected() {
         "a literal nested in a macro group is still data"
     );
 }
+
+#[test]
+fn a_marker_in_any_kind_of_string_literal_is_text() {
+    let marker = "// qual:api";
+    for (open, close) in [
+        ("\"", "\""),
+        ("r#\"", "\"#"),
+        ("b\"", "\""),
+        ("br#\"", "\"#"),
+        ("c\"", "\""),
+    ] {
+        let code = format!("pub fn f() {{\n    let _ = {open}\n{marker}\n{close};\n}}\n");
+        let syntax = syn::parse_file(&code).unwrap();
+        let found = collect_api_lines(&[("lib.rs".to_string(), code.clone(), syntax)]);
+        assert!(found.is_empty(), "{code}");
+    }
+}
