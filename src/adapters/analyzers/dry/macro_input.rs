@@ -163,7 +163,7 @@ pub(super) fn macro_input(
 /// Rust. Where it does not, its own locals cannot be told, so all that is left
 /// is what looks like a call.
 /// Operation: fold over the samples, no own calls.
-fn definition_pieces(definition: &TokenStream) -> (Vec<syn::Expr>, TokenStream) {
+pub(super) fn definition_pieces(definition: &TokenStream) -> (Vec<syn::Expr>, TokenStream) {
     let mut read = Vec::new();
     let mut unread = TokenStream::new();
     for body in macro_samples::sample_expansions(definition) {

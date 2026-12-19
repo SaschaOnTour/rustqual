@@ -25,6 +25,7 @@ pub(crate) mod macro_reach;
 pub(crate) mod macro_syntax;
 pub mod match_patterns;
 pub(crate) mod near_duplicates;
+mod own_macros;
 mod path_uses;
 pub(crate) mod split_names;
 pub mod token_threshold;

@@ -175,6 +175,23 @@ fn an_import_a_macro_writes_counts_wherever_the_macro_is_defined() {
 }
 
 #[test]
+fn a_function_a_macro_writes_for_production_is_contact() {
+    for items in [
+        "macro_rules! getter { ($n:ident) => { fn $n() -> u8 { 7 } } } getter!(foo);",
+        "macro_rules! getter { () => { fn foo() -> u8 { 7 } } } getter!();",
+        "macro_rules! cfg_rt { ($($i:item)*) => { $($i)* } } cfg_rt! { pub fn foo() -> u8 { 7 } }",
+        "macro_rules! both { ($n:ident) => { fn $n() -> u8 { 7 } #[test] fn t() { $n(); } } } both!(foo);",
+    ] {
+        let test = format!("{items} #[test] fn unit() {{ assert_eq!(foo(), 7); }}");
+        assert_eq!(without_sut(&test), Vec::<String>::new(), "{items}");
+    }
+    // A helper only the tests have.
+    let test = "#[cfg(test)] mod t { macro_rules! getter { ($n:ident) => { fn $n() -> u8 { 7 } } } getter!(foo); \
+                #[test] fn unit() { assert_eq!(foo(), 7); } }";
+    assert_eq!(without_sut(test), ["unit"]);
+}
+
+#[test]
 fn a_quoted_test_is_none() {
     let found = without_sut("fn gen() { quote! { #[test] fn unit() { assert!(true); } }; }");
     assert_eq!(found, Vec::<String>::new());

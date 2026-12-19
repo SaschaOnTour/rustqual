@@ -1,10 +1,7 @@
 //! End to end: what a test reaches although no call names it (TQ-003).
 
-use std::collections::HashSet;
-
 use super::analysed_as;
 use super::test_reach::{untested, with_page};
-use crate::adapters::analyzers::dry::dead_code::collect_function_uses;
 
 /// `work` runs although nothing calls it by name: code outside the workspace
 /// calls the methods of its traits, on whatever value there is.
@@ -83,6 +80,29 @@ const IMPLICIT: &[(&str, &str)] = &[
         "struct Vec; impl Drop for Vec { fn drop(&mut self) { work(); } }",
         "let _ = Vec;",
     ),
+    (
+        "struct R; type Other = R; impl fmt::Display for Other { fn fmt(&self, f: &mut F) -> X { work(); ok() } }",
+        "let _ = R.to_string();",
+    ),
+    (
+        "struct G<T>(T); struct R; type Other = G<R>; impl Drop for Other { fn drop(&mut self) { work(); } }",
+        "let _ = G(make());",
+    ),
+    // An alias of another file takes nothing from the type.
+    (
+        "struct Stat; impl Drop for Stat { fn drop(&mut self) { work(); } } \
+         mod x { use libc::stat as Stat; fn f(_: Stat) {} }",
+        "let _ = Stat;",
+    ),
+    (
+        "struct R; use crate::R as Other; impl Drop for Other { fn drop(&mut self) { work(); } }",
+        "let _ = R;",
+    ),
+    (
+        "mod m { pub trait Display {} } use std::fmt::{self, Display}; struct R; \
+         impl Display for R { fn fmt(&self, f: &mut F) -> X { work(); ok() } }",
+        "let _ = R.to_string();",
+    ),
     // A foreign trait named like one of the workspace.
     (
         "use std::fmt; trait Write { fn put(&mut self); } struct R; \
@@ -136,57 +156,6 @@ fn a_type_a_test_handles_itself_runs_what_its_traits_do() {
     assert_eq!(untested(code), Vec::<String>::new());
 }
 
-/// An own macro passes on what it is given, or declares with it.
-const THROUGH_AN_ARGUMENT: &[(&str, &str)] = &[
-    (
-        "macro_rules! c { ($v:expr, $m:path) => { $v.map($m) } }",
-        "c!(Some(1), work);",
-    ),
-    ("macro_rules! c { ($m:expr) => { [$m] } }", "c!(crate::work)[0]();"),
-    (
-        "macro_rules! c { ($k:literal => $m:path) => { reg($k, $m) } }",
-        "c!(\"a\" => work);",
-    ),
-    (
-        "macro_rules! getter { ($n:ident) => { fn $n() -> u8 { work() } } } getter!(foo);",
-        "foo();",
-    ),
-    (
-        "struct S; macro_rules! imp { ($f:path) => { impl S { fn go(&self) -> u8 { $f() } } } } imp!(work);",
-        "S.go();",
-    ),
-    (
-        "struct S; macro_rules! imp { ($n:ident, $f:ident) => { fn $n(&self) -> u8 { self.run($f) } } } \
-         impl S { imp!(go, work); }",
-        "S.go();",
-    ),
-    (
-        "macro_rules! imp { ($n:ident, $f:ident) => { fn $n(&self) -> u8 { run($f) } } } \
-         trait T { imp!(go, work); } impl T for u8 {}",
-        "1u8.go();",
-    ),
-];
-
-#[test]
-fn a_test_reaches_what_an_own_macro_is_given() {
-    for (items, body) in THROUGH_AN_ARGUMENT {
-        let found = untested(&with_page(items, body));
-        assert!(!found.contains(&"work".to_string()), "{items} {body}");
-    }
-}
-
-#[test]
-fn a_test_of_a_function_an_own_macro_declares_touches_production() {
-    let code = "fn work() -> u8 { 1 }\nmacro_rules! getter { ($n:ident) => { fn $n() -> u8 { work() } } }\n\
-                getter!(foo);\nfn main() { foo(); }\n#[test] fn unit() { assert_eq!(foo(), 1); }";
-    let findings = analysed_as("src/main.rs", code).findings;
-    assert!(
-        findings.test_quality.is_empty(),
-        "{:?}",
-        findings.test_quality
-    );
-}
-
 /// `page` touches nothing of what leads to `work`.
 const LEADS_NOWHERE: &[(&str, &str)] = &[
     (
@@ -234,6 +203,27 @@ const LEADS_NOWHERE: &[(&str, &str)] = &[
          cfg_rt! { struct Z; impl Z { fn unrelated(v: Vec<u8>) -> u8 { v.len(); work() } } }",
         "let _ = v.len();",
     ),
+    // Another invocation of the macro is given `work`.
+    (
+        "fn other() {} macro_rules! gen { ($f:ident, $g:path) => { fn $f() { $g() } } } gen!(a, other); gen!(b, work);",
+        "a();",
+    ),
+    (
+        "thread_local! { static X: u8 = 1; static Y: u8 = work(); }",
+        "X.with(|x| *x);",
+    ),
+    // The body of a macro has its own locals, and its matcher names nothing.
+    (
+        "macro_rules! go { () => { let work = 1; assert_eq!(work, 1); } }",
+        "go!();",
+    ),
+    ("macro_rules! go { () => {}; (work) => { 1 } }", "go!();"),
+    // `fn $n` of one macro is not the `$f` another one calls.
+    (
+        "macro_rules! gen { ($n:ident) => { fn $n() { work(); } } } gen!(a); \
+         macro_rules! run { ($f:path) => { $f() } }",
+        "run!(other);",
+    ),
     // Neither `&mut self` nor `'static str` nor `*const R` declares a name.
     (
         "struct Other(u8); impl Other { fn get(&self) -> u8 { self.0 } } \
@@ -272,23 +262,4 @@ fn what_a_macro_wraps_is_no_contact_of_a_test() {
     let findings = analysed_as("src/main.rs", code).findings;
     let without_sut = |f: &&crate::domain::findings::TqFinding| f.function_name == "unit";
     assert_eq!(findings.test_quality.iter().filter(without_sut).count(), 1);
-}
-
-#[test]
-fn the_call_graph_grows_with_the_input_of_an_item_macro_not_with_its_square() {
-    let edges = |names: usize| {
-        let given: String = (0..names).map(|n| format!("KEY_{n} = {n}, ")).collect();
-        let code = format!(
-            "macro_rules! codes {{ ($($n:ident = $v:literal),* $(,)?) => {{ $(const $n: u32 = $v;)* }} }} codes! {{ {given} }}"
-        );
-        let parsed = vec![(
-            "src/lib.rs".to_string(),
-            code.clone(),
-            syn::parse_file(&code).unwrap(),
-        )];
-        let uses = collect_function_uses(&parsed, &HashSet::new());
-        let (graph, _) = { uses }.by_body();
-        graph.values().map(Vec::len).sum::<usize>()
-    };
-    assert!(edges(400) < 5 * edges(100));
 }

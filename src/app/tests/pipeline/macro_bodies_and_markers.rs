@@ -52,6 +52,14 @@ const KEEPS_THE_MARKER: &[(&str, &str)] = &[
         "{ macro_rules! a { () => { config() }; } \
            macro_rules! b { ($($x:tt)*) => { struct S $($x)* ; quote! { a!() } }; } b!() }",
     ),
+    (
+        "one of two macros of a name",
+        "{ macro_rules! a { () => { config() }; } macro_rules! a { () => { 1 }; } a!() }",
+    ),
+    (
+        "a macro of the standard library named like an own one",
+        "{ macro_rules! dbg { () => { config() }; } std::dbg!(1) }",
+    ),
 ];
 
 #[test]

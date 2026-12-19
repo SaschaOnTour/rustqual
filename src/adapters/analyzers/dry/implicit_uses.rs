@@ -10,9 +10,10 @@
 use proc_macro2::TokenStream;
 use syn::visit::Visit;
 
+use super::body_uses::{invocation_of, TEST_CODE, WRITTEN_ITEM};
 use super::call_targets::CallTargetCollector;
 use super::expr_shape::bare_path;
-use super::macro_input::{macro_input, MacroInput};
+use super::macro_input::{macro_input, MacroInput, Surroundings};
 use super::use_bindings::DeclaredNames;
 use crate::adapters::shared::macro_declarations::declared_names;
 use crate::adapters::shared::macro_tokens;
@@ -22,6 +23,16 @@ use crate::adapters::shared::macro_tokens;
 /// Trivial: one format.
 pub(super) fn type_node(name: impl std::fmt::Display) -> String {
     format!("type {name}")
+}
+
+/// What a name handed to an own macro may be: a function, a macro, a type.
+/// Operation: one condition over the formats, own calls in the operands.
+fn nodes_of(name: &String) -> Vec<String> {
+    let is_std = STD_TYPES.contains(&name.as_str());
+    let of_type = || type_node(name);
+    let mut nodes = vec![name.clone(), invocation_of(name)];
+    nodes.extend((!is_std).then(of_type));
+    nodes
 }
 
 /// What the item macro `name` is given, wherever it is invoked.
@@ -49,19 +60,26 @@ impl<'ast> Visit<'ast> for TypesInHead {
     }
 }
 
-/// The names that may be a type or function of the workspace among those an own
-/// item macro is given. What is written out as items is walked as such.
+/// The names that may be something of the workspace among those an own item
+/// macro is given.
 /// Operation: filter, own call in the closure.
 fn given_names(tokens: &TokenStream) -> Vec<String> {
-    if syn::parse2::<syn::File>(tokens.clone()).is_ok() {
-        return Vec::new();
-    }
     let is_keyword = |name: &str| ["self", "Self", "crate", "super"].contains(&name);
-    let is_std = |name: &str| STD_TYPES.contains(&name);
     let names = || macro_tokens::all_idents(tokens);
-    names()
-        .filter(|name| !is_std(name) && !is_keyword(name))
-        .collect()
+    names().filter(|name| !is_keyword(name)).collect()
+}
+
+/// The nodes of the items a macro is handed written out.
+/// Operation: selection by item kind, own calls in closures.
+fn items_in(file: &syn::File, tokens: &TokenStream) -> Vec<String> {
+    let of_type = |item: &syn::Item| match item {
+        syn::Item::Struct(item) => Some(type_node(&item.ident)),
+        syn::Item::Enum(item) => Some(type_node(&item.ident)),
+        _ => None,
+    };
+    let types = file.items.iter().filter_map(of_type);
+    let names = || declared_names(tokens);
+    names().into_iter().chain(types).collect()
 }
 
 /// Whether `path` names a trait the workspace declares: by its bare name, or
@@ -89,25 +107,57 @@ impl CallTargetCollector {
         let mut head = TypesInHead::default();
         head.visit_path_arguments(&of_trait.arguments);
         head.visit_type(&node.self_ty);
-        let mut names = head.0;
-        let is_parameter = |name: &String| {
-            let mut parameters = node.generics.type_params();
-            parameters.any(|p| p.ident == *name)
-        };
-        names.retain(|name| !is_parameter(name));
-        let known = |name: &&String| {
-            let declared = &self.declared;
-            declared.structs.contains(*name)
-                || declared.enums.contains_key(*name)
-                || declared.traits.contains(*name)
-        };
-        let of = |name: &String| type_node(name);
-        let own: Vec<String> = names.iter().filter(known).map(of).collect();
-        let unknown = names.iter().filter(|n| !STD_TYPES.contains(&n.as_str()));
+        let (own, others) = self.split_types(head.0, &node.generics);
         match own.is_empty() {
-            true => unknown.map(of).collect(),
+            true => others,
             false => own,
         }
+    }
+
+    /// The nodes of the types among `names` that the workspace declares, and of
+    /// those it may have from a macro. A parameter is neither.
+    /// Operation: filters, own calls in closures.
+    fn split_types(
+        &self,
+        names: Vec<String>,
+        generics: &syn::Generics,
+    ) -> (Vec<String>, Vec<String>) {
+        let is_parameter = |name: &String| generics.type_params().any(|p| p.ident == *name);
+        let declared = &self.declared;
+        let is_declared = |name: &String| {
+            declared.structs.contains(name)
+                || declared.enums.contains_key(name)
+                || declared.traits.contains(name)
+        };
+        // The alias may be another file's, so a type of that name comes first.
+        let original = |name: String| {
+            if is_declared(&name) {
+                return name;
+            }
+            let mut renames = declared.renames.iter();
+            let renamed = renames.find(|(alias, _)| *alias == name);
+            renamed.map_or(name, |(_, original)| original.clone())
+        };
+        let names = names.into_iter().filter(|name| !is_parameter(name));
+        let names = names.map(original);
+        let (own, others): (Vec<String>, Vec<String>) = names.partition(is_declared);
+        let unknown = others.iter().filter(|n| !STD_TYPES.contains(&n.as_str()));
+        let of = |name: &String| type_node(name);
+        (own.iter().map(of).collect(), unknown.map(of).collect())
+    }
+
+    /// `type Other = R;` makes an `impl` for `Other` one for `R`.
+    /// Operation: one record, own calls in closures.
+    pub(super) fn lead_to_alias(&mut self, node: &syn::ItemType) {
+        let behind = || {
+            let mut types = TypesInHead::default();
+            types.visit_type(&node.ty);
+            self.split_types(types.0, &node.generics).0
+        };
+        let owners = behind();
+        let alias = || type_node(&node.ident);
+        let record = |v: &mut Self| v.of_one_body(owners, |v| v.leads.extend([alias()]));
+        record(self);
     }
 
     /// Walk an `impl` block, knowing what leads to its methods.
@@ -136,25 +186,50 @@ impl CallTargetCollector {
 
     /// Walk a macro invocation that stands for items. What it declares leads to
     /// what it names; for an own macro so does every name it is given, since
-    /// each may become the name of an item (`getter!(foo)`).
+    /// each may become the name of an item (`getter!(foo)`). What is written
+    /// out as items is walked as such. A macro that writes tests may use there
+    /// alone what it is given.
     /// Operation: owner selection around the walk, own calls in closures.
     pub(super) fn of_item_macro(&mut self, node: &syn::Macro, inner: impl FnOnce(&mut Self)) {
-        let mut owners = declared_names(&node.tokens);
+        let tokens = &node.tokens;
+        let items = syn::parse2::<syn::File>(tokens.clone()).ok();
+        let unless_items = |names: &dyn Fn() -> Vec<String>| match items {
+            Some(_) => Vec::new(),
+            None => names(),
+        };
+        let mut owners = unless_items(&|| declared_names(tokens));
         owners.extend(self.implementing.iter().cloned());
         let name = node.path.segments.last().map(|s| s.ident.to_string());
-        let own = name.filter(|name| self.own_macros.contains(name));
-        let names = || given_names(&node.tokens);
-        let given = own.as_ref().map(|_| names()).unwrap_or_default();
-        owners.extend(own.map(input_of));
-        owners.extend(given.iter().cloned());
-        owners.extend(given.iter().map(type_node));
+        let own = name.filter(|name| self.own_macros.names.contains(name));
+        let mut leads = Vec::new();
+        let outer = self.surroundings;
+        let record = |v: &mut Self, owners, leads: Vec<String>| {
+            v.of_one_body(owners, |v| v.leads.extend(leads));
+        };
+        let written_out = || items.iter().flat_map(|file| items_in(file, tokens));
+        if let Some(name) = own {
+            let given = unless_items(&|| given_names(tokens));
+            leads.extend(given.iter().flat_map(nodes_of));
+            owners.extend(leads.iter().cloned());
+            owners.push(input_of(&name));
+            let in_production = (!self.names.in_test).then(|| WRITTEN_ITEM.to_string());
+            leads.extend(in_production.clone());
+            // The macro may add something to them.
+            let added = in_production.into_iter().chain([invocation_of(&name)]);
+            record(self, written_out().collect(), added.collect());
+            if self.own_macros.writing_tests.contains(&name) {
+                owners.push(TEST_CODE.to_string());
+                self.surroundings = Surroundings::Attribute;
+            }
+        }
         let walk = |v: &mut Self| {
             v.of_one_body(owners, |v| {
-                v.leads.extend(given);
+                v.leads.extend(leads);
                 inner(v);
             });
         };
         walk(self);
+        self.surroundings = outer;
     }
 
     /// The functions an own macro is handed by name: it may only spell them,
@@ -162,7 +237,7 @@ impl CallTargetCollector {
     /// Operation: filter over the input, own calls in closures.
     pub(super) fn lead_to_arguments(&mut self, node: &syn::Macro) {
         let name = node.path.segments.last().map(|s| s.ident.to_string());
-        let own = name.is_some_and(|name| self.own_macros.contains(&name));
+        let own = name.is_some_and(|name| self.own_macros.names.contains(&name));
         if !own || self.surroundings.is_quotation() {
             return;
         }
@@ -177,7 +252,6 @@ impl CallTargetCollector {
             .filter_map(|path| path.segments.last())
             .map(|segment| segment.ident.to_string())
             .collect();
-        self.leads.extend(names.iter().map(type_node));
-        self.leads.extend(names);
+        self.leads.extend(names.iter().flat_map(nodes_of));
     }
 }

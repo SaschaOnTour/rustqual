@@ -8,7 +8,7 @@ pub(crate) mod untested;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 
-use crate::adapters::analyzers::dry::body_uses::{CallGraph, TestUses};
+use crate::adapters::analyzers::dry::body_uses::{CallGraph, TestUses, WRITTEN_ITEM};
 use crate::adapters::analyzers::dry::dead_code::DeadCodeWarning;
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
 use crate::adapters::shared::declared_function::DeclaredFunction;
@@ -91,6 +91,7 @@ pub(crate) fn build_reaches_prod_set(
         .iter()
         .filter(|f| !f.is_test)
         .map(|f| f.name.clone())
+        .chain([WRITTEN_ITEM.to_string()])
         .collect();
     let mut queue: VecDeque<String> = reaches.iter().cloned().collect();
     // BFS backward: find all functions that transitively call prod functions

@@ -7,10 +7,12 @@ use std::collections::{HashMap, HashSet};
 use super::call_targets::CallTargetCollector;
 use super::function_uses::FunctionUses;
 use super::implicit_uses::{input_of, type_node};
-use super::macro_input::Surroundings;
+use super::macro_input::{definition_pieces, Surroundings};
 use super::split_names::{ContextRefs, SplitCollector, SplitNames};
 use crate::adapters::shared::cfg_test::has_test_attr;
+use crate::adapters::shared::fragment_match::SUBSTITUTE;
 use crate::adapters::shared::macro_declarations::declared_names;
+use crate::adapters::shared::macro_tokens;
 
 /// What using a name leads to: what the body of that function uses, or the
 /// initialiser of that `static`. Keyed by bare name, like every other set; a
@@ -21,6 +23,10 @@ pub(crate) type CallGraph = HashMap<String, Vec<String>>;
 
 /// The node that leads to what code only tests have uses.
 pub(crate) const TEST_CODE: &str = "test code";
+
+/// The node that leads to nothing but stands for production: an item an own
+/// macro writes there has no declaration to be found by.
+pub(crate) const WRITTEN_ITEM: &str = "item a macro writes";
 
 /// What one test function uses.
 pub(crate) struct TestUses {
@@ -35,6 +41,7 @@ pub(crate) struct TestUses {
 }
 
 /// What the walk kept for one body; aliases are resolved at its end.
+#[derive(Default)]
 pub(super) struct BodyRecord {
     /// The names that lead here: the function's, or that of each `static` a
     /// macro declares.
@@ -58,8 +65,9 @@ struct TestSite {
 /// A `macro_rules!` definition. What its body uses is used where the macro is
 /// invoked, which is known only after the walk.
 pub(super) struct Definition {
-    /// `name!`, as an invocation is recorded — see `invocation_of`.
-    invoked_as: String,
+    /// `name!`, as an invocation is recorded — see `invocation_of` — and the
+    /// same for every alias.
+    invoked_as: Vec<String>,
     /// `#[macro_export]`: code outside the workspace may invoke it.
     exported: bool,
     sets: Sets,
@@ -84,8 +92,7 @@ pub(super) struct Sets {
 
 impl Sets {
     /// Operation: two unions over the sets, own calls in closures.
-    fn record(&self, mut owners: Vec<String>, test: Option<TestSite>) -> BodyRecord {
-        owners.extend(self.calls.in_test.then(|| TEST_CODE.to_string()));
+    fn record(&self, owners: Vec<String>, test: Option<TestSite>) -> BodyRecord {
         let all = |set: fn(&SplitNames) -> &ContextRefs| {
             let sets = [&self.calls, &self.values, &self.possible].into_iter();
             let refs = sets.map(set);
@@ -138,7 +145,8 @@ impl CallTargetCollector {
 
     /// Walk a body, its uses also being those of the code around it.
     /// Operation: the recorded walk, then a union; own calls in closures.
-    pub(super) fn of_one_body(&mut self, owners: Vec<String>, inner: impl FnOnce(&mut Self)) {
+    pub(super) fn of_one_body(&mut self, mut owners: Vec<String>, inner: impl FnOnce(&mut Self)) {
+        owners.extend(self.names.in_test.then(|| TEST_CODE.to_string()));
         let record = |v: &mut Self, sets: &Sets| v.bodies.push(sets.record(owners, None));
         let own = self.in_own_sets(inner);
         record(self, &own);
@@ -158,7 +166,7 @@ impl CallTargetCollector {
             line: name.span().start().line,
             name: name.to_string(),
         };
-        let record = |own: &Sets| own.record(Vec::new(), Some(site));
+        let record = |own: &Sets| own.record(vec![TEST_CODE.to_string()], Some(site));
         self.bodies.push(record(&own));
         done.push(own);
         match &mut self.nested {
@@ -179,8 +187,9 @@ impl CallTargetCollector {
     }
 
     /// Walk the definition of the macro `name` into sets of its own. For the
-    /// graph, invoking it or using what it declares leads to every name in its
-    /// body: there a name too many only silences.
+    /// graph, invoking it leads to what its body uses. Where that does not read
+    /// as Rust, it leads to every name there is: one too many only silences.
+    /// An item it declares also leads to whatever any invocation is given.
     /// Operation: the recorded walk, own calls in closures.
     pub(super) fn of_one_definition(
         &mut self,
@@ -190,19 +199,28 @@ impl CallTargetCollector {
     ) {
         let walk = |v: &mut Self| v.in_own_sets(inner);
         let sets = walk(self);
-        let named = self.macro_reach.get(&name.to_string());
-        let named: HashSet<String> = named.into_iter().flatten().cloned().collect();
-        let invoked_as = invocation_of(name);
-        let mut owners = declared_names(&node.mac.tokens);
-        owners.push(invoked_as.clone());
+        let aliases = self.own_macros.aliases.get(&name.to_string());
+        let aliases = aliases.into_iter().flatten().cloned();
+        let names: Vec<String> = aliases.chain([name.to_string()]).collect();
+        let nodes = |node: fn(&String) -> String| names.iter().map(node).collect::<Vec<_>>();
+        let invoked_as = nodes(|name| invocation_of(name));
+        let inputs = nodes(|name| input_of(name));
+        let unread = || macro_tokens::all_idents(&definition_pieces(&node.mac.tokens).1);
+        let record = |sets: &Sets| {
+            let mut body = sets.record(invoked_as.clone(), None);
+            body.leads.extend(unread());
+            body
+        };
+        self.bodies.push(record(&sets));
         self.bodies.push(BodyRecord {
-            owners,
-            functions: named.clone(),
-            heads: named,
-            types: HashSet::new(),
-            leads: HashSet::from([input_of(name)]),
-            test: None,
+            owners: declared_names(&node.mac.tokens),
+            leads: inputs.into_iter().chain([invocation_of(name)]).collect(),
+            ..Default::default()
         });
+        // Whoever invokes the macro that writes this one may invoke this one.
+        if self.surroundings == Surroundings::MacroSyntax {
+            self.leads.insert(invocation_of(name));
+        }
         self.definitions.push(Definition {
             invoked_as,
             exported: node.attrs.iter().any(|a| a.path().is_ident("macro_export")),
@@ -219,7 +237,9 @@ impl CallTargetCollector {
         let absorb = |v: &mut Self, sets: Sets| v.absorb_sets(sets);
         loop {
             let invoked = &self.names.refs.production;
-            let runs = |d: &Definition| d.exported || invoked.contains(&d.invoked_as);
+            let runs = |d: &Definition| {
+                d.exported || d.invoked_as.iter().any(|name| invoked.contains(name))
+            };
             let (run, rest): (Vec<_>, Vec<_>) = open.into_iter().partition(runs);
             open = rest;
             if run.is_empty() {
@@ -274,10 +294,14 @@ impl FunctionUses {
             behind.entry(name).or_default().push(implied);
         }
         let node_of = |name: &String| type_node(name);
+        // What stands for a metavariable is nothing's name: one macro's `fn $n`
+        // is not the `$f` another one calls.
+        let is_real = |name: &String| !name.contains(SUBSTITUTE);
         let mut graph = CallGraph::new();
         let mut tests = Vec::new();
         for (at, body) in std::mem::take(&mut self.bodies).into_iter().enumerate() {
-            let mut open: Vec<&String> = body.heads.iter().chain(&body.types).collect();
+            let named = body.heads.iter().chain(&body.types);
+            let mut open: Vec<&String> = named.chain(&body.leads).collect();
             let mut reached = HashSet::new();
             while let Some(name) = open.pop() {
                 let next = behind.get(name).into_iter().flatten();
@@ -293,10 +317,11 @@ impl FunctionUses {
             let mut leads: HashSet<String> = types.map(node_of).collect();
             leads.extend(body.leads);
             let node = format!("body {at}");
-            for owner in body.owners {
+            for owner in body.owners.into_iter().filter(is_real) {
                 graph.entry(owner).or_default().push(node.clone());
             }
-            graph.insert(node, functions.iter().cloned().chain(leads).collect());
+            let uses = functions.iter().cloned().chain(leads);
+            graph.insert(node, uses.filter(is_real).collect());
             tests.extend(body.test.map(|site| TestUses {
                 file: site.file,
                 line: site.line,

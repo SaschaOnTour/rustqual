@@ -47,13 +47,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A local no longer makes a test reach the function it is named like
   (TQ-003).** `let data = …; send(data)` led to a `fn data`, and from there to
   everything that calls. **Expect new findings on code that has not changed**,
-  alongside the ones that disappear: across 1,072 crates from crates.io 6,355
-  are gone and 860 are new. A name in `stringify!` and a path into `std` lead
+  alongside the ones that disappear: across 1,072 crates from crates.io 6,323
+  are gone and 902 are new. A name in `stringify!` and a path into `std` lead
   nowhere either.
 - **The body of a `macro_rules!` counts where the macro is invoked (#54).** What
   only an unused macro calls is no longer taken for a production call, which
   reported a valid `qual:api` as spent and the function as untested. Such a name
   still keeps its function alive, since an invocation may be out of sight.
+- **A macro no longer vouches for what it does not do, and is followed where it
+  was lost (#54).** Where two macros share a name, it is open which one an
+  invocation runs, so neither counts as a certain production call; `std::dbg!`
+  is not the workspace's `dbg!`. What is handed to a macro that writes a
+  `#[test]` (`check!(parse)`) is test use, not production use. A macro renamed
+  by `use go as run` is followed, also from a test.
+- **A test of a function a macro writes was reported as touching no production
+  code (TQ-002).** `getter!(foo)` declares `foo`, whatever its body is.
 - **A function a `macro_rules!` body uses as a value was reported as dead
   (DRY-002).** The body is now read with placeholders for its metavariables, so
   its own locals are told apart, and what it uses in a `#[test]` it writes is a

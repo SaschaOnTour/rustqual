@@ -14,10 +14,12 @@ use super::expr_shape::{bare_path, is_named_place};
 use super::function_uses::FunctionUses;
 use super::locals::{injected_fixtures, Locals, Named};
 use super::macro_input::{is_std_macro, Surroundings};
+use super::macro_reach::collect_macro_bodies;
+use super::own_macros::OwnMacros;
 use super::path_uses::Position;
 use super::split_names::{collect_split, test_scoped_visits, SplitNames};
 use super::use_bindings::{self, collect_declared_names, DeclaredNames};
-use crate::adapters::shared::{cfg_test, macro_params, macro_tokens, use_tree};
+use crate::adapters::shared::{cfg_test, macro_tokens, use_tree};
 
 /// Collect every use of a function from all parsed files, separated into
 /// production and test contexts.
@@ -26,13 +28,10 @@ pub(crate) fn collect_function_uses(
     parsed: &[(String, String, syn::File)],
     cfg_test_files: &HashSet<String>,
 ) -> FunctionUses {
-    // One walk over the macro definitions, three questions about them.
-    let bodies = super::macro_reach::collect_macro_bodies(parsed);
+    let declared = collect_declared_names(parsed);
     let mut collector = CallTargetCollector {
-        macro_reach: super::macro_reach::macro_reach_of(&bodies),
-        call_through: super::macro_reach::call_through_macros(&bodies),
-        own_macros: bodies.into_keys().collect(),
-        declared: collect_declared_names(parsed),
+        own_macros: OwnMacros::of(collect_macro_bodies(parsed), &declared.renames),
+        declared,
         components: collect_components(parsed, cfg_test_files),
         ..Default::default()
     };
@@ -71,18 +70,7 @@ pub(super) struct CallTargetCollector {
     pub(super) leads: HashSet<String>,
     /// The nodes of the types that lead to the `impl` block being walked.
     pub(super) implementing: Vec<String>,
-    /// What each `macro_rules!` macro's body names. A test that invokes a macro
-    /// runs whatever the definition names, and that edge is invisible to a
-    /// walker that does not expand macros.
-    pub(super) macro_reach: super::macro_reach::MacroReach,
-    /// Macros that call through a metavariable, and which argument positions
-    /// they apply — see `macro_reach::call_through_macros`. At an invocation of
-    /// one of these, the argument at a called position is the function that
-    /// really runs, and it arrives as a bare ident no token walk can recognise
-    /// as a call.
-    pub(super) call_through: macro_params::CalledPositions,
-    /// The `macro_rules!` the workspace defines — see `macro_input`.
-    pub(super) own_macros: HashSet<String>,
+    pub(super) own_macros: OwnMacros,
     /// The workspace's module names, for the head rule — see `heads_of` — and
     /// which paths lead out of it.
     pub(super) declared: DeclaredNames,
@@ -207,7 +195,7 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
 
     fn visit_stmt_macro(&mut self, node: &'ast syn::StmtMacro) {
         syn::visit::visit_stmt_macro(self, node);
-        if !is_std_macro(&node.mac.path, &self.own_macros) {
+        if !is_std_macro(&node.mac.path, &self.own_macros.names) {
             self.locals.after_macro(&node.mac, self.names.in_test);
         }
     }
@@ -229,6 +217,7 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
 
     fn visit_item_type(&mut self, node: &'ast syn::ItemType) {
         self.of_one_type(&node.ident, |v| syn::visit::visit_item_type(v, node));
+        self.lead_to_alias(node);
     }
 
     fn visit_item_enum(&mut self, node: &'ast syn::ItemEnum) {

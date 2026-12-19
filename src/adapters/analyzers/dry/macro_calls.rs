@@ -85,17 +85,21 @@ impl CallTargetCollector {
     }
 
     /// Record that one of the workspace's macros is invoked: what its body uses
-    /// is used here. Generated code only may invoke it.
+    /// is used here. Only possibly so in generated code, or if the name has
+    /// several definitions.
     /// Operation: filter + set choice, no own calls.
     fn record_invocations(&mut self, names: impl Iterator<Item = String>) {
         let in_test = self.names.in_test;
-        let target = match self.surroundings.is_generated() {
-            true => &mut self.possible,
-            false => &mut self.names,
-        };
-        target.in_test = in_test;
-        let own = names.filter(|name| self.own_macros.contains(name));
-        target.target().extend(own.map(invocation_of));
+        let is_generated = self.surroundings.is_generated();
+        self.possible.in_test = in_test;
+        let macros = &self.own_macros;
+        for name in names.filter(|name| macros.names.contains(name)) {
+            let target = match is_generated || macros.ambiguous.contains(&name) {
+                true => &mut self.possible,
+                false => &mut self.names,
+            };
+            target.target().insert(invocation_of(name));
+        }
     }
 
     /// Walk what a macro receives as the syntax it is, then look for calls in
@@ -103,8 +107,8 @@ impl CallTargetCollector {
     /// Operation: surroundings switch around the walk, own calls in the arms.
     pub(super) fn walk_macro_input(&mut self, node: &syn::Macro) {
         let outer = self.surroundings;
-        let input = macro_input(node, &self.own_macros, self.names.in_test);
-        self.surroundings = outer.inside(node, &input, &self.own_macros);
+        let input = macro_input(node, &self.own_macros.names, self.names.in_test);
+        self.surroundings = outer.inside(node, &input, &self.own_macros.names);
         let mut visit =
             |exprs: &[syn::Expr]| self.scoped(|v| exprs.iter().for_each(|expr| v.visit_expr(expr)));
         let mut unread = TokenStream::new();
@@ -124,15 +128,13 @@ impl CallTargetCollector {
 
     /// What the invocation of one of the workspace's macros runs: what stands
     /// at the positions it calls, what else it is given, and its body.
-    /// Integration: four records.
+    /// Operation: one exemption, then four records.
     pub(super) fn record_own_macro(&mut self, node: &syn::Macro) {
-        self.record_invocations(
-            node.path
-                .segments
-                .last()
-                .map(|s| s.ident.to_string())
-                .into_iter(),
-        );
+        if self.declared.leads_to_std(&node.path) {
+            return;
+        }
+        let name = node.path.segments.last().map(|s| s.ident.to_string());
+        self.record_invocations(name.into_iter());
         self.arguments_of_a_call_through(node);
         self.lead_to_arguments(node);
         self.reach_through_macro(node);
@@ -151,7 +153,7 @@ impl CallTargetCollector {
             .path
             .segments
             .last()
-            .and_then(|s| self.macro_reach.get(&s.ident.to_string()))
+            .and_then(|s| self.own_macros.reach.get(&s.ident.to_string()))
             .cloned()
             .unwrap_or_default();
         self.names.refs.tests.extend(reached.iter().cloned());
@@ -170,7 +172,9 @@ impl CallTargetCollector {
     /// Operation: membership check, own call in the closure.
     fn arguments_of_a_call_through(&mut self, node: &syn::Macro) {
         let invoked = node.path.segments.last().map(|s| s.ident.to_string());
-        let Some(positions) = invoked.and_then(|name| self.call_through.get(&name).cloned()) else {
+        let Some(positions) =
+            invoked.and_then(|name| self.own_macros.call_through.get(&name).cloned())
+        else {
             return;
         };
         let idents: Vec<String> = macro_params::called_arguments(&node.tokens, &positions)

@@ -12,6 +12,7 @@ mod file_collection;
 mod implicit_reach;
 mod macro_bodies_and_markers;
 mod markers_in_test_files;
+mod own_macro_reach;
 mod run_analysis;
 mod suppression_collection;
 mod suppression_counting;

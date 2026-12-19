@@ -116,6 +116,14 @@ const USES: &[(&str, &str)] = &[
             "cfg_if! { if #[cfg(unix)] { fn inner() -> u8 { work() } } }",
             "inner();",
         ),
+    (
+        "macro_rules! go { () => { work() } } use go as run;",
+        "run!();",
+    ),
+    (
+        "macro_rules! go { () => { work() } } pub(crate) use go as run;",
+        "crate::run!();",
+    ),
 ];
 
 #[test]
@@ -170,6 +178,34 @@ fn a_test_does_not_reach_a_name_the_code_only_shares() {
         let found = untested(&with_page(items, body));
         assert!(found.contains(&"work".to_string()), "{items} {body}");
     }
+}
+
+/// Production calls `work` by no more than its name suggests, or a test does
+/// call it.
+#[test]
+fn a_macro_invents_no_call_that_lacks_a_test() {
+    for items in [
+        // Two definitions: which one runs is not known.
+        "macro_rules! go { () => { work() } } macro_rules! go { () => {} } fn main() { go!(); }",
+        "mod a { macro_rules! go { () => { work() } } } macro_rules! go { () => {} } fn main() { go!(); }",
+        "macro_rules! dbg { () => { work() } } fn main() { std::dbg!(); }",
+        // The macro writes a test that runs what it is given.
+        "macro_rules! check { ($f:ident) => { #[test] fn example() { $f(); } } } check!(work); fn main() {}",
+        "macro_rules! check { ($f:ident) => { #[test] fn example() { $f(); } } } check!(work); fn main() { work(); }",
+        "macro_rules! check { ($($n:ident: $e:expr,)*) => { $(#[tokio::test] fn $n() { $e; })* } } \
+         check! { a: work(), } fn main() { work(); }",
+        "macro_rules! check { ($f:ident) => { #[test] fn example() { $f(); } } } \
+         macro_rules! all { ($f:ident) => { check!($f); } } all!(work); fn main() { work(); }",
+    ] {
+        let code = format!("fn work() -> u8 {{ 1 }}\n{items}");
+        assert_eq!(untested(&code), Vec::<String>::new(), "{items}");
+    }
+}
+
+#[test]
+fn production_calls_what_a_renamed_macro_runs() {
+    let code = "fn work() -> u8 { 1 }\nmacro_rules! go { () => { work() } }\nuse go as run;\nfn main() { run!(); }";
+    assert_eq!(untested(code), ["work"]);
 }
 
 #[test]

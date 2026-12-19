@@ -207,7 +207,7 @@ fn without_metavariables(tokens: &TokenStream) -> TokenStream {
 
 /// The identifier a metavariable is replaced by. Any name would do; this one
 /// cannot collide with a real one.
-pub(super) const SUBSTITUTE: &str = "__rustqual_fragment";
+pub(crate) const SUBSTITUTE: &str = "__rustqual_fragment";
 
 /// The single metavariable this argument consists of, if that is all it is.
 /// Operation: shape check over two trees, no own calls.
