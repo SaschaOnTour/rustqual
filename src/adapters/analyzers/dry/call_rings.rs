@@ -32,20 +32,12 @@ impl ByFunction {
             root(&mut self.graph, node.sig.ident.to_string());
         }
     }
-
-    /// An own macro is handed these and may run them. That keeps no function
-    /// nothing calls, but what is in a ring has a caller.
-    /// Operation: iteration, own call in the closure.
-    pub(super) fn may_enter(&mut self, names: Vec<String>) {
-        let names = names.into_iter();
-        names.for_each(|name| self.graph.add(None, false, name));
-    }
 }
 
 impl Sets {
     /// Operation: iteration, own calls in the closure.
     fn add_to(&self, graph: &mut ReferenceGraph, owner: Option<&str>) {
-        let sets = [&self.calls, &self.values, &self.possible];
+        let sets = [&self.calls, &self.values, &self.possible, &self.handed];
         sets.into_iter()
             .for_each(|names| graph.add_all(owner, names));
     }
@@ -78,7 +70,7 @@ impl CallTargetCollector {
             mut graph,
             together,
         } = std::mem::take(&mut self.by_function);
-        for names in [&self.names, &self.values, &self.possible] {
+        for names in [&self.names, &self.values, &self.possible, &self.handed] {
             graph.add_all(None, names);
         }
         let add = |sets: &Sets| sets.add_to(&mut graph, None);
@@ -159,6 +151,16 @@ impl CallRings {
     /// Operation: lookup, no own calls.
     pub(crate) fn may_have_a_caller_outside(&self, name: &str) -> bool {
         self.outside.contains(name)
+    }
+
+    /// The marker to offer for `name` besides `qual:test_helper`. What is in no
+    /// ring gets it unchecked.
+    /// Operation: two lookups, no own calls.
+    pub(crate) fn api_marker_for(&self, name: &str) -> &'static str {
+        match self.names.contains(name) && !self.outside.contains(name) {
+            true => "",
+            false => "// qual:api (public API) or ",
+        }
     }
 
     /// The names of `used` that are called from outside a ring.

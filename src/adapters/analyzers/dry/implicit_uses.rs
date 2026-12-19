@@ -248,13 +248,11 @@ impl CallTargetCollector {
         };
         let names_function = |path: &&syn::Path| self.may_name_function(path);
         let paths = exprs.iter().filter_map(bare_path).filter(names_function);
-        let names: Vec<String> = paths
-            .filter_map(|path| path.segments.last())
-            .map(|segment| segment.ident.to_string())
-            .collect();
-        self.leads.extend(names.iter().flat_map(nodes_of));
-        if !self.names.in_test {
-            self.by_function.may_enter(names);
-        }
+        let paths: Vec<&syn::Path> = paths.collect();
+        let record = |path: &&syn::Path| self.record_handed_to_macro(path);
+        paths.iter().for_each(record);
+        let names = paths.iter().filter_map(|path| path.segments.last());
+        let names = names.map(|segment| segment.ident.to_string());
+        self.leads.extend(names.flat_map(|name| nodes_of(&name)));
     }
 }

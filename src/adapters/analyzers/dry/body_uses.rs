@@ -86,17 +86,21 @@ pub(super) struct Sets {
     pub(super) calls: SplitNames,
     pub(super) values: SplitNames,
     pub(super) possible: SplitNames,
+    /// What an own macro is handed by name. It may run these, which keeps no
+    /// function nothing calls; but one in a ring has a caller (see `call_rings`).
+    pub(super) handed: SplitNames,
     types: HashSet<String>,
     leads: HashSet<String>,
 }
 
 impl Sets {
-    /// Operation: five unions, own calls in closures.
+    /// Operation: six unions, own calls in closures.
     pub(super) fn absorb(&mut self, other: Sets) {
         let absorb = |names: &mut SplitNames, other| names.absorb(other);
         absorb(&mut self.calls, other.calls);
         absorb(&mut self.values, other.values);
         absorb(&mut self.possible, other.possible);
+        absorb(&mut self.handed, other.handed);
         self.types.extend(other.types);
         self.leads.extend(other.leads);
     }
@@ -133,11 +137,12 @@ impl SplitCollector for CallTargetCollector {
 }
 
 impl CallTargetCollector {
-    /// Operation: five swaps, no own calls.
+    /// Operation: six swaps, no own calls.
     fn swap_sets(&mut self, other: &mut Sets) {
         std::mem::swap(&mut self.names, &mut other.calls);
         std::mem::swap(&mut self.values, &mut other.values);
         std::mem::swap(&mut self.possible, &mut other.possible);
+        std::mem::swap(&mut self.handed, &mut other.handed);
         std::mem::swap(&mut self.types, &mut other.types);
         std::mem::swap(&mut self.leads, &mut other.leads);
     }

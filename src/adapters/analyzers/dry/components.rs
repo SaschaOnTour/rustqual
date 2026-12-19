@@ -25,6 +25,9 @@ const COMPONENT_ATTRIBUTES: [&str; 5] = [
 /// leptos's options of its attribute; yew takes the same words as names.
 const LEPTOS_OPTIONS: [&str; 2] = ["transparent", "lazy"];
 
+/// The attributes of a `#[derive(Routable)]` enum that name a component.
+const ROUTE_ATTRIBUTES: [&str; 2] = ["route", "layout"];
+
 /// A name a component goes by, and whether only a test build gives it.
 type ComponentName = (String, bool);
 
@@ -110,29 +113,23 @@ impl CallTargetCollector {
     /// the type: a test that reads a `Route` from a URL renders no page.
     /// Operation: filter over the names, own calls in closures.
     pub(super) fn record_routes(&mut self, node: &syn::ItemEnum) {
-        let words = |attrs: &[syn::Attribute]| -> Vec<String> {
-            let lists = attrs
-                .iter()
-                .filter_map(|attr| attr.meta.require_list().ok());
+        let words = |attrs: &[syn::Attribute], read: &[&str]| -> Vec<String> {
+            let metas = attrs.iter().flat_map(applied_metas).map(|(meta, _)| meta);
+            let read = metas.filter(|meta| read.iter().any(|name| meta.path().is_ident(name)));
+            let lists = read.filter_map(|meta| meta.require_list().ok().cloned());
             lists.flat_map(|list| all_idents(&list.tokens)).collect()
         };
-        let derives = node.attrs.iter().filter(|a| a.path().is_ident("derive"));
-        let derived = derives.flat_map(|attr| words(std::slice::from_ref(attr)));
-        if !derived.into_iter().any(|name| name == "Routable") {
+        let derived = words(&node.attrs, &["derive"]);
+        if !derived.iter().any(|name| name == "Routable") {
             return;
         }
         let of_variant = |variant: &syn::Variant| {
-            let mut names = words(&variant.attrs);
+            let mut names = words(&variant.attrs, &ROUTE_ATTRIBUTES);
             names.push(variant.ident.to_string());
             names
         };
-        let named = node.variants.iter().flat_map(of_variant);
-        let in_test = self.names.in_test;
-        let is_page = |name: &String| {
-            name.starts_with(char::is_uppercase) || self.components.may_name(name, in_test)
-        };
-        let components = named.filter(is_page);
-        self.possible.in_test = in_test;
+        let components = node.variants.iter().flat_map(of_variant);
+        self.possible.in_test = self.names.in_test;
         components.for_each(|name| self.possible.record_head(name));
     }
 }

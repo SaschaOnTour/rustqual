@@ -181,6 +181,11 @@ fn a_ring_is_entered_by_every_kind_of_use() {
         "macro_rules! table { ($f:path) => { [$f] } } fn main() { table!(a)[0](); }",
         "macro_rules! table { ($f:expr) => { [$f] } } fn main() { table!(&a)[0](); }",
         "macro_rules! table { ($f:expr) => {{ let f = $f; f }} } fn main() { table!(a)(); }",
+        "use a as start; macro_rules! table { ($f:path) => { [$f] } } fn main() { table!(start)[0](); }",
+        "mod m { pub use super::a as start; } macro_rules! table { ($f:path) => { [$f] } } \
+         fn main() { table!(m::start)[0](); }",
+        "macro_rules! table { ($f:path) => { [$f] } } macro_rules! go { () => { table!(a)[0]() } } \
+         fn main() { go!(); }",
         // As a method, outside of any function.
         "static X: u8 = S.a();",
         "trait T { fn go(&self) { self.a(); } }",
@@ -276,4 +281,29 @@ fn a_test_that_hands_a_ring_to_an_own_macro_is_a_test_entering_it() {
     let code = "fn a() { b(); } fn b() { a(); } macro_rules! check { ($f:path) => { $f() } } \
                 #[cfg(test)] mod tests { use super::*; #[test] fn t() { check!(a); } }";
     assert_eq!(dead(code), (vec![], vec!["a".into(), "b".into()]));
+}
+
+#[test]
+fn a_ring_that_hands_itself_to_an_own_macro_is_not_entered_by_that() {
+    let table = "macro_rules! table { ($f:path) => { [$f] } }";
+    for (ring, expected) in [
+        ("fn a() { b(); } fn b() { table!(a); a(); }", "a b"),
+        ("fn a() { table!(a); a(); }", "a"),
+    ] {
+        let found = dead(&format!("{table} {ring} fn main() {{}}")).0;
+        assert_eq!(found.join(" "), expected, "{ring}");
+    }
+}
+
+#[test]
+fn a_ring_only_tests_enter_gets_the_marker_offered_only_if_public() {
+    let test = "#[cfg(test)] mod tests { #[test] fn t() { super::a(); } }";
+    for (file, offered) in [("src/lib.rs", true), ("src/main.rs", false)] {
+        let code = format!("pub fn a() {{ a(); }} {test}");
+        let syntax = syn::parse_file(&code).expect("parse failed");
+        let found = dead_code_warnings(&[(file.to_string(), code, syntax)]);
+        let advice = &found[0].suggestion;
+        assert_eq!(advice.contains("qual:api"), offered, "{file}");
+        assert!(advice.contains("qual:test_helper"), "{file}");
+    }
 }

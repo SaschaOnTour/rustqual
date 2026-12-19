@@ -206,8 +206,25 @@ fn a_route_names_what_may_be_a_page_and_in_its_own_build() {
 fn a_route_names_a_page_in_snake_case() {
     let code = "#[derive(Routable)] enum Route { \
                 #[route(\"/\", home_page)] Home {}, #[layout(nav_bar)] #[route(\"/b\")] About {} }\n\
-                #[component] fn home_page() -> Element { x }\n\
-                #[component] fn nav_bar() -> Element { x }\n\
+                fn home_page() -> Element { x }\n\
+                fn nav_bar() -> Element { x }\n\
                 fn About() -> Element { x }";
     assert!(detect_unmarked(code).is_empty());
+}
+
+#[test]
+fn only_what_a_router_reads_names_a_page() {
+    for (attribute, dead) in [
+        ("#[route(\"/\", Card)]", 0),
+        ("#[cfg_attr(unix, layout(Card))]", 0),
+        ("#[allow(Card)]", 1),
+        // What the closure calls is in use all the same.
+        ("#[redirect(\"/:c\", |c: u8| Card(c))]", 0),
+    ] {
+        let code = format!(
+            "#[derive(Routable)] enum Route {{ {attribute} Home {{}} }} \
+             fn Home() -> Element {{ x }} fn Card() -> usize {{ 1 }}"
+        );
+        assert_eq!(detect_unmarked(&code).len(), dead, "{attribute}");
+    }
 }

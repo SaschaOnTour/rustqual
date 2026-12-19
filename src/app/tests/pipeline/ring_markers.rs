@@ -8,6 +8,7 @@ const RINGS: &[(&str, usize)] = &[
     ("MARK\npub fn walk(n: u8) { walk(n - 1) }", 1),
     ("MARK\npub fn a() { b(); }\nfn b() { a(); }", 1),
     ("MARK\npub struct A { b: B }\npub struct B { a: Option<Box<A>> }", 2),
+    ("macro_rules! label { ($f:ident) => { stringify!($f) } }\nMARK\npub fn a() { label!(a); a() }", 1),
     ("// qual:api\npub struct S;\nimpl S {\n// qual:api\npub fn new() -> S { S }\nMARK\npub fn walk(&self) { self.walk(); }\n}", 1),
 ];
 

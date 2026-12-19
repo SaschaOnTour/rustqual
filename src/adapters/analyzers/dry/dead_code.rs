@@ -366,9 +366,9 @@ fn find_test_only(
             line: d.line,
             kind: DeadCodeKind::TestOnly,
             suggestion: format!(
-                "{}; move to tests/ or annotate with // qual:api (public API) or \
-                 // qual:test_helper (test-only helper)",
-                callers(d)
+                "{}; move to tests/ or annotate with {}// qual:test_helper (test-only helper)",
+                callers(d),
+                rings.api_marker_for(&d.name)
             ),
         })
         .collect()

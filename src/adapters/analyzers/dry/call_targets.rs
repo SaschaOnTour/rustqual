@@ -57,6 +57,8 @@ pub(super) struct CallTargetCollector {
     pub(super) names: SplitNames,
     pub(super) values: SplitNames,
     pub(super) possible: SplitNames,
+    /// See `Sets::handed`.
+    pub(super) handed: SplitNames,
     pub(super) locals: Locals,
     pub(super) surroundings: Surroundings,
     pub(super) file: String,
@@ -262,9 +264,8 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
     }
 
     fn visit_trait_item_const(&mut self, node: &'ast syn::TraitItemConst) {
-        self.of_one_body(vec![node.ident.to_string()], |v| {
-            syn::visit::visit_trait_item_const(v, node);
-        });
+        let walk = |v: &mut Self| syn::visit::visit_trait_item_const(v, node);
+        self.of_one_body(vec![node.ident.to_string()], walk);
     }
 
     /// `lazy_static! { static ref CELL: u8 = work(); }`, or a definition,
