@@ -15,7 +15,7 @@ const MARKER: &str = "    // qual:allow(dry, fragment) reason: \"intended\"\n";
 /// and one above its signature if `above`.
 fn function(name: &str, letters: &str, marks: &[usize], above: bool) -> String {
     let head = if above {
-        MARKER.trim_start().to_string() + "#[inline]\n"
+        MARKER.trim_start().to_string() + "\n"
     } else {
         String::new()
     };
@@ -52,7 +52,7 @@ fn marked_groups(files: &[(&str, &str)]) -> Vec<FragmentGroup> {
         files: None,
     };
     let mut groups = detect_fragments(&parsed, &config, &test_code);
-    let sups = crate::adapters::source::filesystem::collect_suppression_lines(&parsed);
+    let sups = crate::adapters::source::markers::collect_suppression_lines(&parsed);
     mark_dry_suppressions(&mut groups, &sups);
     groups
 }

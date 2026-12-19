@@ -1,4 +1,5 @@
 use super::fragment_marks::{self, Marks};
+use crate::domain::MarkerSpot;
 use crate::findings::Suppression;
 
 /// Trait for DRY finding groups that can be suppressed.
@@ -104,10 +105,10 @@ fn marker_line(
         .get(file)?
         .iter()
         .fold(None, |nearest, sup| {
-            let hits = crate::findings::is_within_window(sup.line, line)
+            let hits = sup.spot.reaches(line, crate::findings::ANNOTATION_WINDOW)
                 && sup.suppresses(crate::findings::Dimension::Dry, target, None);
             if hits {
-                nearest.max(Some(sup.line))
+                nearest.max(Some(sup.spot.line))
             } else {
                 nearest
             }
@@ -170,7 +171,7 @@ pub(crate) fn mark_dry_suppressions<T: DrySuppressible>(
 /// Operation: pairwise check over the entries, lookups hidden in closures.
 pub(super) fn mark_inverse_suppressions(
     groups: &mut [crate::adapters::analyzers::dry::functions::DuplicateGroup],
-    inverse_lines: &std::collections::HashMap<String, Vec<(usize, String)>>,
+    inverse_lines: &std::collections::HashMap<String, Vec<(MarkerSpot, String)>>,
     suppression_lines: &std::collections::HashMap<String, Vec<Suppression>>,
 ) {
     use crate::adapters::analyzers::dry::functions::{DuplicateEntry, DuplicateKind};
@@ -185,7 +186,7 @@ pub(super) fn mark_inverse_suppressions(
         let markers = inverse_lines.get(&from.file).map_or(&[][..], Vec::as_slice);
         markers
             .iter()
-            .filter(|(line, _)| *line <= from.line && from.line - line <= window)
+            .filter(|(spot, _)| spot.names(from.line, window))
             .filter_map(|(_, target)| {
                 let fits = |e: &&DuplicateEntry| {
                     !std::ptr::eq(*e, from) && (e.name == *target || e.qualified_name == *target)

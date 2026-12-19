@@ -7,7 +7,7 @@
 //!   2. Build an `AnalysisContext` and hand it to `app::analyze_codebase`
 //!      with the Architecture adapter in the analyzer list.
 //!   3. Apply window-scoped `qual:allow(architecture)` suppressions —
-//!      a marker at line N covers findings in `N..=N+ANNOTATION_WINDOW`,
+//!      a marker covers findings on the first lines of the item below it,
 //!      not the whole file.
 //!   4. Sort the findings stably and update the `Summary` counter.
 
@@ -73,8 +73,7 @@ fn run_architecture_dimension(
 /// Mark findings whose annotation window contains a matching
 /// `// qual:allow(architecture[, family])` suppression.
 ///
-/// Window-scoped (not file-scoped): a suppression at line N covers
-/// findings at lines `N..=N+ANNOTATION_WINDOW`. Otherwise a single
+/// Window-scoped (not file-scoped), see `MarkerSpot::reaches`. Otherwise a single
 /// `qual:allow(architecture)` for one helper would silence unrelated
 /// call-parity, layer, or forbidden-edge findings elsewhere in the
 /// same file. A blanket `allow(architecture)` silences any family; a
@@ -91,7 +90,7 @@ pub(super) fn mark_architecture_suppressions(
             .get(&f.file)
             .map(|sups| {
                 sups.iter().any(|s| {
-                    crate::findings::is_within_window(s.line, f.line)
+                    s.spot.reaches(f.line, crate::findings::ANNOTATION_WINDOW)
                         && s.suppresses(Dimension::Architecture, family, None)
                 })
             })

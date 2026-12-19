@@ -21,7 +21,7 @@ use super::dry_positions::collect_dry_positions;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum MatchMode {
     /// Line-proximity match: the finding's line must satisfy
-    /// `sup.line <= line && line - sup.line <= n`.
+    /// `sup.spot.reaches(line, n)`.
     LineWindow(usize),
     /// The position *is* a marker's line: that marker was used.
     MarkerLine,

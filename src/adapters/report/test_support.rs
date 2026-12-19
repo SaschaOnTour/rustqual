@@ -72,3 +72,12 @@ pub(crate) fn evidence_for(kind: crate::domain::findings::TqFindingKind) -> Cove
         K::Untested => CoverageEvidence::CallGraph,
     }
 }
+
+/// A marker on `line` above an item declared in the next three lines, as a
+/// test that gives line numbers only means it.
+pub fn marker_above(line: usize) -> crate::domain::MarkerSpot {
+    crate::domain::MarkerSpot {
+        header: line + crate::findings::ANNOTATION_WINDOW,
+        ..crate::domain::MarkerSpot::at(line)
+    }
+}

@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::adapters::analyzers::iosp::{Classification, FunctionAnalysis};
+use crate::adapters::shared::marked_declaration::{marker_of, MarkerLines};
 use crate::app::complexity_suppressions::{bool_warns, metric_warns};
 use crate::config::Config;
 use crate::findings::Suppression;
@@ -10,13 +11,10 @@ use crate::report::Summary;
 /// Operation: iterates results, checks annotation window, filters self-calls.
 pub(crate) fn apply_recursive_annotations(
     results: &mut [FunctionAnalysis],
-    recursive_lines: &HashMap<String, HashSet<usize>>,
+    recursive_lines: &MarkerLines,
 ) {
     results.iter_mut().for_each(|fa| {
-        let is_marked = recursive_lines
-            .get(&fa.file)
-            .map(|lines| crate::findings::has_annotation_in_window(lines, fa.line))
-            .unwrap_or(false);
+        let is_marked = marker_of(recursive_lines, &fa.file, fa.line).is_some();
         if is_marked {
             let self_name = &fa.name;
             let qualified = &fa.qualified_name;
@@ -86,7 +84,7 @@ pub(super) fn apply_file_suppressions(fa: &mut FunctionAnalysis, suppressions: &
     let blanket_cx =
         |s: &Suppression| s.covers(crate::findings::Dimension::Complexity) && s.target.is_none();
     let window = crate::findings::ANNOTATION_WINDOW;
-    let is_adjacent = |s: &Suppression| s.line <= fa.line && fa.line - s.line <= window;
+    let is_adjacent = |s: &Suppression| s.spot.reaches(fa.line, window);
 
     fa.suppressed = fa.suppressed
         || suppressions
@@ -143,7 +141,9 @@ pub(super) fn apply_complexity_warnings(
         }
         // Magic numbers are expected in tests (assert_eq!(x, 42) etc.), so
         // skip test functions for this specific check.
-        if bool_warns(suppression_lines, fa, !fa.is_test, "magic_numbers") {
+        let present = !fa.is_test && magic_count > 0;
+        fa.magic_number_warning = bool_warns(suppression_lines, fa, present, "magic_numbers");
+        if fa.magic_number_warning {
             summary.magic_number_warnings += magic_count;
         }
     }
@@ -178,16 +178,11 @@ fn is_length_over(
     m.function_lines > max
 }
 
-/// Check if a function has a `// qual:allow(unsafe)` annotation within the window.
-/// Operation: delegation to has_annotation_in_window.
-fn is_unsafe_allowed(
-    fa: &FunctionAnalysis,
-    unsafe_allow_lines: &HashMap<String, HashSet<usize>>,
-) -> bool {
-    unsafe_allow_lines
-        .get(&fa.file)
-        .map(|lines| crate::findings::has_annotation_in_window(lines, fa.line))
-        .unwrap_or(false)
+/// Check if a function has a `// qual:allow(unsafe)` annotation.
+/// Trivial: delegation to `MarkerSpot::reaches`.
+fn is_unsafe_allowed(fa: &FunctionAnalysis, unsafe_allow_lines: &MarkerLines) -> bool {
+    let mut spots = unsafe_allow_lines.get(&fa.file).into_iter().flatten();
+    spots.any(|spot| spot.reaches(fa.line, crate::findings::ANNOTATION_WINDOW))
 }
 
 /// Config-derived thresholds/toggles for the extended complexity checks.
@@ -223,7 +218,7 @@ pub(super) fn apply_extended_warnings(
     results: &mut [FunctionAnalysis],
     config: &Config,
     summary: &mut Summary,
-    unsafe_allow_lines: &HashMap<String, HashSet<usize>>,
+    unsafe_allow_lines: &MarkerLines,
     suppression_lines: &HashMap<String, Vec<Suppression>>,
 ) {
     if !config.complexity.enabled {
@@ -245,7 +240,7 @@ pub(super) fn apply_extended_warnings(
 fn apply_extended_to_fn(
     fa: &mut FunctionAnalysis,
     cx: &ExtendedCx,
-    unsafe_allow_lines: &HashMap<String, HashSet<usize>>,
+    unsafe_allow_lines: &MarkerLines,
     suppression_lines: &HashMap<String, Vec<Suppression>>,
     summary: &mut Summary,
 ) {

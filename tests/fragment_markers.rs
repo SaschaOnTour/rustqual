@@ -9,7 +9,7 @@ const MARKER: &str = "    // qual:allow(dry, fragment) reason: \"intended\"\n";
 /// statement: it reaches that one only.
 fn function(name: &str, calls: usize, marks: &[usize], above: bool) -> String {
     let head = if above {
-        format!("{}#[inline]\n", MARKER.trim_start())
+        format!("{}\n", MARKER.trim_start())
     } else {
         String::new()
     };
@@ -59,7 +59,7 @@ fn a_marker_at_each_overlapping_start_is_used_not_stale() {
 /// `multiline` each statement takes three lines.
 fn lettered(name: &str, pattern: &str, marks: &[usize], header: bool, multiline: bool) -> String {
     let head = if header {
-        format!("{}#[inline]\n", MARKER.trim_start())
+        format!("{}\n", MARKER.trim_start())
     } else {
         String::new()
     };

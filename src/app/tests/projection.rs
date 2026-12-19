@@ -70,14 +70,17 @@ fn project_complexity_nesting_carries_hotspot() {
 
 #[test]
 fn project_complexity_emits_magic_number_findings() {
-    // Guards `push_magic_number_findings` against being a no-op.
-    let f = func(ComplexityMetrics {
+    // Guards `push_magic_number_findings` against being a no-op, and against
+    // listing what a `qual:allow(complexity, magic_numbers)` silences.
+    let mut f = func(ComplexityMetrics {
         magic_numbers: vec![MagicNumberOccurrence {
             line: 1,
             value: "42".to_string(),
         }],
         ..Default::default()
     });
+    assert!(project_complexity(&[f.clone()], &Config::default()).is_empty());
+    f.magic_number_warning = true;
     let findings = project_complexity(&[f], &Config::default());
     assert!(findings
         .iter()

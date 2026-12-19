@@ -2,7 +2,7 @@ use crate::domain::{target_kind, target_names, Dimension, Suppression, Suppressi
 
 fn metric(dim: Dimension, name: &str, pin: f64) -> Suppression {
     Suppression {
-        line: 1,
+        spot: crate::domain::MarkerSpot::at(1),
         dimensions: vec![dim],
         reason: Some("r".into()),
         target: Some(SuppressionTarget::Metric {
@@ -54,7 +54,7 @@ fn metric_pin_only_matches_its_own_target_and_dimension() {
 #[test]
 fn boolean_target_silences_by_name_regardless_of_value() {
     let s = Suppression {
-        line: 1,
+        spot: crate::domain::MarkerSpot::at(1),
         dimensions: vec![Dimension::Srp],
         reason: Some("r".into()),
         target: Some(SuppressionTarget::Boolean {
@@ -72,7 +72,7 @@ fn boolean_target_silences_by_name_regardless_of_value() {
 #[test]
 fn blanket_suppression_silences_every_finding_of_its_dimension() {
     let s = Suppression {
-        line: 1,
+        spot: crate::domain::MarkerSpot::at(1),
         dimensions: vec![Dimension::Dry],
         reason: None,
         target: None,
@@ -113,7 +113,7 @@ fn target_kind_and_target_names_agree_for_every_dimension() {
 #[test]
 fn empty_dimensions_list_covers_everything() {
     let s = Suppression {
-        line: 1,
+        spot: crate::domain::MarkerSpot::at(1),
         dimensions: vec![],
         reason: None,
         target: None,
@@ -126,7 +126,7 @@ fn empty_dimensions_list_covers_everything() {
 #[test]
 fn specific_dimensions_only_cover_those_listed() {
     let s = Suppression {
-        line: 1,
+        spot: crate::domain::MarkerSpot::at(1),
         dimensions: vec![Dimension::Iosp],
         reason: None,
         target: None,
@@ -139,7 +139,7 @@ fn specific_dimensions_only_cover_those_listed() {
 #[test]
 fn multiple_dimensions_cover_all_listed() {
     let s = Suppression {
-        line: 1,
+        spot: crate::domain::MarkerSpot::at(1),
         dimensions: vec![Dimension::Iosp, Dimension::Architecture],
         reason: Some("migration in progress".into()),
         target: None,

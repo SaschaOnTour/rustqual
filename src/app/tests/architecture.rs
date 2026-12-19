@@ -22,7 +22,7 @@ fn marker(line: usize, dim: Dimension) -> HashMap<String, Vec<crate::findings::S
     [(
         "src/x.rs".to_string(),
         vec![crate::findings::Suppression {
-            line,
+            spot: crate::domain::MarkerSpot::at(line),
             dimensions: vec![dim],
             reason: None,
             target: None,
@@ -65,7 +65,7 @@ fn targeted_marker(
     [(
         "src/x.rs".to_string(),
         vec![crate::findings::Suppression {
-            line,
+            spot: crate::domain::MarkerSpot::at(line),
             dimensions: vec![Dimension::Architecture],
             reason: Some("r".to_string()),
             target: Some(crate::domain::SuppressionTarget::Boolean {

@@ -1,6 +1,6 @@
 //! Collecting `qual:allow` / `iosp:allow` markers from source text.
 
-use crate::adapters::source::filesystem::collect_suppression_lines;
+use crate::adapters::source::markers::collect_suppression_lines;
 use crate::findings::Suppression;
 use std::collections::HashMap;
 

@@ -128,7 +128,8 @@ fn parse_one_test_fn(input: ParseStream) -> syn::Result<syn::Item> {
     let block: syn::Block = input.parse()?;
 
     if !has_test_attr(&attrs) {
-        attrs.push(syn::parse_quote!(#[test]));
+        // At the function, not at line 1: the place of an item counts.
+        attrs.push(syn::parse_quote_spanned!(fn_token.span=> #[test]));
     }
     let sig = syn::Signature {
         constness: None,

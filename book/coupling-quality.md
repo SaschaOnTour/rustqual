@@ -87,7 +87,7 @@ Coupling **metric** findings (instability, fan-in, fan-out) are *module-level*, 
 
 ```rust
 // At the top of the module file:
-//! qual:allow(coupling, max_instability=0.95) reason: "orchestration layer, intentionally depends on every adapter."
+// qual:allow(coupling, max_instability=0.95) reason: "orchestration layer, intentionally depends on every adapter."
 ```
 
 The inner `//!` form attaches to the module, not a single item; the pin re-fires if the metric climbs past it.

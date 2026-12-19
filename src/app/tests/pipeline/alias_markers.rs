@@ -137,7 +137,7 @@ fn a_marker_is_not_spent_by_a_call_through_an_alias_known_limit() {
     // Both err toward a missed finding.
     let analysis = analysed(
         "// qual:api\npub fn work() { let x = 1; }\nuse crate::work as w;\npub fn entry() { w(); }\n\
-         mod inner { pub struct Real; }\n// qual:api\npub use inner::Real as Alias;\npub fn takes(_: Alias) {}",
+         pub mod inner {\n// qual:api\npub struct Real; }\npub use inner::Real as Alias;\npub fn takes(_: Alias) {}",
     );
     let orphans = &analysis.findings.orphan_suppressions;
     assert!(orphans.is_empty(), "{orphans:?}");

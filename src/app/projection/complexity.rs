@@ -123,7 +123,7 @@ fn error_handling_count(m: &ComplexityMetrics) -> usize {
 }
 
 fn push_magic_number_findings(out: &mut Vec<ComplexityFinding>, f: &FunctionAnalysis) {
-    if f.is_test {
+    if !f.magic_number_warning {
         return;
     }
     let Some(metrics) = f.complexity.as_ref() else {

@@ -74,8 +74,8 @@ pub(super) fn run_guarded_detection<T>(
 /// about: `// qual:api` (excludes from dead-code + untested) and
 /// `// qual:test_helper` (same exclusions, different rationale).
 pub(super) struct AnnotationLines<'a> {
-    pub(super) api: &'a std::collections::HashMap<String, std::collections::HashSet<usize>>,
-    pub(super) test_helper: &'a std::collections::HashMap<String, std::collections::HashSet<usize>>,
+    pub(super) api: &'a crate::adapters::shared::marked_declaration::MarkerLines,
+    pub(super) test_helper: &'a crate::adapters::shared::marked_declaration::MarkerLines,
 }
 
 /// Results from all DRY detection passes.
@@ -251,8 +251,7 @@ pub(super) fn mark_wildcard_suppressions(
     warnings.iter_mut().for_each(|w| {
         if let Some(sups) = suppression_lines.get(&w.file) {
             w.suppressed = sups.iter().any(|sup| {
-                sup.line <= w.line
-                    && w.line - sup.line <= window
+                sup.spot.reaches(w.line, window)
                     && sup.suppresses(dry_dim, "wildcard_imports", None)
             });
         }

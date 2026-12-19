@@ -6,14 +6,15 @@
 //! `crate::findings::{Dimension, Suppression}` re-exports these domain types
 //! for existing call sites.
 
+use crate::domain::marker_spot::MarkerSpot;
 use crate::domain::suppression_target::SuppressionTarget;
 use crate::domain::Dimension;
 
 /// A parsed suppression that applies on a specific source line.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Suppression {
-    /// Line number where the suppression comment appears (1-based).
-    pub line: usize,
+    /// Where the comment stands and what it stands above.
+    pub spot: MarkerSpot,
     /// Which dimensions to suppress. Empty means suppress all dimensions.
     pub dimensions: Vec<Dimension>,
     /// Optional human-readable reason.
@@ -30,7 +31,7 @@ impl Suppression {
     /// targeted suppressions.
     pub fn blanket(line: usize, dimensions: Vec<Dimension>, reason: Option<String>) -> Self {
         Self {
-            line,
+            spot: MarkerSpot::at(line),
             dimensions,
             reason,
             target: None,

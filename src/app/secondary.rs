@@ -23,7 +23,7 @@ use super::structural_metrics::{
     compute_structural, count_structural_warnings, mark_structural_suppressions,
 };
 use super::tq_metrics::{compute_tq, count_tq_warnings, mark_tq_suppressions};
-use crate::adapters::source::filesystem as discovery;
+use crate::adapters::source::markers;
 
 /// Results from coupling, DRY, SRP, TQ, and structural analysis passes.
 pub(crate) struct SecondaryResults {
@@ -62,8 +62,8 @@ pub(crate) fn run_secondary_analysis(
     ctx: &SecondaryContext<'_>,
     summary: &mut Summary,
 ) -> SecondaryResults {
-    let api_lines = discovery::collect_api_lines(ctx.parsed);
-    let test_helper_lines = discovery::collect_test_helper_lines(ctx.parsed);
+    let api_lines = markers::collect_api_lines(ctx.parsed);
+    let test_helper_lines = markers::collect_test_helper_lines(ctx.parsed);
     let annotation_lines = metrics::AnnotationLines {
         api: &api_lines,
         test_helper: &test_helper_lines,
@@ -131,7 +131,7 @@ fn run_dry_pass(
         ctx.cfg_test_files,
     );
     dry_suppressions::mark_dry_suppressions(&mut dry.duplicates, ctx.suppression_lines);
-    let inverse_lines = discovery::collect_inverse_lines(ctx.parsed);
+    let inverse_lines = markers::collect_inverse_lines(ctx.parsed);
     dry_suppressions::mark_inverse_suppressions(
         &mut dry.duplicates,
         &inverse_lines,

@@ -132,6 +132,8 @@ pub struct FunctionAnalysis {
     pub cognitive_warning: bool,
     /// Whether cyclomatic complexity exceeds threshold (set by pipeline).
     pub cyclomatic_warning: bool,
+    /// Whether the magic numbers in this function are reported.
+    pub magic_number_warning: bool,
     /// Whether nesting depth exceeds threshold (set by pipeline).
     pub nesting_depth_warning: bool,
     /// Whether function length exceeds threshold (set by pipeline).

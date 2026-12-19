@@ -50,7 +50,7 @@ pub(super) fn orphans_cfg(
     sups.insert(
         "src/x.rs".to_string(),
         vec![Suppression {
-            line: sup_line,
+            spot: crate::domain::MarkerSpot::at(sup_line),
             dimensions: vec![dim],
             reason: Some("r".to_string()),
             target: Some(target),

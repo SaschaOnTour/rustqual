@@ -8,12 +8,12 @@
 mod exemptions;
 mod reachability;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use crate::adapters::analyzers::dry::dead_types::*;
 use crate::adapters::shared::declared_type::TypeItemKind;
 
-type Markers = HashMap<String, HashSet<usize>>;
+type Markers = crate::adapters::shared::marked_declaration::MarkerLines;
 
 fn detect(code: &str) -> Vec<DeadTypeWarning> {
     detect_with(code, &Markers::new(), &Markers::new(), &HashSet::new())
@@ -50,7 +50,14 @@ fn names(code: &str) -> Vec<String> {
 
 fn markers(lines: &[usize]) -> Markers {
     let mut m = Markers::new();
-    m.insert("src/lib.rs".to_string(), lines.iter().copied().collect());
+    m.insert(
+        "src/lib.rs".to_string(),
+        lines
+            .iter()
+            .copied()
+            .map(crate::report::test_support::marker_above)
+            .collect(),
+    );
     m
 }
 

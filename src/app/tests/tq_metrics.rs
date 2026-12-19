@@ -41,7 +41,7 @@ fn tq_targeted(w_line: usize, kind: TqWarningKind, target: &str) -> bool {
     let sups: std::collections::HashMap<String, Vec<crate::findings::Suppression>> = [(
         "test.rs".to_string(),
         vec![crate::findings::Suppression {
-            line: w_line,
+            spot: crate::domain::MarkerSpot::at(w_line),
             dimensions: vec![Dimension::TestQuality],
             reason: Some("r".to_string()),
             target: Some(crate::domain::SuppressionTarget::Boolean {

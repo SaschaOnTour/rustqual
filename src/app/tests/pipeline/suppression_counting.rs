@@ -43,13 +43,13 @@ fn test_count_all_suppressions_qual_only() {
         "test.rs".to_string(),
         vec![
             crate::findings::Suppression {
-                line: 1,
+                spot: crate::domain::MarkerSpot::at(1),
                 dimensions: vec![],
                 reason: None,
                 target: None,
             },
             crate::findings::Suppression {
-                line: 3,
+                spot: crate::domain::MarkerSpot::at(3),
                 dimensions: vec![crate::findings::Dimension::Iosp],
                 reason: None,
                 target: None,
@@ -77,7 +77,7 @@ fn test_count_all_suppressions_both_types() {
     supp.insert(
         "test.rs".to_string(),
         vec![crate::findings::Suppression {
-            line: 3,
+            spot: crate::domain::MarkerSpot::at(3),
             dimensions: vec![crate::findings::Dimension::Iosp],
             reason: None,
             target: None,

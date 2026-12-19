@@ -25,7 +25,7 @@ fn sups(target: Option<SuppressionTarget>) -> HashMap<String, Vec<Suppression>> 
     [(
         "m.rs".to_string(),
         vec![Suppression {
-            line: 1,
+            spot: crate::domain::MarkerSpot::at(1),
             dimensions: vec![Dimension::Srp],
             reason: Some("r".to_string()),
             target,

@@ -27,7 +27,7 @@ pub(crate) fn mark_srp_suppressions(
     srp.struct_warnings.iter_mut().for_each(|w| {
         if let Some(sups) = suppression_lines.get(&w.file) {
             w.suppressed = sups.iter().any(|sup| {
-                let in_window = sup.line <= w.line && w.line - sup.line <= WINDOW;
+                let in_window = sup.spot.reaches(w.line, WINDOW);
                 in_window && sup.suppresses(srp_dim, "god_struct", None)
             });
         }
@@ -43,7 +43,7 @@ pub(crate) fn mark_srp_suppressions(
         if let Some(sups) = suppression_lines.get(&w.file) {
             let count = Some(w.parameter_count as f64);
             w.suppressed = sups.iter().any(|sup| {
-                let in_window = sup.line <= w.line && w.line - sup.line <= WINDOW;
+                let in_window = sup.spot.reaches(w.line, WINDOW);
                 in_window && sup.suppresses(srp_dim, "max_parameters", count)
             });
         }

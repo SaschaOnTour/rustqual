@@ -17,6 +17,7 @@ use std::collections::HashMap;
 
 use crate::adapters::suppression::qual_allow::InvalidQualAllow;
 use crate::domain::findings::{OrphanKind, OrphanSuppression};
+use crate::domain::MarkerSpot;
 use crate::findings::Suppression;
 
 use positions::{enumerate_finding_positions, FindingPosition, MatchMode};
@@ -108,7 +109,7 @@ fn orphan(
     OrphanSuppression {
         marker: crate::domain::findings::MarkerKind::Allow,
         file: file.to_string(),
-        line: sup.line,
+        line: sup.spot.line,
         dimensions: sup.dimensions.clone(),
         target: sup.target.clone(),
         reason,
@@ -262,7 +263,7 @@ fn has_matching_finding(
 /// is decided separately by `too_loose_value`.
 /// Operation: dimension + target + window predicate, no own calls.
 fn position_matches(sup: &Suppression, p: &FindingPosition) -> bool {
-    if !sup.covers(p.dim) || !mode_accepts(sup.line, p.line, p.mode) {
+    if !sup.covers(p.dim) || !mode_accepts(sup.spot, p.line, p.mode) {
         return false;
     }
     match &sup.target {
@@ -271,13 +272,13 @@ fn position_matches(sup: &Suppression, p: &FindingPosition) -> bool {
     }
 }
 
-/// True if a suppression at `sup_line` accepts a finding at
+/// True if a suppression at `spot` accepts a finding at
 /// `finding_line` under the given match mode.
 /// Operation: match on mode + comparison.
-fn mode_accepts(sup_line: usize, finding_line: usize, mode: MatchMode) -> bool {
+fn mode_accepts(spot: MarkerSpot, finding_line: usize, mode: MatchMode) -> bool {
     match mode {
         MatchMode::FileScope => true,
-        MatchMode::LineWindow(n) => finding_line >= sup_line && finding_line - sup_line <= n,
-        MatchMode::MarkerLine => sup_line == finding_line,
+        MatchMode::LineWindow(n) => spot.reaches(finding_line, n),
+        MatchMode::MarkerLine => spot.line == finding_line,
     }
 }

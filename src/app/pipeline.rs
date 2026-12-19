@@ -2,10 +2,8 @@ use super::architecture::collect_architecture_findings;
 use super::secondary::{run_secondary_analysis, SecondaryContext, SecondaryResults};
 use super::warnings;
 
-use crate::adapters::source::filesystem as discovery;
-use crate::adapters::source::filesystem::{
-    collect_filtered_files, collect_suppression_lines, read_and_parse_files,
-};
+use crate::adapters::source::filesystem::{collect_filtered_files, read_and_parse_files};
+use crate::adapters::source::markers;
 
 use std::path::Path;
 
@@ -38,7 +36,7 @@ fn run_primary_analysis(
         .map(|(path, _, file)| (path.as_str(), file))
         .collect();
     let scope = ProjectScope::from_files(&scope_refs);
-    let suppression_lines = collect_suppression_lines(parsed);
+    let suppression_lines = markers::collect_suppression_lines(parsed);
     let analyzer = Analyzer::new(config, &scope).with_cfg_test_files(cfg_test_files);
     let mut all_results: Vec<_> = parsed
         .iter()
@@ -56,12 +54,12 @@ fn run_primary_analysis(
         })
         .collect();
     exclude_test_violations(&mut all_results);
-    let recursive_lines = discovery::collect_recursive_lines(parsed);
+    let recursive_lines = markers::collect_recursive_lines(parsed);
     warnings::apply_recursive_annotations(&mut all_results, &recursive_lines);
     warnings::apply_leaf_reclassification(&mut all_results);
     let mut summary = Summary::from_results(&all_results);
     apply_complexity_warnings(&mut all_results, config, &mut summary, &suppression_lines);
-    let unsafe_allow_lines = discovery::collect_unsafe_allow_lines(parsed);
+    let unsafe_allow_lines = markers::collect_unsafe_allow_lines(parsed);
     apply_extended_warnings(
         &mut all_results,
         config,
@@ -121,8 +119,7 @@ pub(crate) fn run_analysis(
         architecture_findings,
         config,
     );
-    let invalid_qual_allow_lines =
-        crate::adapters::source::filesystem::collect_invalid_qual_allow_lines(parsed);
+    let invalid_qual_allow_lines = markers::collect_invalid_qual_allow_lines(parsed);
     let mut orphans = crate::app::orphan_suppressions::detect_orphan_suppressions(
         &suppression_lines,
         &invalid_qual_allow_lines,

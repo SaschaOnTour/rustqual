@@ -52,7 +52,7 @@ pub(super) fn dry_suppression_at(
     [(
         "test.rs".to_string(),
         vec![Suppression {
-            line,
+            spot: crate::domain::MarkerSpot::at(line),
             dimensions: vec![crate::findings::Dimension::Dry],
             reason: None,
             target: None,

@@ -140,7 +140,7 @@ fn test_parse_qual_allow_with_reason() {
 #[test]
 fn test_parse_old_iosp_allow_still_works() {
     let s = parse_suppression(10, "// iosp:allow").unwrap();
-    assert_eq!(s.line, 10);
+    assert_eq!(s.spot.line, 10);
     assert_eq!(s.dimensions, vec![Dimension::Iosp]);
     assert!(s.reason.is_none());
 }

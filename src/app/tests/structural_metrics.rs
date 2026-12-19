@@ -64,7 +64,7 @@ fn unrelated_targeted_marker_does_not_suppress_structural_warning() {
     let sups = [(
         "test.rs".to_string(),
         vec![crate::findings::Suppression {
-            line: 5,
+            spot: crate::domain::MarkerSpot::at(5),
             dimensions: vec![Dimension::Coupling],
             reason: Some("r".into()),
             target: Some(crate::domain::SuppressionTarget::Boolean { name: "sdp".into() }),
@@ -86,7 +86,7 @@ fn structural_target(
     [(
         "test.rs".to_string(),
         vec![crate::findings::Suppression {
-            line,
+            spot: crate::domain::MarkerSpot::at(line),
             dimensions: vec![dim],
             reason: Some("r".into()),
             target: Some(crate::domain::SuppressionTarget::Boolean {
