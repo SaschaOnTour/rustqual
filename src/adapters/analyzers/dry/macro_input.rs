@@ -178,7 +178,7 @@ pub(super) fn definition_pieces(definition: &TokenStream) -> (Vec<syn::Expr>, To
 /// Whether the workspace defines the macro at `path`. A path from another root
 /// (`std::vec!`) names someone else's, whatever the workspace calls its own.
 /// Operation: name lookup on the path's shape.
-fn is_own(path: &syn::Path, own_macros: &HashSet<String>) -> bool {
+pub(super) fn is_own(path: &syn::Path, own_macros: &HashSet<String>) -> bool {
     let local_root = |ident: &syn::Ident| ident == "crate" || ident == "self" || ident == "super";
     let names: Vec<_> = path.segments.iter().map(|s| &s.ident).collect();
     match names.as_slice() {

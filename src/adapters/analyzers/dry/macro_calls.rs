@@ -7,7 +7,7 @@ use syn::visit::Visit;
 use super::body_uses::invocation_of;
 use super::call_targets::CallTargetCollector;
 use super::locals::Named;
-use super::macro_input::{macro_input, MacroInput, Surroundings};
+use super::macro_input::{is_own, macro_input, MacroInput, Surroundings};
 use crate::adapters::shared::{macro_params, macro_tokens};
 
 impl CallTargetCollector {
@@ -128,16 +128,24 @@ impl CallTargetCollector {
 
     /// What the invocation of one of the workspace's macros runs: what stands
     /// at the positions it calls, what else it is given, and its body.
-    /// Operation: one exemption, then four records.
+    /// `log::debug!` may be that of another crate, or the workspace's own in
+    /// its library, so nothing about it is certain.
+    /// Operation: one exemption, then four records, own calls in the guards.
     pub(super) fn record_own_macro(&mut self, node: &syn::Macro) {
         if self.declared.leads_to_std(&node.path) {
             return;
+        }
+        let outer = self.surroundings;
+        let is_settled = outer.is_generated() || is_own(&node.path, &self.own_macros.names);
+        if !is_settled {
+            self.surroundings = Surroundings::Attribute;
         }
         let name = node.path.segments.last().map(|s| s.ident.to_string());
         self.record_invocations(name.into_iter());
         self.arguments_of_a_call_through(node);
         self.lead_to_arguments(node);
         self.reach_through_macro(node);
+        self.surroundings = outer;
     }
 
     /// A macro invoked from a test runs what its definition names, so those

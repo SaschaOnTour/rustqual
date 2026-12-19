@@ -60,6 +60,14 @@ const KEEPS_THE_MARKER: &[(&str, &str)] = &[
         "a macro of the standard library named like an own one",
         "{ macro_rules! dbg { () => { config() }; } std::dbg!(1) }",
     ),
+    (
+        "a macro of another crate named like an own one",
+        "{ macro_rules! debug { () => { config() }; } log::debug!(1) }",
+    ),
+    (
+        "a macro of another crate named like one that calls what it is given",
+        "{ macro_rules! debug { ($f:expr) => { $f() }; } log::debug!(config) }",
+    ),
 ];
 
 #[test]

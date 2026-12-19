@@ -57,7 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A macro no longer vouches for what it does not do, and is followed where it
   was lost (#54).** Where two macros share a name, it is open which one an
   invocation runs, so neither counts as a certain production call; `std::dbg!`
-  is not the workspace's `dbg!`. What is handed to a macro that writes a
+  is not the workspace's `dbg!`, and `log::debug!` may not be its `debug!`. What is handed to a macro that writes a
   `#[test]` (`check!(parse)`) is test use, not production use. A macro renamed
   by `use go as run` is followed, also from a test.
 - **A test of a function a macro writes was reported as touching no production

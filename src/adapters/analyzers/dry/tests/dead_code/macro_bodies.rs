@@ -27,6 +27,20 @@ fn a_value_in_the_body_of_an_invoked_macro_is_a_use() {
 }
 
 #[test]
+fn a_macro_invoked_through_its_crate_keeps_its_functions_alive() {
+    for (definition, invocation) in [
+        ("() => { work() }", "base::run!()"),
+        ("() => { [work as fn()] }", "base::run!()"),
+        ("($f:path) => { $f() }", "base::run!(work)"),
+    ] {
+        let code = format!(
+            "pub fn work() {{}} macro_rules! run {{ {definition}; }} fn main() {{ {invocation}; }}"
+        );
+        check(&[&code], None);
+    }
+}
+
+#[test]
 fn a_local_or_a_parameter_of_a_macro_body_keeps_nothing_alive() {
     for body in [
         "($work:expr) => { take($work) }",
