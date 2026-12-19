@@ -6,8 +6,8 @@
 //! path qualified by a module. Consuming the binding consumes what stands
 //! behind it: the original of a rename, the enum of an imported variant. This
 //! module holds that contract in one place — the pre-pass that reads what the
-//! workspace declares, the head rule, the implications a `use` leaves behind,
-//! and the fixpoint that resolves them — so the two collectors (`call_targets`
+//! workspace declares, the head rule, the implications a `use` leaves behind
+//! (`alias_widening` applies them) — so the two collectors (`call_targets`
 //! for functions, `type_references` for types) cannot drift apart on it.
 //!
 //! Everything here works at bare-name grain and errs toward *alive*: an
@@ -18,7 +18,6 @@ use std::collections::{HashMap, HashSet};
 use quote::ToTokens;
 use syn::visit::Visit;
 
-use super::split_names::ContextRefs;
 use crate::adapters::shared::crate_roots::{crate_root_of, CrateRootKind};
 use crate::adapters::shared::macro_params;
 use crate::adapters::shared::macro_tokens::all_idents;
@@ -415,53 +414,6 @@ fn implied_by(
         .chain(leaves.members.iter().flat_map(member))
         .chain(leaves.globs.iter().flat_map(glob))
         .collect()
-}
-
-impl ContextRefs {
-    /// Bring every name the *heads* imply into each set, each with the
-    /// implications its context can see. Only a head — a name used
-    /// unqualified — can consume what a `use` bound: `Kind::Circle` resolves
-    /// through `Kind` and says nothing about the `Circle` a `use Shape::*`
-    /// brought in, and `m::perform()` is not the `perform` a rename bound.
-    /// Resolving against every mention instead kept a glob-imported enum alive
-    /// whenever any other enum's same-named variant was used anywhere.
-    ///
-    /// A `use` that only exists inside a `#[cfg(test)]` module can only ever
-    /// serve tests, however a production name may happen to coincide with the
-    /// alias — resolving such a rename against the production set reported a
-    /// working `qual:test_helper` as spent. The other direction is open on
-    /// purpose: a production `use` is visible to a test module that says
-    /// `use super::*`, so the test set is widened by both lists.
-    /// Over-approximating there can only turn `uncalled` into `testonly`,
-    /// never invent a finding.
-    /// Operation: two delegations, the second list built by concatenation.
-    pub(crate) fn widen_by_implications(&mut self, heads: &ContextRefs, implied: &Implications) {
-        let production: Vec<&(String, String)> = implied.production.iter().collect();
-        let tests: Vec<&(String, String)> = production
-            .iter()
-            .copied()
-            .chain(implied.tests.iter())
-            .collect();
-        widen_from(&mut self.production, &heads.production, &production);
-        widen_from(&mut self.tests, &heads.tests, &tests);
-    }
-}
-
-/// Bring into `set` every name the `heads` imply.
-///
-/// A `use X as Y` is exposure like any other `use` — it keeps nothing alive by
-/// itself. But once something *calls* `Y`, the call site can only ever say `Y`,
-/// and the declaration is named `X`. This is the one shape where consumption
-/// and the declaration's name cannot meet without the `use` in between (a
-/// variant import is the other: `Circle` is said, `Shape` is meant), so the
-/// pairs are applied afterwards to each set on its own (see
-/// `ContextRefs::widen_by_implications` for the contexts), starting from the
-/// heads alone, and a `use` nobody consumes still brings nothing back.
-/// Operation: one fixpoint, then the merge; own call in the operand.
-fn widen_from(set: &mut HashSet<String>, heads: &HashSet<String>, implied: &[&(String, String)]) {
-    let mut reached = heads.clone();
-    widen_by(&mut reached, implied);
-    set.extend(reached);
 }
 
 /// Bring into `set` every name it implies. Runs to a fixpoint, so

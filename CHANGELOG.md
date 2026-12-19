@@ -5,6 +5,39 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.5] - 2026-12-19
+
+### Fixed
+- **Functions that only call each other are reported as dead (DRY-002, #56).**
+  `fn a() { b(); } fn b() { a(); }` kept itself alive, and so did a function that
+  only calls itself. **Expect new findings**, most of them in libraries: a public
+  method nothing in the workspace calls went unnoticed if it hands on to another
+  type's method of the same name (`fn len(&self) { self.0.len() }`).
+  - If one of the functions is public, only that one is reported. It may have
+    callers outside the crate, and a `// qual:api` on it settles the others.
+  - A name that two functions share is not judged, since a call does not say
+    which of them it means.
+- **A marker on such a function or type was reported as spent.** A recursive
+  `pub fn walk` or a `pub struct Expr` that contains itself through another type
+  needs its `// qual:api`, but was told to remove it.
+- **`#[allow(dead_code, reason = "…")]`, `#[allow(unused)]` and
+  `#[expect(dead_code)]` excuse dead code** (DRY-002, DRY-006, TQ-003), as they do
+  for the compiler.
+- **A component a `#[derive(Routable)]` enum names was reported as dead**, by its
+  variant or in `#[route("/", Comp)]` and `#[layout(Comp)]`.
+- **What a framework calls from outside was reported as dead** (DRY-002, DRY-006):
+  functions with `#[wasm_bindgen]`, `#[pyfunction]`, `#[napi]`, `#[interrupt]`,
+  `#[kani::proof]` and the like, and the methods of an `impl` block with
+  `#[pymethods]`, `#[Object]` or `#[interface]`. TQ-003 does not ask for a test of
+  them either, as for other exports. A `// qual:api` written there as a workaround
+  is now reported as unnecessary. The book has the full list.
+- **`#[wasm_bindgen_test]`, `#[proptest]`, `#[property_test]`, `#[gtest]` and
+  `#[test_matrix]` functions are tests**, in every dimension. They were judged as production code, and reported
+  as dead.
+- **A leptos `#[server]` function was reported as dead** although its type
+  (`ServerAction::<AddTodo>`) was used.
+- **A method `write_fmt` was reported as dead although `write!` calls it.**
+
 ## [1.9.4] - 2026-12-19
 
 ### Fixed

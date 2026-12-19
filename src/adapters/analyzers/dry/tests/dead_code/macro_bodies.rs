@@ -102,3 +102,16 @@ fn a_macro_nobody_seems_to_invoke_keeps_alive_what_it_names() {
         None,
     );
 }
+
+#[test]
+fn write_calls_write_fmt() {
+    let of = |call: &str| {
+        detect_unmarked(&format!(
+            "struct S; impl S {{ fn write_fmt(&mut self, a: Arguments) {{}} }} \
+             fn main() {{ {call} }}"
+        ))
+    };
+    assert!(of("write!(S, \"x\");").is_empty());
+    assert!(of("std::writeln!(S, \"x\");").is_empty());
+    assert_eq!(of("format!(\"x\");").len(), 1);
+}

@@ -81,6 +81,11 @@ const ATTR_MATRIX: &[(&str, bool, bool)] = &[
     ("#[rstest::rstest] fn t() {}", true, false),
     ("#[test_case(1)] fn t() {}", true, false),
     ("#[quickcheck] fn p(x: u8) -> bool { true }", true, false),
+    ("#[test_matrix(1..3)] fn p(x: u8) {}", true, false),
+    ("#[gtest] fn adds() {}", true, false),
+    ("#[wasm_bindgen_test] async fn renders() {}", true, false),
+    ("#[test_strategy::proptest] fn p(x: u8) {}", true, false),
+    ("#[proptest::property_test] fn p(x: u8) {}", true, false),
     ("#[cfg(test)] fn t() {}", false, true),
     ("#[cfg(test)]\n#[test] fn t() {}", true, true),
     // Compiled in test builds only, whatever else is required.

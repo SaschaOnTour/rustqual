@@ -153,3 +153,54 @@ fn a_comparison_left_unread_reads_as_a_tag_known_limit() {
     let code = "fn Comp() {}\nfn main() { let Comp = 2; ext::take!(a = 1 < Comp b = 2); }";
     assert_eq!(judged(code), None);
 }
+
+#[test]
+fn a_router_renders_the_components_its_routes_name() {
+    let of = |derived: &str| {
+        let code = format!(
+            "#[component] fn Home() {{}} #[component] fn Frame() {{}} #[component] fn Page() {{}} \
+             #[component] fn Card() {{}} \
+             #[derive(Clone, {derived})] enum Route {{ \
+             #[layout(Frame)] #[route(\"/\")] Home {{}}, #[route(\"/p\", Page)] Other {{}} }}"
+        );
+        let found = detect_unmarked(&code);
+        let names = found.iter().map(|w| w.function_name.clone());
+        names.collect::<Vec<_>>()
+    };
+    assert_eq!(of("Routable"), ["Card"]);
+    assert_eq!(of("dioxus_router::Routable"), ["Card"]);
+    assert_eq!(of("Debug"), ["Home", "Frame", "Page", "Card"]);
+}
+
+#[test]
+fn a_server_function_is_used_through_the_type_made_of_it() {
+    let used = "fn main() { let add = ServerAction::<AddTodo>::new(); }";
+    for server in [
+        "#[server]\nasync fn add_todo() {}\n",
+        "#[server(endpoint = \"add\")]\nasync fn add_todo() {}\n",
+        "#[server(AddTodo)]\nasync fn add() {}\n",
+        "#[server(AddTodo, \"/api\")]\nasync fn add() {}\n",
+        "#[server(name = AddTodo, prefix = \"/api\")]\nasync fn add() {}\n",
+    ] {
+        let code = format!("{server}{used}");
+        assert!(detect_unmarked(&code).is_empty(), "{code}");
+        let code = format!("{server}fn main() {{}}");
+        assert_eq!(detect_unmarked(&code).len(), 1, "{code}");
+    }
+}
+
+#[test]
+fn a_route_names_components_only_and_in_its_own_build() {
+    let routes = "#[derive(Routable)] enum Route { Home {} }";
+    for (code, kind) in [
+        // Not a component, so nothing the router could render.
+        (format!("fn Home() {{}} {routes}"), DeadCodeKind::Uncalled),
+        (
+            format!("#[component] fn Home() {{}} #[cfg(test)] {routes}"),
+            DeadCodeKind::TestOnly,
+        ),
+    ] {
+        let found = detect_unmarked(&code);
+        assert_eq!(names_of_kind(&found, kind), ["Home"], "{code}");
+    }
+}

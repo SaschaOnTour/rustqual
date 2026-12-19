@@ -13,7 +13,7 @@
 
 use std::collections::HashSet;
 
-use super::liveness;
+use super::liveness::{self, ReferenceGraph};
 use super::type_references::collect_reference_graph;
 use crate::adapters::shared::declared_type::{DeclaredType, TypeItemKind};
 use crate::adapters::shared::marked_declaration::{mark_annotated, MarkerLines};
@@ -57,12 +57,34 @@ pub fn detect_dead_types(
     graph.widen();
     let alive = liveness::resolve(
         &graph,
-        &owner_candidates(&declared),
+        &owner_candidates(declared.iter()),
         &excused_names(&declared),
     );
     let mut found = find_unused(&declared, &alive.production, &alive.tests);
     found.extend(find_test_only(&declared, &alive.production, &alive.tests));
     found
+}
+
+/// What production refers to, for a marker to be judged by: not a type only
+/// its own ring refers to, which the marker alone keeps from a finding. A
+/// mention from a declaration that is dead itself counts all the same.
+/// Operation: filter over the names, own calls in closures.
+pub(crate) fn refs_beyond_rings(
+    mut graph: ReferenceGraph,
+    declared: &[DeclaredType],
+) -> HashSet<String> {
+    let unmarked = |d: &&DeclaredType| !excused_unmarked(d);
+    let candidates = || owner_candidates(declared.iter().filter(unmarked));
+    let in_rings = |graph: &mut ReferenceGraph| -> HashSet<String> {
+        graph.widen();
+        let rings = liveness::rings(graph, &candidates());
+        rings.into_iter().flatten().collect()
+    };
+    let mentioned = |graph: &ReferenceGraph| graph.flatten().production;
+    let mut refs = mentioned(&graph);
+    let in_rings = in_rings(&mut graph);
+    refs.retain(|name| !in_rings.contains(name));
+    refs
 }
 
 /// Every declaration that can own references. What the graph attributes to
@@ -77,9 +99,8 @@ pub fn detect_dead_types(
 /// role as an owner is dropped, which costs one thing — a type named solely by
 /// an unused alias stays alive.
 /// Operation: filter + collect, own calls hidden in the closures.
-fn owner_candidates(declared: &[DeclaredType]) -> HashSet<String> {
+fn owner_candidates<'a>(declared: impl Iterator<Item = &'a DeclaredType>) -> HashSet<String> {
     declared
-        .iter()
         .filter(|d| d.kind != TypeItemKind::TypeAlias)
         .map(|d| d.name.clone())
         .collect()
@@ -156,7 +177,13 @@ fn warnings_where(
 /// and a check that argued with the compiler here would just be noise.
 /// Operation: boolean combination, no own calls.
 fn excluded(d: &DeclaredType) -> bool {
-    d.is_test || d.dead_code_exempt || d.is_api || d.name.starts_with('_')
+    d.is_api || excused_unmarked(d)
+}
+
+/// The exemptions that need no marker.
+/// Operation: boolean combination, no own calls.
+fn excused_unmarked(d: &DeclaredType) -> bool {
+    d.is_test || d.dead_code_exempt || d.name.starts_with('_')
 }
 
 /// Build one warning, naming the kind of declaration it is about.

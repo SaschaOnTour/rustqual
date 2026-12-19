@@ -49,9 +49,11 @@ pub(super) const CARDS: &[RuleCard] = &[
             vec![work]) is in use, unless a local of that name is in scope. \
             Named in a macro from another crate (criterion_group!(b, work)) it \
             is in use too; the workspace's own macro_rules! may only spell the \
-            name, so there a bare name proves nothing. Names are matched by bare name, so two \
+            name, so there a bare name proves nothing. Functions that only \
+            call each other, or themselves, are dead too; of those only the \
+            public ones are reported, if there are any. Names are matched by bare name, so two \
             functions sharing one name pool — the check errs toward a missed \
-            finding, never a false one.",
+            finding.",
         why: "Dead code is maintained, reviewed, and refactored without ever \
             running — pure carrying cost that also misleads readers about \
             what the system does.",
@@ -59,7 +61,8 @@ pub(super) const CARDS: &[RuleCard] = &[
             API entry points: mark // qual:api. Integration-test helpers \
             living in src/: mark // qual:test_helper. What the linker, \
             the compiler or the test harness calls (#[no_mangle], \
-            #[proc_macro], #[bench], …) is already exempt.",
+            #[proc_macro], #[bench], …) is already exempt, and so is what \
+            a framework's macro exports (#[wasm_bindgen], #[pymethods], …).",
         suppress: "// qual:api (public API) or // qual:test_helper — DRY-002 \
             is deliberately NOT suppressible via qual:allow(dry, …).",
         config: "[duplicates] detect_dead_code (default true).",

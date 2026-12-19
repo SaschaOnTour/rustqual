@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 
 use super::body_uses::BodyRecord;
+use super::liveness::ReferenceGraph;
 use super::split_names::{ContextRefs, SplitNames};
 use super::use_bindings::EnumVariants;
 
@@ -21,6 +22,8 @@ pub(crate) struct FunctionUses {
     pub(crate) possible: SplitNames,
     /// The same for each body on its own — see `by_body`.
     pub(super) bodies: Vec<BodyRecord>,
+    /// Which function uses which — see `call_rings`.
+    pub(crate) graph: ReferenceGraph,
     /// The enums of the workspace, whose variants a `use` may import.
     pub(super) enums: EnumVariants,
 }

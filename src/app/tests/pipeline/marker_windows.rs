@@ -1,25 +1,8 @@
 //! End to end: a marker belongs to the item directly below it (#52), however
 //! many attributes stand between, and reaches no other one.
 
-use super::analysed_as;
+use super::{analysed_as, dead_and_stale};
 use crate::domain::findings::DryFindingKind;
-
-/// The names DRY-002 and DRY-006 report in `code`, and the number of markers
-/// reported as silencing nothing.
-fn dead_and_stale(code: &str) -> (usize, usize) {
-    let result = analysed_as("src/lib.rs", code);
-    let is_dead = |kind: &DryFindingKind| {
-        matches!(
-            kind,
-            DryFindingKind::DeadCodeUncalled
-                | DryFindingKind::DeadCodeTestOnly
-                | DryFindingKind::DeadTypeUnused
-                | DryFindingKind::DeadTypeTestOnly
-        )
-    };
-    let dead = result.findings.dry.iter().filter(|f| is_dead(&f.kind));
-    (dead.count(), result.findings.orphan_suppressions.len())
-}
 
 /// The marker holds for the item it stands above.
 const ATTACHED: &[&str] = &[

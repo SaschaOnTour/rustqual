@@ -3,20 +3,25 @@
 
 use std::collections::HashSet;
 
+use proc_macro2::TokenStream;
+use syn::parse::ParseStream;
 use syn::visit::Visit;
 
 use super::call_targets::CallTargetCollector;
 use super::use_bindings::widen_by;
 use crate::adapters::shared::cfg_test::{applied_metas, has_cfg_test, has_test_attr};
 use crate::adapters::shared::item_shape::item_attrs;
+use crate::adapters::shared::macro_tokens::all_idents;
 use crate::adapters::shared::use_tree::{leaves, UseLeaves};
 
-/// The attributes that make a function a component (yew, stylist, leptos).
-const COMPONENT_ATTRIBUTES: [&str; 4] = [
+/// The attributes that make a type of a function: a component (yew, stylist,
+/// leptos) or a server function (leptos).
+const COMPONENT_ATTRIBUTES: [&str; 5] = [
     "component",
     "function_component",
     "styled_component",
     "island",
+    "server", // `#[server] fn add_todo`, used as `ServerAction::<AddTodo>`
 ];
 
 /// leptos's options of its attribute; yew takes the same words as names.
@@ -51,11 +56,22 @@ fn is_component_attribute(meta: &syn::Meta) -> bool {
     last.is_some_and(|last| COMPONENT_ATTRIBUTES.iter().any(|name| last.ident == name))
 }
 
-/// `Comp` of `#[component(Comp)]`.
+/// `Comp` of `#[component(Comp)]`, `#[server(Comp, "/api")]` and
+/// `#[server(name = Comp)]`.
 /// Operation: argument parse, no own calls.
 fn given_name(meta: &syn::Meta) -> Option<String> {
-    let list = meta.require_list().ok()?;
-    let name = list.parse_args::<syn::Ident>().ok()?;
+    let first = |input: ParseStream| {
+        let mut name: syn::Ident = input.parse()?;
+        if name == "name" && input.parse::<Option<syn::Token![=]>>()?.is_some() {
+            name = input.parse()?;
+        }
+        if !input.is_empty() {
+            input.parse::<syn::Token![,]>()?;
+        }
+        input.parse::<TokenStream>()?;
+        Ok(name)
+    };
+    let name = meta.require_list().ok()?.parse_args_with(first).ok()?;
     Some(name.to_string())
 }
 
@@ -87,6 +103,33 @@ impl CallTargetCollector {
             }
         }
         self.names.in_test = outer;
+    }
+
+    /// A router's `enum Route` renders the components its variants are called
+    /// after and those `#[route("/", Comp)]` and `#[layout(Comp)]` name.
+    /// Operation: filter over the names, own calls in closures.
+    pub(super) fn record_routes(&mut self, node: &syn::ItemEnum) {
+        let in_test = self.names.in_test;
+        let words = |attrs: &[syn::Attribute]| -> Vec<String> {
+            let lists = attrs
+                .iter()
+                .filter_map(|attr| attr.meta.require_list().ok());
+            lists.flat_map(|list| all_idents(&list.tokens)).collect()
+        };
+        let derives = node.attrs.iter().filter(|a| a.path().is_ident("derive"));
+        let derived = derives.flat_map(|attr| words(std::slice::from_ref(attr)));
+        if !derived.into_iter().any(|name| name == "Routable") {
+            return;
+        }
+        let of_variant = |variant: &syn::Variant| {
+            let mut names = words(&variant.attrs);
+            names.push(variant.ident.to_string());
+            names
+        };
+        let named = node.variants.iter().flat_map(of_variant);
+        let components = named.filter(|name| self.components.may_name(name, in_test));
+        self.possible.in_test = in_test;
+        components.for_each(|name| self.possible.record_head(name));
     }
 }
 

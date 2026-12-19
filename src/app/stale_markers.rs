@@ -12,6 +12,9 @@
 //! simply: **once production uses the function — calls it, or takes it as a value
 //! — the excuse is spent** and the marker silences nothing.
 //!
+//! A use by the item itself, or by others nothing else reaches, is none: without
+//! the marker such a ring is reported (`dry::call_rings`).
+//!
 //! It deliberately does not also require the function to be tested. The two
 //! markers suppress DRY-002 (dead code) *and* TQ-003 (untested), but TQ-003
 //! only fires for functions that already have production callers
@@ -139,8 +142,8 @@ fn marked_fns<'a>(ctx: &'a MarkerContext<'a>, ambiguous: &HashSet<&str>) -> Vec<
             // `tq::untested`.
             exempt: (d.is_main || d.is_test || d.is_trait_impl || d.dead_code_exempt).then_some(
                 "it is `main`, a test, a trait-impl method, or exempt from dead-code \
-                 analysis (an #[allow(dead_code)] in force, or an entry point the \
-                 linker or compiler calls, such as #[no_mangle])",
+                 analysis (an #[allow(dead_code)] in force, or an entry point \
+                 called from outside, such as #[no_mangle] or #[pymethods])",
             ),
             used: attributed_use(&d.qualified_name, &d.name, ctx.prod_calls, ambiguous),
             kind: FUNCTION,
@@ -162,7 +165,7 @@ fn marked_types<'a>(ctx: &'a MarkerContext<'a>, ambiguous: &HashSet<&str>) -> Ve
             // Mirrors `dead_types::excluded` minus the marker flags.
             exempt: (d.is_test || d.dead_code_exempt || d.name.starts_with('_')).then_some(
                 "it is test-only, exempt from dead-code analysis (an \
-                 #[allow(dead_code)] in force, or an export such as #[no_mangle]), \
+                 #[allow(dead_code)] in force, or an export such as #[no_mangle] or #[wasm_bindgen]), \
                  or its name starts with `_`",
             ),
             used: attributed_use(&d.name, &d.name, ctx.prod_refs, ambiguous),

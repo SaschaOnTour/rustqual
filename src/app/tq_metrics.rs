@@ -1,4 +1,6 @@
 use crate::adapters::analyzers::dry::body_uses::TEST_CODE;
+use crate::adapters::analyzers::dry::call_rings::CallRings;
+use crate::adapters::analyzers::dry::dead_code::is_excused_unmarked;
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
 use crate::config::Config;
 use crate::findings::Suppression;
@@ -47,7 +49,14 @@ pub(super) fn compute_tq(
     let prod_calls = uses.calls.refs.production.clone();
     let prod_uses = uses.certain_in_production();
     let (call_graph, test_uses) = uses.by_body();
-    let mut test_calls = uses.any().tests;
+    let graph = std::mem::take(&mut uses.graph);
+    let used = uses.any();
+    // A marker on a function only its own ring calls is not spent.
+    let rings = CallRings::among(graph, &used, &declared_fns, parsed, |d| {
+        !is_excused_unmarked(d)
+    });
+    let prod_uses = rings.beyond(prod_uses);
+    let mut test_calls = used.tests;
     test_calls.insert(TEST_CODE.to_string());
     let coverage_path = config
         .test_quality
@@ -91,14 +100,9 @@ fn detect_stale_markers(
     mark_annotated(&mut declared_types, annotation_lines.test_helper, |d| {
         d.is_test_helper = true
     });
-    // Flattened: verifying a marker asks whether production *mentions* the name
-    // at all, which is a weaker question than reachability — a mention from a
-    // declaration that turns out to be dead itself still means the marker is
-    // not the thing keeping the item from a finding.
+    let graph = crate::adapters::analyzers::dry::collect_reference_graph(parsed, &cfg_test_files);
     let prod_refs =
-        crate::adapters::analyzers::dry::collect_reference_graph(parsed, &cfg_test_files)
-            .flatten()
-            .production;
+        crate::adapters::analyzers::dry::dead_types::refs_beyond_rings(graph, &declared_types);
     let reach = crate::adapters::shared::reachability::compute_external_reach(parsed);
     crate::app::stale_markers::detect_stale_marker_orphans(
         &crate::app::stale_markers::MarkerContext {

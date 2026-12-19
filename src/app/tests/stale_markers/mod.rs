@@ -65,6 +65,7 @@ pub(super) fn declared(name: &str, line: usize, api: bool, helper: bool) -> Decl
         is_test: false,
         is_main: false,
         is_trait_impl: false,
+        is_pub: false,
         dead_code_exempt: false,
         is_api: api,
         is_test_helper: helper,

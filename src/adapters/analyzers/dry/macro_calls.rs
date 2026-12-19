@@ -129,9 +129,15 @@ impl CallTargetCollector {
     /// What the invocation of one of the workspace's macros runs: what stands
     /// at the positions it calls, what else it is given, and its body.
     /// `log::debug!` may be that of another crate, or the workspace's own in
-    /// its library, so nothing about it is certain.
+    /// its library, so nothing about it is certain. `write!` calls a method of
+    /// what it writes to, `write_fmt`.
     /// Operation: one exemption, then four records, own calls in the guards.
     pub(super) fn record_own_macro(&mut self, node: &syn::Macro) {
+        let written = |name: &syn::PathSegment| name.ident == "write" || name.ident == "writeln";
+        if node.path.segments.last().is_some_and(written) {
+            self.possible.in_test = self.names.in_test;
+            self.possible.record_head("write_fmt".to_string());
+        }
         if self.declared.leads_to_std(&node.path) {
             return;
         }
