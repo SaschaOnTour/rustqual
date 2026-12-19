@@ -62,9 +62,9 @@ pub(crate) fn transcribers(def: &TokenStream) -> Vec<TokenStream> {
 }
 
 /// One `matcher => transcriber` rule of a definition.
-struct Rule {
-    matcher: TokenStream,
-    transcriber: TokenStream,
+pub(super) struct Rule {
+    pub(super) matcher: TokenStream,
+    pub(super) transcriber: TokenStream,
 }
 
 /// `(matcher) => {transcriber}`: the body sits three trees past the matcher —
@@ -72,7 +72,7 @@ struct Rule {
 const TRANSCRIBER_OFFSET: usize = 3;
 
 /// `$name : fragment` — four trees per matcher parameter.
-const PARAMETER_TOKENS: usize = 4;
+pub(super) const PARAMETER_TOKENS: usize = 4;
 
 /// The argument positions this definition applies as a callee, given what is
 /// already known about the macros it invokes. `None` when it calls nothing
@@ -278,7 +278,7 @@ fn metavariables_in(trees: &[TokenTree]) -> HashSet<String> {
 
 /// Every `(…) => {…}` pair in a definition body.
 /// Operation: positional scan over the token trees, no own calls.
-fn rules_of(tokens: &TokenStream) -> Vec<Rule> {
+pub(super) fn rules_of(tokens: &TokenStream) -> Vec<Rule> {
     let trees: Vec<TokenTree> = tokens.clone().into_iter().collect();
     let mut out = Vec::new();
     for (i, tt) in trees.iter().enumerate() {

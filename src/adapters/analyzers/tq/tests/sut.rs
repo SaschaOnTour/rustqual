@@ -34,7 +34,7 @@ fn detect_in(
     let scope_refs = vec![("lib.rs", &scope_syntax)];
     let scope = ProjectScope::from_files(&scope_refs);
     let reaches_prod: HashSet<String> = reaches.iter().map(|s| s.to_string()).collect();
-    let tests = collect_function_uses(&parsed, &HashSet::new()).by_test();
+    let (_, tests) = collect_function_uses(&parsed, &HashSet::new()).by_body();
     detect_no_sut_tests(&tests, &scope, declared, &reaches_prod)
 }
 

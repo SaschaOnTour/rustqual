@@ -1,3 +1,4 @@
+use crate::adapters::analyzers::dry::body_uses::TEST_CODE;
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
 use crate::config::Config;
 use crate::findings::Suppression;
@@ -45,8 +46,9 @@ pub(super) fn compute_tq(
     // after `use work as w`, or running `work` through a table, tests it.
     let prod_calls = uses.calls.refs.production.clone();
     let prod_uses = uses.certain_in_production();
-    let test_uses = uses.by_test();
-    let test_calls = uses.any().tests;
+    let (call_graph, test_uses) = uses.by_body();
+    let mut test_calls = uses.any().tests;
+    test_calls.insert(TEST_CODE.to_string());
     let coverage_path = config
         .test_quality
         .coverage_file
@@ -60,6 +62,7 @@ pub(super) fn compute_tq(
         prod_calls: &prod_calls,
         test_calls: &test_calls,
         test_uses: &test_uses,
+        call_graph: &call_graph,
         all_results,
         dead_code,
         coverage_path,

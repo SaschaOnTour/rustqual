@@ -5,6 +5,7 @@ mod file_to_module;
 mod fragment_match;
 mod item_shape;
 mod macro_expansion;
+mod macro_samples;
 mod macro_tokens;
 mod normalize;
 mod normalize_coverage;

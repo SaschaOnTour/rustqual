@@ -119,9 +119,8 @@ fn a_lower_case_tag_or_type_is_no_component() {
 }
 
 #[test]
-fn a_tag_in_a_macro_definition_counts_where_it_is_defined_known_limit() {
-    // As a call there does: what a `macro_rules!` body names is read at the
-    // definition, not at its invocations (#54).
+fn a_tag_in_a_macro_nobody_invokes_keeps_its_component_alive() {
+    // As a call there does: the invocation may be where the walk cannot see it.
     let code = "#[function_component]\nfn Comp() {}\n\
                 fn main() { macro_rules! unused { () => { html! { <Comp /> } }; } }";
     assert_eq!(dead(code), Vec::<String>::new());

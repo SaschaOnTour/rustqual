@@ -4,8 +4,8 @@
 
 use std::collections::HashSet;
 
+use super::body_uses::BodyRecord;
 use super::split_names::{ContextRefs, SplitNames};
-use super::test_uses::TestRecord;
 use super::use_bindings::EnumVariants;
 
 /// How the workspace uses its functions, by how sure that is.
@@ -14,14 +14,13 @@ pub(crate) struct FunctionUses {
     /// "production calls it".
     pub(crate) calls: SplitNames,
     /// Used as a value. A use for DRY-002 and the marker check. Not a call:
-    /// TQ-003 follows calls from the tests, and no call leads through a
-    /// `static` table, so it would report a function the tests do run.
+    /// whether production ever runs it is open, so TQ-003 asks for no test.
     pub(crate) values: SplitNames,
     /// Named inside a macro, where it may be a use or only spelled. It may
     /// silence a finding; it must never cause one.
     pub(crate) possible: SplitNames,
-    /// The same for each test on its own — see `by_test`.
-    pub(super) tests: Vec<TestRecord>,
+    /// The same for each body on its own — see `by_body`.
+    pub(super) bodies: Vec<BodyRecord>,
     /// The enums of the workspace, whose variants a `use` may import.
     pub(super) enums: EnumVariants,
 }

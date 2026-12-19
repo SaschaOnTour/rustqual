@@ -52,7 +52,7 @@ The check looks at all calls in the test body, also those a macro of yours makes
 
 ### TQ-003 — untested production functions
 
-Reverse-walk: for every function production code calls, public or not, is there a test (anywhere) that reaches it?
+Reverse-walk: for every function production code calls, public or not, is there a test (anywhere) that reaches it? A test reaches what it calls, what that calls in turn, and what any of it uses as a value (`items.iter().map(row)`, a dispatch table in a `static`) or through your own `macro_rules!`. It also reaches what the types it handles do in their implementations of foreign traits (`Display`, `Drop`, `From`, …), since nothing calls those by name. A local variable that shares a function's name leads nowhere.
 
 Three escape hatches:
 

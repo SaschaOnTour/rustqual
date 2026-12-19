@@ -64,7 +64,7 @@ This suppresses the DRY-001 finding without counting against the suppression rat
 
 ## Dead code
 
-`DRY-002` builds a workspace-wide call graph. A function that nobody calls — and isn't a `pub` API entry point — is dead code. A function used as a value (`let f = work;`, `[work]` in a dispatch table) is in use too; a local variable that happens to share its name is not a use of it, wherever it stands. A function named in an attribute is in use as well: `#[serde(default = "port")]`, `#[arg(value_parser = parse_port)]`.
+`DRY-002` builds a workspace-wide call graph. A function that nobody calls — and isn't a `pub` API entry point — is dead code. A function used as a value (`let f = work;`, `[work]` in a dispatch table) is in use too; a local variable that happens to share its name is not a use of it, wherever it stands. A function named in an attribute is in use as well: `#[serde(default = "port")]`, `#[arg(value_parser = parse_port)]`. So is one the body of a `macro_rules!` names.
 
 Two important escape hatches:
 

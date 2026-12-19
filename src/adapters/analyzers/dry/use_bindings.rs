@@ -15,11 +15,13 @@
 
 use std::collections::{HashMap, HashSet};
 
+use quote::ToTokens;
 use syn::visit::Visit;
 
 use super::split_names::ContextRefs;
 use crate::adapters::shared::crate_roots::{crate_root_of, CrateRootKind};
 use crate::adapters::shared::macro_params;
+use crate::adapters::shared::macro_tokens::all_idents;
 use crate::adapters::shared::use_tree::{leaves, UseLeaves};
 
 /// Enum name → its variants, for every enum the walk declared. Pooled by bare
@@ -48,6 +50,13 @@ pub(crate) struct DeclaredNames {
     /// alias or a library directory of the workspace takes. What a path from one of them names is
     /// nothing of the workspace.
     pub(crate) std_crates: HashSet<String>,
+    /// The traits of the workspace, without those named like one some file
+    /// imports from the standard library.
+    pub(crate) traits: HashSet<String>,
+    /// The structs of the workspace.
+    pub(crate) structs: HashSet<String>,
+    /// Every `use … as`, (alias, original).
+    pub(crate) renames: Vec<(String, String)>,
 }
 
 impl DeclaredNames {
@@ -89,6 +98,14 @@ pub(crate) fn collect_declared_names(parsed: &[(String, String, syn::File)]) -> 
         .cloned()
         .collect();
     collector.names.modules.extend(roots);
+    // `impl Display for R` after `use std::fmt::Display` is no `impl` of an
+    // own `trait Display` in another file.
+    let std_imports = collector.std_imports;
+    collector
+        .names
+        .traits
+        .retain(|name| !std_imports.contains(name));
+    collector.names.renames.clone_from(&collector.renames);
     // "If the original is a module, so is the alias" — the pairs reversed,
     // to a fixpoint, so an alias of an alias resolves too.
     let aliased: Vec<(String, String)> = collector
@@ -111,6 +128,8 @@ struct DeclaredNamesCollector {
     renames: Vec<(String, String)>,
     /// The first segment of every `use` path.
     use_roots: Vec<String>,
+    /// Every name in a `use` path that starts at the standard library.
+    std_imports: HashSet<String>,
 }
 
 impl DeclaredNamesCollector {
@@ -155,10 +174,27 @@ impl<'ast> Visit<'ast> for DeclaredNamesCollector {
         syn::visit::visit_item_mod(self, node);
     }
 
+    /// Operation: one set insert, then the default walk.
+    fn visit_item_struct(&mut self, node: &'ast syn::ItemStruct) {
+        self.names.structs.insert(node.ident.to_string());
+        syn::visit::visit_item_struct(self, node);
+    }
+
+    /// Operation: one set insert, then the default walk.
+    fn visit_item_trait(&mut self, node: &'ast syn::ItemTrait) {
+        self.names.traits.insert(node.ident.to_string());
+        syn::visit::visit_item_trait(self, node);
+    }
+
     /// Operation: two extends, own calls in the operands.
     fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
         self.renames.extend(leaves(&node.tree).renames);
-        self.use_roots.extend(use_roots(&node.tree));
+        let roots = use_roots(&node.tree);
+        if roots.iter().any(|root| STD_CRATES.contains(&root.as_str())) {
+            self.std_imports
+                .extend(all_idents(&node.tree.to_token_stream()));
+        }
+        self.use_roots.extend(roots);
     }
 
     /// What a `macro_rules!` would write out is declared as much as what is
