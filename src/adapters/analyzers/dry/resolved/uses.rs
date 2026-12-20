@@ -9,10 +9,11 @@ use super::contexts::{FileContexts, Place};
 use super::forms::Form;
 use super::places::{named_places, Named};
 use super::symbols::{is_field, owner_of, package_of, parent_of};
-use super::value_types::type_names;
+use super::value_types::{type_names, Known};
 use super::Declaration;
 use crate::adapters::analyzers::dry::field_uses::{FieldAt, FieldUses};
 use crate::adapters::analyzers::dry::macro_reach::collect_macro_bodies;
+use crate::adapters::analyzers::dry::split_names::ContextRefs;
 use crate::adapters::source::scip::{Occurrence, ScipIndex, SymbolId};
 
 /// What the index says, read against the code.
@@ -30,8 +31,8 @@ pub(super) struct Uses<'a> {
     contexts: HashMap<&'a str, FileContexts>,
     /// What code does with its fields, and what it compares.
     fields: &'a FieldUses,
-    /// The names in the types of what production compares.
-    compared: HashSet<String>,
+    /// The names in the types of what is compared.
+    compared: ContextRefs,
     /// The packages of `known`.
     packages: HashSet<&'a str>,
     /// Functions an attribute macro gets to see, by file and line.
@@ -58,7 +59,7 @@ impl<'a> Uses<'a> {
             of_tests: HashSet::new(),
             contexts: HashMap::new(),
             fields,
-            compared: HashSet::new(),
+            compared: ContextRefs::default(),
             packages: HashSet::new(),
             handed_to_macros: HashSet::new(),
             named_by_attributes: HashSet::new(),
@@ -126,19 +127,34 @@ impl<'a> Uses<'a> {
         for (id, place) in used {
             self.add_use(id, &around(place), in_test(place));
         }
-        let compared = self.fields.compared.get(path).into_iter().flatten();
-        let compared = compared.filter(|value| !in_test(value.place));
-        let symbol = |n: &Named<'a>| n.symbol.map(|id| self.index.symbol(id));
-        let known = || {
-            let known = names.iter().map(|n| (n.place, (symbol(n), n.printed)));
-            type_names(compared, &known.collect())
-        };
-        let compared = known();
-        self.compared.extend(compared);
+        self.add_compared(path, names, contexts);
         let handed = contexts.handed_to_macros.iter().map(|at| (path, at.0));
         self.handed_to_macros.extend(handed);
         let named = contexts.named_by_attributes.iter().cloned();
         self.named_by_attributes.extend(named);
+    }
+
+    /// The types of what the file compares.
+    /// Operation: two passes over the values, own calls in closures.
+    fn add_compared(&mut self, path: &str, names: &[Named<'a>], contexts: &FileContexts) {
+        let Some(compared) = self.fields.compared.get(path) else {
+            return;
+        };
+        let mut known: HashMap<Place, Vec<Known<'_>>> = HashMap::new();
+        for name in names {
+            let symbol = name.symbol.map(|id| self.index.symbol(id));
+            let printed = name.printed.iter().map(|text| (symbol, Some(*text)));
+            let unknown = name.printed.is_empty().then_some((symbol, None));
+            let meanings = known.entry(name.place).or_default();
+            meanings.extend(printed.chain(unknown));
+        }
+        let types = |in_test| {
+            let values = compared.iter();
+            let values = values.filter(|value| contexts.in_test(value.place) == in_test);
+            type_names(values, &known)
+        };
+        self.compared.production.extend(types(false));
+        self.compared.tests.extend(types(true));
     }
 
     /// A file that is not analysed, or is another one by now, may use what it
@@ -196,15 +212,21 @@ impl<'a> Uses<'a> {
         is_field(self.index.symbol(id))
     }
 
-    /// The types production compares as a whole, by what `#[derive(PartialEq)]`
-    /// puts in place.
-    /// So do the values whose types are printed.
+    /// The types that are compared as a whole, by what `#[derive(PartialEq)]`
+    /// puts in place and by what is printed about the values.
     /// Operation: filter, own call in the closure.
-    pub(super) fn compared(&self) -> HashSet<String> {
+    pub(super) fn compared(&self) -> ContextRefs {
         let owner = |symbol: &str| owner_of(symbol).map(str::to_string);
-        let symbols = self.production.iter().map(|id| self.index.symbol(*id));
-        let of_comparison = symbols.filter(|s| s.contains("PartialEq<") && s.ends_with("]eq()."));
-        let named = of_comparison.filter_map(owner);
-        named.chain(self.compared.iter().cloned()).collect()
+        let of_comparison = |used: &HashSet<SymbolId>| {
+            let symbols = used.iter().map(|id| self.index.symbol(*id));
+            let compares = |s: &&str| s.contains("PartialEq<") && s.ends_with("]eq().");
+            symbols.filter(compares).filter_map(owner).collect()
+        };
+        let mut compared = ContextRefs {
+            production: of_comparison(&self.production),
+            tests: of_comparison(&self.tests),
+        };
+        compared.merge(&self.compared);
+        compared
     }
 }

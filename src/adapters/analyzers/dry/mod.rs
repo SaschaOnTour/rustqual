@@ -38,6 +38,7 @@ pub(crate) mod resolved;
 mod routes;
 pub(crate) mod split_names;
 pub mod token_threshold;
+mod type_attributes;
 pub(crate) mod type_references;
 pub mod unread_fields;
 pub(crate) mod usage;

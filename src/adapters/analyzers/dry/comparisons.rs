@@ -6,6 +6,7 @@
 //! the names the two sides go by are kept here for that.
 
 use super::resolved::{place_of, Place};
+use crate::adapters::shared::macro_tokens::recover_exprs;
 
 /// A value that is compared.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -178,10 +179,6 @@ fn operands(value: &syn::Expr) -> Vec<Operand> {
             }]
         }
         Expr::Closure(function) => inside(&function.body),
-        Expr::Block(block) => match block.block.stmts.last() {
-            Some(syn::Stmt::Expr(value, None)) => inside(value),
-            _ => Vec::new(),
-        },
         Expr::Array(array) => array.elems.iter().flat_map(inside).collect(),
         Expr::Tuple(tuple) => tuple.elems.iter().flat_map(inside).collect(),
         Expr::Await(inner) => inside(&inner.base),
@@ -191,6 +188,36 @@ fn operands(value: &syn::Expr) -> Vec<Operand> {
         Expr::Reference(inner) => inside(&inner.expr),
         Expr::Try(inner) => inside(&inner.expr),
         Expr::Unary(inner) => inside(&inner.expr),
+        _ => of_choice(value),
+    }
+}
+
+/// What a value of several parts or branches goes by.
+/// Operation: one match, recursion in the closure.
+fn of_choice(value: &syn::Expr) -> Vec<Operand> {
+    use syn::Expr;
+    let inside = |value: &Expr| operands(value);
+    let of_block = |block: &syn::Block| match block.stmts.last() {
+        Some(syn::Stmt::Expr(value, None)) => inside(value),
+        _ => Vec::new(),
+    };
+    let in_macro = |tokens| recover_exprs(tokens);
+    let is_vec = |path: &syn::Path| path.segments.last().is_some_and(|s| s.ident == "vec");
+    match value {
+        Expr::Block(block) => of_block(&block.block),
+        Expr::If(choice) => {
+            let other = choice.else_branch.iter();
+            let other = other.flat_map(|(_, other)| inside(other)).collect();
+            [of_block(&choice.then_branch), other].concat()
+        }
+        Expr::Match(choice) => {
+            let arms = choice.arms.iter();
+            arms.flat_map(|arm| inside(&arm.body)).collect()
+        }
+        Expr::Repeat(array) => inside(&array.expr),
+        Expr::Macro(list) if is_vec(&list.mac.path) => {
+            in_macro(&list.mac.tokens).iter().flat_map(inside).collect()
+        }
         _ => Vec::new(),
     }
 }

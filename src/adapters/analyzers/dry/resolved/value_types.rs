@@ -10,25 +10,30 @@ use crate::adapters::analyzers::dry::comparisons::Operand;
 pub(super) type Known<'a> = (Option<&'a str>, Option<&'a str>);
 
 /// The names in the type of each value, given what is known about each place.
+/// With several indexes that may be more than one thing.
 /// Operation: worklist, own calls in closures.
 pub(super) fn type_names<'a>(
     compared: impl Iterator<Item = &'a Operand>,
-    known: &HashMap<Place, Known<'_>>,
+    known: &HashMap<Place, Vec<Known<'_>>>,
 ) -> Vec<String> {
     let owner = |symbol| owner_of(symbol);
     let name = |symbol| name_of(symbol);
     let in_type = |printed| names_in_type(printed);
-    let mut open: Vec<&Operand> = compared.collect();
+    let meanings = |value: &'a Operand| {
+        let known = known.get(&value.place).map(Vec::as_slice);
+        let known = known.unwrap_or(&[(None, None)]).iter();
+        known.map(move |known| (value, *known))
+    };
+    let mut open: Vec<(&Operand, Known<'_>)> = compared.flat_map(meanings).collect();
     let mut found = Vec::new();
-    while let Some(value) = open.pop() {
-        let (symbol, printed) = known.get(&value.place).copied().unwrap_or_default();
+    while let Some((value, (symbol, printed))) = open.pop() {
         let of_type = symbol.filter(|symbol| symbol.ends_with('#'));
         let names = printed.filter(|_| of_type.is_none()).map(in_type);
         let is_generic = names
             .as_ref()
             .is_some_and(|names| names.iter().any(is_parameter));
         if is_generic || (names.is_none() && value.keeps_type) {
-            open.extend(&value.from);
+            open.extend(value.from.iter().flat_map(meanings));
         }
         let of_self = symbol.filter(|_| is_generic).and_then(owner);
         // A struct literal, or a variant.

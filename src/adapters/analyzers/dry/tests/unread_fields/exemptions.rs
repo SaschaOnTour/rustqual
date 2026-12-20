@@ -78,6 +78,20 @@ fn an_attribute_macro_may_read_every_field() {
     }
 }
 
+/// What the compiler reads says nothing about the fields.
+#[test]
+fn one_named_like_a_word_of_the_compiler_is_not_either() {
+    for (attribute, name) in [
+        ("#[repr(align(8))]", "align"),
+        ("#[allow(unused_variables)]", "unused_variables"),
+        ("#[cfg_attr(feature = \"a\", derive(Debug))]", "feature"),
+        ("#[cfg_attr(test, derive(Debug))]", "test"),
+    ] {
+        let code = format!("{attribute} pub struct S {{ {name}: u8 }} pub fn run(_: S) {{}}");
+        assert_eq!(reported(&code), [format!("unread S.{name}")], "{attribute}");
+    }
+}
+
 /// `long` and `default` are words of the attributes here.
 #[test]
 fn a_field_named_like_an_option_is_not_read_by_it() {
@@ -96,6 +110,23 @@ fn what_serde_skips_it_does_not_write_out() {
     assert!(with("#[serde(skip)] pub x: u8"));
     assert!(with("#[serde(skip_serializing)] pub x: u8"));
     assert!(!with("#[serde(skip_deserializing)] pub x: u8"));
+    // Some build writes it out.
+    assert!(!with(
+        "#[cfg_attr(feature = \"a\", serde(skip_serializing))] pub x: u8"
+    ));
+    let optional = |condition: &str| {
+        let field = format!("#[cfg_attr({condition}, serde(skip))] pub x: u8");
+        is_reported("#[cfg_attr(feature = \"a\", derive(Serialize))]", &field)
+    };
+    assert!(optional("feature = \"a\""));
+    assert!(!optional("feature = \"b\""));
+    assert!(is_reported(
+        "#[cfg_attr(feature = \"a\", derive(Serialize))]",
+        "#[serde(skip)] pub x: u8"
+    ));
+    let code = "#[derive(Serialize)] pub enum E { #[serde(skip)] A { x: u8 }, B { x: u8 } }\n\
+                pub fn run() -> [E; 2] { [E::A { x: 1 }, E::B { x: 1 }] }";
+    assert_eq!(reported(code), ["unread E::A.x"]);
     assert!(!with(
         "#[serde(skip_serializing_if = \"Option::is_none\")] pub x: u8"
     ));
@@ -117,6 +148,9 @@ fn the_text_of_an_error_reads_its_fields() {
         ("#[error(\"no {}\", show(&x))]", "x: u8"),
         ("#[error(\"no\")]", "#[source] x: u8"),
         ("#[error(transparent)]", "#[from] x: u8"),
+        ("#[error(transparent)]", "x: u8"),
+        ("#[error(fmt = show)]", "x: u8"),
+        ("#[error(\"no {type}\")]", "r#type: u8"),
     ] {
         assert!(reported(&code(error, field)).is_empty(), "{error} {field}");
     }
@@ -152,8 +186,11 @@ fn what_is_excused_is_not_reported() {
         ("// qual:api", "pub x: u8"),
         ("", "// qual:api\npub x: u8"),
         ("", "pub _x: u8"),
+        ("", "pub r#_x: u8"),
         ("", "pub x: PhantomData<u8>"),
         ("", "pub x: std::marker::PhantomData<u8>"),
+        ("", "pub x: (PhantomData<u8>, PhantomData<u16>)"),
+        ("", "pub x: [PhantomData<u8>; 2]"),
         ("#[repr(C)]", "pub x: u8"),
         ("#[repr(transparent)]", "pub x: u8"),
         ("#[derive(Debug)]", "#[debug(\"{x}\")] pub x: u8"),
@@ -173,6 +210,7 @@ fn a_field_without_a_value_is_not_reported() {
     let code = |ty: &str| {
         format!(
             "pub struct Token;\npub struct Full(u8);\n\
+             mod other {{ pub struct Full; }}\n\
              pub enum Kind {{ A, B }}\npub struct S {{ x: {ty} }}\n\
              pub fn run(x: {ty}) -> S {{ S {{ x }} }}"
         )
@@ -180,7 +218,13 @@ fn a_field_without_a_value_is_not_reported() {
     for ty in ["()", "Token", "crate::Token"] {
         assert!(reported(&code(ty)).is_empty(), "{ty}");
     }
-    for ty in ["Full", "Kind", "Option<Token>", "(Token, u8)"] {
+    for ty in [
+        "Full",
+        "Kind",
+        "Option<Token>",
+        "(Token, u8)",
+        "(PhantomData<u8>, u8)",
+    ] {
         assert_eq!(reported(&code(ty)), ["unread S.x"], "{ty}");
     }
 }

@@ -29,6 +29,7 @@ pub(crate) use contexts::{place_of, Place};
 use uses::Uses;
 
 use super::field_uses::FieldUses;
+use super::split_names::ContextRefs;
 use crate::adapters::source::scip::ScipIndex;
 
 /// Who uses a declaration.
@@ -60,8 +61,8 @@ pub(crate) type Declaration<'a> = (&'a str, usize, &'a str);
 pub(crate) struct Resolved {
     /// By file, line and name.
     verdicts: HashMap<String, HashMap<(usize, String), Verdict>>,
-    /// The types production compares with a derived `PartialEq`.
-    compared: HashSet<String>,
+    /// The types that are compared with a derived `PartialEq`.
+    compared: ContextRefs,
     /// The files the index was made from in another state.
     pub(crate) outdated: Vec<String>,
     /// The indexes made from other code.
@@ -103,21 +104,24 @@ impl Resolved {
         }
     }
 
-    /// The types production compares, and those they contain, where `contents` are
+    /// The types that are compared, and those they contain, where `contents` are
     /// the names in the fields of each.
     /// Operation: walk from the compared types inwards, no own calls.
-    pub(crate) fn compared_with(
-        &self,
-        contents: &HashMap<String, HashSet<String>>,
-    ) -> HashSet<String> {
-        let mut open: Vec<&String> = self.compared.iter().collect();
-        let mut seen = HashSet::new();
-        while let Some(name) = open.pop() {
-            if seen.insert(name.clone()) {
-                open.extend(contents.get(name).into_iter().flatten());
+    pub(crate) fn compared_with(&self, contents: &HashMap<String, HashSet<String>>) -> ContextRefs {
+        let with_contents = |compared: &HashSet<String>| {
+            let mut open: Vec<&String> = compared.iter().collect();
+            let mut seen = HashSet::new();
+            while let Some(name) = open.pop() {
+                if seen.insert(name.clone()) {
+                    open.extend(contents.get(name).into_iter().flatten());
+                }
             }
+            seen
+        };
+        ContextRefs {
+            production: with_contents(&self.compared.production),
+            tests: with_contents(&self.compared.tests),
         }
-        seen
     }
 
     /// Operation: lookup, no own calls.

@@ -21,10 +21,12 @@ pub(crate) struct OwnerType<'a> {
 pub(crate) struct DeclaredFields {
     pub(crate) fields: Vec<DeclaredField>,
     /// The names in the fields of each type, those without a name included, and
-    /// what each `type A = …` stands for.
+    /// what each `type A = …` and `use … as A` stands for.
     pub(crate) contents: HashMap<String, HashSet<String>>,
     /// The structs without fields.
     pub(crate) units: HashSet<String>,
+    /// The structs and enums with any.
+    full: HashSet<String>,
 }
 
 impl DeclaredFields {
@@ -50,9 +52,12 @@ impl DeclaredFields {
             Some(variant) => format!("{type_name}::{}", variant.ident),
             None => type_name.clone(),
         };
-        if variant.is_none() && matches!(fields, syn::Fields::Unit) {
-            self.units.insert(type_name.clone());
-        }
+        let is_unit = variant.is_none() && matches!(fields, syn::Fields::Unit);
+        let same_kind = match is_unit {
+            true => &mut self.units,
+            false => &mut self.full,
+        };
+        same_kind.insert(type_name.clone());
         let contents = self.contents.entry(type_name.clone()).or_default();
         for field in fields {
             contents.extend(names(&field.ty));
@@ -68,6 +73,7 @@ impl DeclaredFields {
                 dead_code_exempt: is_exempt(&field.attrs),
                 implied: implied(name, field),
                 of_type: named_type(&field.ty),
+                is_public: variant.is_some() || matches!(field.vis, syn::Visibility::Public(_)),
                 is_api: false,
                 is_test_helper: false,
             });
@@ -81,12 +87,19 @@ impl DeclaredFields {
         contents.extend(names);
     }
 
+    /// Operation: one insert per new name, no own calls.
+    pub(crate) fn add_renames(&mut self, renames: Vec<(String, String)>) {
+        for (alias, original) in renames {
+            self.contents.entry(alias).or_default().insert(original);
+        }
+    }
+
     /// A field of a type without fields holds nothing to read, as with
     /// `PhantomData`. It stands for something, often that nobody else can build
-    /// its struct.
+    /// its struct. If another type has the same name, nobody knows which one this is.
     /// Operation: filter + update, no own calls.
     pub(crate) fn excuse_units(&mut self) {
-        let units = &self.units;
+        let units: HashSet<&String> = self.units.difference(&self.full).collect();
         let of_units = |field: &&mut DeclaredField| {
             let ty = field.of_type.as_ref();
             ty.is_some_and(|ty| units.contains(ty))

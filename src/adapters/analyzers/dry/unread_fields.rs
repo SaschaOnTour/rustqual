@@ -5,7 +5,7 @@
 //! whole type. The former counts as a read; whether the latter takes place only
 //! an index can tell.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::dead_code::NAMESAKE;
 use super::dead_types::DeadTypeWarning;
@@ -76,10 +76,10 @@ pub(crate) fn unread(usage: &Usage<'_>, field: &DeclaredField) -> Option<Unread>
         let field = (field.file.as_str(), field.line, field.name.as_str());
         usage.resolved().verdict(field)
     };
-    let is_compared = || usage.compared_types().contains(&field.type_name);
+    let compared = || usage.compared_types();
     let by_name = || {
         let read = &usage.field_uses().read;
-        let name = field.name.trim_start_matches("r#");
+        let name = field.plain_name();
         match (read.production.contains(name), read.tests.contains(name)) {
             (true, _) => None,
             (false, true) => Some(UnreadFieldKind::TestOnly),
@@ -97,11 +97,58 @@ pub(crate) fn unread(usage: &Usage<'_>, field: &DeclaredField) -> Option<Unread>
         Verdict::Unclear => by_name()?,
     };
     match field.implied {
-        ImpliedReader::Comparison if verdict == Verdict::Unclear || is_compared() => None,
-        ImpliedReader::Comparison => Some((kind, ONLY_COMPARED)),
+        ImpliedReader::Comparison if verdict == Verdict::Unclear => None,
+        ImpliedReader::Comparison => {
+            let compared = compared();
+            let kind = match compared.tests.contains(&field.type_name) {
+                true => UnreadFieldKind::TestOnly,
+                false => kind,
+            };
+            let is_read = compared.production.contains(&field.type_name);
+            (!is_read).then_some((kind, ONLY_COMPARED))
+        }
         _ if by_name().is_none() => Some((kind, NAMESAKE)),
         _ => Some((kind, "")),
     }
+}
+
+/// Who reads the field, as far as that is certain. Without an index a derived
+/// `PartialEq` may, and so may whoever reads another field of the name. That is
+/// enough to report nothing, but not to call a marker needless. `names` are those
+/// of one field only; that a type of another crate has one, too, is not seen.
+/// Operation: verdict dispatch, own calls in closures.
+pub(crate) fn certain_readers(
+    usage: &Usage<'_>,
+    names: &HashSet<&str>,
+    field: &DeclaredField,
+) -> Verdict {
+    let unread = || unread(usage, field);
+    let verdict = || {
+        let field = (field.file.as_str(), field.line, field.name.as_str());
+        usage.resolved().verdict(field)
+    };
+    let resolved = || usage.resolved();
+    let is_read_by_name = || {
+        let name = field.plain_name();
+        let has_index = resolved().fitting > 0;
+        !has_index && names.contains(name) && usage.field_uses().read.production.contains(name)
+    };
+    match (unread(), verdict()) {
+        (Some((UnreadFieldKind::Unread, _)), _) => Verdict::Nobody,
+        (Some((UnreadFieldKind::TestOnly, _)), _) => Verdict::Tests,
+        (None, Verdict::Unclear) if !is_read_by_name() => Verdict::Unclear,
+        (None, _) => Verdict::Production,
+    }
+}
+
+/// The names only one field has.
+/// Operation: frequency count, own call in the closure.
+pub(crate) fn unique_names(fields: &[DeclaredField]) -> HashSet<&str> {
+    let mut times: HashMap<&str, usize> = HashMap::new();
+    let names = fields.iter().map(|field| field.plain_name());
+    names.for_each(|name| *times.entry(name).or_default() += 1);
+    let once = times.into_iter().filter(|(_, times)| *times == 1);
+    once.map(|(name, _)| name).collect()
 }
 
 /// The exemptions that need no marker. A leading underscore says "unused", as
@@ -111,7 +158,7 @@ pub(crate) fn is_excused_unmarked(field: &DeclaredField) -> bool {
     field.is_test
         || field.dead_code_exempt
         || field.implied == ImpliedReader::Always
-        || field.name.starts_with('_')
+        || field.plain_name().starts_with('_')
 }
 
 /// Operation: struct construction, own call in the closure.

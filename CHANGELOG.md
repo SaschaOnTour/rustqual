@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - What only a derived `PartialEq` reads is reported if the index shows no
     place where production compares a value of the type. The message says what to check first.
   - `// qual:api` and `// qual:test_helper` work on a field, too, and one on a type
-    also speaks for its fields. Switch the check off with
+    also speaks for its fields: `qual:api` for the public ones, `qual:test_helper`
+    for those the tests read. Switch the check off with
     `[duplicates] detect_unread_fields = false`.
 - **The name of a trait contract appears in its findings.** The documentation
   promised that for `name` in `[[architecture.trait_contract]]`, but nothing read it.

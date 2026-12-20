@@ -200,8 +200,8 @@ nobody tells them. rustc sees this only for private fields inside one crate.
 |---|---|
 | an access, `config.timeout`, also to call a method on it | a struct literal, `Config { timeout: 5 }` |
 | taking it out in a pattern, `let Config { timeout, .. } = c` | an assignment, `config.timeout = 5` |
-| `#[derive(Serialize)]`, which writes it out | `#[derive(Deserialize)]` |
-| an attribute of its type that names it, `#[error("no {path}")]` | counting it up, `self.count += 1` |
+| `#[derive(Serialize)]`, which writes it out, unless serde skips it | `#[derive(Deserialize)]` |
+| an attribute of its type that names it, `#[error("no {path}")]`, or hands it on, `#[error(transparent)]` | counting it up, `self.count += 1` |
 | any derive or attribute macro rustqual does not know | `Debug`, `Clone`, `Default` |
 
 A field only tests read is reported as such.
@@ -212,16 +212,20 @@ of the type, or of one that contains it: with `==` or `!=`, `contains`, `assert_
 and the like. If it finds nothing, it reports the field and says so. What generic
 code does with a value it does not see. So before you remove the field, look for a
 cache or a UI framework that gets one and compares it. Without an index such a field
-is never reported.
+is never reported. Two types of one name count as one here: if production compares
+either, neither is reported. What only a test compares is read by tests.
 
 Not reported are fields with a leading `_` or `#[allow(dead_code)]`, those of a
 type whose layout counts (`#[repr(C)]`, `transparent`, `packed`, `simd`),
-`PhantomData`, `()` and types like `struct Token;`, which hold no value, fields of a type that is itself reported as dead, and fields of
+`PhantomData`, `()` and types like `struct Token;`, which hold no value (unless another type has the same name), fields of a type that is itself reported as dead, and fields of
 tuples (`.0`). If code outside the workspace reads a field, put `// qual:api` on
-the field or on its type. `// qual:allow(dry, …)` does not silence the finding.
+the field or on its type. On the type it speaks for the public fields only: nobody
+outside can read a private one. `// qual:allow(dry, …)` does not silence the finding.
 To switch the check off: `[duplicates] detect_unread_fields = false`.
 
-Without an index a field counts as read if any field of that name is.
+Without an index a field counts as read if any field of that name is. With one, a
+field whose name has no small letter (`ID`) still does, since it looks like a constant
+there.
 
 ## Code fragments and repeated matches
 

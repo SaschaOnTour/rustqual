@@ -16,6 +16,7 @@ use super::{has_cfg_test, is_test_scope};
 use crate::adapters::shared::declared_type::{DeclaredType, TypeItemKind};
 use crate::adapters::shared::file_visitor::FileVisitor;
 use crate::adapters::shared::item_shape::{impl_item_attrs, item_attrs, trait_item_attrs};
+use crate::adapters::shared::use_tree::leaves;
 
 /// AST visitor collecting type and constant declarations with their metadata.
 pub(crate) struct DeclaredTypeCollector {
@@ -111,6 +112,10 @@ impl<'ast> Visit<'ast> for DeclaredTypeCollector {
     fn visit_item_type(&mut self, node: &'ast syn::ItemType) {
         self.record(&node.ident, TypeItemKind::TypeAlias, &node.attrs);
         self.fields.add_alias(node);
+    }
+
+    fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
+        self.fields.add_renames(leaves(&node.tree).renames);
     }
 
     fn visit_item_const(&mut self, node: &'ast syn::ItemConst) {

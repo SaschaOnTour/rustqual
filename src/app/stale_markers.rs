@@ -39,7 +39,7 @@ use std::collections::{HashMap, HashSet};
 
 use marked::{collect_marked, Kind, Marked, FUNCTION};
 
-use crate::adapters::analyzers::dry::resolved::Resolved;
+use crate::adapters::analyzers::dry::resolved::{Resolved, Verdict as Readers};
 use crate::adapters::shared::declared_field::DeclaredField;
 use crate::adapters::shared::declared_function::DeclaredFunction;
 use crate::adapters::shared::declared_type::DeclaredType;
@@ -53,8 +53,8 @@ pub(crate) struct MarkerContext<'a> {
     pub declared_fns: &'a [DeclaredFunction],
     pub declared_types: &'a [DeclaredType],
     pub declared_fields: &'a [DeclaredField],
-    /// Whether production leaves a field unread, whatever its markers say.
-    pub is_unread: &'a dyn Fn(&DeclaredField) -> bool,
+    /// Who reads a field, whatever its markers say.
+    pub readers_of: &'a dyn Fn(&DeclaredField) -> Readers,
     /// Names production calls or uses as a value — the evidence for a function.
     pub prod_calls: &'a HashSet<String>,
     /// Names production refers to — the evidence for a type or constant.
@@ -70,17 +70,19 @@ pub(crate) struct MarkerContext<'a> {
 /// Report `qual:api` / `qual:test_helper` markers that silence nothing.
 /// Integration: marked-declaration collection + per-marker passes.
 pub(crate) fn detect_stale_marker_orphans(ctx: &MarkerContext<'_>) -> Vec<OrphanSuppression> {
-    let marked = collect_marked(ctx);
+    let of_marker = |marker| {
+        if lines_for(ctx, marker).is_empty() {
+            return Vec::new();
+        }
+        let marked = collect_marked(ctx, marker);
+        let mut out = attached_orphans(&marked, ctx, marker);
+        out.extend(unattached_orphans(&marked, lines_for(ctx, marker), marker));
+        out
+    };
     // A declaration can carry BOTH markers; each is judged on its own, or the
     // second would sit unverified forever.
-    let mut out = attached_orphans(&marked, ctx, MarkerKind::Api);
-    out.extend(attached_orphans(&marked, ctx, MarkerKind::TestHelper));
-    out.extend(unattached_orphans(&marked, ctx.api_lines, MarkerKind::Api));
-    out.extend(unattached_orphans(
-        &marked,
-        ctx.test_helper_lines,
-        MarkerKind::TestHelper,
-    ));
+    let mut out = of_marker(MarkerKind::Api);
+    out.extend(of_marker(MarkerKind::TestHelper));
     out.sort_by(|a, b| a.file.cmp(&b.file).then(a.line.cmp(&b.line)));
     out
 }
@@ -222,7 +224,8 @@ fn classify(m: &Marked<'_>, reach: &ExternalReach, marker: MarkerKind) -> Option
     }
     // Reachability is decidable on its own, so an unattributable use must not
     // hide a marker that could never have applied — it only blurs the remedy.
-    if marker == MarkerKind::Api && !reach.is_externally_reachable(m.file, m.name) {
+    let is_nameable = || m.is_public && reach.is_externally_reachable(m.file, m.name);
+    if marker == MarkerKind::Api && !is_nameable() {
         return Some(Verdict::NeverApplied { called: m.used });
     }
     match m.used? {
@@ -272,8 +275,8 @@ fn never_applied_reason(what: &str, name: &str, called: Option<bool>, kind: Kind
              finding will surface)"
         ),
         None => format!(
-            "{head} — remove the marker; another declaration shares this name, so \
-             whatever the {finding} and untested checks then report is the real state"
+            "{head} — remove the marker; the names do not tell whether production \
+             {verb} it, so whatever the {finding} and untested checks then report is the real state"
         ),
     }
 }

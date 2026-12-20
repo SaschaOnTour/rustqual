@@ -2,7 +2,7 @@ use crate::adapters::analyzers::dry::body_uses::TEST_CODE;
 use crate::adapters::analyzers::dry::call_rings::CallRings;
 use crate::adapters::analyzers::dry::dead_code::is_excused_unmarked;
 use crate::adapters::analyzers::dry::dead_types::refs_beyond_rings;
-use crate::adapters::analyzers::dry::unread_fields::unread;
+use crate::adapters::analyzers::dry::unread_fields::{certain_readers, unique_names};
 use crate::adapters::analyzers::dry::usage::Usage;
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
 use crate::adapters::shared::declared_function::DeclaredFunction;
@@ -70,13 +70,14 @@ fn detect_stale_markers(usage: &Usage<'_>) -> Vec<crate::domain::findings::Orpha
     let unmarked = |d: &DeclaredFunction| !is_excused_unmarked(d);
     let rings = CallRings::among(usage, unmarked);
     let prod_uses = rings.beyond(usage.used_functions().certain.clone());
+    let names = unique_names(usage.fields());
     let prod_refs = refs_beyond_rings(usage.used_types(), declared_types);
     crate::app::stale_markers::detect_stale_marker_orphans(
         &crate::app::stale_markers::MarkerContext {
             declared_fns,
             declared_types,
             declared_fields: usage.fields(),
-            is_unread: &|field| unread(usage, field).is_some(),
+            readers_of: &|field| certain_readers(usage, &names, field),
             prod_calls: &prod_uses,
             prod_refs: &prod_refs,
             api_lines: usage.api,

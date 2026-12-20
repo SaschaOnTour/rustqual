@@ -1,15 +1,17 @@
 //! Reading the symbols rust-analyzer writes.
 
 /// Whether this is a field: `lib/Shape#radius.`, where a constant of a trait,
-/// which looks the same, has a name in capital letters.
+/// which looks the same, has a name in capital letters. That of an `impl` block
+/// is `lib/impl#[Shape]MAX.`
 /// Operation: shape of the symbol, no own calls.
 pub(super) fn is_field(symbol: &str) -> bool {
-    let Some((around, name)) = symbol.trim_end_matches('.').rsplit_once('#') else {
+    let Some((_, name)) = symbol.trim_end_matches('.').rsplit_once('#') else {
         return false;
     };
     let is_value = symbol.ends_with('.') && !symbol.ends_with(").");
-    let starts_small = name.starts_with(|c: char| c.is_lowercase() || c == '_' || c == '`');
-    is_value && starts_small && !around.ends_with("impl")
+    let starts_small = name.starts_with(['_', '`']);
+    let has_small = name.contains(char::is_lowercase) && !name.starts_with('[');
+    is_value && (starts_small || has_small)
 }
 
 /// `lib/type().` for `lib/r#type().` The `r` of `lib/Handler#run().` stays.

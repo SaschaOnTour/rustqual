@@ -35,6 +35,37 @@ fn one_on_a_field_production_reads_is() {
     assert_eq!(unread_and_stale(&exported(API, "", reader)), (0, 1));
 }
 
+/// By its name alone nobody can tell whether the field is read: anything may
+/// compare the type, or the one that is read is another `x`.
+#[test]
+fn one_on_a_field_nobody_is_known_to_read_is_not() {
+    let derived = format!("{API}\n#[derive(PartialEq)]");
+    let of_type = exported(&derived, "", "");
+    let of_field = exported("#[derive(PartialEq)]", API, "");
+    let namesake = "pub struct O { pub x: u8 }\n// qual:api\npub fn get(o: O) -> u8 { o.x }";
+    for code in [
+        of_type,
+        of_field,
+        exported(API, "", namesake),
+        exported("", API, namesake),
+    ] {
+        assert_eq!(unread_and_stale(&code), (0, 0), "{code}");
+    }
+}
+
+/// Code outside cannot name it, so a marker for that code says nothing.
+#[test]
+fn one_on_a_private_field_never_applied() {
+    for visibility in ["", "pub(crate) "] {
+        let hide = |code: String| code.replace("pub x", &format!("{visibility}x"));
+        assert_eq!(unread_and_stale(&hide(exported("", API, ""))), (0, 1));
+        assert_eq!(unread_and_stale(&hide(exported(API, "", ""))).0, 1);
+    }
+    let variant = "pub enum S {\nA {\n// qual:api\nx: u8,\n}\n}\n\
+                   // qual:api\npub fn run() -> S { S::A { x: 1 } }";
+    assert_eq!(unread_and_stale(variant), (0, 0));
+}
+
 /// `S` is in use, so it is not what will be reported without the marker.
 #[test]
 fn a_marker_nobody_outside_can_need_says_what_follows() {
@@ -83,6 +114,8 @@ fn a_test_helper_marker_speaks_for_the_tests() {
     assert_eq!(unread_and_stale(&exported("", HELPER, "")), (1, 0));
     let reader = "// qual:api\npub fn get(s: S) -> u8 { s.x }";
     assert_eq!(unread_and_stale(&exported("", HELPER, reader)), (0, 1));
+    // Nobody reads `x`, which the marker does not excuse, and production uses `S`.
+    assert_eq!(unread_and_stale(&exported(HELPER, "", "")), (1, 1));
 }
 
 #[test]

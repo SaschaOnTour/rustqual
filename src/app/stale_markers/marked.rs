@@ -1,13 +1,14 @@
 //! The declarations a bare marker can stand on, and whether production uses
 //! them.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::MarkerContext;
-use crate::adapters::analyzers::dry::resolved::{self, Declaration};
+use crate::adapters::analyzers::dry::resolved::{Declaration, Verdict};
 use crate::adapters::analyzers::dry::unread_fields::is_excused_unmarked;
 use crate::adapters::shared::declared_field::DeclaredField;
 use crate::adapters::shared::declared_type::DeclaredType;
+use crate::domain::findings::MarkerKind;
 
 /// One marked declaration, whatever kind. The check asks a function and a type
 /// the same three questions — is it exempt anyway, can it be named from
@@ -17,6 +18,9 @@ pub(super) struct Marked<'a> {
     pub(super) line: usize,
     /// The name external reachability is keyed by.
     pub(super) name: &'a str,
+    /// Whether it is visible itself: a field may be private in a public type. For
+    /// the rest `name` says it all.
+    pub(super) is_public: bool,
     /// The name shown in the message (qualified, for a method).
     pub(super) display: &'a str,
     pub(super) is_api: bool,
@@ -71,10 +75,13 @@ const FIELD: Kind = Kind {
 
 /// Both declaration kinds reduced to the shape the verdicts are decided on.
 /// Integration: two conversions concatenated.
-pub(super) fn collect_marked<'a>(ctx: &'a MarkerContext<'a>) -> Vec<Marked<'a>> {
+pub(super) fn collect_marked<'a>(
+    ctx: &'a MarkerContext<'a>,
+    marker: MarkerKind,
+) -> Vec<Marked<'a>> {
     let ambiguous = ambiguous_names(ctx);
     let mut out = marked_fns(ctx, &ambiguous);
-    out.extend(marked_types(ctx, &ambiguous));
+    out.extend(marked_types(ctx, &ambiguous, marker));
     out.extend(marked_fields(ctx));
     out
 }
@@ -88,6 +95,7 @@ fn marked_fns<'a>(ctx: &'a MarkerContext<'a>, ambiguous: &HashSet<&str>) -> Vec<
             line: d.line,
             name: &d.name,
             display: &d.qualified_name,
+            is_public: true,
             is_api: d.is_api,
             is_test_helper: d.is_test_helper,
             // Mirrors `should_exclude_uncalled` minus the marker flags, and
@@ -106,12 +114,15 @@ fn marked_fns<'a>(ctx: &'a MarkerContext<'a>, ambiguous: &HashSet<&str>) -> Vec<
 }
 
 /// A marker on a type also speaks for its fields, so one that excuses an unread
-/// field is not spent by a use of the type.
+/// field, or may do so, is not spent by a use of the type.
 /// Operation: per-type projection, own calls hidden in the closure.
-fn marked_types<'a>(ctx: &'a MarkerContext<'a>, ambiguous: &HashSet<&str>) -> Vec<Marked<'a>> {
-    let unread = ctx.declared_fields.iter().filter(|f| (ctx.is_unread)(f));
-    let unread: HashSet<(&str, usize)> = unread.map(|f| (f.file.as_str(), f.type_line)).collect();
-    let has_unread = |d: &DeclaredType| unread.contains(&(d.file.as_str(), d.line));
+fn marked_types<'a>(
+    ctx: &'a MarkerContext<'a>,
+    ambiguous: &HashSet<&str>,
+    marker: MarkerKind,
+) -> Vec<Marked<'a>> {
+    let excused = excused_fields(ctx, marker);
+    let excuses = |d: &DeclaredType| excused.get(&(d.file.as_str(), d.line)).copied();
     ctx.declared_types
         .iter()
         .map(|d| Marked {
@@ -119,6 +130,7 @@ fn marked_types<'a>(ctx: &'a MarkerContext<'a>, ambiguous: &HashSet<&str>) -> Ve
             line: d.line,
             name: &d.name,
             display: &d.name,
+            is_public: true,
             is_api: d.is_api,
             is_test_helper: d.is_test_helper,
             // Mirrors `dead_types::excluded` minus the marker flags.
@@ -130,16 +142,45 @@ fn marked_types<'a>(ctx: &'a MarkerContext<'a>, ambiguous: &HashSet<&str>) -> Ve
             used: production_use(ctx, (&d.file, d.line, &d.name), || {
                 attributed_use(&d.name, &d.name, ctx.prod_refs, ambiguous)
             })
-            .map(|used| used && !has_unread(d)),
-            kind: if has_unread(d) { TYPE_OF_FIELD } else { TYPE },
+            .filter(|used| !used || excuses(d) != Some(false))
+            .map(|used| used && excuses(d) != Some(true)),
+            kind: if excuses(d) == Some(true) { TYPE_OF_FIELD } else { TYPE },
         })
         .collect()
 }
 
-/// Whether a field can be named from outside is asked of its type.
+/// The types, by file and line, with a field the marker excuses: `false` if that
+/// is merely possible. `qual:api` reaches what code outside can read, and
+/// `qual:test_helper` what the tests do.
+/// Operation: one verdict per field, own calls in closures.
+fn excused_fields<'a>(
+    ctx: &MarkerContext<'a>,
+    marker: MarkerKind,
+) -> HashMap<(&'a str, usize), bool> {
+    let is_judged = |d: &&DeclaredField| !is_excused_unmarked(d);
+    let readers = |d: &DeclaredField| (ctx.readers_of)(d);
+    let mut excused = HashMap::new();
+    for field in ctx.declared_fields.iter().filter(is_judged) {
+        let is_reached = marker == MarkerKind::TestHelper || field.is_public;
+        let is_certain = match readers(field) {
+            Verdict::Tests => true,
+            Verdict::Nobody if marker == MarkerKind::Api => true,
+            Verdict::Unclear => false,
+            Verdict::Nobody | Verdict::Production => continue,
+        };
+        if is_reached {
+            let of_type = excused.entry((field.file.as_str(), field.type_line));
+            *of_type.or_insert(false) |= is_certain;
+        }
+    }
+    excused
+}
+
+/// Whether a field can be named from outside is asked of its type, too.
 /// Operation: per-field projection, own calls hidden in the closure.
 fn marked_fields<'a>(ctx: &'a MarkerContext<'a>) -> Vec<Marked<'a>> {
     let is_excused = |d: &DeclaredField| is_excused_unmarked(d);
+    let readers = |d: &DeclaredField| (ctx.readers_of)(d);
     ctx.declared_fields
         .iter()
         .map(|d| Marked {
@@ -147,6 +188,7 @@ fn marked_fields<'a>(ctx: &'a MarkerContext<'a>) -> Vec<Marked<'a>> {
             line: d.line,
             name: &d.type_name,
             display: &d.name,
+            is_public: d.is_public,
             is_api: d.is_api,
             is_test_helper: d.is_test_helper,
             exempt: is_excused(d).then_some(
@@ -154,7 +196,11 @@ fn marked_fields<'a>(ctx: &'a MarkerContext<'a>) -> Vec<Marked<'a>> {
                  #[allow(dead_code)] in force), read by a derive or an attribute of \
                  its type, or its name starts with `_`",
             ),
-            used: Some(!(ctx.is_unread)(d)),
+            used: match readers(d) {
+                Verdict::Production => Some(true),
+                Verdict::Tests | Verdict::Nobody => Some(false),
+                Verdict::Unclear => None,
+            },
             kind: FIELD,
         })
         .collect()
@@ -168,10 +214,9 @@ fn production_use(
     declaration: Declaration<'_>,
     by_name: impl Fn() -> Option<bool>,
 ) -> Option<bool> {
-    use resolved::Verdict as V;
     match ctx.resolved.verdict(declaration) {
-        V::Tests | V::Nobody => Some(false),
-        V::Production | V::Unclear => by_name(),
+        Verdict::Tests | Verdict::Nobody => Some(false),
+        Verdict::Production | Verdict::Unclear => by_name(),
     }
 }
 

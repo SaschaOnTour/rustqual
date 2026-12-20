@@ -15,6 +15,7 @@ pub(super) use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use crate::adapters::analyzers::dry::resolved::Resolved;
+use crate::adapters::analyzers::dry::resolved::Verdict;
 
 pub(super) use crate::adapters::shared::declared_function::DeclaredFunction;
 pub(super) use crate::adapters::shared::declared_type::{DeclaredType, TypeItemKind};
@@ -33,7 +34,7 @@ pub(super) fn nothing() -> MarkerContext<'static> {
         declared_fns: &[],
         declared_types: &[],
         declared_fields: &[],
-        is_unread: &|_| false,
+        readers_of: &|_| Verdict::Production,
         prod_calls: &NAMES,
         prod_refs: &NAMES,
         api_lines: &LINES,

@@ -1,12 +1,12 @@
 //! What reads a field without naming it: the derives and attributes of its type.
 
-use proc_macro2::{TokenStream, TokenTree};
-use quote::ToTokens;
+use proc_macro2::TokenTree;
+use syn::ext::IdentExt;
 
-use crate::adapters::shared::cfg_test::applied_metas;
+use super::type_attributes::{
+    arguments_of, condition_of, derives, has_any, metas_of, names_in_attribute,
+};
 use crate::adapters::shared::declared_field::ImpliedReader;
-use crate::adapters::shared::macro_tokens::all_idents;
-use crate::adapters::shared::text_names::placeholder_names;
 
 /// Derives that fill, copy, describe or print a value, but do nothing with it.
 /// Any other may read every field.
@@ -101,22 +101,22 @@ pub(super) fn implied_reader(
         let mut names = names.filter_map(|meta| first(&meta));
         names.any(|name| !REPLACING_NOTHING.contains(&name.as_str()))
     };
-    let is_written_out = || !is_skipped(&field.attrs);
+    let is_written_out = || !is_skipped(around, &field.attrs);
     let is_source = || name == "source" || has_any(&field.attrs, &["source", "from", "backtrace"]);
     let has_layout = || has_layout(around);
     let names_it = || {
         let attrs = around.iter().chain(&field.attrs);
         let mut named = attrs.flat_map(names_in_attribute);
-        named.any(|n| name == &n)
+        let name = name.unraw().to_string();
+        named.any(|n| name == n.trim_start_matches("r#"))
     };
-    let is_unit = matches!(&field.ty, syn::Type::Tuple(ty) if ty.elems.is_empty());
-    let is_marker =
-        || is_unit || all_idents(&field.ty.to_token_stream()).any(|n| n == "PhantomData");
+    let is_marker = || holds_nothing(&field.ty);
+    let is_passed_on = || is_passed_on(around);
     let reads = [
         is_unknown,
         is_replaced(),
         derives_any(&["Serialize"]) && is_written_out(),
-        derives_any(&["Error", "Snafu"]) && is_source(),
+        derives_any(&["Error", "Snafu"]) && (is_source() || is_passed_on()),
         has_layout(),
         names_it(),
         is_marker(),
@@ -130,52 +130,50 @@ pub(super) fn implied_reader(
     }
 }
 
-/// What `attrs` put on the item outside of a test build.
-/// Operation: filter, own call in the closure.
-fn metas_of(attrs: &[syn::Attribute]) -> Vec<syn::Meta> {
-    let applied = attrs.iter().flat_map(applied_metas);
-    let in_production = applied.filter(|(_, in_test)| !in_test);
-    in_production.map(|(meta, _)| meta).collect()
+/// `PhantomData`, `()`, and what is made of nothing else.
+/// Operation: one match, recursion in the closure.
+fn holds_nothing(ty: &syn::Type) -> bool {
+    let inner = |ty| holds_nothing(ty);
+    match ty {
+        syn::Type::Path(ty) => {
+            let last = ty.path.segments.last();
+            last.is_some_and(|s| s.ident == "PhantomData")
+        }
+        syn::Type::Tuple(ty) => ty.elems.iter().all(inner),
+        syn::Type::Array(ty) => inner(&ty.elem),
+        _ => false,
+    }
 }
 
-/// The derives, without their paths.
-/// Operation: parse and project, own call in the closure.
-fn derives(attrs: &[syn::Attribute]) -> Vec<String> {
-    let metas = || metas_of(attrs);
-    let paths = syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated;
-    let lists = metas().into_iter().filter_map(|meta| match meta {
-        syn::Meta::List(list) if list.path.is_ident("derive") => list.parse_args_with(paths).ok(),
-        _ => None,
-    });
-    let last = |path: syn::Path| path.segments.last().map(|s| s.ident.to_string());
-    lists.flatten().filter_map(last).collect()
-}
-
-/// Operation: filter, own call in the closure.
-fn has_any(attrs: &[syn::Attribute], names: &[&str]) -> bool {
-    let metas = || metas_of(attrs);
-    let mut metas = metas().into_iter();
-    metas.any(|meta| names.iter().any(|name| meta.path().is_ident(name)))
-}
-
-/// The arguments of the attributes called `name`.
-/// Operation: filter, own call in the closure.
-fn arguments_of(attrs: &[syn::Attribute], name: &str) -> Vec<TokenStream> {
-    let metas = || metas_of(attrs);
-    let arguments = |meta| match meta {
-        syn::Meta::List(list) if list.path.is_ident(name) => Some(list.tokens),
-        _ => None,
+/// Whether serde leaves the field out in every build that writes the type. Where
+/// a feature brings the `derive`, it may also bring the `skip`.
+/// Operation: search for a word, own calls in closures.
+fn is_skipped(around: &[syn::Attribute], own: &[syn::Attribute]) -> bool {
+    let condition = |attr: &syn::Attribute| condition_of(attr);
+    let writes = |attr: &syn::Attribute| {
+        derives(std::slice::from_ref(attr)).contains(&"Serialize".to_string())
     };
-    metas().into_iter().filter_map(arguments).collect()
-}
-
-/// Whether serde leaves the field out when writing.
-/// Operation: search for a word, own call in the closure.
-fn is_skipped(attrs: &[syn::Attribute]) -> bool {
-    let of_serde = || arguments_of(attrs, "serde");
-    let mut words = of_serde().into_iter().flatten();
+    let words = |attr: &syn::Attribute| arguments_of(std::slice::from_ref(attr), "serde");
+    let written: Vec<_> = around.iter().filter(|a| writes(a)).map(condition).collect();
+    let is_in_each_build = |attr: &&syn::Attribute| {
+        let skipped = condition(attr);
+        skipped.is_none() || written.iter().all(|written| *written == skipped)
+    };
+    let attrs = around.iter().chain(own).filter(is_in_each_build);
+    let mut words = attrs.flat_map(words).flatten();
     let skips = |word: &str| word == "skip" || word == "skip_serializing";
     words.any(|token| matches!(token, TokenTree::Ident(word) if skips(&word.to_string())))
+}
+
+/// Whether an error hands on what it holds: `#[error(transparent)]`, or
+/// `#[error(fmt = show)]` to a function.
+/// Operation: search for a word, own call in the closure.
+fn is_passed_on(attrs: &[syn::Attribute]) -> bool {
+    let of_errors = || ["error", "snafu"].map(|name| arguments_of(attrs, name));
+    let mut words = of_errors().into_iter().flatten().flatten();
+    words.any(
+        |token| matches!(token, TokenTree::Ident(word) if word == "transparent" || word == "fmt"),
+    )
 }
 
 /// Whether someone else relies on how the type lies in memory.
@@ -185,36 +183,4 @@ fn has_layout(attrs: &[syn::Attribute]) -> bool {
     let of_repr = || arguments_of(attrs, "repr");
     let mut words = of_repr().into_iter().flatten();
     words.any(|token| matches!(token, TokenTree::Ident(word) if LAYOUTS.iter().any(|l| word == *l)))
-}
-
-/// Attributes that only describe the field, or are read as something else.
-const NAMING_NOTHING: [&str; 7] = ["arg", "cfg", "clap", "command", "derive", "doc", "serde"];
-
-/// The names an attribute like `#[error("no {path}", source.kind())]` may read.
-/// In `name = "…"` it is a word of the attribute's own.
-/// Operation: token walk, own call in the closure.
-fn names_in_attribute(attr: &syn::Attribute) -> Vec<String> {
-    let in_text = |text: String| placeholder_names(&text);
-    let is_other = NAMING_NOTHING.iter().any(|name| attr.path().is_ident(name));
-    let mut open = match &attr.meta {
-        syn::Meta::List(list) if !is_other => vec![list.tokens.clone()],
-        _ => Vec::new(),
-    };
-    let mut found = Vec::new();
-    while let Some(tokens) = open.pop() {
-        let tokens: Vec<TokenTree> = tokens.into_iter().collect();
-        let is_key = |at: usize| {
-            let next = tokens.get(at + 1);
-            matches!(next, Some(TokenTree::Punct(p)) if p.as_char() == '=')
-        };
-        for (at, token) in tokens.iter().enumerate() {
-            match token {
-                TokenTree::Literal(text) => found.extend(in_text(text.to_string())),
-                TokenTree::Ident(name) if !is_key(at) => found.push(name.to_string()),
-                TokenTree::Group(group) => open.push(group.stream()),
-                _ => {}
-            }
-        }
-    }
-    found
 }

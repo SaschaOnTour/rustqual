@@ -17,8 +17,9 @@ pub struct ScipIndex {
     documents: HashMap<String, Vec<Occurrence>>,
     symbols: Vec<String>,
     ids: HashMap<String, SymbolId>,
-    /// What is printed about a symbol: `pub fn len(&self) -> usize`.
-    signatures: HashMap<SymbolId, String>,
+    /// What is printed about a symbol, `pub fn len(&self) -> usize`, which may
+    /// differ from build to build.
+    signatures: HashMap<SymbolId, BTreeSet<String>>,
     /// The same for what is local to a function: `let key: ClaimKey`.
     of_locals: Vec<String>,
     /// What one index declares at two places: `fn walk` inside `fn walk`.
@@ -98,12 +99,13 @@ impl ScipIndex {
         &self.symbols[id.0]
     }
 
-    /// What is printed about the name at this place.
-    /// Operation: one lookup or the other, no own calls.
-    pub fn signature(&self, place: &Occurrence) -> Option<&str> {
+    /// What is printed about the name at this place, by any of the indexes.
+    /// Operation: two lookups, no own calls.
+    pub fn signatures(&self, place: &Occurrence) -> impl Iterator<Item = &str> {
         let of_symbol = place.symbol.and_then(|id| self.signatures.get(&id));
         let of_local = place.local.and_then(|local| self.of_locals.get(local));
-        of_symbol.or(of_local).map(String::as_str)
+        let all = of_symbol.into_iter().flatten().chain(of_local);
+        all.map(String::as_str)
     }
 
     /// Trivial: lookup.
@@ -289,7 +291,9 @@ impl Reader {
         let before = self.index.of_locals.len();
         locals.values_mut().for_each(|at| *at += before);
         self.index.of_locals.extend(of_locals);
-        self.index.signatures.extend(of_symbols);
+        for (id, text) in of_symbols {
+            self.index.signatures.entry(id).or_default().insert(text);
+        }
         Some(locals)
     }
 

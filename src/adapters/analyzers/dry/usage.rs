@@ -11,6 +11,7 @@ use super::declared_fields::DeclaredFields;
 use super::field_uses::FieldUses;
 use super::function_uses::UsedFunctions;
 use super::resolved::Resolved;
+use super::split_names::ContextRefs;
 use super::type_references::{collect_reference_graph, UsedTypes};
 use super::use_bindings::{collect_declared_names, DeclaredNames};
 use crate::adapters::shared::declared_field::DeclaredField;
@@ -20,14 +21,15 @@ use crate::adapters::shared::marked_declaration::{mark_annotated, MarkerLines};
 use crate::adapters::shared::reachability::{compute_external_reach, ExternalReach};
 use crate::adapters::source::scip::ScipIndex;
 
-/// What a marker on a type says holds for its fields.
+/// What a marker on a type says holds for its fields, but code outside sees the
+/// public ones only.
 /// Operation: lookup per field, no own calls.
 fn mark_with_their_type(fields: &mut [DeclaredField], types: &[DeclaredType]) {
     let by_place = types.iter().map(|d| ((d.file.as_str(), d.line), d));
     let by_place: HashMap<(&str, usize), &DeclaredType> = by_place.collect();
     for field in fields {
         if let Some(ty) = by_place.get(&(field.file.as_str(), field.type_line)) {
-            field.is_api |= ty.is_api;
+            field.is_api |= ty.is_api && field.is_public;
             field.is_test_helper |= ty.is_test_helper;
         }
     }
@@ -50,7 +52,7 @@ pub(crate) struct Usage<'a> {
     used_types: OnceCell<UsedTypes>,
     reach: OnceCell<ExternalReach>,
     resolved: OnceCell<Resolved>,
-    compared_types: OnceCell<HashSet<String>>,
+    compared_types: OnceCell<ContextRefs>,
 }
 
 impl<'a> Usage<'a> {
@@ -133,10 +135,10 @@ impl<'a> Usage<'a> {
         &self.types_and_fields().1.fields
     }
 
-    /// The types production compares with a derived `PartialEq`, as far as the
+    /// The types that are compared with a derived `PartialEq`, as far as the
     /// index shows, and those they contain.
     /// Trivial: one lookup around the walk.
-    pub(crate) fn compared_types(&self) -> &HashSet<String> {
+    pub(crate) fn compared_types(&self) -> &ContextRefs {
         let contents = || &self.types_and_fields().1.contents;
         self.compared_types
             .get_or_init(|| self.resolved().compared_with(contents()))

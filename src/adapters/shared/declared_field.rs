@@ -26,13 +26,21 @@ pub struct DeclaredField {
     pub implied: ImpliedReader,
     /// The name of its type, if it is one without arguments.
     pub of_type: Option<String>,
-    /// Marked `// qual:api`, or its type is.
+    /// Whether whoever can name its type can name it.
+    pub is_public: bool,
+    /// Marked `// qual:api`, or it is public and its type is.
     pub is_api: bool,
     /// Marked `// qual:test_helper`, or its type is.
     pub is_test_helper: bool,
 }
 
 impl DeclaredField {
+    /// `type` for `r#type`, as a text and an index have it.
+    /// Trivial: prefix.
+    pub fn plain_name(&self) -> &str {
+        self.name.trim_start_matches("r#")
+    }
+
     /// Trivial: one format.
     pub fn qualified_name(&self) -> String {
         format!("{}.{}", self.owner, self.name)

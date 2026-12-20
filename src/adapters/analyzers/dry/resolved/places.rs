@@ -10,8 +10,8 @@ pub(super) struct Named<'a> {
     pub(super) text: &'a str,
     /// What it means, `None` for something local.
     pub(super) symbol: Option<SymbolId>,
-    /// What the index prints about it: `let key: ClaimKey`.
-    pub(super) printed: Option<&'a str>,
+    /// What the indexes print about it: `let key: ClaimKey`.
+    pub(super) printed: Vec<&'a str>,
     pub(super) defines: bool,
 }
 
@@ -31,7 +31,7 @@ pub(super) fn named_places<'a>(
             place: (occurrence.line, column),
             text: plain(text),
             symbol: occurrence.symbol,
-            printed: index.signature(occurrence),
+            printed: index.signatures(occurrence).collect(),
             defines: occurrence.defines,
         })
     };

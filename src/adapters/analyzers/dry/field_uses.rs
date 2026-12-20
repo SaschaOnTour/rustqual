@@ -135,6 +135,7 @@ impl Collector {
                 let mut inner = |target| self.assign(target);
                 pattern.fields.iter().for_each(|field| inner(&field.expr));
             }
+            syn::Expr::Array(targets) => targets.elems.iter().for_each(|t| self.assign(t)),
             syn::Expr::Tuple(targets) => targets.elems.iter().for_each(|t| self.assign(t)),
             syn::Expr::Call(variant) => variant.args.iter().for_each(|t| self.assign(t)),
             syn::Expr::Field(field) => {

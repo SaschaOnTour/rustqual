@@ -1,7 +1,7 @@
 //! What an index adds: which field of a name is meant.
 
 use super::reported_with;
-use crate::adapters::analyzers::dry::tests::resolved::indexed::indexed;
+use crate::adapters::analyzers::dry::tests::resolved::indexed::{indexed, indexed_for};
 
 /// What is reported in `b/src/lib.rs` with the index, and without.
 fn both(b: &str, a: &str) -> [Vec<(String, String)>; 2] {
@@ -151,6 +151,7 @@ fn what_is_compared_is_known_by_its_type() {
     const S: &str = "‹s=~s: &S›";
     let pick = "‹pick=pick().@b~fn pick(n: u8) -> Option<S>›(1)";
     let clone = "‹clone=›()";
+    let in_tests = ["tests S.x"];
     for (body, is_quiet) in [
         (format!("{S} == {S};"), true),
         (format!("{S} != {S};"), true),
@@ -175,6 +176,12 @@ fn what_is_compared_is_known_by_its_type() {
         (format!("{S}.iter().map(|q| {pick}).eq(b);"), true),
         (format!("a.dedup_by_key(|q| {pick});"), true),
         (format!("a.retain(|q| {pick});"), false),
+        (format!("[{S}; 1] == b;"), true),
+        (format!("vec![{S}] == b;"), true),
+        (format!("std::vec![{S}] == b;"), true),
+        (format!("(if c {{ {S} }} else {{ d }}) == b;"), true),
+        (format!("(if c {{ d }} else {{ {S} }}) == b;"), true),
+        (format!("(match c {{ 1 => {S}, _ => d }}) == b;"), true),
         ("‹S=S#@b› { ‹x=S#x.@b›: 1 } == b;".to_string(), true),
         ("‹new=impl#[S]new().@b›() == b;".to_string(), false),
         (
@@ -195,13 +202,62 @@ fn what_is_compared_is_known_by_its_type() {
         assert_eq!(with.is_empty(), is_quiet, "{body}: {with:?}");
         let in_test = format!("#[cfg(test)] mod t {{ fn t() {{ {body} }} }}");
         let code = DERIVED.to_string() + &with_body("") + &in_test;
-        assert!(!both(&code, OTHER)[0].is_empty(), "in a test: {body}");
+        let [with, _] = both(&code, OTHER);
+        assert_eq!(names(&with) == in_tests, is_quiet, "in a test: {body}");
     }
 }
 
 #[test]
 fn and_those_of_what_it_contains() {
     let outer = "\n#[derive(PartialEq)] pub struct ‹+Out=Out#@b›(Vec<‹S=S#@b›>);\n\
+                 pub fn ‹+same@b›(‹+s=›: ‹Out=Out#@b›) { ‹same@b›(‹s=›); EQ }";
+    let code = DERIVED.to_string() + &with_body("") + &outer.replace("EQ", &comparing("Out"));
+    assert!(both(&code, OTHER)[0].is_empty());
+}
+
+/// With a feature on, the same place compares something else.
+#[test]
+fn what_any_build_compares_is_compared() {
+    let code = |ty: &str| {
+        let pick = format!("‹pick=pick().@b~fn pick() -> {ty}›");
+        let local = format!("‹s=~s: &{ty}›");
+        let other = "#[derive(PartialEq)] pub struct ‹+T=T#@b› { pub ‹+z=T#z.@b›: u8 }\n\
+                     pub fn ‹+make@b›() -> ‹T=T#@b› { ‹make@b›() }\n";
+        [
+            format!("{pick}() == {pick}();"),
+            format!("{local} == {local};"),
+        ]
+        .map(|body| other.to_string() + DERIVED + &with_body(&body))
+    };
+    let [of_functions, of_locals] = [0, 1].map(|at| ["S", "T"].map(|ty| code(ty)[at].clone()));
+    for [first, second] in [of_functions, of_locals] {
+        for builds in [[&first, &second], [&second, &first]] {
+            let files = builds.map(|code| [("b/src/lib.rs", code.as_str())]);
+            let code = indexed_for(&[&files[0], &files[1]]);
+            let found = reported_with(&code.parsed, Some(&code.index));
+            assert!(found.is_empty(), "{found:?}");
+        }
+    }
+}
+
+/// Fields are not always written as rustc likes them.
+#[test]
+fn a_field_with_a_capital_letter_is_one_too() {
+    for (ty, field) in [("S", "userId"), ("S", "Name"), ("Myimpl", "x")] {
+        let b = format!(
+            "pub struct ‹+{ty}={ty}#@b› {{ pub ‹+{field}={ty}#{field}.@b›: u8 }}\n\
+             pub fn ‹+run@b›() -> ‹{ty}={ty}#@b› {{ ‹run@b›(); \
+             ‹{ty}={ty}#@b› {{ ‹{field}={ty}#{field}.@b›: 1 }} }}"
+        );
+        let [with, _] = both(&b, "");
+        assert_eq!(names(&with), [format!("unread {ty}.{field}")]);
+    }
+}
+
+#[test]
+fn and_behind_an_import_by_another_name() {
+    let outer = "\nuse ‹S=S#@b› as Inner;\n\
+                 #[derive(PartialEq)] pub struct ‹+Out=Out#@b›(‹Inner=S#@b›);\n\
                  pub fn ‹+same@b›(‹+s=›: ‹Out=Out#@b›) { ‹same@b›(‹s=›); EQ }";
     let code = DERIVED.to_string() + &with_body("") + &outer.replace("EQ", &comparing("Out"));
     assert!(both(&code, OTHER)[0].is_empty());
@@ -246,5 +302,5 @@ fn without_one_the_field_is_reported_with_a_hint() {
         comparing("S")
     );
     let [with, _] = both(&(DERIVED.to_string() + &with_body("") + &in_a_test), OTHER);
-    assert_eq!(names(&with), ["unread S.x"]);
+    assert_eq!(names(&with), ["tests S.x"]);
 }
