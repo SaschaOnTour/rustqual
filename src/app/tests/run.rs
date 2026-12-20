@@ -103,6 +103,17 @@ fn test_apply_cli_overrides_strict_error_propagation() {
 }
 
 #[test]
+fn the_indexes_of_the_command_line_replace_those_of_the_config() {
+    let mut config = Config::default();
+    config.scip_index = vec!["old.scip".to_string()];
+    apply_cli_overrides(&mut config, &Cli::parse_from(["test"]));
+    assert_eq!(config.scip_index, ["old.scip"]);
+    let cli = Cli::parse_from(["test", "--scip", "a.scip", "--scip", "b.scip"]);
+    apply_cli_overrides(&mut config, &cli);
+    assert_eq!(config.scip_index, ["a.scip", "b.scip"]);
+}
+
+#[test]
 fn test_apply_cli_overrides_strict_iterators() {
     let mut config = Config::default();
     let cli = Cli::parse_from(["test", "--strict-iterators"]);

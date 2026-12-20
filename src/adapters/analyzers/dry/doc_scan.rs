@@ -10,7 +10,7 @@
 //! name in it is a real (test) reference; outside one it is prose, where only a
 //! bracketed intra-doc link names something.
 
-use crate::adapters::shared::text_names::{code_names, doc_link_names, is_doc_fence};
+use crate::adapters::shared::text_names::{code_names, doc_fence, doc_link_names};
 
 /// What one doc line contributes.
 pub(crate) enum DocLine {
@@ -25,22 +25,28 @@ pub(crate) enum DocLine {
 /// Tracks whether the doc lines currently arriving are inside a fence.
 #[derive(Default)]
 pub(crate) struct DocScanner {
-    in_fence: bool,
+    /// The mark that opened the fence.
+    fence: Option<(char, usize)>,
 }
 
 impl DocScanner {
-    /// Read one line, updating the fence state. An unclosed fence leaks into
+    /// Read one line, updating the fence state. Only the mark that opened a
+    /// fence closes it, at least as long. An unclosed fence leaks into
     /// the next item — over-collection, the safe direction, and broken docs to
     /// begin with.
     /// Operation: fence toggle + mode dispatch, own calls in the arms.
     pub(crate) fn line(&mut self, text: &str) -> DocLine {
-        if is_doc_fence(text) {
-            self.in_fence = !self.in_fence;
-            return DocLine::Fence;
-        }
-        match self.in_fence {
-            true => DocLine::Example(code_names(text)),
-            false => DocLine::Prose(doc_link_names(text)),
+        match (self.fence, doc_fence(text)) {
+            (None, Some(fence)) => {
+                self.fence = Some(fence);
+                DocLine::Fence
+            }
+            (Some((mark, length)), Some((other, long))) if mark == other && long >= length => {
+                self.fence = None;
+                DocLine::Fence
+            }
+            (Some(_), _) => DocLine::Example(code_names(text)),
+            (None, None) => DocLine::Prose(doc_link_names(text)),
         }
     }
 }

@@ -4,14 +4,10 @@ use crate::domain::{Dimension, Finding, Severity};
 use crate::ports::{AnalysisContext, DimensionAnalyzer, ParsedFile};
 
 struct StubAnalyzer {
-    name: &'static str,
     findings: Vec<Finding>,
 }
 
 impl DimensionAnalyzer for StubAnalyzer {
-    fn dimension_name(&self) -> &'static str {
-        self.name
-    }
     fn analyze(&self, _ctx: &AnalysisContext<'_>) -> Vec<Finding> {
         self.findings.clone()
     }
@@ -49,11 +45,9 @@ fn concatenates_findings_from_each_analyzer() {
         config: &cfg,
     };
     let a: Box<dyn DimensionAnalyzer> = Box::new(StubAnalyzer {
-        name: "a",
         findings: vec![stub_finding("a/x"), stub_finding("a/y")],
     });
     let b: Box<dyn DimensionAnalyzer> = Box::new(StubAnalyzer {
-        name: "b",
         findings: vec![stub_finding("b/z")],
     });
     let analyzers: Vec<Box<dyn DimensionAnalyzer>> = vec![a, b];
@@ -70,11 +64,9 @@ fn preserves_analyzer_order() {
         config: &cfg,
     };
     let first: Box<dyn DimensionAnalyzer> = Box::new(StubAnalyzer {
-        name: "first",
         findings: vec![stub_finding("first")],
     });
     let second: Box<dyn DimensionAnalyzer> = Box::new(StubAnalyzer {
-        name: "second",
         findings: vec![stub_finding("second")],
     });
     let analyzers: Vec<Box<dyn DimensionAnalyzer>> = vec![first, second];

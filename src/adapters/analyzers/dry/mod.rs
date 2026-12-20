@@ -29,6 +29,8 @@ pub mod match_patterns;
 pub(crate) mod near_duplicates;
 mod own_macros;
 mod path_uses;
+pub(crate) mod resolved;
+mod routes;
 pub(crate) mod split_names;
 pub mod token_threshold;
 pub(crate) mod type_references;
@@ -99,7 +101,7 @@ pub(crate) fn collect_declared_types(
 
 // `has_cfg_test` and `has_test_attr` live in `adapters::shared::cfg_test`
 // (multi-dimension utility). Re-exports keep existing call sites working.
-pub(crate) use crate::adapters::shared::cfg_test::{has_cfg_test, has_test_attr};
+pub(crate) use crate::adapters::shared::cfg_test::{has_cfg_test, has_test_attr, is_test_scope};
 
 /// The `dead_code` lint level these attributes set, or `None` when they say
 /// nothing about it and the surrounding scope decides.
@@ -157,4 +159,4 @@ fn qualify_name(parent: &Option<String>, name: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

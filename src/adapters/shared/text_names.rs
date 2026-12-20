@@ -84,10 +84,14 @@ pub(crate) fn code_names(text: &str) -> Vec<String> {
     ident_runs(&chars)
 }
 
-/// Whether a doc line opens or closes a code fence.
+/// The mark of a code fence, if the doc line is one: which, and how long.
 /// Operation: prefix test, no own calls.
-pub(crate) fn is_doc_fence(text: &str) -> bool {
-    text.trim_start().starts_with("```")
+pub(crate) fn doc_fence(text: &str) -> Option<(char, usize)> {
+    const SHORTEST: usize = 3;
+    let text = text.trim_start();
+    let mark = text.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let length = text.chars().take_while(|c| *c == mark).count();
+    (length >= SHORTEST).then_some((mark, length))
 }
 
 /// Identifier-shaped runs: start with a letter or `_`, continue with letters,

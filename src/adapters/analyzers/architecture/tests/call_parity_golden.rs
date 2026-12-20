@@ -39,7 +39,6 @@ fn load_parsed_file(root: &Path, rel: &str) -> ParsedFile {
         .unwrap_or_else(|e| panic!("failed to parse {}: {e}", abs.display()));
     ParsedFile {
         path: rel.to_string(),
-        content,
         ast,
     }
 }
@@ -136,7 +135,8 @@ fn golden_example_has_no_invalid_suppression_markers() {
     use crate::adapters::suppression::qual_allow::detect_invalid_qual_allow;
     let root = example_root();
     for pf in parsed_files(&root) {
-        for (i, line) in pf.content.lines().enumerate() {
+        let content = fs::read_to_string(root.join(&pf.path)).expect("an example file");
+        for (i, line) in content.lines().enumerate() {
             let trimmed = line.trim();
             if trimmed.contains("qual:allow") {
                 assert!(

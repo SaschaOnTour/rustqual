@@ -8,12 +8,14 @@ use std::rc::Rc;
 
 use super::call_targets::collect_function_uses;
 use super::function_uses::UsedFunctions;
+use super::resolved::Resolved;
 use super::type_references::{collect_reference_graph, UsedTypes};
 use super::use_bindings::{collect_declared_names, DeclaredNames};
 use crate::adapters::shared::declared_function::DeclaredFunction;
 use crate::adapters::shared::declared_type::DeclaredType;
 use crate::adapters::shared::marked_declaration::{mark_annotated, MarkerLines};
 use crate::adapters::shared::reachability::{compute_external_reach, ExternalReach};
+use crate::adapters::source::scip::ScipIndex;
 
 pub(crate) struct Usage<'a> {
     pub(crate) parsed: &'a [(String, String, syn::File)],
@@ -22,12 +24,15 @@ pub(crate) struct Usage<'a> {
     /// The lines of `// qual:test_helper`.
     pub(crate) test_helper: &'a MarkerLines,
     pub(crate) cfg_test_files: &'a HashSet<String>,
+    /// What rust-analyzer knows about the names, if the user hands that over.
+    index: Option<&'a ScipIndex>,
     names: OnceCell<Rc<DeclaredNames>>,
     functions: OnceCell<Vec<DeclaredFunction>>,
     types: OnceCell<Vec<DeclaredType>>,
     used_functions: OnceCell<UsedFunctions>,
     used_types: OnceCell<UsedTypes>,
     reach: OnceCell<ExternalReach>,
+    resolved: OnceCell<Resolved>,
 }
 
 impl<'a> Usage<'a> {
@@ -43,13 +48,21 @@ impl<'a> Usage<'a> {
             api,
             test_helper,
             cfg_test_files,
+            index: None,
             names: OnceCell::new(),
             functions: OnceCell::new(),
             types: OnceCell::new(),
             used_functions: OnceCell::new(),
             used_types: OnceCell::new(),
             reach: OnceCell::new(),
+            resolved: OnceCell::new(),
         }
+    }
+
+    /// Trivial: one field.
+    pub(crate) fn with_index(mut self, index: Option<&'a ScipIndex>) -> Self {
+        self.index = index;
+        self
     }
 
     /// Trivial: one lookup around the collection.
@@ -107,5 +120,20 @@ impl<'a> Usage<'a> {
     pub(crate) fn reach(&self) -> &ExternalReach {
         self.reach
             .get_or_init(|| compute_external_reach(self.parsed))
+    }
+
+    /// What the index says about every function and type. Without one it says
+    /// nothing about any.
+    /// Operation: one lookup around the computation, own calls in closures.
+    pub(crate) fn resolved(&self) -> &Resolved {
+        self.resolved.get_or_init(|| {
+            let functions = self.functions().iter();
+            let functions = functions.map(|d| (d.file.as_str(), d.line, d.name.as_str()));
+            let types = self.types().iter();
+            let types = types.map(|d| (d.file.as_str(), d.line, d.name.as_str()));
+            let declared = || functions.chain(types).collect::<Vec<_>>();
+            let of = |index| Resolved::of(index, self.parsed, self.cfg_test_files, &declared());
+            self.index.map(of).unwrap_or_default()
+        })
     }
 }

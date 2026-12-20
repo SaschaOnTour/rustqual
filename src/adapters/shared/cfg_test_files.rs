@@ -13,6 +13,7 @@ use std::collections::HashSet;
 /// tuple), just path + AST — so the internal helpers only take these.
 /// Adapters (`collect_cfg_test_file_paths`) translate from their
 /// richer tuple shape without cloning the ASTs.
+use super::child_paths::inline_dir;
 pub(crate) use super::child_paths::{ChildPathResolver, ParsedRefs};
 use super::crate_roots::crate_root_of;
 
@@ -185,10 +186,11 @@ fn mod_declarations<'a>(
         .map_or_else(declaration, |(_, inner)| descend(inner))
 }
 
-/// Operation: clone + push, no own calls.
+/// Operation: clone + push, own call in the closure.
 fn child_stack(inline_stack: &[String], m: &syn::ItemMod) -> Vec<String> {
+    let dir = || inline_dir(m);
     let mut nested = inline_stack.to_vec();
-    nested.push(m.ident.to_string());
+    nested.push(dir());
     nested
 }
 

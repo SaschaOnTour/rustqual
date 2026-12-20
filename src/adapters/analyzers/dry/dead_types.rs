@@ -13,7 +13,10 @@
 
 use std::collections::HashSet;
 
+use super::dead_code::NAMESAKE;
 use super::liveness::{self, ReferenceGraph};
+use super::resolved::{Resolved, Verdict};
+use super::split_names::ContextRefs;
 use super::type_references::UsedTypes;
 use super::usage::Usage;
 use crate::adapters::shared::declared_type::{DeclaredType, TypeItemKind};
@@ -52,9 +55,39 @@ pub(crate) fn detect_dead_types(usage: &Usage<'_>) -> Vec<DeadTypeWarning> {
     );
     let alone = helpers_without_a_user(graph, declared);
     alive.production.retain(|name| !alone.contains(name));
-    let mut found = find_unused(declared, &alive.production, &alive.tests);
-    found.extend(find_test_only(declared, &alive.production, &alive.tests));
+    let users = Users {
+        alive,
+        resolved: usage.resolved(),
+    };
+    let mut found = find_unused(declared, &users);
+    found.extend(find_test_only(declared, &users));
     found
+}
+
+/// Who refers to what: what the walk reached, and the index, where a name does
+/// not tell namesakes apart.
+struct Users<'a> {
+    alive: ContextRefs,
+    resolved: &'a Resolved,
+}
+
+impl Users<'_> {
+    /// Whether the walk leaves nothing but `by`.
+    /// Operation: set lookups, no own calls.
+    fn by_name(&self, d: &DeclaredType, by: Verdict) -> bool {
+        let in_tests = self.alive.tests.contains(&d.name);
+        !self.alive.production.contains(&d.name) && in_tests == (by == Verdict::Tests)
+    }
+
+    /// Whether nothing but `by` refers to it, and what to add if only the index
+    /// can tell.
+    /// Operation: verdict dispatch, own calls in closures.
+    fn are_only(&self, by: Verdict, d: &DeclaredType) -> Option<&'static str> {
+        let verdict = self.resolved.verdict((&d.file, d.line, &d.name));
+        let by_name = self.by_name(d, by);
+        let hint = if by_name { "" } else { NAMESAKE };
+        verdict.only(by, by_name).then_some(hint)
+    }
 }
 
 /// The test helpers only their own ring refers to in production. The marker speaks for what a
@@ -129,49 +162,40 @@ fn excused_names(declared: &[DeclaredType]) -> HashSet<String> {
 /// Declarations nothing refers to, from production or test code.
 /// `// qual:test_helper` does NOT exclude here — a helper nothing refers to is
 /// dead whatever the marker claims, mirroring DRY-002.
-/// Operation: set logic + filtering, own calls hidden in the closures.
-fn find_unused(
-    declared: &[DeclaredType],
-    production: &HashSet<String>,
-    tests: &HashSet<String>,
-) -> Vec<DeadTypeWarning> {
-    warnings_where(
-        declared,
-        DeadTypeKind::Unused,
-        "never used; consider removing",
-        |d| !production.contains(&d.name) && !tests.contains(&d.name),
-    )
+/// Trivial: delegates with the words of this finding.
+fn find_unused(declared: &[DeclaredType], users: &Users<'_>) -> Vec<DeadTypeWarning> {
+    warnings_where(declared, DeadTypeKind::Unused, |d| {
+        let hint = users.are_only(Verdict::Nobody, d)?;
+        Some(format!("never used{hint}; consider removing"))
+    })
 }
 
 /// Declarations only test code refers to.
-/// Operation: set logic + filtering, own calls hidden in the closures.
-fn find_test_only(
-    declared: &[DeclaredType],
-    production: &HashSet<String>,
-    tests: &HashSet<String>,
-) -> Vec<DeadTypeWarning> {
-    warnings_where(
-        declared,
-        DeadTypeKind::TestOnly,
-        "only used from test code (a doc example counts); annotate with \
-         // qual:api if it is public API, // qual:test_helper if it serves \
-         the tests, or move it to the tests",
-        |d| !d.is_test_helper && tests.contains(&d.name) && !production.contains(&d.name),
-    )
+/// Operation: one condition, own calls in the closure.
+fn find_test_only(declared: &[DeclaredType], users: &Users<'_>) -> Vec<DeadTypeWarning> {
+    warnings_where(declared, DeadTypeKind::TestOnly, |d| {
+        let hint = users.are_only(Verdict::Tests, d)?;
+        (!d.is_test_helper).then(|| {
+            format!(
+                "only used from test code (a doc example counts){hint}; annotate with \
+                 // qual:api if it is public API, // qual:test_helper if it serves \
+                 the tests, or move it to the tests"
+            )
+        })
+    })
 }
 
-/// One warning per declaration that is not exempt and that `applies` to.
+/// One warning per declaration that is not exempt and that `advice` has
+/// something to say about.
 /// Operation: filtering, own calls hidden in the closures.
 fn warnings_where(
     declared: &[DeclaredType],
     kind: DeadTypeKind,
-    advice: &str,
-    applies: impl Fn(&DeclaredType) -> bool,
+    advice: impl Fn(&DeclaredType) -> Option<String>,
 ) -> Vec<DeadTypeWarning> {
-    declared
-        .iter()
-        .filter(|d| !excluded(d) && applies(d))
-        .map(|d| warning(d, kind, advice))
+    let judged = declared.iter().filter(|d| !excluded(d));
+    judged
+        .filter_map(|d| Some(warning(d, kind, &advice(d)?)))
         .collect()
 }
 

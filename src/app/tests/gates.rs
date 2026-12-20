@@ -2,10 +2,12 @@
 //! warning builder, the per-gate `Result` checks, the composed
 //! `apply_exit_gates` stack, and config-load error mapping. Split out of
 //! `run.rs` to keep both test files under the test-file length baseline.
+use crate::adapters::source::tests::scip_bytes::{document, index};
 use crate::app::exit_gates::{
     apply_exit_gates, check_default_fail, check_fail_on_warnings, check_min_quality_score,
     check_quality_gates, suppression_ratio_warning,
 };
+use crate::app::setup::with_current_index;
 use crate::cli::Cli;
 use crate::config::Config;
 use clap::Parser;
@@ -163,6 +165,89 @@ fn test_setup_config_missing_explicit_file_returns_exit_code_2() {
     // `load_explicit_config` against returning `Ok(Default::default())`.
     let cli = Cli::parse_from(["test", "--config", "/no/such/rustqual.toml"]);
     assert_eq!(crate::app::setup::setup_config(&cli).err(), Some(2));
+}
+
+#[test]
+fn a_scip_index_that_cannot_be_read_stops_the_run() {
+    let no_index = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+    for path in ["/no/such/index.scip", no_index] {
+        let cli = Cli::parse_from(["test", "--scip", path]);
+        assert_eq!(
+            crate::app::setup::setup_config(&cli).err(),
+            Some(2),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn an_index_that_is_not_used_is_a_warning() {
+    let mut config = Config::default();
+    let summary = crate::report::Summary {
+        index_not_used: true,
+        ..Default::default()
+    };
+    assert!(check_fail_on_warnings(&config, &summary).is_ok());
+    config.fail_on_warnings = true;
+    assert_eq!(check_fail_on_warnings(&config, &summary), Err(1));
+}
+
+#[test]
+fn an_index_in_the_config_stands_beside_it() {
+    let dir = tempfile::Builder::new().prefix("scip_").tempdir().unwrap();
+    let file = dir.path().join("rustqual.toml");
+    std::fs::write(&file, "scip_index = [\"a.scip\", \"/b.scip\"]").unwrap();
+    let config = Config::load(dir.path()).expect("a config");
+    let beside = dir.path().join("a.scip").display().to_string();
+    assert_eq!(config.scip_index, [beside, "/b.scip".to_string()]);
+}
+
+#[test]
+fn a_file_that_is_excluded_does_not_make_the_index_old() {
+    let dir = tempfile::Builder::new().prefix("scip_").tempdir().unwrap();
+    let path = dir.path().join("index.scip");
+    std::fs::write(&path, index("", &[document("a.rs", &[])])).unwrap();
+    std::fs::write(dir.path().join("a.rs"), "").unwrap();
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+    std::fs::create_dir(dir.path().join("build")).unwrap();
+    let out = std::fs::File::create(dir.path().join("build/out.rs")).unwrap();
+    out.set_modified(later).unwrap();
+    let outdated = |excluded: &str| {
+        let mut config = Config::default();
+        config.exclude_files = vec![excluded.to_string()];
+        config.scip_index = vec![path.display().to_string()];
+        config.compile();
+        config.read_index(dir.path()).expect("an index");
+        config.index.map(|index| index.outdated.clone())
+    };
+    let newer = |files: &[&str]| Some(files.iter().map(|f| f.to_string()).collect());
+    let file = std::fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(later - std::time::Duration::from_secs(1))
+        .unwrap();
+    assert_eq!(outdated("other/**"), newer(&["build/out.rs"]));
+    assert_eq!(outdated("build/**"), newer(&[]));
+}
+
+#[test]
+fn a_changed_index_is_read_again() {
+    let dir = tempfile::Builder::new().prefix("scip_").tempdir().unwrap();
+    let path = dir.path().join("index.scip");
+    let write = |file: &str| std::fs::write(&path, index("", &[document(file, &[])])).unwrap();
+    let knows = |config: &Config, file: &str| {
+        let index = config.index.as_ref();
+        index.map(|index| index.places(file).is_some())
+    };
+    write("a.rs");
+    let mut config = Config::default();
+    config.scip_index = vec![path.display().to_string()];
+    config.read_index(dir.path()).expect("an index");
+    assert_eq!(knows(&config, "b.rs"), Some(false));
+    write("b.rs");
+    let config = with_current_index(&config, dir.path());
+    assert_eq!(knows(&config, "b.rs"), Some(true));
+    std::fs::remove_file(&path).unwrap();
+    let config = with_current_index(&config, dir.path());
+    assert_eq!(knows(&config, "b.rs"), None);
 }
 
 #[test]

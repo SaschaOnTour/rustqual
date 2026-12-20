@@ -54,9 +54,8 @@ fn run_architecture_dimension(
 ) -> Vec<Finding> {
     let files: Vec<ParsedFile> = parsed
         .iter()
-        .map(|(p, c, f)| ParsedFile {
+        .map(|(p, _, f)| ParsedFile {
             path: p.clone(),
-            content: c.clone(),
             ast: f.clone(),
         })
         .collect();

@@ -118,6 +118,15 @@ pub(crate) fn file_places(parsed: &[(String, String, syn::File)]) -> FilePlaces 
     out
 }
 
+/// The files that are several modules: `mod proto;` in `lib.rs` and in
+/// `main.rs`, or one `#[path]` twice. `crate::` or `super::` is another in each.
+/// Operation: filter, own call in the closure.
+pub(crate) fn shared_files(parsed: &[(String, String, syn::File)]) -> HashSet<String> {
+    let mounts = || walk_crate_tree(parsed).mounts;
+    let shared = mounts().into_iter().filter(|(_, mounts)| *mounts > 1);
+    shared.map(|(file, _)| file).collect()
+}
+
 /// Build the reachability facts for the whole parsed set.
 /// Integration: tree walk, then the glob / re-export closures.
 pub(crate) fn compute_external_reach(parsed: &[(String, String, syn::File)]) -> ExternalReach {

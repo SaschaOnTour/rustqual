@@ -6,25 +6,19 @@
 //! a `Vec<Box<dyn DimensionAnalyzer>>` and iterates over them — dimensions
 //! become additive without touching use-case logic.
 //!
-//! Why not pass `&[SourceUnit]` directly?
-//! The analyzers consume a parsed AST (`syn::File`) plus the original
-//! content and path. A shared context type (`AnalysisContext`) captures
-//! that triple and lets the Application layer cache parse results across
-//! dimensions instead of re-parsing for each adapter.
+//! The analyzers consume a parsed AST (`syn::File`) and its path, bundled in
+//! `AnalysisContext`, so that each file is parsed once for all dimensions.
 
 use crate::config::Config;
 use crate::domain::Finding;
 
 /// A parsed source file with metadata the analyzers need.
 ///
-/// Produced once by the Application layer after `SourceLoader` yields
-/// raw `SourceUnit`s; shared by every analyzer invocation for the run.
+/// Produced once by the Application layer; shared by every analyzer
+/// invocation for the run.
 pub struct ParsedFile {
     /// File path, normalised to forward slashes, relative to the analysis root.
     pub path: String,
-    /// Raw source text. Analyzers that need line-level info (e.g. the
-    /// suppression parser, length metrics) read from here directly.
-    pub content: String,
     /// Parsed `syn::File` AST.
     pub ast: syn::File,
 }
@@ -42,14 +36,8 @@ pub struct AnalysisContext<'a> {
 /// Port: produce findings for one dimension over one workspace.
 ///
 /// Implementations must be thread-safe so the Application layer can run
-/// them in parallel. They must not do I/O; reading files belongs to the
-/// `SourceLoader` port.
+/// them in parallel. They must not do I/O.
 pub trait DimensionAnalyzer: Send + Sync {
-    /// Human-readable dimension name (e.g. `"iosp"`, `"architecture"`).
-    /// Stable across rustqual versions; used in reports and suppression
-    /// strings.
-    fn dimension_name(&self) -> &'static str;
-
     /// Analyze the workspace and return every finding this dimension
     /// produces — suppressed or not. Suppression is applied at a later
     /// stage by the Application layer using the common `Suppression`

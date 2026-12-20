@@ -90,6 +90,7 @@ This writes a `rustqual.toml` next to `Cargo.toml`, with thresholds calibrated t
 | `--verbose` | Show every function, not just findings |
 | `--findings` | One finding per line: `file:line category in fn_name` |
 | `--coverage <LCOV>` | Include coverage-based test-quality checks |
+| `--scip <INDEX>` | Find dead code that shares its name with something in use |
 | `--init` | Generate a config tailored to your codebase |
 | `--watch` | Re-analyse on file changes |
 | `--explain <FILE>` | Architecture diagnostic for one file |

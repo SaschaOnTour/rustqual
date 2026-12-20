@@ -5,6 +5,10 @@ pub mod sections;
 use globset::GlobSet;
 use serde::Deserialize;
 use std::path::Path;
+use std::sync::Arc;
+
+use crate::adapters::source::filesystem::collect_filtered_files;
+use crate::adapters::source::scip::ScipIndex;
 
 pub use architecture::ArchitectureConfig;
 use sections::DEFAULT_MAX_SUPPRESSION_RATIO;
@@ -77,6 +81,14 @@ pub struct Config {
     /// Rustqual-wide report aggregation settings (workspace mode).
     pub report: ReportConfig,
 
+    /// SCIP indexes, as `rust-analyzer scip .` writes them, one for each build:
+    /// they tell namesakes apart for the dead-code checks.
+    pub scip_index: Vec<String>,
+
+    /// The index, once it is read.
+    #[serde(skip)]
+    pub index: Option<Arc<ScipIndex>>,
+
     /// Pre-compiled glob set for exclude_files patterns.
     #[serde(skip)]
     compiled_exclude_files: Option<GlobSet>,
@@ -104,6 +116,8 @@ impl Default for Config {
             suppression: SuppressionConfig::default(),
             weights: WeightsConfig::default(),
             report: ReportConfig::default(),
+            scip_index: Vec::new(),
+            index: None,
             compiled_exclude_files: None,
         }
     }
@@ -182,8 +196,14 @@ impl Config {
     pub fn load_from_file(config_path: &Path) -> Result<Self, String> {
         let content = std::fs::read_to_string(config_path)
             .map_err(|e| format!("Failed to read {}: {e}", config_path.display()))?;
-        toml::from_str(&content)
-            .map_err(|e| format!("Failed to parse {}: {e}", config_path.display()))
+        let mut config: Self = toml::from_str(&content)
+            .map_err(|e| format!("Failed to parse {}: {e}", config_path.display()))?;
+        // An index stands where the file says, seen from the file.
+        let folder = config_path.parent().unwrap_or(Path::new(""));
+        for index in &mut config.scip_index {
+            *index = folder.join(&*index).display().to_string();
+        }
+        Ok(config)
     }
 
     /// Try to load configuration from a `rustqual.toml` file.
@@ -195,6 +215,21 @@ impl Config {
         find_config_file(project_root)
             .map(|p| Self::load_from_file(&p))
             .unwrap_or_else(|| Ok(Self::default()))
+    }
+
+    /// Read the SCIP indexes, if any are configured, for an analysis of `root`.
+    /// Without a readable one there is none, also where there was one before.
+    /// Operation: conditional read, own call in the closure.
+    pub fn read_index(&mut self, root: &Path) -> Result<(), String> {
+        self.index = None;
+        let files = || collect_filtered_files(root, self);
+        let read = |paths: &[String]| ScipIndex::read(paths, root, &files()).map(Arc::new);
+        let index = match self.scip_index.as_slice() {
+            [] => None,
+            paths => Some(read(paths)?),
+        };
+        self.index = index;
+        Ok(())
     }
 
     /// Check if a file path matches any exclude_files pattern.

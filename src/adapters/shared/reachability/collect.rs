@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::super::child_paths::{ChildPathResolver, ParsedRefs};
+use super::super::child_paths::{inline_dir, ChildPathResolver, ParsedRefs};
 use super::super::crate_roots::{crate_root_of, CrateRootKind};
 
 /// One `pub use path::Name` (or `… as Alias`). `targets` holds every module
@@ -57,6 +57,8 @@ pub(super) struct ModuleTree {
     /// them, where `modules` keeps the first file per key: one module may be
     /// declared twice under exclusive cfgs, each pulling in its own file.
     pub placements: Vec<(String, String, bool)>,
+    /// How many modules each file is.
+    pub mounts: HashMap<String, usize>,
 }
 
 /// Where the walk currently is.
@@ -69,10 +71,9 @@ struct Scope<'a> {
     root: &'a str,
     /// Logical module path of the current (possibly inline) scope.
     mod_path: &'a [String],
-    /// How much of `mod_path` was already established when this file was
-    /// entered — the rest is the inline `mod {}` chain within it, which the
+    /// The directories of the inline `mod {}` chain within this file, which the
     /// resolver needs to know where a child module's files live.
-    file_depth: usize,
+    inline_dirs: &'a [String],
     /// Whether every `mod` from the crate root down to here is `pub` — this
     /// decides whether the *file* is externally reachable.
     chain_is_pub: bool,
@@ -112,7 +113,7 @@ pub(super) fn walk_crate_tree(parsed: &[(String, String, syn::File)]) -> ModuleT
                 file: root,
                 root,
                 mod_path: &[],
-                file_depth: 0,
+                inline_dirs: &[],
                 chain_is_pub: exposed,
                 inline_is_pub: true,
                 gated: false,
@@ -149,6 +150,7 @@ impl Walk<'_> {
         )) {
             return;
         }
+        *self.tree.mounts.entry(scope.file.into()).or_default() += 1;
         let Some(syntax) = self.asts.get(scope.file).copied() else {
             register_module(scope, &mut self.tree);
             return;
@@ -237,8 +239,10 @@ impl Walk<'_> {
         let gated = scope.gated || has_cfg(&m.attrs);
         match &m.content {
             Some((_, inner)) => {
+                let dirs = [scope.inline_dirs, &[inline_dir(m)]].concat();
                 let inner_scope = Scope {
                     mod_path: &nested,
+                    inline_dirs: &dirs,
                     chain_is_pub,
                     inline_is_pub: scope.inline_is_pub && is_pub(&m.vis),
                     gated,
@@ -248,14 +252,13 @@ impl Walk<'_> {
                 self.items(inner_scope, inner);
             }
             None => {
-                let inline = &scope.mod_path[scope.file_depth..];
-                if let Some(child) = self.resolver.resolve(scope.file, inline, m) {
+                if let Some(child) = self.resolver.resolve(scope.file, scope.inline_dirs, m) {
                     self.file(Scope {
                         file: &child,
                         root: scope.root,
                         mod_path: &nested,
                         // A new file starts a fresh inline chain.
-                        file_depth: nested.len(),
+                        inline_dirs: &[],
                         inline_is_pub: true,
                         chain_is_pub,
                         gated,

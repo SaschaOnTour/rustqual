@@ -1,11 +1,14 @@
+use std::collections::HashSet;
+
 use syn::visit::Visit;
 
 use super::allow_scope::{is_export_root, AllowScope, DeadCodeLevel};
 use super::call_rings::CallRings;
 use super::inherited_allow::InheritedLevels;
+use super::resolved::{Resolved, Verdict};
 use super::split_names::ContextRefs;
 use super::usage::Usage;
-use super::{has_cfg_test, has_test_attr, qualify_name};
+use super::{has_cfg_test, has_test_attr, is_test_scope, qualify_name};
 use crate::adapters::shared::declared_function::DeclaredFunction;
 use crate::adapters::shared::file_visitor::FileVisitor;
 use crate::adapters::shared::item_shape::{impl_item_attrs, item_attrs, trait_item_attrs};
@@ -149,7 +152,8 @@ impl<'ast> Visit<'ast> for DeclaredFnCollector {
         let attrs = item_attrs(node);
         let prev_in_test = self.in_test;
         let prev_allow = self.allow.enter(attrs);
-        self.in_test = prev_in_test || has_cfg_test(attrs);
+        let is_fn = matches!(node, syn::Item::Fn(_));
+        self.in_test = prev_in_test || is_test_scope(attrs, is_fn);
         syn::visit::visit_item(self, node);
         self.allow.leave(prev_allow);
         self.in_test = prev_in_test;
@@ -162,7 +166,8 @@ impl<'ast> Visit<'ast> for DeclaredFnCollector {
         let attrs = impl_item_attrs(node);
         let prev_in_test = self.in_test;
         let prev_allow = self.allow.enter(attrs);
-        self.in_test = prev_in_test || has_cfg_test(attrs);
+        let is_fn = matches!(node, syn::ImplItem::Fn(_));
+        self.in_test = prev_in_test || is_test_scope(attrs, is_fn);
         syn::visit::visit_impl_item(self, node);
         self.allow.leave(prev_allow);
         self.in_test = prev_in_test;
@@ -217,8 +222,14 @@ pub(crate) fn detect_dead_code(usage: &Usage<'_>) -> Vec<DeadCodeWarning> {
     let judged = |d: &DeclaredFunction| !should_exclude_uncalled(d) && !serves(d);
     let rings = CallRings::among(usage, judged);
     rings.take_out_of(&mut used);
-    let uncalled = find_uncalled(declared, &used, &rings);
-    let test_only = find_test_only(declared, &used, &rings);
+    let resolved = usage.resolved();
+    let callers = Callers {
+        used,
+        rings,
+        resolved,
+    };
+    let uncalled = find_uncalled(declared, &callers);
+    let test_only = find_test_only(declared, &callers);
     merge_warnings(uncalled, test_only)
 }
 
@@ -234,82 +245,118 @@ fn merge_warnings(
 
 // ── Finding logic ───────────────────────────────────────────────
 
+/// Who calls what: by name, and where that does not tell namesakes apart, by
+/// the index.
+struct Callers<'a> {
+    used: ContextRefs,
+    rings: CallRings,
+    resolved: &'a Resolved,
+}
+
+impl Callers<'_> {
+    /// Whether the names leave nothing but `by` as a user.
+    /// Operation: set lookups, no own calls.
+    fn by_name(&self, d: &DeclaredFunction, by: Verdict) -> bool {
+        let named =
+            |names: &HashSet<String>| names.contains(&d.name) || names.contains(&d.qualified_name);
+        let in_tests = named(&self.used.tests);
+        !named(&self.used.production) && in_tests == (by == Verdict::Tests)
+    }
+
+    /// Whether nothing but `by` calls it. One in a ring has callers, as the
+    /// index rightly says.
+    /// Operation: verdict dispatch, own calls in closures.
+    fn are_only(&self, by: Verdict, d: &DeclaredFunction) -> bool {
+        let verdict = self.resolved.verdict((&d.file, d.line, &d.name));
+        let by_name = self.by_name(d, by);
+        let called = verdict == Verdict::Production && !self.rings.contains(&d.name);
+        !called && verdict.only(by, by_name)
+    }
+
+    /// Operation: one branch, own call in the condition.
+    fn namesake_hint(&self, by: Verdict, d: &DeclaredFunction) -> &'static str {
+        match self.by_name(d, by) {
+            true => "",
+            false => NAMESAKE,
+        }
+    }
+}
+
+/// Why a finding the index made names something that stands elsewhere.
+pub(crate) const NAMESAKE: &str = " (what is used is another item of this name)";
+
 /// Find functions that are never called from anywhere.
 /// `// qual:test_helper` does NOT exclude here — a helper marker on a
 /// function with no callers at all is still worth flagging (the
 /// marker is likely stale). `// qual:api` does exclude because
 /// public-API functions legitimately have no in-crate callers.
-/// Operation: set logic + filtering, no own calls.
-fn find_uncalled(
-    declared: &[DeclaredFunction],
-    used: &ContextRefs,
-    rings: &CallRings,
-) -> Vec<DeadCodeWarning> {
-    let (prod_calls, test_calls) = (&used.production, &used.tests);
+/// Operation: filtering, own calls in closures.
+fn find_uncalled(declared: &[DeclaredFunction], callers: &Callers<'_>) -> Vec<DeadCodeWarning> {
+    let rings = &callers.rings;
     let is_api = |d: &DeclaredFunction| rings.may_have_a_caller_outside(&d.name);
-    let advice = |d: &DeclaredFunction| match (rings.contains(&d.name), is_api(d)) {
+    let in_ring = |d: &DeclaredFunction| rings.contains(&d.name);
+    let advice = |d: &DeclaredFunction| match (in_ring(d), is_api(d)) {
         (true, true) => concat!(
             "only called by itself or by functions nothing else calls; consider ",
             "removing, or annotate with // qual:api (public API)"
-        ),
-        (true, _) => "only called by itself or by functions nothing else calls; consider removing",
-        (false, _) => "never called; consider removing",
+        )
+        .to_string(),
+        (true, _) => "only called by itself or by functions nothing else calls; consider removing"
+            .to_string(),
+        (false, _) => {
+            let hint = callers.namesake_hint(Verdict::Nobody, d);
+            format!("never called{hint}; consider removing")
+        }
     };
-    declared
-        .iter()
-        .filter(|d| !should_exclude_uncalled(d))
-        .filter(|d| !prod_calls.contains(&d.name) && !test_calls.contains(&d.name))
-        .filter(|d| {
-            !prod_calls.contains(&d.qualified_name) && !test_calls.contains(&d.qualified_name)
-        })
-        .map(|d| DeadCodeWarning {
-            function_name: d.name.clone(),
-            qualified_name: d.qualified_name.clone(),
-            file: d.file.clone(),
-            line: d.line,
-            kind: DeadCodeKind::Uncalled,
-            suggestion: advice(d).to_string(),
-        })
-        .collect()
+    let is_dead =
+        |d: &DeclaredFunction| !should_exclude_uncalled(d) && callers.are_only(Verdict::Nobody, d);
+    warnings_where(declared, DeadCodeKind::Uncalled, |d| {
+        is_dead(d).then(|| advice(d))
+    })
 }
 
 /// Find functions that are only called from test code.
 /// `// qual:test_helper` excludes here (narrow purpose of the marker).
-/// Operation: set logic + filtering, no own calls.
-fn find_test_only(
-    declared: &[DeclaredFunction],
-    used: &ContextRefs,
-    rings: &CallRings,
-) -> Vec<DeadCodeWarning> {
-    let (prod_calls, test_calls) = (&used.production, &used.tests);
-    let callers = |d: &DeclaredFunction| match rings.contains(&d.name) {
+/// Operation: filtering, own calls in closures.
+fn find_test_only(declared: &[DeclaredFunction], callers: &Callers<'_>) -> Vec<DeadCodeWarning> {
+    let rings = &callers.rings;
+    let who = |d: &DeclaredFunction| match rings.contains(&d.name) {
         true => "only called from test code, and by itself or by functions only that code reaches",
         false => "only called from test code",
     };
-    declared
-        .iter()
-        .filter(|d| !should_exclude_test_only(d))
-        // Must be called from tests but NOT from production
-        .filter(|d| {
-            let called_from_tests =
-                test_calls.contains(&d.name) || test_calls.contains(&d.qualified_name);
-            let called_from_prod =
-                prod_calls.contains(&d.name) || prod_calls.contains(&d.qualified_name);
-            called_from_tests && !called_from_prod
-        })
-        .map(|d| DeadCodeWarning {
+    let advice = |d: &DeclaredFunction| {
+        let hint = callers.namesake_hint(Verdict::Tests, d);
+        let marker = rings.api_marker_for(&d.name);
+        format!(
+            "{}{hint}; move to tests/ or annotate with {marker}// qual:test_helper (test-only helper)",
+            who(d)
+        )
+    };
+    let is_dead =
+        |d: &DeclaredFunction| !should_exclude_test_only(d) && callers.are_only(Verdict::Tests, d);
+    warnings_where(declared, DeadCodeKind::TestOnly, |d| {
+        is_dead(d).then(|| advice(d))
+    })
+}
+
+/// One warning per function `advice` has something to say about.
+/// Operation: filtering + struct construction, own call hidden in the closure.
+fn warnings_where(
+    declared: &[DeclaredFunction],
+    kind: DeadCodeKind,
+    advice: impl Fn(&DeclaredFunction) -> Option<String>,
+) -> Vec<DeadCodeWarning> {
+    let warning = |d: &DeclaredFunction| {
+        Some(DeadCodeWarning {
             function_name: d.name.clone(),
             qualified_name: d.qualified_name.clone(),
             file: d.file.clone(),
             line: d.line,
-            kind: DeadCodeKind::TestOnly,
-            suggestion: format!(
-                "{}; move to tests/ or annotate with {}// qual:test_helper (test-only helper)",
-                callers(d),
-                rings.api_marker_for(&d.name)
-            ),
+            suggestion: advice(d)?,
+            kind: kind.clone(),
         })
-        .collect()
+    };
+    declared.iter().filter_map(warning).collect()
 }
 
 /// Check if a declared function should be excluded from the Uncalled

@@ -1,0 +1,40 @@
+pub(crate) mod indexed;
+
+mod builds;
+mod changed_code;
+mod findings;
+mod forms;
+mod gaps;
+mod names_in_question;
+mod one_of_several;
+mod ordinary;
+mod uses;
+
+use crate::adapters::analyzers::dry::resolved::{Resolved, Verdict};
+use crate::adapters::shared::cfg_test_files::collect_cfg_test_file_paths;
+use indexed::{indexed, Indexed};
+
+/// The verdict on what is declared as `name` in the first file.
+fn verdict_on(code: &Indexed, name: &str) -> Verdict {
+    let tests = collect_cfg_test_file_paths(&code.parsed);
+    let (path, source, _) = &code.parsed[0];
+    let declares = |line: &str| {
+        let words: Vec<&str> = line
+            .split(|c: char| !c.is_alphanumeric() && !"_#".contains(c))
+            .collect();
+        let kinds = ["fn", "struct", "enum", "const", "type"];
+        words
+            .windows(2)
+            .any(|w| kinds.contains(&w[0]) && w[1] == name)
+    };
+    let line = source.lines().position(declares).expect("a declaration") + 1;
+    let declaration = (path.as_str(), line, name);
+    let resolved = Resolved::of(&code.index, &code.parsed, &tests, &[declaration]);
+    resolved.verdict(declaration)
+}
+
+/// The verdict on `name` in `b/src/lib.rs`, used as `a/src/lib.rs` does.
+fn verdict(name: &str, b: &str, a: &str) -> Verdict {
+    let code = indexed(&[("b/src/lib.rs", b), ("a/src/lib.rs", a)]);
+    verdict_on(&code, name)
+}

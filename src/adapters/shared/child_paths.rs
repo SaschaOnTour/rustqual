@@ -96,6 +96,14 @@ impl<'a> ChildPathResolver<'a> {
     }
 }
 
+/// The directory an inline `mod name { … }` opens for the modules in it: its
+/// `#[path]`, or its name.
+/// Operation: one choice, own call in the closure.
+pub(crate) fn inline_dir(block: &syn::ItemMod) -> String {
+    let explicit = || path_attribute(&block.attrs);
+    explicit().unwrap_or_else(|| block.ident.to_string())
+}
+
 /// The directory a module's children live in: the declaring file's module
 /// directory, extended by the inline `mod {}` blocks around the declaration.
 /// `mod.rs` / `lib.rs` / `main.rs` keep their own directory; any other file

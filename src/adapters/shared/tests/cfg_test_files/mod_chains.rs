@@ -266,3 +266,25 @@ fn inline_mod_does_not_propagate_cfg_test_to_same_named_external_file() {
          `c/m.rs`: {result:?}"
     );
 }
+
+#[test]
+fn a_path_on_an_inline_block_names_its_directory() {
+    let files = [
+        (
+            "src/lib.rs",
+            "#[path = \"checks\"] mod a { #[cfg(test)] mod one; } \
+             #[path = \".\"] mod b { #[cfg(test)] mod two; }",
+        ),
+        ("src/checks/one.rs", ""),
+        ("src/two.rs", ""),
+    ];
+    let parse = |(path, code): (&str, &str)| {
+        let file = syn::parse_file(code).unwrap();
+        (path.to_string(), code.to_string(), file)
+    };
+    let result = collect_cfg_test_file_paths(&files.map(parse));
+    assert!(
+        result.contains("src/checks/one.rs") && result.contains("src/two.rs"),
+        "{result:?}"
+    );
+}

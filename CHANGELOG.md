@@ -5,6 +5,45 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.10.0] - 2026-12-20
+
+### Added
+- **`--scip <INDEX>` tells items of the same name apart (DRY-002, DRY-006, stale
+  markers, #46).** rustqual goes by names, so a dead `len` or `with_clock` went
+  unnoticed as long as anything of that name was in use. An index written by
+  `rust-analyzer scip . --output index.scip` says which item each name means.
+  - Reported in addition is what the index shows no use of, or only uses from
+    tests. It says nothing about macro bodies, names in format strings and code
+    that was not built. A name there still counts as a use, but only of what it
+    can mean: `{len}` in a text is never a function, `.len()` always a method, and
+    `Shape::len` one of `Shape`.
+  - Give `--scip` once for each target or feature set you build. What none of the
+    indexes shows a use of is unused in all of them.
+  - A `// qual:api` is no longer called spent because production uses another item
+    of that name.
+  - The index is optional. Without it nothing changes. If a Rust file, a
+    `Cargo.toml` or a `.cargo/config.toml` is newer than the index, or if it was
+    made from another project, rustqual says so and does not use it. With
+    `--fail-on-warnings` the run fails.
+  - Also as `scip_index = ["…"]` in `rustqual.toml`, relative to that file.
+
+### Fixed
+- **A type in a serde string is used (DRY-006).** `#[serde(default = "Limits::floor")]`
+  counted as a use of `floor`, but not of `Limits`.
+- **A route names one page (DRY-002).** For `#[route("/", pages::view)] Home {}` the
+  functions `pages` and `Home` counted as rendered as well.
+- **An example between `~~~` in a doc comment is code (DRY-002, DRY-006).** What it
+  names counted as prose, so something used only there was called unused. A fence
+  also ends only at its own mark now.
+- **A type or function inside a `#[test]` function is test code (DRY-002, DRY-006)**,
+  also without a `#[cfg(test)]` around it. It was reported as used by tests only.
+- **`#[path]` on an inline `mod a { … }` is followed.** The modules in it were not
+  found, so their files did not count as test code where they are.
+
+### Removed
+- **`regex` in `[[architecture.pattern]]`.** It was read and never applied, so a
+  rule with nothing else forbade nothing. A config that sets it now fails to load.
+
 ## [1.9.6] - 2026-12-19
 
 ### Changed

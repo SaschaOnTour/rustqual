@@ -71,11 +71,7 @@ fn parse_one(abs: &Path) -> ParsedFile {
         .unwrap_or_else(|e| panic!("{} is not under {}: {e}", abs.display(), manifest.display()))
         .to_string_lossy()
         .replace('\\', "/");
-    ParsedFile {
-        path: rel,
-        content,
-        ast,
-    }
+    ParsedFile { path: rel, ast }
 }
 
 fn bench_config() -> Config {

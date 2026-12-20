@@ -37,6 +37,7 @@ pub(super) fn detect_stale_marker_orphans(
         api_lines,
         test_helper_lines,
         reach,
+        resolved: &Default::default(),
     })
 }
 
@@ -195,6 +196,7 @@ pub(super) fn hidden_type_orphans() -> Vec<OrphanSuppression> {
         api_lines: &lines_in("src/inner.rs", 9),
         test_helper_lines: &HashMap::new(),
         reach: &reach,
+        resolved: &Default::default(),
     })
 }
 

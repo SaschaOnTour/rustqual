@@ -41,7 +41,8 @@ pub(crate) fn detect_untested_functions(
     in_report: &HashSet<String>,
 ) -> Vec<TqWarning> {
     // Dead code functions are already flagged — skip them for TQ-003
-    let dead_names: HashSet<&str> = dead_code.iter().map(|d| d.function_name.as_str()).collect();
+    let dead = dead_code.iter();
+    let dead: HashSet<_> = dead.map(|d| (&d.file, d.line, &d.function_name)).collect();
 
     declared_fns
         .iter()
@@ -52,7 +53,7 @@ pub(crate) fn detect_untested_functions(
                 && !f.is_api
                 && !f.is_test_helper
                 && !f.is_trait_impl
-                && !dead_names.contains(f.name.as_str())
+                && !dead.contains(&(&f.file, f.line, &f.name))
                 && prod_calls.contains(&f.name)
                 && !transitive_tested.contains(&f.name)
         })

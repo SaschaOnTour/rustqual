@@ -65,7 +65,9 @@ pub(super) const CARDS: &[RuleCard] = &[
             a framework's macro exports (#[wasm_bindgen], #[pymethods], …).",
         suppress: "// qual:api (public API) or // qual:test_helper — DRY-002 \
             is deliberately NOT suppressible via qual:allow(dry, …).",
-        config: "[duplicates] detect_dead_code (default true).",
+        config: "[duplicates] detect_dead_code (default true). --scip <INDEX> \
+            (from rust-analyzer scip) also finds one that shares its name \
+            with something in use.",
     },
     RuleCard {
         id: "DRY-006",

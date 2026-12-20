@@ -40,6 +40,16 @@ The Test Quality dimension can use LCOV coverage data to detect untested logic:
 
 This enables TQ-005 (uncovered logic detection) on top of the static checks (assertion-free tests, no-SUT tests, untested public functions).
 
+## GitHub Actions — with a SCIP index
+
+With an index from rust-analyzer, rustqual finds dead code that shares its name with something in use ([details](./code-reuse.md#items-of-the-same-name)):
+
+```yaml
+- run: rustup component add rust-analyzer rust-src
+- run: rust-analyzer scip . --output index.scip
+- run: rustqual --scip index.scip --format github
+```
+
 ## GitHub Actions — baseline comparison
 
 For codebases that aren't yet at 100% but want to prevent regression:
@@ -126,7 +136,7 @@ This:
 - treats suppression-ratio overruns as hard errors,
 - emits inline PR annotations.
 
-`--fail-on-warnings` is worth knowing: by default, exceeding `max_suppression_ratio` (5% of functions suppressed) emits a warning but doesn't fail. With this flag, it does.
+`--fail-on-warnings` is worth knowing: by default, exceeding `max_suppression_ratio` (5% of functions suppressed) emits a warning but doesn't fail, nor does a SCIP index that is older than the code or made from other code. With this flag, both do.
 
 ## Exit codes
 

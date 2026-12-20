@@ -205,7 +205,7 @@ pub fn build_test_session() -> Session { /* … */ }
 rustqual analyses itself — the full source tree (~2.5k functions across all seven dimensions) reports `Quality Score: 100.0%` with zero findings and zero warnings:
 
 ```bash
-$ cargo run -- . --fail-on-warnings --coverage coverage.lcov
+$ cargo run -- . --fail-on-warnings --coverage coverage.lcov --scip index.scip
 
 ═══ Summary ═══
   Quality Score: 100.0%
@@ -227,7 +227,8 @@ Verified by the integration test suite and CI on every push.
 
 ```bash
 cargo nextest run                                  # full test suite
-cargo run -- . --fail-on-warnings --coverage coverage.lcov   # self-analysis
+rust-analyzer scip . --output index.scip           # what each name means
+cargo run -- . --fail-on-warnings --coverage coverage.lcov --scip index.scip   # self-analysis
 RUSTFLAGS="-Dwarnings" cargo clippy --all-targets  # lints (0 warnings)
 ```
 
@@ -238,7 +239,7 @@ RUSTFLAGS="-Dwarnings" cargo clippy --all-targets  # lints (0 warnings)
 
 ## Known limitations
 
-1. **Syntactic analysis only.** Uses `syn` for AST parsing. The receiver-type-inference engine (v1.2+) resolves most method-call receivers; what it can't resolve stays unresolved rather than being fabricated.
+1. **Syntactic analysis only.** Uses `syn` for AST parsing. Names are told apart by a SCIP index from rust-analyzer if you pass one (`--scip`), for the dead-code checks only. The receiver-type-inference engine (v1.2+) resolves most method-call receivers; what it can't resolve stays unresolved rather than being fabricated.
 2. **Macros.** Macro invocations are not expanded. `println!` etc. are special-cased; custom macros producing logic or calls may be misclassified. Configurable via `[architecture.call_parity].transparent_macros`. Attribute macros that generate a public dispatch surface around a syntactically-private user fn (rmcp `#[tool_router]` / `#[tool]`, axum `#[handler]`, poem `#[handler]`) leave the user fn invisible to call-parity's handler enumeration — opt in via `[architecture.call_parity].promoted_attributes` to lift the user fn onto the surface.
 3. **Sequential analysis pass.** `proc_macro2::Span` (with `span-locations` enabled for line numbers) is not `Sync`. File I/O is parallelised via `rayon`.
 
@@ -251,7 +252,7 @@ MIT. See [LICENSE](./LICENSE).
 Bug reports and feature requests: open an issue at [github.com/SaschaOnTour/rustqual/issues](https://github.com/SaschaOnTour/rustqual/issues). For PRs:
 
 1. `cargo nextest run` — all tests must stay green.
-2. `cargo run -- . --fail-on-warnings --coverage coverage.lcov` — the source tree must keep its 100% self-compliance score.
+2. `cargo run -- . --fail-on-warnings --coverage coverage.lcov --scip index.scip` — the source tree must keep its 100% self-compliance score.
 3. `RUSTFLAGS="-Dwarnings" cargo clippy --all-targets` — clippy must stay clean.
 4. Update `CHANGELOG.md` for any user-visible change; bump `Cargo.toml` version on release-worthy contributions.
 

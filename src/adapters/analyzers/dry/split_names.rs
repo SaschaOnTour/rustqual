@@ -15,7 +15,7 @@ use crate::adapters::shared::use_tree::UseLeaves;
 
 use super::use_bindings::ContextUses;
 
-use super::{has_cfg_test, has_test_attr};
+use super::{has_cfg_test, is_test_scope};
 
 /// Names seen in production code and names seen only in test code.
 ///
@@ -119,12 +119,11 @@ impl SplitNames {
         previous
     }
 
-    /// Enter an item. The `#[test]` family counts on a function only: on a type
-    /// `#[proptest(…)]` is what `#[derive(Arbitrary)]` reads there.
-    /// Operation: attribute checks + flag update, no own calls.
+    /// Enter an item.
+    /// Trivial: one flag.
     pub(crate) fn enter_item(&mut self, attrs: &[syn::Attribute], is_fn: bool) -> bool {
         let previous = self.in_test;
-        self.in_test = previous || has_cfg_test(attrs) || (is_fn && has_test_attr(attrs));
+        self.in_test = previous || is_test_scope(attrs, is_fn);
         previous
     }
 

@@ -115,3 +115,13 @@ pub fn has_test_attr(attrs: &[syn::Attribute]) -> bool {
         is_test(attr.path()) || (attr.path().is_ident("cfg_attr") && applies_test(attr))
     })
 }
+
+/// Whether an item with these attributes is test code, and all that is in it. The
+/// `#[test]` family counts on a function only: on a type `#[proptest(…)]` is what
+/// `#[derive(Arbitrary)]` reads there.
+/// Operation: two attribute checks, own calls in closures.
+pub(crate) fn is_test_scope(attrs: &[syn::Attribute], is_fn: bool) -> bool {
+    let is_test = || has_test_attr(attrs);
+    let is_cfg_test = || has_cfg_test(attrs);
+    is_cfg_test() || (is_fn && is_test())
+}

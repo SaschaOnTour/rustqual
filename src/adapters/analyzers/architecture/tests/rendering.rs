@@ -173,7 +173,6 @@ fn match_to_finding_projects_every_field() {
         forbid_derive: None,
         forbid_glob_import: None,
         allow_prelude_glob: true,
-        regex: None,
         reason: "no anon fns".into(),
     };
     let f = match_to_finding(item_loc(), "architecture/pattern/x", &pattern);
@@ -214,7 +213,6 @@ fn build_file_refs_maps_each_parsed_file() {
     let config = crate::config::Config::default();
     let files = vec![ParsedFile {
         path: "src/a.rs".into(),
-        content: "fn f() {}".into(),
         ast: syn::parse_file("fn f() {}").unwrap(),
     }];
     let ctx = AnalysisContext {

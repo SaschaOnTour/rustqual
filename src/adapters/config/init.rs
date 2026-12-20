@@ -117,6 +117,10 @@ max_suppression_ratio = 0.05
 # Default: false. Use --fail-on-warnings CLI flag to enable.
 fail_on_warnings = false
 
+# Optional: what `rust-analyzer scip . --output index.scip` wrote. Tells items
+# of the same name apart in the dead-code checks.
+# scip_index = ["index.scip"]
+
 # ── Complexity Analysis ──────────────────────────────────────────────────
 
 [complexity]
@@ -243,6 +247,10 @@ strict_error_propagation = false
 
 max_suppression_ratio = 0.05
 fail_on_warnings = false
+
+# Optional: what `rust-analyzer scip . --output index.scip` wrote. Tells items
+# of the same name apart in the dead-code checks.
+# scip_index = ["index.scip"]
 
 # ── Complexity Analysis ──────────────────────────────────────────────────
 

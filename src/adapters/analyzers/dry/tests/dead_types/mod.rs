@@ -132,6 +132,24 @@ fn a_constant_used_only_through_an_inline_format_arg_is_not_reported() {
 }
 
 #[test]
+fn a_declaration_in_a_test_function_is_not_reported() {
+    // Without a `#[cfg(test)]` around it, as `euclid` writes its tests.
+    let code = "pub struct Angle; #[test] fn lerp() { type A = Angle; const N: u8 = 1; let _: (A, [u8; N]); }";
+    assert_eq!(names(code), ["Angle"]);
+    let in_impl = "impl S { #[test] fn lerp() { struct Own; let _ = Own; } }";
+    assert!(names(in_impl).is_empty());
+}
+
+#[test]
+fn a_type_in_a_serde_string_is_used() {
+    let code = |path: &str| {
+        format!("pub struct Limits; fn f() {{ struct Port {{ #[serde(default = \"{path}\")] p: u8 }} let _: Port; }}")
+    };
+    assert!(names(&code("Limits::floor")).is_empty());
+    assert_eq!(names(&code("floor")), ["Limits"]);
+}
+
+#[test]
 fn a_declaration_in_a_test_file_is_not_reported() {
     // The whole-file exemption, which the `#[cfg(test)] mod` case does not
     // exercise — it runs through a different flag. Without it, every fixture

@@ -162,14 +162,3 @@ impl<T: ReporterImpl> Reporter for T {
         self.publish(snapshot)
     }
 }
-
-/// Errors that a reporter may report when finalising output to a sink.
-#[derive(Debug, thiserror::Error)]
-pub enum ReportError {
-    /// Failed to write the finished report to its destination.
-    #[error("i/o error writing report: {0}")]
-    Io(String),
-    /// The report could not be encoded into the target format.
-    #[error("encoding error: {0}")]
-    Encoding(String),
-}

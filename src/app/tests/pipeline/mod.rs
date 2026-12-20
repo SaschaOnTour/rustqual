@@ -15,6 +15,7 @@ mod macro_bodies_and_markers;
 mod marker_windows;
 mod markers_in_test_files;
 mod own_macro_reach;
+mod resolved_names;
 mod ring_markers;
 mod run_analysis;
 mod suppression_collection;

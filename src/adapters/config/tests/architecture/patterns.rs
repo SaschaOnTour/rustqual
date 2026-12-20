@@ -13,49 +13,30 @@ fn test_symbol_pattern_all_matchers_parse() {
         forbid_item_kind = ["unsafe_fn"]
         forbid_derive = ["Serialize"]
         forbid_glob_import = true
-        regex = 'some\s+pattern'
         reason = "kitchen sink"
     "#;
     let c: ArchitectureConfig = toml::from_str(toml_str).unwrap();
     assert_eq!(c.patterns.len(), 1);
     let p = &c.patterns[0];
     assert_eq!(p.name, "everything");
-    assert_eq!(
-        p.forbidden_in.as_ref().unwrap(),
-        &vec!["src/**".to_string()]
-    );
     assert!(p.allowed_in.is_none());
-    assert_eq!(
-        p.forbid_path_prefix.as_ref().unwrap(),
-        &vec!["tokio::".to_string()]
-    );
-    assert_eq!(
-        p.forbid_method_call.as_ref().unwrap(),
-        &vec!["unwrap".to_string()]
-    );
-    assert_eq!(
-        p.forbid_function_call.as_ref().unwrap(),
-        &vec!["Box::new".to_string()]
-    );
-    assert_eq!(
-        p.forbid_macro_call.as_ref().unwrap(),
-        &vec!["println".to_string()]
-    );
-    assert_eq!(
-        p.forbid_item_kind.as_ref().unwrap(),
-        &vec!["unsafe_fn".to_string()]
-    );
-    assert_eq!(
-        p.forbid_derive.as_ref().unwrap(),
-        &vec!["Serialize".to_string()]
-    );
+    for (list, expected) in [
+        (&p.forbidden_in, "src/**"),
+        (&p.forbid_path_prefix, "tokio::"),
+        (&p.forbid_method_call, "unwrap"),
+        (&p.forbid_function_call, "Box::new"),
+        (&p.forbid_macro_call, "println"),
+        (&p.forbid_item_kind, "unsafe_fn"),
+        (&p.forbid_derive, "Serialize"),
+    ] {
+        assert_eq!(list.as_deref(), Some(&[expected.to_string()][..]));
+    }
     assert_eq!(p.forbid_glob_import, Some(true));
     // Omitted → `default_true`: prelude globs are exempt unless opted out.
     assert!(
         p.allow_prelude_glob,
         "allow_prelude_glob must default to true"
     );
-    assert_eq!(p.regex.as_deref(), Some(r"some\s+pattern"));
 }
 
 #[test]

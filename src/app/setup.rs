@@ -2,9 +2,10 @@
 //!
 //! `setup_config` is the orchestrator the composition root calls right
 //! after CLI parsing. It loads the file (explicit path or auto-discovered),
-//! pre-compiles globs, folds CLI overrides into the struct, and runs the
-//! cross-field validation. All errors are translated into the caller's
-//! preferred exit-code shape (`Result<_, i32>`).
+//! pre-compiles globs, folds CLI overrides into the struct, runs the
+//! cross-field validation and reads the SCIP index if there is one. All errors
+//! are translated into the caller's preferred exit-code shape
+//! (`Result<_, i32>`).
 
 use crate::cli::Cli;
 use crate::config::{self, Config};
@@ -17,7 +18,20 @@ pub(crate) fn setup_config(cli: &Cli) -> Result<Config, i32> {
     config.compile();
     apply_cli_overrides(&mut config, cli);
     validate_config(&config)?;
+    config.read_index(&cli.path).map_err(report_config_error)?;
     Ok(config)
+}
+
+/// `config` with the index as it is now. Watch mode runs for as long as the code
+/// changes, and the index is judged by its age.
+/// Operation: clone and read, errors are only reported.
+pub(crate) fn with_current_index(config: &Config, path: &Path) -> Config {
+    let mut config = config.clone();
+    let read = |config: &mut Config| config.read_index(path);
+    if let Err(error) = read(&mut config) {
+        eprintln!("Warning: {error}");
+    }
+    config
 }
 
 /// Load configuration from CLI args or auto-discovery.
@@ -78,5 +92,9 @@ pub(crate) fn apply_cli_overrides(config: &mut Config, cli: &Cli) {
     }
     if let Some(ref coverage) = cli.coverage {
         config.test_quality.coverage_file = Some(coverage.display().to_string());
+    }
+    if !cli.scip.is_empty() {
+        let paths = cli.scip.iter().map(|path| path.display().to_string());
+        config.scip_index = paths.collect();
     }
 }

@@ -103,7 +103,7 @@ fn try_postconfig_modes(cli: &Cli, config: &config::Config) -> Option<Result<(),
         return Some(watch::run_watch_mode(&cli.path, || {
             app::analyze_and_output(
                 &cli.path,
-                config,
+                &app::setup::with_current_index(config, &cli.path),
                 &output_format,
                 cli.verbose,
                 cli.suggestions,
