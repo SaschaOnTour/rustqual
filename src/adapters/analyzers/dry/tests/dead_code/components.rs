@@ -203,6 +203,38 @@ fn a_route_names_what_may_be_a_page_and_in_its_own_build() {
 }
 
 #[test]
+fn a_route_names_the_page_alone() {
+    for (attributes, dead) in [
+        ("#[route(\"/\")]", vec!["Nav", "pages", "view"]),
+        ("#[route(\"/\", view)]", vec!["Home", "Nav", "pages"]),
+        ("#[route(\"/\", pages::view)]", vec!["Home", "Nav", "pages"]),
+        (
+            "#[layout(pages::Nav)] #[route(\"/\", view)]",
+            vec!["Home", "pages"],
+        ),
+        ("#[layout(Nav)] #[route(\"/\")]", vec!["pages", "view"]),
+        // Each build has its own page.
+        (
+            "#[cfg_attr(unix, route(\"/\", view))] #[route(\"/\")]",
+            vec!["Nav", "pages"],
+        ),
+        (
+            "#[cfg_attr(test, route(\"/\", view))] #[route(\"/\")]",
+            vec!["Nav", "pages", "view"],
+        ),
+    ] {
+        let code = format!(
+            "#[derive(Routable)] enum Route {{ {attributes} Home {{}} }} \
+             fn view() {{}} fn pages() {{}} fn Home() {{}} fn Nav() {{}}"
+        );
+        let found = detect_unmarked(&code);
+        let mut found: Vec<&str> = found.iter().map(|w| w.function_name.as_str()).collect();
+        found.sort_unstable();
+        assert_eq!(found, dead, "{attributes}");
+    }
+}
+
+#[test]
 fn a_route_names_a_page_in_snake_case() {
     let code = "#[derive(Routable)] enum Route { \
                 #[route(\"/\", home_page)] Home {}, #[layout(nav_bar)] #[route(\"/b\")] About {} }\n\
@@ -215,16 +247,18 @@ fn a_route_names_a_page_in_snake_case() {
 #[test]
 fn only_what_a_router_reads_names_a_page() {
     for (attribute, dead) in [
-        ("#[route(\"/\", Card)]", 0),
-        ("#[cfg_attr(unix, layout(Card))]", 0),
-        ("#[allow(Card)]", 1),
+        ("#[route(\"/\", Card)]", vec!["Home"]),
+        ("#[cfg_attr(unix, layout(Card))]", vec![]),
+        ("#[allow(Card)]", vec!["Card"]),
         // What the closure calls is in use all the same.
-        ("#[redirect(\"/:c\", |c: u8| Card(c))]", 0),
+        ("#[redirect(\"/:c\", |c: u8| Card(c))]", vec![]),
     ] {
         let code = format!(
             "#[derive(Routable)] enum Route {{ {attribute} Home {{}} }} \
              fn Home() -> Element {{ x }} fn Card() -> usize {{ 1 }}"
         );
-        assert_eq!(detect_unmarked(&code).len(), dead, "{attribute}");
+        let found = detect_unmarked(&code);
+        let found: Vec<&str> = found.iter().map(|w| w.function_name.as_str()).collect();
+        assert_eq!(found, dead, "{attribute}");
     }
 }

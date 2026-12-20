@@ -30,6 +30,7 @@ pub(crate) mod near_duplicates;
 mod own_macros;
 mod path_uses;
 pub(crate) mod resolved;
+mod routes;
 pub(crate) mod split_names;
 pub mod token_threshold;
 pub(crate) mod type_references;

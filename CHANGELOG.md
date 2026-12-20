@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **A type in a serde string is used (DRY-006).** `#[serde(default = "Limits::floor")]`
   counted as a use of `floor`, but not of `Limits`.
+- **A route names one page (DRY-002).** For `#[route("/", pages::view)] Home {}` the
+  functions `pages` and `Home` counted as rendered as well.
 - **An example between `~~~` in a doc comment is code (DRY-002, DRY-006).** What it
   names counted as prose, so something used only there was called unused. A fence
   also ends only at its own mark now.
