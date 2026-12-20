@@ -71,6 +71,35 @@ unknown_field = true
 }
 
 #[test]
+fn retired_keys_do_not_stop_a_run() {
+    let old = r#"
+[complexity]
+include_nesting_penalty = true
+max_cognitive = 7
+[report]
+aggregation = "loc_weighted"
+[architecture.call_parity]
+adapters = ["cli"]
+target = "app"
+transparent_macros = ["instrument"]
+"#;
+    let config = load_toml(old).unwrap();
+    assert_eq!(config.complexity.max_cognitive, 7);
+    assert_eq!(config.architecture.call_parity.unwrap().target, "app");
+    let keys = |content| parse(content).expect("a config").1;
+    let named = [
+        "complexity.include_nesting_penalty",
+        "architecture.call_parity.transparent_macros",
+        "report",
+    ];
+    assert_eq!(keys(old), named);
+    assert!(keys("[complexity]\nmax_cognitive = 7").is_empty());
+    // Any other key in there is a mistake, as elsewhere.
+    assert!(load_toml(&old.replace("max_cognitive", "max_cognitiv")).is_err());
+    assert!(load_toml(&old.replace("target =", "targte =")).is_err());
+}
+
+#[test]
 fn test_default_values() {
     let cfg = Config::default();
     assert!(!cfg.strict_closures);

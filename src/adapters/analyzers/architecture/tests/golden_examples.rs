@@ -60,7 +60,6 @@ fn assert_golden_hit(example: &str, find: Matcher, needle: &str, line: usize, ki
 #[test]
 fn forbid_path_prefix_example_matches_exactly_once() {
     let kind = ViolationKind::PathPrefix {
-        prefix: "tokio::".into(),
         rendered_path: "tokio::spawn".into(),
     };
     // The use statement is on line 4.

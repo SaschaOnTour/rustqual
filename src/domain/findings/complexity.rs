@@ -69,18 +69,10 @@ impl ComplexityFindingKind {
     }
 }
 
-/// One complexity hotspot detail (deepest-nesting occurrence).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ComplexityHotspotDetail {
-    pub line: usize,
-    pub nesting_depth: usize,
-    pub construct: String,
-}
-
 /// Complexity threshold-breach finding for a single function.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ComplexityFinding {
-    /// Common metadata. `common.dimension == Dimension::Complexity`.
+    /// Common metadata.
     pub common: Finding,
     /// Which threshold this finding describes.
     pub kind: ComplexityFindingKind,
@@ -88,6 +80,4 @@ pub struct ComplexityFinding {
     pub metric_value: usize,
     /// The configured threshold the value exceeded.
     pub threshold: usize,
-    /// Optional hotspot location for nesting-depth findings.
-    pub hotspot: Option<ComplexityHotspotDetail>,
 }

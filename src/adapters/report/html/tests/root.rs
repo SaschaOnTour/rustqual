@@ -85,8 +85,6 @@ fn test_html_with_violations_table() {
     let analysis = make_analysis(vec![make_result(
         "bad_fn",
         Classification::Violation {
-            has_logic: true,
-            has_own_calls: true,
             logic_locations: vec![LogicOccurrence {
                 kind: "if".into(),
                 line: 5,
@@ -190,7 +188,6 @@ fn test_html_renders_architecture_findings() {
             file: "src/cli/handlers.rs".into(),
             line: 17,
             column: 0,
-            dimension: crate::findings::Dimension::Architecture,
             rule_id: "architecture/call_parity/no_delegation".into(),
             message: "cli pub fn delegates to no application function".into(),
             severity: crate::domain::Severity::Medium,

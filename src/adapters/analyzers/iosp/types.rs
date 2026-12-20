@@ -12,8 +12,6 @@ pub enum Classification {
     Operation,
     /// Violates IOSP: mixes both logic and own function calls.
     Violation {
-        has_logic: bool,
-        has_own_calls: bool,
         logic_locations: Vec<LogicOccurrence>,
         call_locations: Vec<CallOccurrence>,
     },

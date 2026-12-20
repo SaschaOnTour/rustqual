@@ -17,14 +17,13 @@ pub(crate) fn empty_analysis() -> crate::report::AnalysisResult {
 pub(crate) fn make_finding(
     file: &str,
     line: usize,
-    dimension: crate::findings::Dimension,
+    _dimension: crate::findings::Dimension,
     rule_id: &str,
 ) -> crate::domain::Finding {
     crate::domain::Finding {
         file: file.into(),
         line,
         column: 0,
-        dimension,
         rule_id: rule_id.into(),
         message: String::new(),
         severity: crate::domain::Severity::Medium,
@@ -136,6 +135,7 @@ pub(crate) fn make_dry_dead_code_finding(
         details: crate::domain::findings::DryFindingDetails::DeadCode {
             qualified_name: "helper".into(),
             suggestion: None,
+            hint: "",
         },
     }
 }

@@ -17,8 +17,6 @@ fn test_print_suggestions_with_if_logic() {
     let results = vec![make_result(
         "if_fn",
         Classification::Violation {
-            has_logic: true,
-            has_own_calls: true,
             logic_locations: vec![LogicOccurrence {
                 kind: "if".into(),
                 line: 1,
@@ -37,8 +35,6 @@ fn test_print_suggestions_with_loop_logic() {
     let results = vec![make_result(
         "loop_fn",
         Classification::Violation {
-            has_logic: true,
-            has_own_calls: true,
             logic_locations: vec![LogicOccurrence {
                 kind: "for".into(),
                 line: 1,
@@ -57,8 +53,6 @@ fn test_print_suggestions_with_arithmetic_logic() {
     let results = vec![make_result(
         "arith_fn",
         Classification::Violation {
-            has_logic: true,
-            has_own_calls: true,
             logic_locations: vec![LogicOccurrence {
                 kind: "arithmetic".into(),
                 line: 1,
@@ -82,8 +76,6 @@ fn violation(logic_kind: &str, with_calls: bool) -> FunctionAnalysis {
     make_result(
         "v",
         Classification::Violation {
-            has_logic: true,
-            has_own_calls: with_calls,
             logic_locations: vec![LogicOccurrence {
                 kind: logic_kind.into(),
                 line: 1,

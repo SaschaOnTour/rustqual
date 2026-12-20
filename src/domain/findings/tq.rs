@@ -107,7 +107,7 @@ impl TqFindingKind {
 /// Test-Quality finding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TqFinding {
-    /// Common metadata. `common.dimension == Dimension::TestQuality`.
+    /// Common metadata.
     pub common: Finding,
     /// Which TQ check fired.
     pub kind: TqFindingKind,

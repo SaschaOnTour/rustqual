@@ -31,8 +31,8 @@ pub(super) fn parse(src: &str) -> syn::File {
     syn::parse_str(src).expect("parse file")
 }
 
-pub(super) fn names_for_layer<'ast>(
-    by_layer: &std::collections::HashMap<String, Vec<PubFnInfo<'ast>>>,
+pub(super) fn names_for_layer(
+    by_layer: &std::collections::HashMap<String, Vec<PubFnInfo>>,
     layer: &str,
 ) -> HashSet<String> {
     by_layer
@@ -46,7 +46,7 @@ pub(super) fn names_for_layer<'ast>(
 /// non-empty set call `collect_pub_fns_by_layer` directly.
 pub(super) fn pub_fns_by_layer<'ast>(
     files: &[(&'ast str, &'ast syn::File)],
-) -> HashMap<String, Vec<PubFnInfo<'ast>>> {
+) -> HashMap<String, Vec<PubFnInfo>> {
     let aliases = aliases_from_files(files);
     collect_pub_fns_by_layer(PubFnInputs {
         files,

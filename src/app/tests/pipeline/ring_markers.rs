@@ -38,7 +38,7 @@ fn a_marker_on_each_of_a_ring_is_needed() {
 fn a_marker_on_a_ring_production_enters_is_spent() {
     let code = "// qual:api\npub fn walk(n: u8) { walk(n - 1) }\nfn main() { walk(1); }";
     assert_eq!(dead_and_stale(code), (0, 1));
-    let code = "// qual:api\npub struct A { b: Option<Box<A>> }\nfn main() { let a: A = f(); }";
+    let code = "// qual:api\npub struct A { #[allow(dead_code)] b: Option<Box<A>> }\nfn main() { let a: A = f(); }";
     assert_eq!(dead_and_stale(code), (0, 1));
 }
 
@@ -73,7 +73,7 @@ fn a_marker_on_a_ring_something_excused_is_in_is_spent() {
     for code in [
         "#[allow(dead_code)]\nfn kept() { a(); }\nMARK\npub fn a() { kept(); }",
         "fn main() { a(); }\nMARK\npub fn a() { main(); }",
-        "#[allow(dead_code)]\nstruct Kept { a: Box<A> }\nMARK\npub struct A { k: Kept }",
+        "#[allow(dead_code)]\nstruct Kept { a: Box<A> }\nMARK\npub struct A { #[allow(dead_code)] k: Kept }",
     ] {
         assert_eq!(dead_and_stale(&code.replace("MARK", "")), (0, 0), "{code}");
         let marked = code.replace("MARK", "// qual:api");

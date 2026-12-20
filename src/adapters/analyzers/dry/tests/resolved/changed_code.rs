@@ -1,6 +1,6 @@
 //! The index is older than the code.
 
-use super::{indexed, verdict_on, Indexed, Resolved, Verdict};
+use super::{indexed, resolved_of, verdict_on, Indexed, Verdict};
 
 /// `b::len`, and what is now in `a/src/lib.rs`, indexed as `then`.
 fn changed(then: &str, now: &str) -> Indexed {
@@ -24,7 +24,7 @@ fn an_index_that_does_not_fit_one_file_says_nothing_at_all() {
         "",
     ] {
         let code = changed(then, now);
-        let resolved = Resolved::of(&code.index, &code.parsed, &Default::default(), &[]);
+        let resolved = resolved_of(&code.index, &code.parsed, &Default::default(), &[]);
         assert_eq!(resolved.outdated, ["a/src/lib.rs"], "{now}");
         assert_eq!(verdict_on(&code, "len"), Verdict::Unclear, "{now}");
     }
@@ -52,7 +52,7 @@ fn an_index_of_other_code_says_nothing_at_all() {
     assert_eq!(verdict_on(&code, "len"), Verdict::Nobody);
     code.index.foreign = vec!["other.scip".to_string()];
     assert_eq!(verdict_on(&code, "len"), Verdict::Unclear);
-    let resolved = Resolved::of(&code.index, &code.parsed, &Default::default(), &[]);
+    let resolved = resolved_of(&code.index, &code.parsed, &Default::default(), &[]);
     assert_eq!(resolved.foreign, ["other.scip"]);
 }
 
@@ -81,7 +81,7 @@ fn the_place_of_an_operator_is_no_misfit() {
         "pub fn ‹+run@a›(v: u8) -> u8 {\n    v‹// a half=lib/div().@core›\n        / 2\n}",
     ] {
         let code = indexed(&[("a/src/lib.rs", code)]);
-        let resolved = Resolved::of(&code.index, &code.parsed, &Default::default(), &[]);
+        let resolved = resolved_of(&code.index, &code.parsed, &Default::default(), &[]);
         assert_eq!((resolved.outdated.len(), resolved.fitting), (0, 1));
     }
 }

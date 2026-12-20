@@ -23,13 +23,12 @@ use std::collections::HashMap;
 /// Emit one `CallParityNoDelegation` finding per adapter pub-fn whose
 /// touchpoint set is empty.
 /// Integration: per-adapter scan + per-fn cache lookup via `inspect_handler`.
-pub(crate) fn check_no_delegation<'ast>(
-    pub_fns_by_layer: &HashMap<String, Vec<PubFnInfo<'ast>>>,
+pub(crate) fn check_no_delegation(
+    pub_fns_by_layer: &HashMap<String, Vec<PubFnInfo>>,
     touchpoints: &HandlerTouchpoints,
     cp: &CompiledCallParity,
 ) -> Vec<MatchLocation> {
-    let inspect =
-        |info: &PubFnInfo<'ast>, layer: &str| inspect_handler(info, layer, touchpoints, cp);
+    let inspect = |info: &PubFnInfo, layer: &str| inspect_handler(info, layer, touchpoints, cp);
     collect_handler_hits(pub_fns_by_layer, &cp.adapters, inspect)
 }
 
@@ -39,7 +38,7 @@ pub(crate) fn check_no_delegation<'ast>(
 /// absent from the cache entirely and silently skipped.
 /// Operation: per-handler probe.
 fn inspect_handler(
-    info: &PubFnInfo<'_>,
+    info: &PubFnInfo,
     adapter_layer: &str,
     touchpoints: &HandlerTouchpoints,
     cp: &CompiledCallParity,

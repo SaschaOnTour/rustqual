@@ -29,7 +29,6 @@ pub struct CallLocation {
 #[derive(Debug, Clone, PartialEq)]
 pub struct IospFinding {
     /// Common file/line/rule_id/severity/suppressed metadata.
-    /// `common.dimension` is always `Dimension::Iosp`.
     pub common: Finding,
     /// Logic statements found inside the function body.
     pub logic_locations: Vec<LogicLocation>,

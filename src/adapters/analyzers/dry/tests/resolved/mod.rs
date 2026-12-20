@@ -7,12 +7,25 @@ mod forms;
 mod gaps;
 mod names_in_question;
 mod one_of_several;
+mod open_in_tests;
 mod ordinary;
 mod uses;
 
-use crate::adapters::analyzers::dry::resolved::{Resolved, Verdict};
+use crate::adapters::analyzers::dry::resolved::{Declaration, Resolved, Verdict};
 use crate::adapters::shared::cfg_test_files::collect_cfg_test_file_paths;
+use crate::adapters::source::scip::ScipIndex;
 use indexed::{indexed, Indexed};
+use std::collections::HashSet;
+
+/// Without a look at the fields.
+fn resolved_of(
+    index: &ScipIndex,
+    parsed: &[(String, String, syn::File)],
+    tests: &HashSet<String>,
+    declared: &[Declaration<'_>],
+) -> Resolved {
+    Resolved::of(index, (parsed, tests), &Default::default(), declared)
+}
 
 /// The verdict on what is declared as `name` in the first file.
 fn verdict_on(code: &Indexed, name: &str) -> Verdict {
@@ -29,7 +42,7 @@ fn verdict_on(code: &Indexed, name: &str) -> Verdict {
     };
     let line = source.lines().position(declares).expect("a declaration") + 1;
     let declaration = (path.as_str(), line, name);
-    let resolved = Resolved::of(&code.index, &code.parsed, &tests, &[declaration]);
+    let resolved = resolved_of(&code.index, &code.parsed, &tests, &[declaration]);
     resolved.verdict(declaration)
 }
 

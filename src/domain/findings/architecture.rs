@@ -15,6 +15,6 @@ use crate::domain::Finding;
 /// violation, trait-contract breach, or call-parity issue.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArchitectureFinding {
-    /// Common metadata. `common.dimension == Dimension::Architecture`.
+    /// Common metadata.
     pub common: Finding,
 }

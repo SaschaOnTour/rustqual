@@ -90,7 +90,6 @@ pub(super) fn cli_mcp_config(call_depth: usize) -> CompiledCallParity {
         call_depth,
         exclude_targets: GlobSet::empty(),
         transparent_wrappers: HashSet::new(),
-        transparent_macros: HashSet::new(),
         promoted_attributes: HashSet::new(),
         single_touchpoint: crate::config::architecture::SingleTouchpointMode::default(),
     }
@@ -151,15 +150,15 @@ pub(super) enum Check {
 
 /// Build the workspace's pub-fns map and call graph. Integration:
 /// shared by `run_check` and `compute_touchpoints_for`.
-fn build_pub_fns_and_graph<'ws>(
-    ws: &'ws Workspace,
+fn build_pub_fns_and_graph(
+    ws: &Workspace,
     layers: &LayerDefinitions,
     cp: &CompiledCallParity,
     cfg_test: &HashSet<String>,
 ) -> (
     HashMap<
         String,
-        Vec<crate::adapters::analyzers::architecture::call_parity_rule::pub_fns::PubFnInfo<'ws>>,
+        Vec<crate::adapters::analyzers::architecture::call_parity_rule::pub_fns::PubFnInfo>,
     >,
     crate::adapters::analyzers::architecture::call_parity_rule::workspace_graph::CallGraph,
 ) {

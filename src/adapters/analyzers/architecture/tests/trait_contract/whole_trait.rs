@@ -80,7 +80,6 @@ fn trait_contract_hit_to_finding_projects_rule_id_and_fields() {
     assert_eq!(f.file, "src/ports/x.rs");
     assert_eq!(f.line, 12);
     assert_eq!(f.column, 1);
-    assert_eq!(f.dimension, crate::domain::Dimension::Architecture);
     assert_eq!(
         f.rule_id, "architecture/trait_contract/receiver",
         "rule id embeds the check name (pins the TraitContract arm)"

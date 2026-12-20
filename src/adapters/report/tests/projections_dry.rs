@@ -15,13 +15,12 @@ use crate::adapters::report::projections::dry::split_dry_findings;
 use crate::domain::findings::{
     DryFinding, DryFindingDetails, DryFindingKind, RepeatedMatchParticipant,
 };
-use crate::domain::{Dimension, Finding, Severity};
+use crate::domain::{Finding, Severity};
 
 fn dry_common(line: usize) -> Finding {
     Finding {
         file: "lib.rs".into(),
         line,
-        dimension: Dimension::Dry,
         rule_id: "dry/repeated_match".into(),
         message: "repeated match".into(),
         severity: Severity::Medium,
@@ -104,6 +103,7 @@ fn dead_code_finding(name: &str, suppressed: bool) -> DryFinding {
         details: DryFindingDetails::DeadCode {
             qualified_name: name.into(),
             suggestion: Some("remove".into()),
+            hint: "",
         },
     }
 }

@@ -12,6 +12,10 @@
 //! hiding a real TQ-003 finding.
 
 pub(super) use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
+
+use crate::adapters::analyzers::dry::resolved::Resolved;
+use crate::adapters::analyzers::dry::resolved::Verdict;
 
 pub(super) use crate::adapters::shared::declared_function::DeclaredFunction;
 pub(super) use crate::adapters::shared::declared_type::{DeclaredType, TypeItemKind};
@@ -19,6 +23,26 @@ pub(super) use crate::adapters::shared::marked_declaration::MarkerLines;
 use crate::adapters::shared::reachability::compute_external_reach;
 pub(super) use crate::adapters::shared::reachability::ExternalReach;
 pub(super) use crate::app::stale_markers::MarkerContext;
+
+/// A context without any declarations or markers, to fill in.
+pub(super) fn nothing() -> MarkerContext<'static> {
+    static NAMES: LazyLock<HashSet<String>> = LazyLock::new(HashSet::new);
+    static LINES: LazyLock<MarkerLines> = LazyLock::new(MarkerLines::new);
+    static REACH: LazyLock<ExternalReach> = LazyLock::new(|| reach_of(&[]));
+    static RESOLVED: LazyLock<Resolved> = LazyLock::new(Resolved::default);
+    MarkerContext {
+        declared_fns: &[],
+        declared_types: &[],
+        declared_fields: &[],
+        readers_of: &|_| Verdict::Production,
+        prod_calls: &NAMES,
+        prod_refs: &NAMES,
+        api_lines: &LINES,
+        test_helper_lines: &LINES,
+        reach: &REACH,
+        resolved: &RESOLVED,
+    }
+}
 
 /// The function-only form these tests were written against: no declared types,
 /// no reference set. Type-aware cases build a `MarkerContext` directly.
@@ -31,13 +55,11 @@ pub(super) fn detect_stale_marker_orphans(
 ) -> Vec<OrphanSuppression> {
     crate::app::stale_markers::detect_stale_marker_orphans(&MarkerContext {
         declared_fns: declared,
-        declared_types: &[],
         prod_calls,
-        prod_refs: &HashSet::new(),
         api_lines,
         test_helper_lines,
         reach,
-        resolved: &Default::default(),
+        ..nothing()
     })
 }
 
@@ -189,14 +211,10 @@ pub(super) fn hidden_type_orphans() -> Vec<OrphanSuppression> {
     let mut d = declared_type("Hidden", 10, true, false);
     d.file = "src/inner.rs".to_string();
     crate::app::stale_markers::detect_stale_marker_orphans(&MarkerContext {
-        declared_fns: &[],
         declared_types: &[d],
-        prod_calls: &HashSet::new(),
-        prod_refs: &HashSet::new(),
         api_lines: &lines_in("src/inner.rs", 9),
-        test_helper_lines: &HashMap::new(),
         reach: &reach,
-        resolved: &Default::default(),
+        ..nothing()
     })
 }
 

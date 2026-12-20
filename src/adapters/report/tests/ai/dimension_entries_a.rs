@@ -46,7 +46,6 @@ fn report_complexity_threshold_findings_include_max() {
         kind: ComplexityFindingKind::Cognitive,
         metric_value: 25,
         threshold: 10,
-        hotspot: None,
     };
     let entries = entries(|r| r.build_complexity(&[f]), format_complexity_entry);
     assert_eq!(entries[0]["category"], "cognitive_complexity");
@@ -93,6 +92,7 @@ fn report_dry_dead_code_uses_suggestion() {
         details: DryFindingDetails::DeadCode {
             qualified_name: "module::dead_fn".into(),
             suggestion: Some("remove".into()),
+            hint: "",
         },
     };
     let entries = entries(|r| r.build_dry(&[f]), format_dry_entry);

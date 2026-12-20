@@ -20,6 +20,10 @@ pub enum DryFindingKind {
     DeadTypeUnused,
     /// DRY-006: a type or constant only test code refers to.
     DeadTypeTestOnly,
+    /// DRY-007: a field nothing reads.
+    FieldUnread,
+    /// DRY-007: a field only test code reads.
+    FieldTestOnly,
     Wildcard,
     Boilerplate,
     RepeatedMatch,
@@ -51,6 +55,8 @@ impl DryFindingKind {
             Self::DeadCodeTestOnly => ("Dead", "test-only", "test_only"),
             Self::DeadTypeUnused => ("Dead", "unused type", "unused_type"),
             Self::DeadTypeTestOnly => ("Dead", "type test-only", "test_only_type"),
+            Self::FieldUnread => ("Dead", "unread field", "unread_field"),
+            Self::FieldTestOnly => ("Dead", "field test-only", "test_only_field"),
             Self::Wildcard => ("Wildcard", "", "wildcard"),
             Self::Boilerplate => ("Boilerplate", "", "boilerplate"),
             Self::RepeatedMatch => ("Repeated", "", "repeated_match"),
@@ -113,14 +119,19 @@ pub enum DryFindingDetails {
     DeadCode {
         qualified_name: String,
         suggestion: Option<String>,
+        /// The part of `suggestion` even a one-line output shows: what to check
+        /// before removing it. Empty if nothing.
+        hint: &'static str,
     },
-    /// DRY-006. A separate shape from `DeadCode`: it names a declaration, not a
+    /// DRY-006 and DRY-007. A separate shape from `DeadCode`: it names a declaration, not a
     /// function, and carries what kind of declaration it was.
     DeadType {
         name: String,
-        /// `struct`, `enum`, `union`, `type alias`, `const` or `static`.
+        /// `struct`, `enum`, `union`, `type alias`, `const`, `static` or `field`.
         item: &'static str,
         suggestion: String,
+        /// As for `DeadCode`.
+        hint: &'static str,
     },
     Wildcard {
         module_path: String,
@@ -139,7 +150,7 @@ pub enum DryFindingDetails {
 /// DRY finding — duplicate code, dead code, wildcard import, etc.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DryFinding {
-    /// Common metadata. `common.dimension == Dimension::Dry`.
+    /// Common metadata.
     pub common: Finding,
     /// Which DRY sub-category triggered.
     pub kind: DryFindingKind,

@@ -13,7 +13,7 @@ use crate::adapters::source::scip::ScipIndex;
 pub use architecture::ArchitectureConfig;
 use sections::DEFAULT_MAX_SUPPRESSION_RATIO;
 pub use sections::{
-    BoilerplateConfig, ComplexityConfig, CouplingConfig, DuplicatesConfig, ReportConfig, SrpConfig,
+    BoilerplateConfig, ComplexityConfig, CouplingConfig, DuplicatesConfig, SrpConfig,
     StructuralConfig, SuppressionConfig, TestConfig, TestsConfig, WeightsConfig,
 };
 
@@ -78,9 +78,6 @@ pub struct Config {
     /// Quality score dimension weights.
     pub weights: WeightsConfig,
 
-    /// Rustqual-wide report aggregation settings (workspace mode).
-    pub report: ReportConfig,
-
     /// SCIP indexes, as `rust-analyzer scip .` writes them, one for each build:
     /// they tell namesakes apart for the dead-code checks.
     pub scip_index: Vec<String>,
@@ -115,7 +112,6 @@ impl Default for Config {
             architecture: ArchitectureConfig::default(),
             suppression: SuppressionConfig::default(),
             weights: WeightsConfig::default(),
-            report: ReportConfig::default(),
             scip_index: Vec::new(),
             index: None,
             compiled_exclude_files: None,
@@ -161,6 +157,38 @@ fn match_any_pattern(patterns: &[String], compiled: &Option<GlobSet>, target: &s
     })
 }
 
+/// Keys that are no longer read. They never had an effect, but `--init` and the
+/// documentation told people to write them, so they must not stop a run.
+const RETIRED_KEYS: [&[&str]; 3] = [
+    &["complexity", "include_nesting_penalty"],
+    &["architecture", "call_parity", "transparent_macros"],
+    &["report"],
+];
+
+/// Parse a config, and say which of its keys are retired.
+/// Operation: parse, and once more without the retired keys if there are any,
+/// since only the text gives an error its line.
+fn parse(content: &str) -> Result<(Config, Vec<String>), toml::de::Error> {
+    let mut table: toml::Table = toml::from_str(content)?;
+    let mut retired = Vec::new();
+    for path in RETIRED_KEYS {
+        let Some((key, around)) = path.split_last() else {
+            continue;
+        };
+        let around = around.iter().try_fold(&mut table, |table, name| {
+            table.get_mut(*name).and_then(toml::Value::as_table_mut)
+        });
+        if around.is_some_and(|table| table.remove(*key).is_some()) {
+            retired.push(path.join("."));
+        }
+    }
+    let config = match retired.is_empty() {
+        true => toml::from_str(content)?,
+        false => table.try_into()?,
+    };
+    Ok((config, retired))
+}
+
 /// The config file name used by rustqual.
 const CONFIG_FILE_NAME: &str = "rustqual.toml";
 
@@ -196,8 +224,15 @@ impl Config {
     pub fn load_from_file(config_path: &Path) -> Result<Self, String> {
         let content = std::fs::read_to_string(config_path)
             .map_err(|e| format!("Failed to read {}: {e}", config_path.display()))?;
-        let mut config: Self = toml::from_str(&content)
+        let parsed = |content: &str| parse(content);
+        let (mut config, retired) = parsed(&content)
             .map_err(|e| format!("Failed to parse {}: {e}", config_path.display()))?;
+        for key in retired {
+            eprintln!(
+                "Warning: `{key}` has no effect and never had one. Remove it from {}.",
+                config_path.display()
+            );
+        }
         // An index stands where the file says, seen from the file.
         let folder = config_path.parent().unwrap_or(Path::new(""));
         for index in &mut config.scip_index {

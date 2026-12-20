@@ -8,12 +8,12 @@
 use crate::adapters::analyzers::coupling::CouplingAnalysis;
 use crate::adapters::analyzers::iosp::{
     Classification as LegacyClassification, ComplexityHotspot as LegacyHotspot,
-    ComplexityMetrics as LegacyMetrics, FunctionAnalysis, LogicOccurrence as LegacyLogicOccurrence,
+    ComplexityMetrics as LegacyMetrics, FunctionAnalysis,
     MagicNumberOccurrence as LegacyMagicNumber,
 };
 use crate::domain::analysis_data::{
-    ComplexityMetricsRecord, FunctionClassification, FunctionRecord, LogicOccurrenceRecord,
-    MagicNumberOccurrence, ModuleCouplingRecord, NestingHotspot,
+    ComplexityMetricsRecord, FunctionClassification, FunctionRecord, MagicNumberOccurrence,
+    ModuleCouplingRecord, NestingHotspot,
 };
 use crate::domain::AnalysisData;
 
@@ -42,7 +42,6 @@ fn project_function(f: &FunctionAnalysis) -> FunctionRecord {
         parameter_count: f.parameter_count,
         own_calls: f.own_calls.clone(),
         is_trait_impl: f.is_trait_impl,
-        is_test: f.is_test,
         effort_score: f.effort_score,
         suppressed: f.suppressed,
         complexity_suppressed: f.complexity_suppressed,
@@ -74,7 +73,6 @@ fn project_metrics(m: &LegacyMetrics) -> ComplexityMetricsRecord {
         call_count: m.call_count,
         hotspots: m.hotspots.iter().map(project_hotspot).collect(),
         magic_numbers: m.magic_numbers.iter().map(project_magic).collect(),
-        logic_occurrences: m.logic_occurrences.iter().map(project_logic).collect(),
     }
 }
 
@@ -90,13 +88,6 @@ fn project_magic(m: &LegacyMagicNumber) -> MagicNumberOccurrence {
     MagicNumberOccurrence {
         line: m.line,
         value: m.value.clone(),
-    }
-}
-
-fn project_logic(l: &LegacyLogicOccurrence) -> LogicOccurrenceRecord {
-    LogicOccurrenceRecord {
-        line: l.line,
-        kind: l.kind.clone(),
     }
 }
 

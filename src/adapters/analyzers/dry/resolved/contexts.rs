@@ -1,7 +1,7 @@
 //! In what context each name of a file stands: in test code, in a `use`, and in
 //! the body of which declarations.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use proc_macro2::{Ident, TokenStream};
 use quote::ToTokens;
@@ -17,7 +17,7 @@ use crate::adapters::shared::cfg_test::{applied_metas, is_test_scope};
 use crate::adapters::shared::item_shape::item_attrs;
 
 /// A line, from 1, and a column, from 0 and counted in characters.
-pub(super) type Place = (usize, usize);
+pub(crate) type Place = (usize, usize);
 
 /// What is around a name.
 #[derive(Clone, Copy, Default)]
@@ -35,7 +35,7 @@ struct Owner(usize);
 
 #[derive(Default)]
 pub(super) struct FileContexts {
-    contexts: HashMap<Place, Context>,
+    contexts: BTreeMap<Place, Context>,
     /// Where each declaration that owns names is named, and the one around it.
     owners: Vec<(Place, Option<Owner>)>,
     /// What holds for a name no item mentions.
@@ -68,9 +68,11 @@ impl FileContexts {
         *self.contexts.get(&place).unwrap_or(&elsewhere)
     }
 
-    /// Trivial: lookup.
+    /// An operator, which is no name, stands behind one.
+    /// Operation: lookup of the last name up to there, no own calls.
     pub(super) fn in_test(&self, place: Place) -> bool {
-        self.at(place).in_test
+        let before = self.contexts.range(..=place).next_back();
+        before.map_or(self.in_test_file, |(_, context)| context.in_test)
     }
 
     /// Trivial: lookup.
@@ -232,7 +234,7 @@ impl Collector {
 }
 
 /// Trivial: conversion.
-pub(super) fn place_of(ident: &Ident) -> Place {
+pub(crate) fn place_of(ident: &Ident) -> Place {
     let start = ident.span().start();
     (start.line, start.column)
 }

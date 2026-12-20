@@ -285,6 +285,7 @@ fn count_dry_findings_counts_only_unsuppressed() {
         ],
         dead_code: vec![],
         dead_types: vec![],
+        unread_fields: vec![],
         fragments: vec![
             one_entry_frag(false),
             one_entry_frag(false),

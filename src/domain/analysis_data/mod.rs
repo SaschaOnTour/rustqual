@@ -28,6 +28,6 @@ pub mod function_record;
 pub use aggregate::AnalysisData;
 pub use coupling_record::ModuleCouplingRecord;
 pub use function_record::{
-    ComplexityMetricsRecord, FunctionClassification, FunctionRecord, LogicOccurrenceRecord,
-    MagicNumberOccurrence, NestingHotspot,
+    ComplexityMetricsRecord, FunctionClassification, FunctionRecord, MagicNumberOccurrence,
+    NestingHotspot,
 };

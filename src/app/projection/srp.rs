@@ -39,7 +39,6 @@ fn project_struct(w: &SrpWarning) -> SrpFinding {
             file: w.file.clone(),
             line: w.line,
             column: 0,
-            dimension: DIM,
             rule_id: "srp/struct_cohesion".into(),
             message: format!(
                 "{}: low cohesion (LCOM4={}, fields={}, methods={})",
@@ -74,7 +73,6 @@ fn project_module(w: &ModuleSrpWarning) -> SrpFinding {
             file: w.file.clone(),
             line: 1,
             column: 0,
-            dimension: DIM,
             rule_id: "srp/module_length".into(),
             message: format!(
                 "{}: {} production lines, {} independent clusters",
@@ -101,7 +99,6 @@ fn project_param(w: &ParamSrpWarning) -> SrpFinding {
             file: w.file.clone(),
             line: w.line,
             column: 0,
-            dimension: DIM,
             rule_id: "srp/parameter_count".into(),
             message: format!("{}: {} parameters", w.function_name, w.parameter_count),
             severity: SEV,

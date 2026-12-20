@@ -4,10 +4,9 @@
 
 use crate::adapters::analyzers::iosp::{ComplexityMetrics, FunctionAnalysis};
 use crate::config::Config;
-use crate::domain::findings::{ComplexityFinding, ComplexityFindingKind, ComplexityHotspotDetail};
-use crate::domain::{Dimension, Finding, Severity};
+use crate::domain::findings::{ComplexityFinding, ComplexityFindingKind};
+use crate::domain::{Finding, Severity};
 
-const DIM: Dimension = Dimension::Complexity;
 const SEV: Severity = Severity::Medium;
 
 /// Project Complexity warnings (cognitive, cyclomatic, nesting, length,
@@ -43,42 +42,36 @@ fn push_threshold_findings(
             ComplexityFindingKind::Cognitive,
             metrics.map_or(0, |m| m.cognitive_complexity),
             cx.max_cognitive,
-            None,
         ),
         (
             f.cyclomatic_warning,
             ComplexityFindingKind::Cyclomatic,
             metrics.map_or(0, |m| m.cyclomatic_complexity),
             cx.max_cyclomatic,
-            None,
         ),
         (
             f.nesting_depth_warning,
             ComplexityFindingKind::NestingDepth,
             metrics.map_or(0, |m| m.max_nesting),
             cx.max_nesting_depth,
-            nesting_hotspot(metrics),
         ),
         (
             f.function_length_warning,
             ComplexityFindingKind::FunctionLength,
             metrics.map_or(0, |m| m.function_lines),
             cx.max_function_lines,
-            None,
         ),
         (
             f.unsafe_warning,
             ComplexityFindingKind::Unsafe,
             metrics.map_or(0, |m| m.unsafe_blocks),
             0,
-            None,
         ),
         (
             f.error_handling_warning,
             ComplexityFindingKind::ErrorHandling,
             metrics.map_or(0, error_handling_count),
             0,
-            None,
         ),
     ];
     for spec in specs {
@@ -87,35 +80,19 @@ fn push_threshold_findings(
 }
 
 /// One metric's threshold-finding spec: `(flag, kind, metric_value,
-/// threshold_value, hotspot)`. A tuple (not a struct) keeps this uniform
+/// threshold_value)`. A tuple (not a struct) keeps this uniform
 /// per-metric data table clear of BP-009 (same-type struct-update boilerplate).
-type MetricThreshold = (
-    bool,
-    ComplexityFindingKind,
-    usize,
-    usize,
-    Option<ComplexityHotspotDetail>,
-);
+type MetricThreshold = (bool, ComplexityFindingKind, usize, usize);
 
 fn push_metric_threshold(
     out: &mut Vec<ComplexityFinding>,
     f: &FunctionAnalysis,
     spec: MetricThreshold,
 ) {
-    let (flag, kind, metric_value, threshold_value, hotspot) = spec;
+    let (flag, kind, metric_value, threshold_value) = spec;
     if flag {
-        out.push(threshold(f, kind, metric_value, threshold_value, hotspot));
+        out.push(threshold(f, kind, metric_value, threshold_value));
     }
-}
-
-fn nesting_hotspot(metrics: Option<&ComplexityMetrics>) -> Option<ComplexityHotspotDetail> {
-    metrics
-        .and_then(|m| m.hotspots.first())
-        .map(|h| ComplexityHotspotDetail {
-            line: h.line,
-            nesting_depth: h.nesting_depth,
-            construct: h.construct.clone(),
-        })
 }
 
 fn error_handling_count(m: &ComplexityMetrics) -> usize {
@@ -136,7 +113,6 @@ fn push_magic_number_findings(out: &mut Vec<ComplexityFinding>, f: &FunctionAnal
                 file: f.file.clone(),
                 line: mn.line,
                 column: 0,
-                dimension: DIM,
                 rule_id: meta.rule_id.into(),
                 message: format!("{} {} in {}", meta.description, mn.value, f.qualified_name),
                 severity: SEV,
@@ -145,7 +121,6 @@ fn push_magic_number_findings(out: &mut Vec<ComplexityFinding>, f: &FunctionAnal
             kind: ComplexityFindingKind::MagicNumber,
             metric_value: 1,
             threshold: 0,
-            hotspot: None,
         });
     });
 }
@@ -155,7 +130,6 @@ fn threshold(
     kind: ComplexityFindingKind,
     metric_value: usize,
     threshold: usize,
-    hotspot: Option<ComplexityHotspotDetail>,
 ) -> ComplexityFinding {
     let meta = kind.meta();
     ComplexityFinding {
@@ -163,7 +137,6 @@ fn threshold(
             file: f.file.clone(),
             line: f.line,
             column: 0,
-            dimension: DIM,
             rule_id: meta.rule_id.into(),
             message: format!(
                 "{} {metric_value} in {}",
@@ -175,6 +148,5 @@ fn threshold(
         kind,
         metric_value,
         threshold,
-        hotspot,
     }
 }

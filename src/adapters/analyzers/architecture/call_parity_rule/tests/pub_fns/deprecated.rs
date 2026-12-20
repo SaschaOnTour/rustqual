@@ -2,8 +2,8 @@ use super::*;
 
 // ── Deprecated-attribute detection (v1.2.1) ────────────────────────
 
-fn deprecated_for_layer<'ast>(
-    by_layer: &std::collections::HashMap<String, Vec<PubFnInfo<'ast>>>,
+fn deprecated_for_layer(
+    by_layer: &std::collections::HashMap<String, Vec<PubFnInfo>>,
     layer: &str,
 ) -> HashMap<String, bool> {
     by_layer

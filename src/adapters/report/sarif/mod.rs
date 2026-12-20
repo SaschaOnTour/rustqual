@@ -18,7 +18,7 @@ use crate::domain::findings::{
 };
 use crate::ports::reporter::{ReporterImpl, Snapshot};
 use crate::ports::Reporter;
-use crate::report::{AnalysisResult, Summary};
+use crate::report::{AnalysisResult, Summary, INDEX_NOT_USED};
 
 /// One SARIF result, structured. Holds the borrowed finding plus the
 /// SARIF-specific `rule_id` mapping; converted to a SARIF JSON Value
@@ -158,6 +158,7 @@ impl<'a> ReporterImpl for SarifReporter<'a> {
                         "rules": rules,
                     }
                 },
+                "invocations": [invocation(self.summary)],
                 "results": sarif_results,
             }]
         });
@@ -266,6 +267,16 @@ fn orphan_suppression_results(orphans: &[OrphanSuppression]) -> Vec<Value> {
             })
         })
         .collect()
+}
+
+/// How the run itself went, which is no finding about the code.
+/// Operation: one condition, no own calls.
+fn invocation(summary: &Summary) -> Value {
+    let said = summary
+        .index_not_used
+        .then(|| json!({ "level": "warning", "message": { "text": INDEX_NOT_USED } }));
+    let said: Vec<Value> = said.into_iter().collect();
+    json!({ "executionSuccessful": true, "toolExecutionNotifications": said })
 }
 
 fn suppression_ratio_result(summary: &Summary) -> Vec<Value> {

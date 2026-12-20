@@ -198,31 +198,6 @@ fn test_quality_weights_have_seven_dimensions() {
 }
 
 #[test]
-fn test_report_config_default_is_loc_weighted() {
-    let c = ReportConfig::default();
-    assert_eq!(c.aggregation, "loc_weighted");
-}
-
-#[test]
-fn test_report_config_parse_arithmetic() {
-    let toml_str = r#"
-        aggregation = "arithmetic"
-    "#;
-    let c: ReportConfig = toml::from_str(toml_str).unwrap();
-    assert_eq!(c.aggregation, "arithmetic");
-}
-
-#[test]
-fn test_report_config_rejects_unknown_fields() {
-    let toml_str = r#"
-        aggregation = "loc_weighted"
-        bogus = "x"
-    "#;
-    let result: Result<ReportConfig, _> = toml::from_str(toml_str);
-    assert!(result.is_err());
-}
-
-#[test]
 fn test_suppression_config_default_pin_headroom() {
     // A metric pin may sit at most 10% above the actual value before it
     // is flagged as too-loose; the default headroom is 0.10.

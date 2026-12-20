@@ -23,6 +23,9 @@ struct Baseline {
     /// Added in 1.8.0 (DRY-006); absent from older baselines.
     #[serde(default)]
     dead_type_warnings: usize,
+    /// Added in 1.11.0 (DRY-007); absent from older baselines.
+    #[serde(default)]
+    unread_field_warnings: usize,
     fragment_groups: usize,
     boilerplate_warnings: usize,
     srp_struct_warnings: usize,
@@ -84,6 +87,7 @@ pub fn create_baseline(results: &[FunctionAnalysis], summary: &Summary) -> Strin
         duplicate_groups: summary.duplicate_groups,
         dead_code_warnings: summary.dead_code_warnings,
         dead_type_warnings: summary.dead_type_warnings,
+        unread_field_warnings: summary.unread_field_warnings,
         fragment_groups: summary.fragment_groups,
         boilerplate_warnings: summary.boilerplate_warnings,
         srp_struct_warnings: summary.srp_struct_warnings,

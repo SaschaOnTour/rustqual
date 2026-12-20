@@ -60,3 +60,12 @@ impl MarkedDeclaration for super::declared_type::DeclaredType {
         self.line
     }
 }
+
+impl MarkedDeclaration for super::declared_field::DeclaredField {
+    fn file(&self) -> &str {
+        &self.file
+    }
+    fn line(&self) -> usize {
+        self.line
+    }
+}

@@ -10,16 +10,19 @@
 use syn::visit::Visit;
 
 use super::allow_scope::{AllowScope, DeadCodeLevel};
+use super::declared_fields::{DeclaredFields, OwnerType};
 use super::inherited_allow::InheritedLevels;
 use super::{has_cfg_test, is_test_scope};
 use crate::adapters::shared::declared_type::{DeclaredType, TypeItemKind};
 use crate::adapters::shared::file_visitor::FileVisitor;
 use crate::adapters::shared::item_shape::{impl_item_attrs, item_attrs, trait_item_attrs};
+use crate::adapters::shared::use_tree::leaves;
 
 /// AST visitor collecting type and constant declarations with their metadata.
 pub(crate) struct DeclaredTypeCollector {
     pub(crate) file: String,
     pub(crate) types: Vec<DeclaredType>,
+    pub(crate) fields: DeclaredFields,
     in_test: bool,
     allow: AllowScope,
     /// The `dead_code` level each file arrives with, from the module that
@@ -32,6 +35,7 @@ impl DeclaredTypeCollector {
         Self {
             file: String::new(),
             types: Vec::new(),
+            fields: DeclaredFields::default(),
             in_test: false,
             allow: AllowScope::default(),
             inherited,
@@ -52,6 +56,27 @@ impl DeclaredTypeCollector {
             is_test_helper: false,
         });
     }
+
+    /// Record the fields of a struct or of a variant. The scope of the type's own
+    /// attributes is already entered.
+    /// Operation: struct construction, own calls in closures.
+    fn record_fields(
+        &mut self,
+        (ident, attrs): (&syn::Ident, &[syn::Attribute]),
+        variant: Option<&syn::Variant>,
+        fields: &syn::Fields,
+    ) {
+        let of_variant = variant.map_or(&[][..], |v| v.attrs.as_slice());
+        let is_exempt = |attrs: &[syn::Attribute]| self.allow.covers(&[of_variant, attrs].concat());
+        let ty = OwnerType {
+            file: &self.file,
+            ident,
+            attrs,
+            is_test: self.in_test,
+        };
+        let mut add = |fields| self.fields.add(&ty, variant, fields, is_exempt);
+        add(fields);
+    }
 }
 
 impl FileVisitor for DeclaredTypeCollector {
@@ -70,10 +95,14 @@ impl FileVisitor for DeclaredTypeCollector {
 impl<'ast> Visit<'ast> for DeclaredTypeCollector {
     fn visit_item_struct(&mut self, node: &'ast syn::ItemStruct) {
         self.record(&node.ident, TypeItemKind::Struct, &node.attrs);
+        self.record_fields((&node.ident, &node.attrs), None, &node.fields);
     }
 
     fn visit_item_enum(&mut self, node: &'ast syn::ItemEnum) {
         self.record(&node.ident, TypeItemKind::Enum, &node.attrs);
+        for variant in &node.variants {
+            self.record_fields((&node.ident, &node.attrs), Some(variant), &variant.fields);
+        }
     }
 
     fn visit_item_union(&mut self, node: &'ast syn::ItemUnion) {
@@ -82,6 +111,11 @@ impl<'ast> Visit<'ast> for DeclaredTypeCollector {
 
     fn visit_item_type(&mut self, node: &'ast syn::ItemType) {
         self.record(&node.ident, TypeItemKind::TypeAlias, &node.attrs);
+        self.fields.add_alias(node);
+    }
+
+    fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
+        self.fields.add_renames(leaves(&node.tree).renames);
     }
 
     fn visit_item_const(&mut self, node: &'ast syn::ItemConst) {

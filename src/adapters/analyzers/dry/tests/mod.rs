@@ -9,6 +9,7 @@ pub(crate) mod resolved;
 mod root;
 mod test_min_tokens;
 mod type_references;
+mod unread_fields;
 mod use_bindings;
 mod wildcards;
 

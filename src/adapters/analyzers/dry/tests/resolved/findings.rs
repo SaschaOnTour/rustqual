@@ -65,6 +65,47 @@ fn a_namesake_hides_nothing_any_more() {
     }
 }
 
+/// "Another item of this name" is only true where the names show a use the index
+/// gives to something else.
+#[test]
+fn a_namesake_is_blamed_only_if_there_is_one() {
+    let advice = |b: &str, a: &str| {
+        let code = indexed(&[("b/src/lib.rs", b), ("a/src/lib.rs", a)]);
+        let markers = MarkerLines::default();
+        let tests = collect_cfg_test_file_paths(&code.parsed);
+        let usage =
+            Usage::of(&code.parsed, &markers, &markers, &tests).with_index(Some(&code.index));
+        let functions = detect_dead_code(&usage).into_iter();
+        let functions = functions.map(|w| (w.file, w.suggestion));
+        let types = detect_dead_types(&usage).into_iter();
+        let types = types.map(|w| (w.file, w.suggestion));
+        let mut in_b = functions
+            .chain(types)
+            .filter(|(file, _)| file.starts_with('b'));
+        in_b.next().expect("a finding").1
+    };
+    let example = "/// ```\n/// b::len();\n/// b::T;\n/// ```\npub fn ‹+run@a›() { ‹run@a›() }";
+    for (b, a, expected) in [
+        ("pub fn ‹+len@b›() {}", OWN_LEN, true),
+        ("pub struct ‹+T=T#@b›;", OWN_T, true),
+        ("pub fn ‹+len@b›() {}", example, false),
+        ("pub struct ‹+T=T#@b›;", example, false),
+        ("pub fn ‹+len@b›() {}", "", false),
+        (
+            "pub fn ‹+len@b›() {}",
+            "#[cfg(test)] mod t { fn ‹+len@a›() {} #[test] fn ‹+t@a›() { ‹len@a›() } }",
+            true,
+        ),
+    ] {
+        let advice = advice(b, a);
+        assert_eq!(
+            advice.contains("another item"),
+            expected,
+            "{b} {a}: {advice}"
+        );
+    }
+}
+
 #[test]
 fn what_is_excused_stays_excused() {
     for b in [

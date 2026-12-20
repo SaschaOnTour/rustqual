@@ -10,12 +10,11 @@ use crate::domain::findings::{
 };
 use crate::domain::{Dimension, Finding, Severity};
 
-fn common(dim: Dimension, line: usize, suppressed: bool) -> Finding {
+fn common(_dim: Dimension, line: usize, suppressed: bool) -> Finding {
     Finding {
         file: "lib.rs".into(),
         line,
         column: 0,
-        dimension: dim,
         rule_id: "r".into(),
         message: "m".into(),
         severity: Severity::Medium,

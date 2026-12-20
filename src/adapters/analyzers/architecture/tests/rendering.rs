@@ -12,8 +12,6 @@ use crate::adapters::analyzers::architecture::ViolationKind;
 fn missing_adapter(target: &str, missing: Vec<&str>, hint: Option<&str>) -> ViolationKind {
     ViolationKind::CallParityMissingAdapter {
         target_fn: target.into(),
-        target_layer: "application".into(),
-        reached_adapters: vec!["cli".into()],
         missing_adapters: missing.into_iter().map(String::from).collect(),
         hint: hint.map(String::from),
     }
@@ -100,7 +98,6 @@ fn missing_adapter_message_omits_hint_section_when_none() {
 fn multiplicity_mismatch_head_lists_per_adapter_counts() {
     let kind = ViolationKind::CallParityMultiplicityMismatch {
         target_fn: "handle".into(),
-        target_layer: "domain".into(),
         counts_per_adapter: vec![("cli".into(), 1), ("http".into(), 2)],
     };
     let msg = format_match_message(&kind, "call parity");
@@ -179,7 +176,6 @@ fn match_to_finding_projects_every_field() {
     assert_eq!(f.file, "src/x.rs");
     assert_eq!(f.line, 9);
     assert_eq!(f.column, 4);
-    assert_eq!(f.dimension, crate::domain::Dimension::Architecture);
     assert_eq!(f.rule_id, "architecture/pattern/x");
     assert_eq!(f.severity, crate::domain::Severity::Medium);
     assert!(
@@ -201,7 +197,6 @@ fn build_architecture_finding_projects_every_field() {
     assert_eq!(f.file, "src/x.rs");
     assert_eq!(f.line, 9);
     assert_eq!(f.column, 4);
-    assert_eq!(f.dimension, crate::domain::Dimension::Architecture);
     assert_eq!(f.rule_id, "architecture/layer");
     assert_eq!(f.severity, crate::domain::Severity::High);
 }

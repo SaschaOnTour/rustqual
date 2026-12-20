@@ -44,19 +44,6 @@ pub struct CompiledCallParity {
     /// single type parameter is transparent for receiver resolution.
     /// Built from `[architecture.call_parity]::transparent_wrappers`.
     pub transparent_wrappers: HashSet<String>,
-    /// Stage 3 — last path-segment names of attribute macros that
-    /// don't affect the call graph. The default set covers common
-    /// framework attributes (`instrument`, `async_trait`, `main`,
-    /// `test`); user config extends it. Consulted today only for
-    /// authorial intent; retained here so future macro-expansion
-    /// enhancements have the list available without a config-schema
-    /// break.
-    /// Only the tests construct or read this; rustc's lint sees a production
-    /// build that never touches it. rustqual still judges it — `cfg_attr` is
-    /// invisible to `dead_code_level`, deliberately, so the day the last test
-    /// goes it surfaces as DRY-002/DRY-006 rather than staying silent.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub transparent_macros: HashSet<String>,
     /// Bare attribute names that lift a private fn onto the adapter-handler
     /// surface. Compiled from `[architecture.call_parity] promoted_attributes`.
     pub promoted_attributes: HashSet<String>,
@@ -106,7 +93,6 @@ fn compile_call_parity(
         call_depth: cp.call_depth,
         exclude_targets,
         transparent_wrappers: project_path_leaves(&cp.transparent_wrappers),
-        transparent_macros: build_transparent_macros(&cp.transparent_macros),
         promoted_attributes: project_path_leaves(&cp.promoted_attributes),
         single_touchpoint: cp.single_touchpoint,
     }))
@@ -179,31 +165,6 @@ fn last_path_segment(path: &str) -> &str {
         .next()
         .unwrap_or(without_generics)
         .trim()
-}
-
-/// Stage 3 starter-pack: prepend these common framework attribute-macro
-/// names so users don't need to list them in every rustqual.toml. The
-/// full set is `defaults ∪ user`. Operation.
-pub(super) fn build_transparent_macros(user: &[String]) -> HashSet<String> {
-    const DEFAULTS: &[&str] = &[
-        "instrument",   // tracing::instrument
-        "async_trait",  // async_trait::async_trait
-        "main",         // tokio::main, actix::main, async_std::main
-        "test",         // tokio::test, #[test]
-        "rstest",       // rstest::rstest
-        "test_case",    // test_case::test_case
-        "pyfunction",   // pyo3::pyfunction
-        "pymethods",    // pyo3::pymethods
-        "wasm_bindgen", // wasm_bindgen
-        "cfg_attr",     // conditional attribute
-    ];
-    let mut set: HashSet<String> = DEFAULTS.iter().map(|s| (*s).to_string()).collect();
-    set.extend(
-        user.iter()
-            .map(|s| last_path_segment(s.trim()).to_string())
-            .filter(|s| !s.is_empty()),
-    );
-    set
 }
 
 /// Compile `[[architecture.trait_contract]]` entries into runtime rules.

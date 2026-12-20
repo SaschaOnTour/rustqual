@@ -144,7 +144,7 @@ impl CallGraph {
 /// Shared canonical-name builder used by both Check A and Check B.
 /// The format matches what the graph stores as node keys so lookups
 /// via `graph.forward` / `graph.reverse` / `graph.node_file` work.
-pub(crate) fn canonical_name_for_pub_fn(info: &super::pub_fns::PubFnInfo<'_>) -> String {
+pub(crate) fn canonical_name_for_pub_fn(info: &super::pub_fns::PubFnInfo) -> String {
     canonical_fn_name(
         &info.file,
         info.self_type.as_deref(),

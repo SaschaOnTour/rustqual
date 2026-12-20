@@ -59,6 +59,9 @@ enabled = true
 | `min_tokens` | `30` | Smaller functions (`DRY-001`) and statement windows (`DRY-003`) are not compared |
 | `min_lines` | `5` | `DRY-001`: shorter function bodies are not compared |
 | `min_statements` | `3` | `DRY-003`: statements per compared window |
+| `detect_dead_code` | `true` | `DRY-002`: functions nothing calls |
+| `detect_dead_types` | `true` | `DRY-006`: types and constants nothing refers to |
+| `detect_unread_fields` | `true` | `DRY-007`: fields nothing reads |
 
 Test code can have its own `min_tokens`, see [`[tests]`](#tests).
 
@@ -325,7 +328,6 @@ Single-instance section.
 | `call_depth` | `3` | Adapter-internal traversal depth — max call edges the boundary BFS follows from the adapter pub-fn (direct callees at depth 1, so `3` reaches `handler → h1 → h2 → target`). Does not constrain post-boundary application chain depth. |
 | `exclude_targets` | `[]` | Globs (module-path form) to skip from Check B |
 | `transparent_wrappers` | `[]` | Wrapper type names to peel during receiver-type inference |
-| `transparent_macros` | (default list) | Attribute macros treated as transparent |
 | `promoted_attributes` | `[]` | Bare attribute names that lift a private fn onto the adapter-handler surface (rmcp `#[tool]`, axum/poem `#[handler]`, etc.) |
 | `single_touchpoint` | `"warn"` | Check C severity: `"off"` skips, `"warn"` emits as `Severity::Low`, `"error"` as `Severity::Medium` |
 
@@ -377,17 +379,6 @@ reachability logic to maintain, no false leads.
 
 **Deprecated handlers** (`#[deprecated]` on adapter `pub fn`s) are
 excluded from Checks A/B/C/D automatically — no config knob.
-
-## `[report]`
-
-Workspace-mode aggregation:
-
-```toml
-[report]
-aggregation = "loc_weighted"
-```
-
-Aggregation strategies: `"loc_weighted"` (default), `"unweighted"`.
 
 ## Composition
 

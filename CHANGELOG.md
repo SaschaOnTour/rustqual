@@ -5,6 +5,40 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.11.0] - 2026-12-20
+
+### Added
+- **Unread fields (DRY-007, #47).** A named field that is filled and never read is
+  reported, for instance a setting that is parsed and then forgotten. Filling it,
+  counting it up, `Debug` and `Clone` read nothing. An access, a pattern,
+  `Serialize` and an attribute like `#[error("no {path}")]` do.
+  - Without `--scip` a field counts as read if any field of that name is. With it,
+    each place counts for the field it means.
+  - What only a derived `PartialEq` reads is reported if the index shows no
+    place where production compares a value of the type. The message says what to check first.
+  - `// qual:api` and `// qual:test_helper` work on a field, too, and one on a type
+    also speaks for its fields: `qual:api` for the public ones, `qual:test_helper`
+    for those the tests read. Switch the check off with
+    `[duplicates] detect_unread_fields = false`.
+- **The name of a trait contract appears in its findings.** The documentation
+  promised that for `name` in `[[architecture.trait_contract]]`, but nothing read it.
+
+### Changed
+- **More dead code is found with `--scip` (DRY-002, DRY-006).** A name in a macro, a
+  text or an example that the index does not explain kept an item quiet even in
+  test code. Such a place can only be a use by a test.
+- **Every output says the same about dead code (DRY-002, DRY-006, DRY-007).** The
+  annotations for GitHub and SARIF now say why something is reported and what to do,
+  as JSON and HTML did. The one-line lists show what to check before you remove it.
+- **A SCIP index that is not used is said in the output, too**, not on stderr alone:
+  as `index_not_used` in JSON and the `ai` formats, as a notification in SARIF, as a
+  warning for GitHub and in the HTML report.
+
+### Removed
+- **Three settings that never had an effect:** `[complexity].include_nesting_penalty`,
+  `[architecture.call_parity].transparent_macros` and `[report]`. A config that sets
+  one still loads. rustqual then says on stderr that you can remove it.
+
 ## [1.10.0] - 2026-12-20
 
 ### Added

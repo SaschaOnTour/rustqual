@@ -28,7 +28,7 @@ use crate::adapters::analyzers::architecture::rendering::{
 };
 use crate::adapters::analyzers::architecture::{MatchLocation, ViolationKind};
 use crate::config::architecture::SymbolPattern;
-use crate::domain::{Dimension, Finding, Severity};
+use crate::domain::{Finding, Severity};
 use crate::ports::{AnalysisContext, DimensionAnalyzer};
 use globset::{Glob, GlobSet, GlobSetBuilder};
 
@@ -270,7 +270,6 @@ pub(super) fn layer_hit_to_finding(hit: MatchLocation) -> Finding {
         file: hit.file.clone(),
         line: hit.line,
         column: hit.column,
-        dimension: Dimension::Architecture,
         rule_id: rule_id.to_string(),
         message: format_match_message(&hit.kind, "layer import rule"),
         severity: Severity::High,
@@ -307,7 +306,6 @@ pub(super) fn forbidden_hit_to_finding(hit: MatchLocation) -> Finding {
         file: hit.file.clone(),
         line: hit.line,
         column: hit.column,
-        dimension: Dimension::Architecture,
         rule_id: "architecture/forbidden".to_string(),
         message: format_match_message(&hit.kind, &reason),
         severity: Severity::High,

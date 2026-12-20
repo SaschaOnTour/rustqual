@@ -26,7 +26,7 @@ pub mod tq;
 
 pub use aggregate::AnalysisFindings;
 pub use architecture::ArchitectureFinding;
-pub use complexity::{ComplexityFinding, ComplexityFindingKind, ComplexityHotspotDetail};
+pub use complexity::{ComplexityFinding, ComplexityFindingKind};
 pub use coupling::{CouplingFinding, CouplingFindingDetails, CouplingFindingKind};
 pub use dry::{
     DryFinding, DryFindingDetails, DryFindingKind, DuplicateParticipant, FragmentParticipant,

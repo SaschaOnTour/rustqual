@@ -38,7 +38,6 @@ fn matches_use_statement() {
     "#;
     let hits = find(src, &["tokio::"]);
     let expected = ViolationKind::PathPrefix {
-        prefix: "tokio::".to_string(),
         rendered_path: "tokio::spawn".to_string(),
     };
     super::assert_one_kind(&hits, expected);
@@ -66,7 +65,7 @@ fn matches_function_call_path() {
     assert!(
         hits.iter().any(|h| matches!(
             &h.kind,
-            ViolationKind::PathPrefix { prefix, .. } if prefix == "tokio::"
+            ViolationKind::PathPrefix { rendered_path, .. } if rendered_path.starts_with("tokio::")
         )),
         "function call path should match: {hits:?}"
     );
@@ -203,13 +202,13 @@ fn multiple_prefixes_both_match() {
     let has_tokio = hits.iter().any(|h| {
         matches!(
             &h.kind,
-            ViolationKind::PathPrefix { prefix, .. } if prefix == "tokio::"
+            ViolationKind::PathPrefix { rendered_path, .. } if rendered_path.starts_with("tokio::")
         )
     });
     let has_anyhow = hits.iter().any(|h| {
         matches!(
             &h.kind,
-            ViolationKind::PathPrefix { prefix, .. } if prefix == "anyhow::"
+            ViolationKind::PathPrefix { rendered_path, .. } if rendered_path.starts_with("anyhow::")
         )
     });
     assert!(

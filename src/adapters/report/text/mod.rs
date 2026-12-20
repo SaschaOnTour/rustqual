@@ -4,7 +4,7 @@ mod dry;
 mod files;
 mod srp;
 pub(crate) mod structural;
-mod summary;
+pub(crate) mod summary;
 pub(crate) mod tq;
 mod views;
 

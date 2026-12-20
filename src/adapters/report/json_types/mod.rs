@@ -103,6 +103,7 @@ pub(crate) struct JsonSummary {
     pub(crate) duplicate_groups: usize,
     pub(crate) dead_code_warnings: usize,
     pub(crate) dead_type_warnings: usize,
+    pub(crate) unread_field_warnings: usize,
     /// How `untested` was answered across the run: `"measured"` (a report
     /// answered every one), `"coverage-augmented"` (a report was read, some
     /// findings still came from the call graph) or `"call-graph-only"`. Each
@@ -131,4 +132,6 @@ pub(crate) struct JsonSummary {
     pub(crate) orphan_suppressions: usize,
     pub(crate) dimension_scores: [f64; 7],
     pub(crate) suppression_ratio_exceeded: bool,
+    /// Whether a SCIP index was given that does not fit the code.
+    pub(crate) index_not_used: bool,
 }

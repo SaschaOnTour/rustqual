@@ -49,8 +49,6 @@ fn test_print_report_with_violation_surfaces_bad_fn() {
         &[make_result(
             "bad_fn",
             Classification::Violation {
-                has_logic: true,
-                has_own_calls: true,
                 logic_locations: vec![LogicOccurrence {
                     kind: "if".into(),
                     line: 5,
@@ -79,8 +77,6 @@ fn test_print_report_verbose_lists_all_classifications() {
             make_result(
                 "violate_fn",
                 Classification::Violation {
-                    has_logic: true,
-                    has_own_calls: true,
                     logic_locations: vec![LogicOccurrence {
                         kind: "for".into(),
                         line: 1,
@@ -173,8 +169,6 @@ fn test_print_report_suppressed_verbose_marks_function() {
     let mut func = make_result(
         "suppressed_fn",
         Classification::Violation {
-            has_logic: true,
-            has_own_calls: true,
             logic_locations: vec![LogicOccurrence {
                 kind: "if".into(),
                 line: 1,

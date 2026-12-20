@@ -9,8 +9,6 @@
 pub enum ViolationKind {
     /// Matched by `forbid_path_prefix`: a path beginning with a banned prefix.
     PathPrefix {
-        /// The prefix that matched.
-        prefix: String,
         /// The full rendered path that triggered the match.
         rendered_path: String,
     },
@@ -110,10 +108,6 @@ pub enum ViolationKind {
     CallParityMissingAdapter {
         /// Canonical path of the offending target fn.
         target_fn: String,
-        /// Layer name the fn belongs to (the configured target).
-        target_layer: String,
-        /// Adapter layers that HAVE a path to this fn.
-        reached_adapters: Vec<String>,
         /// Adapter layers that are missing — the non-empty set that
         /// makes this a finding.
         missing_adapters: Vec<String>,
@@ -130,8 +124,6 @@ pub enum ViolationKind {
     CallParityMultiplicityMismatch {
         /// Canonical path of the target fn whose multiplicities diverge.
         target_fn: String,
-        /// Layer name the fn belongs to (the configured target).
-        target_layer: String,
         /// Per-adapter handler counts, sorted by adapter name for
         /// deterministic output.
         counts_per_adapter: Vec<(String, usize)>,

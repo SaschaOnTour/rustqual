@@ -101,19 +101,6 @@ fn test_layer_of_crate_path_resolves_crate_root_items() {
 }
 
 #[test]
-fn build_transparent_macros_unions_defaults_and_user() {
-    use crate::adapters::analyzers::architecture::compiled::build_transparent_macros;
-    let set = build_transparent_macros(&["my_crate::custom_macro".to_string(), "  ".to_string()]);
-    assert!(set.contains("instrument"), "a default is present");
-    assert!(
-        set.contains("custom_macro"),
-        "user macro's last segment added"
-    );
-    // A blank/whitespace user entry trims to empty and is filtered out (`!is_empty`).
-    assert!(!set.contains(""), "empty entries filtered: {set:?}");
-}
-
-#[test]
 fn is_exact_crate_key_accepts_alnum_underscore_only() {
     use crate::adapters::analyzers::architecture::compiled::is_exact_crate_key;
     assert!(

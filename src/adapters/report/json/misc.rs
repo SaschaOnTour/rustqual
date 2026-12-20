@@ -24,6 +24,7 @@ pub(super) fn build_summary(s: &super::super::Summary) -> JsonSummary {
         duplicate_groups: s.duplicate_groups,
         dead_code_warnings: s.dead_code_warnings,
         dead_type_warnings: s.dead_type_warnings,
+        unread_field_warnings: s.unread_field_warnings,
         coverage: s.coverage_mode().to_string(),
         fragment_groups: s.fragment_groups,
         boilerplate_warnings: s.boilerplate_warnings,
@@ -48,6 +49,7 @@ pub(super) fn build_summary(s: &super::super::Summary) -> JsonSummary {
         orphan_suppressions: s.orphan_suppressions,
         dimension_scores: s.dimension_scores,
         suppression_ratio_exceeded: s.suppression_ratio_exceeded,
+        index_not_used: s.index_not_used,
     }
 }
 

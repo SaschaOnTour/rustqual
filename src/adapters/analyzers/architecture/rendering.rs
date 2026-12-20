@@ -8,7 +8,7 @@
 
 use crate::adapters::analyzers::architecture::{MatchLocation, ViolationKind};
 use crate::config::architecture::SymbolPattern;
-use crate::domain::{Dimension, Finding, Severity};
+use crate::domain::{Finding, Severity};
 use crate::ports::AnalysisContext;
 
 /// Build `(path, &ast)` refs for every parsed file — the shape every
@@ -33,7 +33,6 @@ pub(crate) fn build_architecture_finding(
         file: hit.file,
         line: hit.line,
         column: hit.column,
-        dimension: Dimension::Architecture,
         rule_id,
         message,
         severity,
@@ -52,7 +51,6 @@ pub(super) fn match_to_finding(
         file: hit.file,
         line: hit.line,
         column: hit.column,
-        dimension: Dimension::Architecture,
         rule_id: rule_id.to_string(),
         message: format_match_message(&hit.kind, &pattern.reason),
         severity: Severity::Medium,

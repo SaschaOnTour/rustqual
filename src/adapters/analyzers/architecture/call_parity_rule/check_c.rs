@@ -27,15 +27,15 @@ use std::collections::HashMap;
 /// has more than one touchpoint in the target layer.
 /// Integration: per-adapter scan + per-fn touchpoint lookup via
 /// `inspect_handler`.
-pub(crate) fn check_multi_touchpoint<'ast>(
-    pub_fns_by_layer: &HashMap<String, Vec<PubFnInfo<'ast>>>,
+pub(crate) fn check_multi_touchpoint(
+    pub_fns_by_layer: &HashMap<String, Vec<PubFnInfo>>,
     touchpoints: &HandlerTouchpoints,
     cp: &CompiledCallParity,
 ) -> Vec<MatchLocation> {
     if cp.single_touchpoint == SingleTouchpointMode::Off {
         return Vec::new();
     }
-    let inspect = |info: &PubFnInfo<'ast>, layer: &str| inspect_handler(info, layer, touchpoints);
+    let inspect = |info: &PubFnInfo, layer: &str| inspect_handler(info, layer, touchpoints);
     collect_handler_hits(pub_fns_by_layer, &cp.adapters, inspect)
 }
 
@@ -44,7 +44,7 @@ pub(crate) fn check_multi_touchpoint<'ast>(
 /// Deprecated handlers are absent from the cache and silently skipped.
 /// Operation: per-handler probe.
 fn inspect_handler(
-    info: &PubFnInfo<'_>,
+    info: &PubFnInfo,
     adapter_layer: &str,
     touchpoints: &HandlerTouchpoints,
 ) -> Option<MatchLocation> {

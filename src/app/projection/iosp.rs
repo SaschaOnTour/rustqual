@@ -5,9 +5,8 @@ use crate::adapters::analyzers::iosp::{
     CallOccurrence, Classification, FunctionAnalysis, LogicOccurrence,
 };
 use crate::domain::findings::{CallLocation, IospFinding, LogicLocation};
-use crate::domain::{Dimension, Finding, Severity};
+use crate::domain::{Finding, Severity};
 
-const DIM: Dimension = Dimension::Iosp;
 const RULE_ID: &str = "iosp/violation";
 
 /// Project IOSP analyzer output into typed IospFinding entries.
@@ -39,7 +38,6 @@ fn build(
             file: f.file.clone(),
             line: f.line,
             column: 0,
-            dimension: DIM,
             rule_id: RULE_ID.into(),
             message: format!(
                 "IOSP violation in {}: logic + calls mixed",

@@ -61,7 +61,6 @@ pub(super) fn minimal_call_parity() -> CallParityConfig {
         call_depth: 3,
         exclude_targets: Vec::new(),
         transparent_wrappers: Vec::new(),
-        transparent_macros: Vec::new(),
         promoted_attributes: Vec::new(),
         single_touchpoint: crate::config::architecture::SingleTouchpointMode::default(),
     }

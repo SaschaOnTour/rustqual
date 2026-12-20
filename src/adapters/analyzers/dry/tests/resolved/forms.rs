@@ -9,7 +9,7 @@ const VALUE: &str = "pub struct ‹+T=T#@b›; pub const ‹+len=len.@b›: u8 =
 
 /// The code, then whether `len` stays open as a free function, as a method of
 /// `T`, and as a constant.
-const PLACES: [(&str, [bool; 3]); 45] = [
+const PLACES: [(&str, [bool; 3]); 48] = [
     // A text can show a value, nothing else.
     (
         "fn ‹+run@a›() { println!(\"{len}\") }",
@@ -18,6 +18,12 @@ const PLACES: [(&str, [bool; 3]); 45] = [
     // Behind a dot stands a member.
     ("fn ‹+run@a›(x: X) { x.len() }", [false, true, false]),
     ("fn ‹+run@a›(x: X) { 0..len() }", [true, false, true]),
+    // In a macro what the dot belongs to may stand outside of the group.
+    ("macro_rules! m { ($x:expr, $($n:expr),*) => { $x $(.len($n))* } }", [false, true, false]),
+    // So in an example, where it is on the line before.
+    ("/// ```\n/// T\n///     .len();\n/// ```\nfn ‹+run@a›() {}", [false, true, false]),
+    // In an attribute it is a field of the type there.
+    ("#[error(\"no {}\", .len.show())] struct ‹+E=E#@a›;", [false, false, false]),
     // Alone or behind a module there is none.
     ("#[cfg(windows)] fn run() { b::len() }", [true, false, true]),
     ("#[cfg(windows)] fn run() { len() }", [true, false, true]),
@@ -110,6 +116,8 @@ fn an_open_place_leaves_open_what_the_name_can_mean_there() {
     for (a, open) in PLACES {
         for (b, is_open) in [FREE, METHOD, VALUE].into_iter().zip(open) {
             let expected = match is_open {
+                // An example is a test.
+                true if a.starts_with("///") => Verdict::Tests,
                 true => Verdict::Unclear,
                 false => Verdict::Nobody,
             };

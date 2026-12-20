@@ -60,6 +60,7 @@ pub(super) fn build_dead_code(findings: &[DryFinding]) -> Vec<JsonDeadCodeWarnin
                 DryFindingDetails::DeadCode {
                     qualified_name,
                     suggestion,
+                    ..
                 },
             ) => Some(JsonDeadCodeWarning {
                 function_name: qualified_name.clone(),
@@ -83,6 +84,7 @@ pub(super) fn build_dead_types(findings: &[DryFinding]) -> Vec<JsonDeadTypeWarni
                 name,
                 item,
                 suggestion,
+                ..
             } => Some(JsonDeadTypeWarning {
                 name: name.clone(),
                 item: (*item).to_string(),

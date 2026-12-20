@@ -66,7 +66,7 @@ pub enum SrpFindingDetails {
 /// SRP finding — struct cohesion, module length, or parameter-count smell.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SrpFinding {
-    /// Common metadata. `common.dimension == Dimension::Srp`.
+    /// Common metadata.
     pub common: Finding,
     /// Which SRP sub-category triggered.
     pub kind: SrpFindingKind,

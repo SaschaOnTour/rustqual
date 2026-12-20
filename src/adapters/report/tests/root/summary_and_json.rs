@@ -11,8 +11,6 @@ fn test_summary_counts() {
         make_result(
             "violate",
             Classification::Violation {
-                has_logic: true,
-                has_own_calls: true,
                 logic_locations: vec![LogicOccurrence {
                     kind: "if".into(),
                     line: 5,
@@ -143,8 +141,6 @@ fn test_json_violation_has_logic_and_calls() {
     let results = vec![make_result(
         "bad_fn",
         Classification::Violation {
-            has_logic: true,
-            has_own_calls: true,
             logic_locations: vec![
                 LogicOccurrence {
                     kind: "if".into(),
@@ -220,8 +216,6 @@ fn test_summary_total_matches() {
         make_result(
             "d",
             Classification::Violation {
-                has_logic: true,
-                has_own_calls: true,
                 logic_locations: vec![],
                 call_locations: vec![],
             },

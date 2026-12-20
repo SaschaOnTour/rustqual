@@ -140,7 +140,7 @@ fn required_param_flags_the_method_that_lacks_the_param_not_the_one_that_has_it(
         .collect();
     assert_eq!(details.len(), 1, "exactly one required_param hit: {hits:?}");
     assert!(
-        details[0].contains("without"),
+        details[0].contains("without") && details[0].ends_with("(contract \"ports\")"),
         "the method LACKING the param is flagged: {details:?}"
     );
     assert!(
