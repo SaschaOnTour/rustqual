@@ -13,7 +13,8 @@ pub(super) fn can_mean(form: &Form, symbol: &str, aliases: &Aliases) -> bool {
     let is_module = |name: &str| !is_type_name(name) && !name.starts_with('[');
     let symbol = || without_raw(symbol);
     let symbol = symbol();
-    let is_in = |around: &str| symbol.contains(&format!("/{around}/"));
+    let originals = |around| aliases.originals_of(around).into_iter();
+    let is_in = |around| originals(around).any(|name| symbol.contains(&format!("/{name}/")));
     match (form, owner_of(&symbol)) {
         (Form::Any, _) => true,
         (Form::Declared, _) => false,

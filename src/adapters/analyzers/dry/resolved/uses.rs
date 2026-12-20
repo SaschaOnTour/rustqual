@@ -47,20 +47,24 @@ struct Unexplained<'n> {
 impl Unexplained<'_> {
     /// Whether one of the open places can mean the symbol, by its name, another
     /// one a `use` gives it, or that of an imported variant. Nothing is a member
-    /// of a variant. One that a module exports (`shapes::Circle`) is not found.
+    /// of a variant, and behind a module stands only one that a `pub use` exports.
     /// Operation: two searches, own calls in closures.
     fn may_name(&self, symbol: &str, name: &str) -> bool {
         let fits = |form: &Form| can_mean(form, symbol, self.aliases);
         let names = || self.aliases.names_for(&HashSet::from([name]));
         let names = names();
-        let variants = |names| self.aliases.variants_of(names);
+        let variants = |exported| self.aliases.variants_of(&names, exported);
         let written = |name: &&str| self.names.get(*name).into_iter().flatten();
-        let is_lone = |form: &&Form| !matches!(form, Form::Of(_) | Form::Around);
-        let mut of_variants = variants(&names)
+        let is_variant = |name: &&str, form: &Form| match form {
+            Form::Around => false,
+            Form::Of(_) => variants(true).contains(name),
+            _ => true,
+        };
+        let mut of_variants = variants(false)
             .into_iter()
             .filter(|_| symbol.ends_with('#'));
         names.iter().flat_map(written).any(fits)
-            || of_variants.any(|name| written(&name).filter(is_lone).any(fits))
+            || of_variants.any(|name| written(&name).any(|f| is_variant(&name, f) && fits(f)))
     }
 }
 
@@ -224,7 +228,7 @@ impl<'a> Uses<'a> {
     ) -> Unexplained<'n> {
         let all_names = || {
             let mut names = aliases.names_for(names);
-            names.extend(aliases.variants_of(&names));
+            names.extend(aliases.variants_of(&names, false));
             names
         };
         let names = all_names();

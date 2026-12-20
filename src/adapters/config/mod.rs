@@ -7,6 +7,7 @@ use serde::Deserialize;
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::adapters::source::filesystem::collect_filtered_files;
 use crate::adapters::source::scip::ScipIndex;
 
 pub use architecture::ArchitectureConfig;
@@ -220,11 +221,14 @@ impl Config {
     /// Without a readable one there is none, also where there was one before.
     /// Operation: conditional read, own call in the closure.
     pub fn read_index(&mut self, root: &Path) -> Result<(), String> {
-        let read = |paths: &[String]| ScipIndex::read(paths, root).map(Arc::new);
         self.index = None;
-        if !self.scip_index.is_empty() {
-            self.index = Some(read(&self.scip_index)?);
-        }
+        let files = || collect_filtered_files(root, self);
+        let read = |paths: &[String]| ScipIndex::read(paths, root, &files()).map(Arc::new);
+        let index = match self.scip_index.as_slice() {
+            [] => None,
+            paths => Some(read(paths)?),
+        };
+        self.index = index;
         Ok(())
     }
 

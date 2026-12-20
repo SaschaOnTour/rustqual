@@ -8,7 +8,6 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use super::filesystem::collect_rust_files;
 use super::protobuf::{fields, Field};
 
 /// Who uses what, as far as the index knows.
@@ -48,21 +47,24 @@ pub struct Occurrence {
 impl ScipIndex {
     /// Read the indexes at `paths` into one. Each is of another build, so a place
     /// may have a meaning in one only, or several. The files are named as seen
-    /// from `root`, the directory under analysis.
+    /// from `root`, the directory under analysis, in which `analysed` lie.
     /// Operation: read, decode, compare the times, own calls in closures.
-    pub fn read(paths: &[String], root: &Path) -> Result<Self, String> {
+    pub fn read(paths: &[String], root: &Path, analysed: &[PathBuf]) -> Result<Self, String> {
         let mut reader = Reader::default();
         let mut foreign = Vec::new();
+        let mut outdated = Vec::new();
         let mut decode = |bytes: Vec<u8>| reader.read(&bytes, root);
-        let newer = |path| files_newer_than(Path::new(path), root);
+        let newer = |path, files: Vec<PathBuf>| {
+            files_newer_than(Path::new(path), root, &[analysed, &files].concat())
+        };
         for path in paths {
-            let fits = std::fs::read(path)
+            let files = std::fs::read(path)
                 .map_err(|e| e.to_string())
                 .and_then(&mut decode)
                 .map_err(|e| format!("cannot use the SCIP index {path}: {e}"))?;
-            foreign.extend((!fits).then(|| path.clone()));
+            foreign.extend(files.is_empty().then(|| path.clone()));
+            outdated.extend(newer(path, files));
         }
-        let mut outdated: Vec<String> = paths.iter().flat_map(newer).collect();
         outdated.sort();
         outdated.dedup();
         Ok(Self {
@@ -101,10 +103,13 @@ impl ScipIndex {
     }
 }
 
-/// The manifests above `root` it is built by: those up to its workspace, or up to
+/// What a folder may say about how its code is built.
+const SETTINGS: [&str; 2] = ["Cargo.toml", ".cargo/config.toml"];
+
+/// The settings above `root` it is built by: those up to its workspace, or up to
 /// its package if there is none.
 /// Operation: search upwards, no own calls.
-fn manifests_above(root: &Path) -> Vec<PathBuf> {
+fn settings_above(root: &Path) -> Vec<PathBuf> {
     let root = root.canonicalize().unwrap_or_default();
     let all: Vec<PathBuf> = root.ancestors().map(|dir| dir.join("Cargo.toml")).collect();
     let is_workspace = |manifest: &PathBuf| {
@@ -114,34 +119,36 @@ fn manifests_above(root: &Path) -> Vec<PathBuf> {
     };
     let last = all.iter().position(is_workspace);
     let last = last.or_else(|| all.iter().position(|manifest| manifest.exists()));
-    let above = all.into_iter().take(last.map_or(0, |last| last + 1));
-    above.skip(1).collect()
+    let above = root.ancestors().take(last.map_or(0, |last| last + 1));
+    let settings = |folder: &Path| SETTINGS.map(|name| folder.join(name));
+    above.skip(1).flat_map(settings).collect()
 }
 
-/// The Rust files under `root`, and the manifests they are built by, written
-/// after the file at `path`. A feature may change what a name means. Without
-/// times there are none.
+/// What was written after the file at `path`: of the `files` under `root` or
+/// outside of it, and of the manifests they are built by. A feature may change what a name means, too. Without times
+/// there are none.
 /// Operation: filter over the files, own calls in closures.
-fn files_newer_than(path: &Path, root: &Path) -> Vec<String> {
+fn files_newer_than(path: &Path, root: &Path, files: &[PathBuf]) -> Vec<String> {
     let written = |path: &Path| path.metadata().and_then(|m| m.modified()).ok();
-    let files = || collect_rust_files(root);
+    // A build writes some of its own.
+    let by_hand = |file: &&PathBuf| !file.components().any(|c| c.as_os_str() == "target");
     let Some(index) = written(path) else {
         return Vec::new();
     };
-    let above = || manifests_above(root);
-    let files = files();
+    let above = || settings_above(root);
     let folders = files.iter().flat_map(|file| file.ancestors().skip(1));
     let folders = folders.filter(|folder| folder.starts_with(root));
     let folders: BTreeSet<&Path> = folders.chain([root]).collect();
-    let manifests = folders.into_iter().map(|folder| folder.join("Cargo.toml"));
-    let files = files.iter().cloned().chain(manifests).chain(above());
+    let settings = |folder: &Path| SETTINGS.map(|name| folder.join(name));
+    let here = folders.into_iter().flat_map(settings);
+    let files = files.iter().filter(by_hand).cloned();
+    let files = files.chain(here).chain(above());
     let newer = files.filter(|f| written(f) > Some(index));
+    let full_root = root.canonicalize().unwrap_or_default();
     let shown = |file: PathBuf| {
-        let file = file
-            .strip_prefix(root)
-            .map(Path::to_path_buf)
-            .unwrap_or(file);
-        file.to_string_lossy().replace('\\', "/")
+        let below = file.strip_prefix(root);
+        let below = below.or_else(|_| file.strip_prefix(&full_root));
+        below.unwrap_or(&file).to_string_lossy().replace('\\', "/")
     };
     newer.map(shown).collect()
 }
@@ -175,37 +182,42 @@ pub(crate) struct Reader {
 }
 
 impl Reader {
-    /// Add what stands in the file of one index. Whether it is one of the code
-    /// under `root`: made there, and with a file that exists.
+    /// Add what stands in the file of one index. The files it knows and that
+    /// exist: none, if it is one of other code than that under `root`.
     /// Operation: one pass over the messages, own calls in closures.
-    pub(crate) fn read(&mut self, bytes: &[u8], root: &Path) -> Result<bool, String> {
+    pub(crate) fn read(&mut self, bytes: &[u8], root: &Path) -> Result<Vec<PathBuf>, String> {
         let not_an_index = || "it is not a SCIP index; write one with `rust-analyzer scip .`";
         let read = |bytes| fields(bytes).ok_or_else(not_an_index);
         let message = read(bytes)?;
         let metadata = message.iter().find_map(|f| f.message(index::METADATA));
         let metadata = read(metadata.ok_or_else(not_an_index)?)?;
         let project = metadata.iter().find_map(|f| f.text(metadata::PROJECT_ROOT));
-        let place = Placement::of(project.unwrap_or_default(), root);
+        let project = Path::new(project.unwrap_or_default().trim_start_matches("file://"));
+        let project = project.canonicalize().ok();
+        let place = Placement::of(project.as_deref(), root);
+        let base = project.as_deref().unwrap_or(root);
         self.declared.clear();
         let documents = message.iter().filter_map(|f| f.message(index::DOCUMENT));
         let mut add = |document| self.add(document, &place);
-        let mut is_here = root.is_file();
+        let mut files = Vec::new();
         for document in documents {
             let path = add(document).ok_or_else(not_an_index)?;
-            is_here = is_here || root.join(path).exists();
+            files.push(base.join(path));
         }
-        Ok(is_here && !matches!(place, Placement::Elsewhere))
+        files.retain(|file| file.exists() && !matches!(place, Placement::Elsewhere));
+        Ok(files)
     }
 
-    /// The file the document is about. `None` if the message cannot be read.
+    /// The file the document is about, as the index names it. `None` if the
+    /// message cannot be read.
     /// Operation: field dispatch, own calls in closures.
-    fn add(&mut self, message: &[u8], place: &Placement) -> Option<String> {
+    fn add<'a>(&mut self, message: &'a [u8], place: &Placement) -> Option<&'a str> {
         let message = fields(message)?;
         let path = message.iter().find_map(|f| f.text(document::PATH))?;
         let occurrences = message.iter();
         let occurrences = occurrences.filter_map(|f| f.message(document::OCCURRENCE));
-        let path = place.seen_from_root(path);
-        let mut places = self.index.documents.remove(&path).unwrap_or_default();
+        let name = place.seen_from_root(path);
+        let mut places = self.index.documents.remove(&name).unwrap_or_default();
         for message in occurrences {
             let place = self.occurrence(&fields(message)?);
             let declared = place.filter(|place| place.defines);
@@ -217,7 +229,7 @@ impl Reader {
         }
         places.sort();
         places.dedup();
-        self.index.documents.insert(path.clone(), places);
+        self.index.documents.insert(name, places);
         Some(path)
     }
 
@@ -269,16 +281,15 @@ enum Placement {
 }
 
 impl Placement {
-    /// `project` is a `file://` address. If either directory is not there, the
-    /// index was made elsewhere, and its paths are taken as they are.
+    /// If either directory is not there, the index was made elsewhere, and its
+    /// paths are taken as they are.
     /// Operation: two prefix tests, no own calls.
-    fn of(project: &str, root: &Path) -> Self {
-        let project = Path::new(project.trim_start_matches("file://")).canonicalize();
-        let (Ok(project), Ok(root)) = (project, root.canonicalize()) else {
+    fn of(project: Option<&Path>, root: &Path) -> Self {
+        let (Some(project), Ok(root)) = (project, root.canonicalize()) else {
             return Self::Same;
         };
         let slashed = |path: &Path| path.to_string_lossy().replace('\\', "/");
-        match (root.strip_prefix(&project), project.strip_prefix(&root)) {
+        match (root.strip_prefix(project), project.strip_prefix(&root)) {
             (Ok(below), Err(_)) => Self::Below(slashed(below)),
             (Err(_), Ok(above)) => Self::Above(format!("{}/", slashed(above))),
             (Ok(_), Ok(_)) => Self::Same,

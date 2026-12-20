@@ -6,6 +6,7 @@ use syn::visit::Visit;
 
 use super::contexts::last_ident;
 use super::forms::is_type_name;
+use crate::adapters::analyzers::dry::use_bindings::generated_items;
 
 /// What each name may stand for, by the last name of the path given for it.
 /// `None` for what cannot be told: a parameter, an array, `Self`.
@@ -15,28 +16,40 @@ type Targets = HashMap<String, HashSet<Option<String>>>;
 pub(super) struct Aliases {
     names: Targets,
     /// The variants that are imported, each with its enum, which nothing names
-    /// then.
-    variants: HashSet<(String, String)>,
+    /// then, and whether a `pub use` exports it.
+    variants: HashSet<(String, String, bool)>,
+}
+
+/// `use of::name`, or `use of::*` without a name.
+struct Import {
+    name: Option<String>,
+    of: String,
+    is_exported: bool,
 }
 
 impl Aliases {
-    /// Operation: one walk, then what the globs import, own calls in closures.
+    /// Operation: one walk, then the variants among the imports, own calls in
+    /// closures.
     pub(super) fn of(parsed: &[(String, String, syn::File)]) -> Self {
         let mut collector = Collector::default();
         let mut walk = |file| collector.visit_file(file);
         parsed.iter().for_each(|(_, _, file)| walk(file));
         let Collector {
             mut aliases,
-            globs,
+            imports,
             declared,
             ..
         } = collector;
         let originals = |name| aliases.originals_of(name);
-        let of_globs: HashSet<&str> = globs.iter().flat_map(|name| originals(name)).collect();
-        let imported = declared.iter();
-        let imported = imported.filter(|(_, of)| of_globs.contains(of.as_str()));
-        let imported: Vec<_> = imported.cloned().collect();
-        aliases.variants.extend(imported);
+        let mut variants = HashSet::new();
+        for import in &imports {
+            let is_meant = |name: &&String| import.name.as_ref().is_none_or(|n| n == *name);
+            for of in originals(&import.of) {
+                let meant = declared.get(of).into_iter().flatten().filter(is_meant);
+                variants.extend(meant.map(|v| (v.clone(), of.to_string(), import.is_exported)));
+            }
+        }
+        aliases.variants = variants;
         aliases
     }
 
@@ -103,31 +116,43 @@ impl Aliases {
     }
 
     /// The names of the imported variants of an enum that goes by one of the
-    /// `names`.
+    /// `names`, or only of the exported ones.
     /// Operation: filter, own call in the closure.
-    pub(super) fn variants_of<'a>(&'a self, names: &HashSet<&'a str>) -> HashSet<&'a str> {
+    pub(super) fn variants_of<'a>(
+        &'a self,
+        names: &HashSet<&'a str>,
+        exported: bool,
+    ) -> HashSet<&'a str> {
         let all_names = |names| self.names_for(names);
         let imported = self.variants.iter();
-        let imported = imported.filter(|(_, of)| names.contains(of.as_str()));
-        all_names(&imported.map(|(variant, _)| variant.as_str()).collect())
+        let imported = imported.filter(|(_, of, is_exported)| {
+            names.contains(of.as_str()) && (*is_exported || !exported)
+        });
+        all_names(&imported.map(|(variant, ..)| variant.as_str()).collect())
     }
 
-    /// Trivial: insert, without the `r#` of a raw name.
+    /// Trivial: insert.
     fn add(&mut self, name: &str, target: Option<&str>) {
-        let plain = |name: &str| name.trim_start_matches("r#").to_string();
-        let targets = self.names.entry(plain(name)).or_default();
-        targets.insert(target.map(plain));
+        let targets = self.names.entry(name.to_string()).or_default();
+        targets.insert(target.map(str::to_string));
     }
+}
+
+/// A name without the `r#` of a raw one.
+/// Trivial: conversion.
+fn plain(name: &syn::Ident) -> String {
+    name.to_string().trim_start_matches("r#").to_string()
 }
 
 /// Reads the names that stand for others.
 #[derive(Default)]
 struct Collector {
     aliases: Aliases,
-    /// The types whose variants are imported all at once.
-    globs: HashSet<String>,
-    /// Every variant, and its enum.
-    declared: Vec<(String, String)>,
+    imports: Vec<Import>,
+    /// Whether the `use` being walked is one that exports.
+    in_export: bool,
+    /// The variants of the enums of a name.
+    declared: HashMap<String, Vec<String>>,
     /// The type of the `impl` block being walked.
     of_impl: Option<syn::Ident>,
 }
@@ -135,36 +160,35 @@ struct Collector {
 impl Collector {
     /// Operation: conversion, own call in the closure.
     fn add(&mut self, name: &syn::Ident, target: Option<&syn::Ident>) {
-        let mut add = |name: &str, target: Option<&str>| self.aliases.add(name, target);
-        let target = target.map(ToString::to_string);
-        add(&name.to_string(), target.as_deref());
+        let plain = |name: &syn::Ident| plain(name);
+        let target = target.map(plain);
+        self.aliases.add(&plain(name), target.as_deref());
     }
 
     /// What `use Shape::{self as Form, Circle, Square as S}` says about `Shape`.
     /// Operation: walk over the tree, own calls in closures.
     fn add_members(&mut self, of: &syn::Ident, tree: &syn::UseTree) {
-        // Nothing uses itself, and `Level` has a variant `String` at times.
-        let is_own = self.of_impl.as_ref() == Some(of);
-        let is_type = is_type_name(&of.to_string()) && !is_own;
         let mut names = Vec::new();
-        let mut globs = false;
         let mut open = vec![tree];
         let mut alias = |name| self.add(name, Some(of));
         while let Some(tree) = open.pop() {
             match tree {
-                syn::UseTree::Name(node) => names.push(&node.ident),
+                syn::UseTree::Name(node) => names.push(Some(&node.ident)),
                 syn::UseTree::Rename(node) if node.ident == "self" => alias(&node.rename),
-                syn::UseTree::Rename(node) => names.push(&node.ident),
+                syn::UseTree::Rename(node) => names.push(Some(&node.ident)),
                 syn::UseTree::Group(group) => open.extend(&group.items),
-                syn::UseTree::Glob(_) => globs = true,
+                syn::UseTree::Glob(_) => names.push(None),
                 syn::UseTree::Path(_) => {}
             }
         }
-        let names = names.into_iter().filter(|name| is_type && *name != "self");
-        let names = names.map(|name| (name.to_string(), of.to_string()));
-        self.aliases.variants.extend(names);
-        self.globs
-            .extend((globs && !is_own).then(|| of.to_string()));
+        // Nothing uses itself, and `Level` has a variant `String` at times.
+        let is_own = self.of_impl.as_ref() == Some(of);
+        let imports = names.into_iter().filter(|_| !is_own).map(|name| Import {
+            name: name.map(plain),
+            of: plain(of),
+            is_exported: self.in_export,
+        });
+        self.imports.extend(imports);
     }
 
     /// Operation: one match, own call in the closure.
@@ -193,11 +217,22 @@ impl<'ast> Visit<'ast> for Collector {
         self.of_impl = before;
     }
 
+    fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
+        self.in_export = !matches!(node.vis, syn::Visibility::Inherited);
+        syn::visit::visit_item_use(self, node);
+        self.in_export = false;
+    }
+
+    /// `macro_rules! alias { () => { use a::Shape as Form; } }`
+    fn visit_macro(&mut self, node: &'ast syn::Macro) {
+        let items = generated_items(node);
+        items.iter().for_each(|file| self.visit_file(file));
+    }
+
     fn visit_item_enum(&mut self, node: &'ast syn::ItemEnum) {
-        let of = node.ident.to_string();
-        let variants = node.variants.iter().map(|v| v.ident.to_string());
-        let variants = variants.map(|variant| (variant, of.clone()));
-        self.declared.extend(variants);
+        let of = plain(&node.ident);
+        let variants = node.variants.iter().map(|v| plain(&v.ident));
+        self.declared.entry(of).or_default().extend(variants);
         syn::visit::visit_item_enum(self, node);
     }
 

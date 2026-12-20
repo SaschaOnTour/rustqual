@@ -203,6 +203,32 @@ fn an_index_in_the_config_stands_beside_it() {
 }
 
 #[test]
+fn a_file_that_is_excluded_does_not_make_the_index_old() {
+    let dir = tempfile::Builder::new().prefix("scip_").tempdir().unwrap();
+    let path = dir.path().join("index.scip");
+    std::fs::write(&path, index("", &[document("a.rs", &[])])).unwrap();
+    std::fs::write(dir.path().join("a.rs"), "").unwrap();
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+    std::fs::create_dir(dir.path().join("build")).unwrap();
+    let out = std::fs::File::create(dir.path().join("build/out.rs")).unwrap();
+    out.set_modified(later).unwrap();
+    let outdated = |excluded: &str| {
+        let mut config = Config::default();
+        config.exclude_files = vec![excluded.to_string()];
+        config.scip_index = vec![path.display().to_string()];
+        config.compile();
+        config.read_index(dir.path()).expect("an index");
+        config.index.map(|index| index.outdated.clone())
+    };
+    let newer = |files: &[&str]| Some(files.iter().map(|f| f.to_string()).collect());
+    let file = std::fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(later - std::time::Duration::from_secs(1))
+        .unwrap();
+    assert_eq!(outdated("other/**"), newer(&["build/out.rs"]));
+    assert_eq!(outdated("build/**"), newer(&[]));
+}
+
+#[test]
 fn a_changed_index_is_read_again() {
     let dir = tempfile::Builder::new().prefix("scip_").tempdir().unwrap();
     let path = dir.path().join("index.scip");

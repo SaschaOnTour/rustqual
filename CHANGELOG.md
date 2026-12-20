@@ -21,9 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     indexes shows a use of is unused in all of them.
   - A `// qual:api` is no longer called spent because production uses another item
     of that name.
-  - The index is optional. Without it nothing changes. If a Rust file or a
-    `Cargo.toml` is newer than the index, or if it was made from another project,
-    rustqual says so and does not use it. With `--fail-on-warnings` the run fails.
+  - The index is optional. Without it nothing changes. If a Rust file, a
+    `Cargo.toml` or a `.cargo/config.toml` is newer than the index, or if it was
+    made from another project, rustqual says so and does not use it. With
+    `--fail-on-warnings` the run fails.
   - Also as `scip_index = ["…"]` in `rustqual.toml`, relative to that file.
 
 ### Fixed

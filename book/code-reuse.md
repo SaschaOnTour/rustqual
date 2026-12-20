@@ -106,6 +106,7 @@ The index does not cover macro bodies, names in format strings, or code behind a
 | `len()`, `module::len()` | a free function, a constant, a type |
 | `Shape::len()` | what belongs to `Shape`, or to a type `Shape` is another name for |
 | `Circle`, after `use Shape::Circle` or `use Shape::*` | the enum `Shape`, too |
+| `shapes::Circle`, after `pub use Shape::Circle` | the same |
 
 A link in a doc comment uses nothing.
 
@@ -119,7 +120,7 @@ rustqual --scip index.scip --scip wasm.scip
 
 For features it is `{"cargo": {"features": "all"}}`. With one index only, a method may be reported that is used in the other build alone: if `conn` is a `Tls` with one feature and a `Plain` without it, `conn.peer()` is a use of `Plain::peer` in the index, and `Tls::peer` looks dead. The same goes for a function or a type if a `use` behind a `cfg` chooses between two.
 
-Write the index after the last change, in CI in the same job: one that is cached or committed has a new date and old contents. If a Rust file or a `Cargo.toml` is newer than the index, rustqual warns and does not use it, nor any other index you passed. The same goes for an index made from another project. With `--fail-on-warnings` the run then fails. Index and analyse the same directory, too. What lies outside of it, what `exclude_files` leaves out, what a build script generates and what `include!` brings in from a file that does not end in `.rs` is not looked at. A use from there counts only if the index shows it. The same holds for what a derive or another crate's macro calls without being given the name, as templates do.
+Write the index after the last change, in CI in the same job: one that is cached or committed has a new date and old contents. If a build script writes into `src/`, write the index after the builds, right before rustqual. If a Rust file, a `Cargo.toml` or a `.cargo/config.toml` is newer than the index, rustqual warns and does not use it, nor any other index you passed. That counts for the whole indexed project, also if you analyse only a part of it. The same goes for an index made from another project, as long as that is still there: an index whose directory is gone counts as moved, so that one from another machine works. With `--fail-on-warnings` the run then fails. Index and analyse the same directory, too. What lies outside of it, what `exclude_files` leaves out, what a build script generates and what `include!` brings in from a file that does not end in `.rs` is not looked at. A use from there counts only if the index shows it. The same holds for what a derive or another crate's macro calls without being given the name, as templates do.
 
 Writing the index takes time and memory: about 10 seconds and 1.5 GB for rustqual itself, one to two minutes and 8 GB for a workspace of 85 crates. If that is too much, leave out the dependencies. That needs about a quarter of the memory and finds less, since a name that cannot be resolved stays open:
 

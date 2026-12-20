@@ -1,5 +1,7 @@
 //! Where the locals of a function can be meant.
 
+use std::collections::HashSet;
+
 use proc_macro2::Ident;
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
@@ -29,6 +31,8 @@ impl Locals {
         let mut bound = Bound {
             start: None,
             end: end_of(body),
+            is_conditional: false,
+            conditional: HashSet::new(),
             locals: Self::default(),
         };
         bound.visit_signature(sig);
@@ -48,6 +52,10 @@ struct Bound {
     start: Option<Place>,
     /// Where what is being walked ends.
     end: Place,
+    /// Whether the `let` being walked stands behind a `cfg`.
+    is_conditional: bool,
+    /// The names bound by one so far, and the end of what they are bound in.
+    conditional: HashSet<(String, Place)>,
     locals: Locals,
 }
 
@@ -88,7 +96,9 @@ impl<'ast> Visit<'ast> for Bound {
     );
 
     fn visit_local(&mut self, node: &'ast syn::Local) {
+        self.is_conditional = node.attrs.iter().any(|attr| attr.path().is_ident("cfg"));
         self.bind(&node.pat, end_of(node));
+        self.is_conditional = false;
         node.init
             .iter()
             .for_each(|init| self.visit_local_init(init));
@@ -119,8 +129,13 @@ impl<'ast> Visit<'ast> for Bound {
     fn visit_pat_ident(&mut self, node: &'ast syn::PatIdent) {
         let place = || place_of(&node.ident);
         let from = self.start.unwrap_or_else(place);
-        let local = (node.ident.to_string(), from, self.end);
-        self.locals.0.push(local);
+        let name = node.ident.to_string();
+        // Behind a `cfg` the name may mean what is outside, but not if there are
+        // two: one is for the other builds.
+        let is_first = self.is_conditional && self.conditional.insert((name.clone(), self.end));
+        if !is_first {
+            self.locals.0.push((name, from, self.end));
+        }
         visit::visit_pat_ident(self, node);
     }
 }

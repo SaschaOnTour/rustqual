@@ -6,7 +6,7 @@ const FREE: &str = "pub fn ‹+len@b›() {}";
 const OPS: &str = "pub struct ‹+Ops=Ops#@a› { ‹+len=Ops#len.@a›: fn() } use b::‹len@b›;";
 
 /// `OPS` is the literal. Is a use of `len` still possible?
-const SHORTHAND: [(&str, bool); 25] = [
+const SHORTHAND: [(&str, bool); 28] = [
     ("let ‹+len=› = 1; let x = OPS;", false),
     ("let x = OPS; let ‹+len=› = 1;", true),
     ("{ let ‹+len=› = 1; } let x = OPS;", true),
@@ -19,6 +19,16 @@ const SHORTHAND: [(&str, bool); 25] = [
     ("for ‹+len=› in y { let x = OPS; }", false),
     ("let x = vec![OPS]; let ‹+len=› = 1;", true),
     ("let ‹+len=› = 1; let x = vec![OPS];", false),
+    // One build may have the local, another not.
+    ("#[cfg(x)] let ‹+len=› = 1; let x = OPS;", true),
+    (
+        "#[cfg(x)] let ‹+len=› = 1; #[cfg(not(x))] let ‹+len=› = 2; let x = OPS;",
+        false,
+    ),
+    (
+        "{ #[cfg(x)] let ‹+len=› = 1; } #[cfg(x)] let ‹+len=› = 2; let x = OPS;",
+        true,
+    ),
     // A name is bound behind what it gets.
     ("let ‹+len=› = OPS;", true),
     ("let ‹+len=› = { let x = OPS; x };", true),
@@ -132,6 +142,41 @@ fn an_enum_does_not_keep_itself_by_its_variants() {
 }
 
 #[test]
+fn a_module_may_export_a_variant() {
+    let b = "pub enum ‹+Kind=Kind#@b› { ‹+Y=Kind#Y#@b› }";
+    let user = "macro_rules! mk { () => { $crate::m::Y } }";
+    for (import, expected) in [
+        (
+            "pub use b::‹Kind=Kind#@b›::‹Y=Kind#Y#@b›;",
+            Verdict::Unclear,
+        ),
+        ("pub use b::‹Kind=Kind#@b›::*;", Verdict::Unclear),
+        ("use b::‹Kind=Kind#@b›::*;", Verdict::Nobody),
+    ] {
+        let a = format!("pub mod ‹+m=m/@a› {{ {import} }} {user}");
+        assert_eq!(verdict("Kind", b, &a), expected, "{import}");
+    }
+}
+
+#[test]
+fn an_enum_may_go_by_a_name_in_small_letters() {
+    let b = "pub enum ‹+Kind=Kind#@b› { ‹+Y=Kind#Y#@b› }";
+    let a = "use b::‹Kind=Kind#@b› as ‹k=Kind#@b›; use ‹k=Kind#@b›::‹Y=Kind#Y#@b›; macro_rules! m { () => { Y } }";
+    assert_eq!(verdict("Kind", b, a), Verdict::Unclear);
+}
+
+#[test]
+fn a_macro_may_write_the_other_name() {
+    let b = "impl T { pub fn ‹+len=impl#[T]len().@b›() {} }";
+    for item in ["use b::T as B;", "pub type B = T;"] {
+        let a = format!(
+            "macro_rules! alias {{ () => {{ {item} }} }} macro_rules! m {{ () => {{ B::len() }} }}"
+        );
+        assert_eq!(verdict("len", b, &a), Verdict::Unclear, "{item}");
+    }
+}
+
+#[test]
 fn a_glob_may_import_the_variants_by_another_name_of_the_enum() {
     let b = "pub enum ‹+Kind=Kind#@b› { ‹+Y=Kind#Y#@b› }";
     let a =
@@ -192,6 +237,15 @@ fn a_module_may_have_a_capital_letter() {
     ] {
         let a = format!("macro_rules! m {{ () => {{ {call} }} }}");
         assert_eq!(verdict("len", b, &a), expected, "{call}");
+    }
+}
+
+#[test]
+fn a_module_with_a_capital_letter_may_go_by_another_name() {
+    let b = "pub mod Stuff { pub fn ‹+len=Stuff/len().@b›() {} }";
+    for import in ["use b::Stuff::{self as More};", "use b::Stuff as More;"] {
+        let a = format!("{import} macro_rules! m {{ () => {{ More::len() }} }}");
+        assert_eq!(verdict("len", b, &a), Verdict::Unclear, "{import}");
     }
 }
 

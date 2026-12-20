@@ -44,3 +44,8 @@ pub(crate) fn index(project: &str, documents: &[Vec<u8>]) -> Vec<u8> {
     let documents = documents.iter().flat_map(|d| bytes(2, d));
     metadata.chain(documents).collect()
 }
+
+/// How an index names the directory it was made in.
+pub(crate) fn address(dir: &std::path::Path) -> String {
+    format!("file://{}", dir.display())
+}
