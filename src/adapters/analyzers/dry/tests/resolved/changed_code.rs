@@ -47,6 +47,16 @@ fn an_index_older_than_a_file_says_nothing_at_all() {
 }
 
 #[test]
+fn an_index_of_other_code_says_nothing_at_all() {
+    let mut code = changed("", "");
+    assert_eq!(verdict_on(&code, "len"), Verdict::Nobody);
+    code.index.foreign = vec!["other.scip".to_string()];
+    assert_eq!(verdict_on(&code, "len"), Verdict::Unclear);
+    let resolved = Resolved::of(&code.index, &code.parsed, &Default::default(), &[]);
+    assert_eq!(resolved.foreign, ["other.scip"]);
+}
+
+#[test]
 fn a_call_added_since_leaves_it_open() {
     let now = "fn run() {}\nfn new() { b::len() }";
     assert_eq!(

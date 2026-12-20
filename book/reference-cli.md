@@ -40,7 +40,7 @@ rustqual [OPTIONS] [PATH]
 | Flag | Description |
 |---|---|
 | `--no-fail` | Don't exit `1` on findings. Useful for local exploration. |
-| `--fail-on-warnings` | Treat warnings (suppression-ratio overrun, etc.) as errors. |
+| `--fail-on-warnings` | Treat warnings (suppression-ratio overrun, a SCIP index that is not used) as errors. |
 | `--min-quality-score <N>` | Minimum overall quality score (0–100). Exit `1` if below. |
 | `--fail-on-regression` | Used with `--compare`. Exit `1` only when quality regresses vs baseline. |
 

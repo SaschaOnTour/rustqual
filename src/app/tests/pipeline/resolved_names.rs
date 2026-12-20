@@ -8,7 +8,7 @@ use crate::adapters::analyzers::dry::tests::resolved::indexed::indexed;
 use crate::app::pipeline::run_analysis;
 use crate::app::secondary::index_warning;
 use crate::config::Config;
-use crate::domain::findings::DryFindingKind;
+use crate::domain::findings::{DryFindingKind, TqFinding};
 
 /// What is said about the first file: dead items, and the stale markers.
 fn said(b: &str, a: &str, with_index: bool) -> (Vec<DryFindingKind>, usize) {
@@ -79,6 +79,47 @@ fn an_index_that_does_not_fit_is_mentioned() {
         outdated.contains("2 file(s)") && outdated.contains("a.rs"),
         "{outdated}"
     );
-    let foreign = index_warning(&resolved(&[], 0)).expect("a warning");
-    assert!(foreign.contains("none of the analysed files"), "{foreign}");
+    let unknown = index_warning(&resolved(&[], 0)).expect("a warning");
+    assert!(unknown.contains("none of the analysed files"), "{unknown}");
+    let mut foreign = resolved(&["a.rs"], 3);
+    foreign.foreign = vec!["other.scip".to_string()];
+    let foreign = index_warning(&foreign).expect("a warning");
+    assert!(foreign.contains("other.scip"), "{foreign}");
+}
+
+#[test]
+fn a_dead_namesake_does_not_stand_for_the_one_in_use() {
+    let b =
+        "mod one { pub fn ‹+len=one/len().@b›() {} }\nmod two { pub fn ‹+len=two/len().@b›() {} }";
+    let a = "fn main() { b::one::‹len=one/len().@b›() }";
+    // In the same line of another file.
+    let c = "pub fn ‹+len@c›() {}";
+    let code = indexed(&[
+        ("b/src/lib.rs", b),
+        ("a/src/main.rs", a),
+        ("c/src/lib.rs", c),
+    ]);
+    let mut config = Config::default();
+    config.index = Some(std::sync::Arc::new(code.index));
+    let found = run_analysis(code.parsed, &config).findings;
+    let untested = found
+        .test_quality
+        .iter()
+        .filter(|f| f.common.rule_id == "tq/untested");
+    let place = |f: &TqFinding| (f.common.file.clone(), f.common.line);
+    let untested: Vec<_> = untested.map(place).collect();
+    assert_eq!(untested, [("b/src/lib.rs".to_string(), 1)]);
+}
+
+#[test]
+fn the_summary_says_whether_the_index_is_used() {
+    let is_unused = |outdated: &[&str]| {
+        let mut code = indexed(&[("b/src/lib.rs", OWN_LEN)]);
+        code.index.outdated = outdated.iter().map(|f| f.to_string()).collect();
+        let mut config = Config::default();
+        config.index = Some(Arc::new(code.index));
+        run_analysis(code.parsed, &config).summary.index_not_used
+    };
+    assert!(!is_unused(&[]));
+    assert!(is_unused(&["b/src/lib.rs"]));
 }

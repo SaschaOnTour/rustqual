@@ -73,7 +73,7 @@ pub(crate) fn run_secondary_analysis(
         ctx.cfg_test_files,
     )
     .with_index(ctx.config.index.as_deref());
-    warn_about_index(&usage, ctx.config);
+    summary.index_not_used = warn_about_index(&usage, ctx.config);
 
     let coupling = run_coupling_pass(ctx, summary);
     let (dry, repeated_matches) = run_dry_pass(ctx, &usage, summary);
@@ -99,21 +99,28 @@ pub(crate) fn run_secondary_analysis(
     }
 }
 
-/// Say so if the index and the code do not fit together.
+/// Say so if the index and the code do not fit together, and answer whether
+/// that is so.
 /// Operation: conditional I/O, own calls in the closure.
-fn warn_about_index(usage: &Usage<'_>, config: &Config) {
+fn warn_about_index(usage: &Usage<'_>, config: &Config) -> bool {
     let warning = || index_warning(usage.resolved());
-    if let Some(warning) = config.index.as_ref().and_then(|_| warning()) {
+    let warning = config.index.as_ref().and_then(|_| warning());
+    if let Some(warning) = &warning {
         eprintln!("{warning}");
     }
+    warning.is_some()
 }
 
 /// The word about an index older than the code, or made from other code. It is
-/// not used then, and names decide, so this costs findings only.
-/// Operation: two conditions, no own calls.
+/// not used then, and names decide.
+/// Operation: one match, no own calls.
 pub(crate) fn index_warning(resolved: &Resolved) -> Option<String> {
     let advice = "build it again with `rust-analyzer scip . --output <INDEX>`";
     match (resolved.outdated.first(), resolved.fitting) {
+        _ if !resolved.foreign.is_empty() => Some(format!(
+            "Warning: no SCIP index is used, as this one was made from other code: {}; {advice}",
+            resolved.foreign.join(", ")
+        )),
         (Some(first), _) => Some(format!(
             "Warning: the SCIP index is not used, it is older than {} file(s), e.g. {first}; {advice}",
             resolved.outdated.len()

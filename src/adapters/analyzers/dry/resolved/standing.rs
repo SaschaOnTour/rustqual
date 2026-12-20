@@ -7,7 +7,7 @@ use proc_macro2::{Delimiter, Group, Ident, TokenStream, TokenTree};
 
 use super::contexts::{place_of, Place};
 use super::forms::{form_at, forms_in, Form};
-use super::macro_names::{macro_before, Reader as ReadBy};
+use super::macro_names::{is_declaring_block, is_signature, macro_before, Reader as ReadBy};
 use crate::adapters::analyzers::dry::attribute_refs::BUILT_IN;
 use crate::adapters::analyzers::dry::doc_scan::{DocLine, DocScanner};
 use crate::adapters::shared::text_names::placeholder_names;
@@ -73,6 +73,8 @@ pub(super) fn without_shebang(source: &str) -> &str {
 
 struct Reader<'a> {
     own_macros: &'a HashSet<String>,
+    /// Whether a macro gets what is being read.
+    in_macro: bool,
     found: Vec<Found>,
     docs: DocScanner,
 }
@@ -82,6 +84,7 @@ impl<'a> Reader<'a> {
     fn with(own_macros: &'a HashSet<String>) -> Self {
         Self {
             own_macros,
+            in_macro: false,
             found: Vec::new(),
             docs: DocScanner::default(),
         }
@@ -90,7 +93,14 @@ impl<'a> Reader<'a> {
     /// `alone` is how a name with nothing in front of it is written here.
     /// Operation: recursion over the groups, own calls in closures.
     fn read(&mut self, tokens: TokenStream, alone: &Form, in_attribute: bool) {
-        let form = |tokens: &[TokenTree], at| form_at(tokens, at, alone.clone());
+        let in_macro = self.in_macro;
+        let form = |tokens: &[TokenTree], at| match form_at(tokens, at, alone.clone()) {
+            Form::Declared if in_macro && is_signature(tokens, at) => Form::Any,
+            form => form,
+        };
+        let is_handed = |tokens: &[TokenTree], at| {
+            macro_before(tokens, at).is_some() || (in_macro && !is_declaring_block(tokens, at))
+        };
         let place = |ident: &Ident| place_of(ident);
         let own_macros = self.own_macros;
         let inside = |tokens: &[TokenTree], at| form_inside(tokens, at, own_macros);
@@ -110,7 +120,9 @@ impl<'a> Reader<'a> {
                 TokenTree::Group(group) => {
                     let is_attribute = starts_attribute(&tokens, at);
                     let form = inside(&tokens, at).unwrap_or_else(|| alone.clone());
+                    self.in_macro = is_handed(&tokens, at);
                     self.read_group(group, &form, in_attribute || is_attribute);
+                    self.in_macro = in_macro;
                 }
                 TokenTree::Punct(_) => {}
             }
@@ -148,8 +160,20 @@ impl<'a> Reader<'a> {
             // `# ` hides a line of the example, and a bracket may be closed in
             // another line.
             let code = line.trim_start().trim_start_matches("# ");
-            let code = code.replace(['(', ')', '[', ']', '{', '}'], " ");
-            code.parse::<TokenStream>().map(forms_in).ok()
+            let read = |keeps_text: bool| {
+                let mut in_text = false;
+                let without_bracket = |c: char| {
+                    in_text ^= c == '"';
+                    match c {
+                        '(' | ')' | '[' | ']' | '{' | '}' if !(keeps_text && in_text) => ' ',
+                        _ => c,
+                    }
+                };
+                let code: String = code.chars().map(without_bracket).collect();
+                code.parse::<TokenStream>()
+            };
+            // Where `\"` or `'"'` mislead, a text goes without its brackets.
+            read(true).or_else(|_| read(false)).map(forms_in).ok()
         };
         let mut add = |names: Vec<(String, Form)>| {
             let names = names.into_iter();

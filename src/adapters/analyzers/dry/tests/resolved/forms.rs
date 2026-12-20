@@ -9,7 +9,7 @@ const VALUE: &str = "pub struct ‹+T=T#@b›; pub const ‹+len=len.@b›: u8 =
 
 /// The code, then whether `len` stays open as a free function, as a method of
 /// `T`, and as a constant.
-const PLACES: [(&str, [bool; 3]); 32] = [
+const PLACES: [(&str, [bool; 3]); 45] = [
     // A text can show a value, nothing else.
     (
         "fn ‹+run@a›() { println!(\"{len}\") }",
@@ -37,6 +37,19 @@ const PLACES: [(&str, [bool; 3]); 32] = [
     ("#[cfg(windows)] fn run() { T::<u8>::len() }", [false, true, false]),
     ("#[cfg(windows)] fn run() { Vec::<Box<u8>>::len() }", [false, false, false]),
     ("#[cfg(windows)] fn run() { <X as Y>::len() }", [true, true, true]),
+    // A keyword in front of `<$t>` is no type.
+    ("macro_rules! m { ($t:ty) => { match <$t>::len() {} } }", [true, true, true]),
+    ("macro_rules! m { ($t:ty) => { return <$t>::len() } }", [true, true, true]),
+    ("macro_rules! m { ($t:ty) => { go::<$t>::len() } }", [true, false, true]),
+    ("macro_rules! m { () => { $crate::len() } }", [true, false, true]),
+    // A macro that gets a signature may call what has that name.
+    ("ext::forward! { pub fn len(&self) -> u8; }", [true, true, true]),
+    ("ext::forward! { to self.0 { fn len(&self); } }", [true, true, true]),
+    ("ext::forward! { fn len(&self) { go(); } }", [false, false, false]),
+    ("ext::forward! { trait X: Y { fn len(&self); } }", [false, false, false]),
+    ("ext::forward! { extern \"C\" { fn len(); } }", [false, false, false]),
+    ("ext::forward! { trait X {} to self.0 { fn len(&self); } }", [true, true, true]),
+    ("#[cfg(windows)] trait X { fn len(&self); }", [false, false, false]),
     // A line of an example may open what another one closes.
     ("/// ```\n/// run(|| {\n///   Vec::len();\n/// });\n/// go(T::len(), || {\n/// });\n/// ```\nfn ‹+run@a›() {}", [false, true, false]),
     // Another crate's type is not `T`. Another name for it may be.
@@ -64,6 +77,9 @@ const PLACES: [(&str, [bool; 3]); 32] = [
     // A slice is no type of the workspace.
     ("#[cfg(windows)] fn run() { <[X]>::len() }", [false, false, false]),
     ("#[cfg(windows)] fn run() { <T>::len() }", [false, true, false]),
+    // Only a type or a module stands in front of `::`.
+    ("#[cfg(windows)] fn run() { len::make() }", [false, false, false]),
+    ("#[cfg(windows)] fn run() { len::<u8>() }", [true, false, true]),
     // What is no Rust in an example names nothing.
     ("/// ```\n/// <layer — `(<len>)`>\n/// ```\nfn ‹+run@a›() {}", [false, false, false]),
     ("impl Make for T { type Out = Self; } #[cfg(windows)] fn run() { Out::len() }", [true, true, true]),
@@ -138,8 +154,9 @@ fn a_word_in_front_of_a_type_declares_it_only_where_it_does() {
         ("let T::A = $p;", Verdict::Unclear),
         ("let T { a } = $p;", Verdict::Unclear),
         ("struct T;", Verdict::Nobody),
-        ("let T = 1;", Verdict::Nobody),
-        ("let T: u8 = 1;", Verdict::Nobody),
+        ("let T = 1;", Verdict::Unclear),
+        ("if let T = $p {}", Verdict::Unclear),
+        ("const T: u8 = 1;", Verdict::Nobody),
     ] {
         let a = format!("macro_rules! m {{ ($p:expr) => {{ {body} }} }}");
         assert_eq!(verdict("T", b, &a), expected, "{body}");
@@ -149,9 +166,10 @@ fn a_word_in_front_of_a_type_declares_it_only_where_it_does() {
 #[test]
 fn another_name_at_an_open_place_stands_for_the_item() {
     for (import, expected) in [
-        ("pub use b::len as __len;", Verdict::Unclear),
+        // Only the macro is open: the index knows the import.
+        ("pub use b::‹len@b› as ‹__len=len().@b›;", Verdict::Unclear),
         (
-            "pub use b::len as mid; pub use mid as __len;",
+            "pub use b::‹len@b› as ‹mid=len().@b›; pub use ‹mid=len().@b› as ‹__len=len().@b›;",
             Verdict::Unclear,
         ),
         ("pub use b::other as __len;", Verdict::Nobody),
@@ -159,6 +177,36 @@ fn another_name_at_an_open_place_stands_for_the_item() {
         let a = format!("{import} macro_rules! m {{ () => {{ $crate::__len() }} }}");
         assert_eq!(verdict("len", FREE, &a), expected, "{import}");
     }
+}
+
+#[test]
+fn an_underscore_belongs_to_the_name() {
+    let b = "pub fn ‹+read_all@b›() {}";
+    for (a, expected) in [
+        (
+            "macro_rules! m { () => { b::read_all() } }",
+            Verdict::Unclear,
+        ),
+        (
+            "fn ‹+read_all@a›() {} pub fn ‹+run@a›() { ‹read_all@a›() }",
+            Verdict::Nobody,
+        ),
+    ] {
+        assert_eq!(verdict("read_all", b, a), expected, "{a}");
+    }
+}
+
+#[test]
+fn a_member_of_a_type_of_std_is_explained() {
+    let a = "pub fn ‹+run@a›() { x.‹len=impl#[`HashMap<K, V>`]len().@std›() }";
+    assert_eq!(verdict("len", METHOD, a), Verdict::Nobody);
+}
+
+#[test]
+fn an_r_at_the_end_of_a_type_stays() {
+    let b = "pub struct ‹+Reader=Reader#@b›;";
+    let a = "use b::‹Reader=Reader#@b›; macro_rules! m { () => { Reader::new() } }";
+    assert_eq!(verdict("Reader", b, a), Verdict::Unclear);
 }
 
 #[test]

@@ -5,7 +5,8 @@ use std::collections::{HashMap, HashSet};
 
 use super::aliases::Aliases;
 use super::contexts::{FileContexts, Place};
-use super::forms::{can_mean, Form};
+use super::forms::Form;
+use super::meaning::can_mean;
 use super::places::{named_places, plain, Named};
 use super::standing::{standing_names, Standing};
 use super::{Declaration, Verdict};
@@ -44,15 +45,22 @@ struct Unexplained<'n> {
 }
 
 impl Unexplained<'_> {
-    /// Whether one of the open places can mean the symbol, by its name or another
-    /// one a `use` gives it.
-    /// Operation: search, own call in the closure.
+    /// Whether one of the open places can mean the symbol, by its name, another
+    /// one a `use` gives it, or that of an imported variant. Nothing is a member
+    /// of a variant. One that a module exports (`shapes::Circle`) is not found.
+    /// Operation: two searches, own calls in closures.
     fn may_name(&self, symbol: &str, name: &str) -> bool {
         let fits = |form: &Form| can_mean(form, symbol, self.aliases);
         let names = || self.aliases.names_for(&HashSet::from([name]));
         let names = names();
-        let forms = names.iter().filter_map(|name| self.names.get(*name));
-        forms.flatten().any(fits)
+        let variants = |names| self.aliases.variants_of(names);
+        let written = |name: &&str| self.names.get(*name).into_iter().flatten();
+        let is_lone = |form: &&Form| !matches!(form, Form::Of(_) | Form::Around);
+        let mut of_variants = variants(&names)
+            .into_iter()
+            .filter(|_| symbol.ends_with('#'));
+        names.iter().flat_map(written).any(fits)
+            || of_variants.any(|name| written(&name).filter(is_lone).any(fits))
     }
 }
 
@@ -214,14 +222,21 @@ impl<'a> Uses<'a> {
         names: &HashSet<&'n str>,
         aliases: &'n Aliases,
     ) -> Unexplained<'n> {
-        let names = || aliases.names_for(names);
-        let names = names();
+        let all_names = || {
+            let mut names = aliases.names_for(names);
+            names.extend(aliases.variants_of(&names));
+            names
+        };
+        let names = all_names();
         let standing = |source| standing_names(source, &names, &self.own_macros);
         let known_in = |path: &str, source| {
             let known = self.index.places(path).map(|o| named_places(source, o));
             known.flatten().unwrap_or_default()
         };
-        let explains = |name: &Named<'_>| name.symbol.is_none_or(|id| self.explains(id, name.text));
+        let explains = |name: &Named<'_>| {
+            name.symbol
+                .is_none_or(|id| self.explains(id, name.text, aliases))
+        };
         let shared = || shared_files(parsed);
         let shared = shared();
         let of_tests = || self.of_tests_in_production().map(|name| (name, Form::Any));
@@ -268,15 +283,17 @@ impl<'a> Uses<'a> {
             .filter_map(name)
     }
 
-    /// Whether `text` is the name of the symbol, and that is declared in the
-    /// index or comes from a package without declarations there. One of an
-    /// analysed package without a declaration is in truth another one: a file
-    /// two crates share is indexed for one of them.
+    /// Whether `text` is the name of the symbol, or another one for it, and that
+    /// is declared in the index or comes from a package without declarations
+    /// there. One of an analysed package without a declaration is in truth
+    /// another one: a file two crates share is indexed for one of them.
     /// Operation: three tests, own call in the closure.
-    fn explains(&self, id: SymbolId, text: &str) -> bool {
+    fn explains(&self, id: SymbolId, text: &str, aliases: &Aliases) -> bool {
         let symbol = self.index.symbol(id);
         let is_foreign = || package_of(symbol).is_some_and(|p| !self.packages.contains(p));
-        symbol.contains(text) && (self.known.contains(&id) || is_foreign())
+        let mut names = symbol.split(|c: char| !(c.is_alphanumeric() || c == '_'));
+        let originals = aliases.originals_of(text);
+        names.any(|name| originals.contains(name)) && (self.known.contains(&id) || is_foreign())
     }
 
     /// Operation: one verdict each, own calls in closures.
@@ -313,10 +330,13 @@ impl<'a> Uses<'a> {
 }
 
 /// The package in `<scheme> <manager> <package> <version> <path>`.
-/// Trivial: split.
+/// Operation: split and match, no own calls.
 fn package_of(symbol: &str) -> Option<&str> {
-    const PACKAGE: usize = 2;
-    symbol.split(' ').nth(PACKAGE)
+    let parts: Vec<&str> = symbol.split(' ').collect();
+    match parts.as_slice() {
+        [_, _, package, _, _, ..] => Some(package),
+        _ => None,
+    }
 }
 
 /// The type a symbol is a member of: `lib/Shape#` for `lib/Shape#Circle#`.

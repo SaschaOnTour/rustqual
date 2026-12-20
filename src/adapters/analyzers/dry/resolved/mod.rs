@@ -13,7 +13,10 @@ mod aliases;
 mod contexts;
 mod forms;
 mod macro_names;
+mod meaning;
+mod paths;
 mod places;
+mod scopes;
 mod standing;
 mod uses;
 
@@ -54,6 +57,8 @@ pub(crate) struct Resolved {
     verdicts: HashMap<String, HashMap<(usize, String), Verdict>>,
     /// The files the index was made from in another state.
     pub(crate) outdated: Vec<String>,
+    /// The indexes made from other code.
+    pub(crate) foreign: Vec<String>,
     /// The number of files it was made from as they are.
     pub(crate) fitting: usize,
 }
@@ -69,9 +74,10 @@ impl Resolved {
     ) -> Self {
         let uses = || Uses::of(index, parsed, cfg_test_files);
         let verdicts = |uses: &Uses<'_>| uses.verdicts(parsed, declared);
-        if !index.outdated.is_empty() {
+        if !index.outdated.is_empty() || !index.foreign.is_empty() {
             return Self {
                 outdated: index.outdated.clone(),
+                foreign: index.foreign.clone(),
                 ..Self::default()
             };
         }
@@ -83,6 +89,7 @@ impl Resolved {
         Self {
             verdicts,
             outdated: uses.outdated,
+            foreign: Vec::new(),
             fitting: uses.fitting,
         }
     }

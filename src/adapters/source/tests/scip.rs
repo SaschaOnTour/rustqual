@@ -10,7 +10,7 @@ fn decoded(index: &[u8]) -> ScipIndex {
 
 fn decoded_from(index: &[u8], root: &Path) -> Result<ScipIndex, String> {
     let mut reader = Reader::default();
-    reader.read(index, root).map(|()| reader.index)
+    reader.read(index, root).map(|_| reader.index)
 }
 
 #[test]
@@ -116,7 +116,6 @@ fn files_are_named_as_seen_from_the_directory_under_analysis() {
     let project = tempfile::tempdir().expect("a directory");
     let inner = project.path().join("crates/a");
     std::fs::create_dir_all(&inner).expect("a directory");
-    let address = |path: &Path| format!("file://{}", path.display());
     let names = |indexed: &Path, root: &Path| {
         let files = ["crates/a/src/lib.rs", "src/lib.rs"].map(|path| document(path, &[]));
         let bytes = index(&address(indexed), &files);
@@ -177,4 +176,147 @@ fn files_newer_than_the_index_are_named() {
     let late = write("late.scip", 5, &scip_bytes::index("", &[]));
     assert!(read(&[&late]).is_empty());
     assert_eq!(read(&[&late, &index]), ["new.rs"]);
+}
+
+#[test]
+fn the_declaration_of_a_module_is_its_whole_file() {
+    let module = "rust-analyzer cargo app 0.1.0 lib/spare/";
+    let seen = |range: &[u64], symbol: &str, defines| {
+        let places = [occurrence(range, symbol, defines)];
+        let found = decoded(&index("", &[document("a.rs", &places)]));
+        found.places("a.rs").map(<[_]>::len)
+    };
+    // A file without a line break at its end, and an empty one.
+    assert_eq!(seen(&[0, 0, 17], module, true), Some(0));
+    assert_eq!(seen(&[0, 0, 0], module, true), Some(0));
+    // `mod spare {`, `spare::work()` and `work()`.
+    assert_eq!(seen(&[0, 4, 9], module, true), Some(1));
+    assert_eq!(seen(&[0, 0, 5], module, false), Some(1));
+    assert_eq!(seen(&[0, 0, 4], WORK, true), Some(1));
+}
+
+#[test]
+fn a_place_cut_off_is_none() {
+    let cut = [bytes(1, &[0, 3, 7, 0x80]), bytes(2, WORK.as_bytes())].concat();
+    let found = decoded(&index("", &[document("a.rs", &[cut])]));
+    assert_eq!(found.places("a.rs").map(<[_]>::len), Some(0));
+}
+
+/// How an index names the directory it was made in.
+fn address(dir: &Path) -> String {
+    format!("file://{}", dir.display())
+}
+
+/// Two projects beside each other, each with an index that knows its file.
+fn projects() -> (tempfile::TempDir, impl Fn(&str, &str) -> String) {
+    let dir = tempfile::Builder::new()
+        .prefix("scip_")
+        .tempdir()
+        .expect("a directory");
+    for project in ["here", "there"] {
+        let src = dir.path().join(project).join("src");
+        std::fs::create_dir_all(&src).expect("a directory");
+        std::fs::write(src.join("lib.rs"), "").expect("write");
+    }
+    let root = dir.path().to_path_buf();
+    let write = move |project: &str, file: &str| {
+        let address = address(&root.join(project));
+        let path = root.join(format!("{project}.scip"));
+        std::fs::write(&path, index(&address, &[document(file, &[])])).expect("write");
+        path.display().to_string()
+    };
+    (dir, write)
+}
+
+#[test]
+fn an_index_of_other_code_is_named() {
+    let (dir, write) = projects();
+    let here = dir.path().join("here");
+    let foreign = |paths: &[String]| ScipIndex::read(paths, &here).expect("an index").foreign;
+    let own = write("here", "src/lib.rs");
+    assert!(foreign(std::slice::from_ref(&own)).is_empty());
+    // Made in another directory, though its files have the same names.
+    let other = write("there", "src/lib.rs");
+    assert_eq!(foreign(&[own.clone(), other.clone()]), [other]);
+    // Knows no file that is here.
+    let empty = write("gone", "src/main.rs");
+    assert_eq!(foreign(&[own.clone(), empty.clone()]), [empty]);
+    let gone = write("gone", "src/lib.rs");
+    assert!(foreign(&[gone]).is_empty());
+}
+
+#[test]
+fn an_index_fits_though_one_of_its_files_is_gone() {
+    let (dir, write) = projects();
+    let path = write("here", "src/lib.rs");
+    let address = address(&dir.path().join("here"));
+    let files = ["src/lib.rs", "target/out.rs"].map(|file| document(file, &[]));
+    std::fs::write(&path, index(&address, &files)).expect("write");
+    let found = ScipIndex::read(&[path], &dir.path().join("here")).expect("an index");
+    assert!(found.foreign.is_empty());
+}
+
+#[test]
+fn the_manifest_of_a_member_counts_as_well() {
+    let (dir, write) = projects();
+    let own = write("here", "src/lib.rs");
+    let manifest = dir.path().join("here/src/Cargo.toml");
+    let file = std::fs::File::create(&manifest).expect("create");
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+    file.set_modified(later).expect("set the time");
+    let found = ScipIndex::read(&[own], &dir.path().join("here")).expect("an index");
+    assert_eq!(found.outdated, ["src/Cargo.toml"]);
+}
+
+#[test]
+fn one_file_alone_is_found_in_the_index() {
+    let (dir, write) = projects();
+    let own = write("here", "src/lib.rs");
+    let file = dir.path().join("here/src/lib.rs");
+    let found = ScipIndex::read(&[own], &file).expect("an index");
+    assert!(found.places("").is_some());
+    assert!(found.foreign.is_empty());
+    // A file in no module is one of this project, too.
+    let own = write("here", "src/main.rs");
+    let found = ScipIndex::read(&[own], &file).expect("an index");
+    assert!(found.foreign.is_empty());
+}
+
+#[test]
+fn a_manifest_newer_than_the_index_counts_as_changed_code() {
+    let (dir, write) = projects();
+    let own = write("here", "src/lib.rs");
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+    let manifest = dir.path().join("here/Cargo.toml");
+    let file = std::fs::File::create(&manifest).expect("create");
+    let outdated = |root: &str| {
+        let root = dir.path().join(root);
+        ScipIndex::read(std::slice::from_ref(&own), &root)
+            .expect("an index")
+            .outdated
+    };
+    file.set_modified(std::time::UNIX_EPOCH)
+        .expect("set the time");
+    assert!(outdated("here").is_empty());
+    file.set_modified(later).expect("set the time");
+    assert_eq!(outdated("here"), ["Cargo.toml"]);
+    // It lies above what is analysed.
+    assert_eq!(outdated("here/src").len(), 1);
+    // One above the workspace changes nothing, nor one above the package.
+    let above = dir.path().join("Cargo.toml");
+    std::fs::rename(&manifest, &above).expect("move");
+    for own in ["[workspace]", "[package]"] {
+        std::fs::write(&manifest, own).expect("write");
+        let file = std::fs::File::open(&manifest).expect("open");
+        file.set_modified(std::time::UNIX_EPOCH)
+            .expect("set the time");
+        assert!(outdated("here").is_empty() && outdated("here/src").is_empty());
+    }
+    std::fs::write(&above, "[workspace]").expect("write");
+    let file = std::fs::File::options()
+        .write(true)
+        .open(&above)
+        .expect("open");
+    file.set_modified(later).expect("set the time");
+    assert_eq!(outdated("here").len(), 1);
 }

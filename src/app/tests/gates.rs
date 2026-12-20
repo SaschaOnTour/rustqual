@@ -181,6 +181,28 @@ fn a_scip_index_that_cannot_be_read_stops_the_run() {
 }
 
 #[test]
+fn an_index_that_is_not_used_is_a_warning() {
+    let mut config = Config::default();
+    let summary = crate::report::Summary {
+        index_not_used: true,
+        ..Default::default()
+    };
+    assert!(check_fail_on_warnings(&config, &summary).is_ok());
+    config.fail_on_warnings = true;
+    assert_eq!(check_fail_on_warnings(&config, &summary), Err(1));
+}
+
+#[test]
+fn an_index_in_the_config_stands_beside_it() {
+    let dir = tempfile::Builder::new().prefix("scip_").tempdir().unwrap();
+    let file = dir.path().join("rustqual.toml");
+    std::fs::write(&file, "scip_index = [\"a.scip\", \"/b.scip\"]").unwrap();
+    let config = Config::load(dir.path()).expect("a config");
+    let beside = dir.path().join("a.scip").display().to_string();
+    assert_eq!(config.scip_index, [beside, "/b.scip".to_string()]);
+}
+
+#[test]
 fn a_changed_index_is_read_again() {
     let dir = tempfile::Builder::new().prefix("scip_").tempdir().unwrap();
     let path = dir.path().join("index.scip");

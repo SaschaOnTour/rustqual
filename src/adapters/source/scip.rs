@@ -5,7 +5,7 @@
 //! are read here instead of through a generated reader. What is not known is
 //! stepped over; a file that is no index at all is an error.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use super::filesystem::collect_rust_files;
@@ -22,6 +22,8 @@ pub struct ScipIndex {
     twice: HashSet<SymbolId>,
     /// The files that have changed since.
     pub outdated: Vec<String>,
+    /// The indexes made from other code.
+    pub foreign: Vec<String>,
 }
 
 /// The number of a symbol in its index.
@@ -50,19 +52,22 @@ impl ScipIndex {
     /// Operation: read, decode, compare the times, own calls in closures.
     pub fn read(paths: &[String], root: &Path) -> Result<Self, String> {
         let mut reader = Reader::default();
+        let mut foreign = Vec::new();
         let mut decode = |bytes: Vec<u8>| reader.read(&bytes, root);
         let newer = |path| files_newer_than(Path::new(path), root);
         for path in paths {
-            std::fs::read(path)
+            let fits = std::fs::read(path)
                 .map_err(|e| e.to_string())
                 .and_then(&mut decode)
                 .map_err(|e| format!("cannot use the SCIP index {path}: {e}"))?;
+            foreign.extend((!fits).then(|| path.clone()));
         }
         let mut outdated: Vec<String> = paths.iter().flat_map(newer).collect();
         outdated.sort();
         outdated.dedup();
         Ok(Self {
             outdated,
+            foreign,
             ..reader.index
         })
     }
@@ -96,8 +101,26 @@ impl ScipIndex {
     }
 }
 
-/// The Rust files under `root` written after the file at `path`. Without times
-/// there are none.
+/// The manifests above `root` it is built by: those up to its workspace, or up to
+/// its package if there is none.
+/// Operation: search upwards, no own calls.
+fn manifests_above(root: &Path) -> Vec<PathBuf> {
+    let root = root.canonicalize().unwrap_or_default();
+    let all: Vec<PathBuf> = root.ancestors().map(|dir| dir.join("Cargo.toml")).collect();
+    let is_workspace = |manifest: &PathBuf| {
+        let text = std::fs::read_to_string(manifest).unwrap_or_default();
+        text.lines()
+            .any(|line| line.trim_start().starts_with("[workspace"))
+    };
+    let last = all.iter().position(is_workspace);
+    let last = last.or_else(|| all.iter().position(|manifest| manifest.exists()));
+    let above = all.into_iter().take(last.map_or(0, |last| last + 1));
+    above.skip(1).collect()
+}
+
+/// The Rust files under `root`, and the manifests they are built by, written
+/// after the file at `path`. A feature may change what a name means. Without
+/// times there are none.
 /// Operation: filter over the files, own calls in closures.
 fn files_newer_than(path: &Path, root: &Path) -> Vec<String> {
     let written = |path: &Path| path.metadata().and_then(|m| m.modified()).ok();
@@ -105,7 +128,14 @@ fn files_newer_than(path: &Path, root: &Path) -> Vec<String> {
     let Some(index) = written(path) else {
         return Vec::new();
     };
-    let newer = files().into_iter().filter(|f| written(f) > Some(index));
+    let above = || manifests_above(root);
+    let files = files();
+    let folders = files.iter().flat_map(|file| file.ancestors().skip(1));
+    let folders = folders.filter(|folder| folder.starts_with(root));
+    let folders: BTreeSet<&Path> = folders.chain([root]).collect();
+    let manifests = folders.into_iter().map(|folder| folder.join("Cargo.toml"));
+    let files = files.iter().cloned().chain(manifests).chain(above());
+    let newer = files.filter(|f| written(f) > Some(index));
     let shown = |file: PathBuf| {
         let file = file
             .strip_prefix(root)
@@ -145,9 +175,10 @@ pub(crate) struct Reader {
 }
 
 impl Reader {
-    /// Add what stands in the file of one index.
+    /// Add what stands in the file of one index. Whether it is one of the code
+    /// under `root`: made there, and with a file that exists.
     /// Operation: one pass over the messages, own calls in closures.
-    pub(crate) fn read(&mut self, bytes: &[u8], root: &Path) -> Result<(), String> {
+    pub(crate) fn read(&mut self, bytes: &[u8], root: &Path) -> Result<bool, String> {
         let not_an_index = || "it is not a SCIP index; write one with `rust-analyzer scip .`";
         let read = |bytes| fields(bytes).ok_or_else(not_an_index);
         let message = read(bytes)?;
@@ -156,16 +187,19 @@ impl Reader {
         let project = metadata.iter().find_map(|f| f.text(metadata::PROJECT_ROOT));
         let place = Placement::of(project.unwrap_or_default(), root);
         self.declared.clear();
-        message
-            .iter()
-            .filter_map(|f| f.message(index::DOCUMENT))
-            .try_for_each(|document| self.add(document, &place))
-            .ok_or_else(|| not_an_index().to_string())
+        let documents = message.iter().filter_map(|f| f.message(index::DOCUMENT));
+        let mut add = |document| self.add(document, &place);
+        let mut is_here = root.is_file();
+        for document in documents {
+            let path = add(document).ok_or_else(not_an_index)?;
+            is_here = is_here || root.join(path).exists();
+        }
+        Ok(is_here && !matches!(place, Placement::Elsewhere))
     }
 
-    /// `None` if the message cannot be read.
+    /// The file the document is about. `None` if the message cannot be read.
     /// Operation: field dispatch, own calls in closures.
-    fn add(&mut self, message: &[u8], place: &Placement) -> Option<()> {
+    fn add(&mut self, message: &[u8], place: &Placement) -> Option<String> {
         let message = fields(message)?;
         let path = message.iter().find_map(|f| f.text(document::PATH))?;
         let occurrences = message.iter();
@@ -183,12 +217,12 @@ impl Reader {
         }
         places.sort();
         places.dedup();
-        self.index.documents.insert(path, places);
-        Some(())
+        self.index.documents.insert(path.clone(), places);
+        Some(path)
     }
 
     /// `None` for what is not a name in one line: a whole file, as a module is
-    /// declared.
+    /// declared. That may be one line, or none.
     /// Operation: field dispatch, own calls in closures.
     fn occurrence(&mut self, message: &[Field<'_>]) -> Option<Occurrence> {
         let range = message.iter().find_map(|f| f.numbers(occurrence::RANGE))?;
@@ -198,12 +232,16 @@ impl Reader {
         let name = message.iter().find_map(|f| f.text(occurrence::SYMBOL))?;
         let roles = message.iter().find_map(|f| f.number(occurrence::ROLES));
         let is_local = name.starts_with("local ");
+        let defines = roles.unwrap_or_default() & occurrence::DEFINITION != 0;
+        if defines && name.ends_with('/') && (line, start) == (0, 0) {
+            return None;
+        }
         Some(Occurrence {
             line: line.checked_add(1)?,
             start,
             end,
             symbol: (!is_local).then(|| self.id_of(name)),
-            defines: roles.unwrap_or_default() & occurrence::DEFINITION != 0,
+            defines,
         })
     }
 
@@ -226,6 +264,8 @@ enum Placement {
     /// Above it, and this is the way back down.
     Above(String),
     Same,
+    /// Beside it: the index is of other code.
+    Elsewhere,
 }
 
 impl Placement {
@@ -239,22 +279,25 @@ impl Placement {
         };
         let slashed = |path: &Path| path.to_string_lossy().replace('\\', "/");
         match (root.strip_prefix(&project), project.strip_prefix(&root)) {
-            (Ok(below), Err(_)) => Self::Below(format!("{}/", slashed(below))),
+            (Ok(below), Err(_)) => Self::Below(slashed(below)),
             (Err(_), Ok(above)) => Self::Above(format!("{}/", slashed(above))),
-            _ => Self::Same,
+            (Ok(_), Ok(_)) => Self::Same,
+            (Err(_), Err(_)) => Self::Elsewhere,
         }
     }
 
     /// A file outside the directory under analysis keeps its path, behind `../`,
-    /// because what it uses is in use.
+    /// because what it uses is in use. One file analysed alone has no name.
     /// Operation: one match, no own calls.
     fn seen_from_root(&self, path: &str) -> String {
         match self {
+            Self::Below(root) if path == root => String::new(),
             Self::Below(root) => path
                 .strip_prefix(root.as_str())
+                .and_then(|path| path.strip_prefix('/'))
                 .map_or_else(|| format!("../{path}"), str::to_string),
             Self::Above(way) => format!("{way}{path}"),
-            Self::Same => path.to_string(),
+            Self::Same | Self::Elsewhere => path.to_string(),
         }
     }
 }

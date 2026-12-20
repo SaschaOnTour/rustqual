@@ -31,11 +31,16 @@ impl<'a> Field<'a> {
         }
     }
 
+    /// `None` also if the last number is cut off.
     /// Operation: repeated read, own call in the closure.
     pub(super) fn numbers(&self, number: u64) -> Option<Vec<usize>> {
         let mut rest = self.message(number)?;
-        let mut next = || usize::try_from(varint(&mut rest)?).ok();
-        Some(std::iter::from_fn(&mut next).collect())
+        let next = |rest: &mut &[u8]| usize::try_from(varint(rest)?).ok();
+        let mut numbers = Vec::new();
+        while !rest.is_empty() {
+            numbers.push(next(&mut rest)?);
+        }
+        Some(numbers)
     }
 }
 

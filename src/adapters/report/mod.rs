@@ -129,6 +129,8 @@ pub struct Summary {
     pub all_suppressions: usize,
     /// Whether the suppression ratio exceeds the configured maximum.
     pub suppression_ratio_exceeded: bool,
+    /// Whether a SCIP index was asked for and does not fit the code.
+    pub index_not_used: bool,
     /// Number of reported `// qual:allow(...)` markers: stale (matched no
     /// finding in their annotation window — a fixed/moved finding or a
     /// misplaced annotation) plus too-loose metric pins (sitting further

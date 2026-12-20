@@ -45,14 +45,15 @@ pub(crate) fn suppression_ratio_warning(summary: &Summary, max_ratio: f64) -> Op
 }
 
 /// Return Err(1) iff `--fail-on-warnings` is set and the
-/// suppression-ratio threshold has been exceeded. This gate is
-/// narrowly scoped to the suppression-ratio signal — it does *not*
-/// participate in the ORPHAN_SUPPRESSION path, which flows through
+/// suppression-ratio threshold has been exceeded, or a SCIP index was
+/// asked for and not used. This gate is narrowly scoped to these two — it
+/// does *not* participate in the ORPHAN_SUPPRESSION path, which flows through
 /// `check_default_fail` via `summary.total_findings()` like every
 /// other finding category.
 /// Operation: conditional check.
 pub(crate) fn check_fail_on_warnings(config: &Config, summary: &Summary) -> Result<(), i32> {
-    if config.fail_on_warnings && summary.suppression_ratio_exceeded {
+    let has_warnings = summary.suppression_ratio_exceeded || summary.index_not_used;
+    if config.fail_on_warnings && has_warnings {
         eprintln!("Error: warnings present and --fail-on-warnings is set");
         return Err(1);
     }

@@ -5,6 +5,7 @@ mod changed_code;
 mod findings;
 mod forms;
 mod gaps;
+mod names_in_question;
 mod one_of_several;
 mod ordinary;
 mod uses;

@@ -136,7 +136,7 @@ This:
 - treats suppression-ratio overruns as hard errors,
 - emits inline PR annotations.
 
-`--fail-on-warnings` is worth knowing: by default, exceeding `max_suppression_ratio` (5% of functions suppressed) emits a warning but doesn't fail. With this flag, it does.
+`--fail-on-warnings` is worth knowing: by default, exceeding `max_suppression_ratio` (5% of functions suppressed) emits a warning but doesn't fail, nor does a SCIP index that is older than the code or made from other code. With this flag, both do.
 
 ## Exit codes
 

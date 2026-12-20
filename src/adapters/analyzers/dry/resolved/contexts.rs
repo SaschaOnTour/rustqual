@@ -4,13 +4,17 @@
 use std::collections::{HashMap, HashSet};
 
 use proc_macro2::{Ident, TokenStream};
+use quote::ToTokens;
 use syn::visit::Visit;
 
-use super::forms::{form_of_path, Form};
-use super::macro_names::{is_repeated, locals_of, names_for, Reader};
+use super::forms::Form;
+use super::macro_names::{is_repeated, names_for, Reader};
+use super::paths::form_of_path;
+use super::scopes::Locals;
 use crate::adapters::analyzers::dry::attribute_refs::attribute_refs;
 use crate::adapters::analyzers::dry::split_names::{test_scoped_visits, SplitNames};
-use crate::adapters::shared::cfg_test::applied_metas;
+use crate::adapters::shared::cfg_test::{applied_metas, is_test_scope};
+use crate::adapters::shared::item_shape::item_attrs;
 
 /// A line, from 1, and a column, from 0 and counted in characters.
 pub(super) type Place = (usize, usize);
@@ -136,7 +140,7 @@ fn has_macro(attrs: &[syn::Attribute]) -> bool {
 }
 
 /// Operation: path lookup, no own calls.
-fn last_ident(ty: &syn::Type) -> Option<&Ident> {
+pub(super) fn last_ident(ty: &syn::Type) -> Option<&Ident> {
     match ty {
         syn::Type::Path(ty) => ty.path.segments.last().map(|segment| &segment.ident),
         _ => None,
@@ -156,8 +160,8 @@ struct Collector {
     is_repeated: bool,
     /// The names of the workspace's macros.
     own_macros: HashSet<String>,
-    /// Every local of the function being walked, wherever it is bound.
-    locals: HashSet<String>,
+    /// The locals of the function being walked.
+    locals: Locals,
 }
 
 impl Collector {
@@ -179,6 +183,26 @@ impl Collector {
         let found = names_for(tokens, by, &self.own_macros, &self.locals);
         let mut record = |(name, is_ambiguous): (Ident, bool)| self.record(&name, is_ambiguous);
         found.into_iter().for_each(&mut record);
+    }
+
+    /// A test a macro gets is one, if the macro leaves it as it is.
+    /// Operation: filter over the items, own calls in closures.
+    fn record_tests_in(&mut self, tokens: &TokenStream) {
+        let is_test = |item: &&syn::Item| {
+            let is_fn = matches!(item, syn::Item::Fn(_));
+            is_test_scope(item_attrs(item), is_fn)
+        };
+        let names = |item: &syn::Item| {
+            let tokens = item.to_token_stream();
+            names_for(&tokens, Reader::Rust, &HashSet::new(), &Locals::default())
+        };
+        let items = syn::parse2::<syn::File>(tokens.clone()).map(|file| file.items);
+        let items = items.unwrap_or_default();
+        for (name, _) in items.iter().filter(is_test).flat_map(names) {
+            if let Some(context) = self.found.contexts.get_mut(&place_of(&name)) {
+                context.in_test = true;
+            }
+        }
     }
 
     /// Walk what belongs to the declaration called `name`.
@@ -225,6 +249,7 @@ impl<'ast> Visit<'ast> for Collector {
         let name = node.path.segments.last().map(|s| s.ident.to_string());
         let reader = Reader::of_macro(&name.unwrap_or_default(), &self.own_macros);
         self.record_tokens(&node.tokens, reader);
+        self.record_tests_in(&node.tokens);
     }
 
     /// `Ops { work }` may take a function for its field. The index only knows
@@ -234,7 +259,7 @@ impl<'ast> Visit<'ast> for Collector {
         let shorthand = node.fields.iter().filter(|f| f.colon_token.is_none());
         for field in shorthand {
             if let syn::Member::Named(name) = &field.member {
-                let is_local = self.locals.contains(&name.to_string());
+                let is_local = self.locals.are_behind(name);
                 self.record(name, !is_local);
             }
         }
@@ -275,7 +300,7 @@ impl<'ast> Visit<'ast> for Collector {
     fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
         self.inside(&node.sig.ident, &node.attrs, |this| {
             this.note_macro_input(&node.sig.ident);
-            this.locals.extend(locals_of(&node.sig, &node.block));
+            this.locals = Locals::of(&node.sig, &node.block);
             syn::visit::visit_item_fn(this, node);
         });
     }
@@ -283,8 +308,16 @@ impl<'ast> Visit<'ast> for Collector {
     fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
         self.inside(&node.sig.ident, &node.attrs, |this| {
             this.note_macro_input(&node.sig.ident);
-            this.locals.extend(locals_of(&node.sig, &node.block));
+            this.locals = Locals::of(&node.sig, &node.block);
             syn::visit::visit_impl_item_fn(this, node);
+        });
+    }
+
+    fn visit_trait_item_fn(&mut self, node: &'ast syn::TraitItemFn) {
+        self.inside(&node.sig.ident, &node.attrs, |this| {
+            let body = node.default.iter();
+            body.for_each(|body| this.locals = Locals::of(&node.sig, body));
+            syn::visit::visit_trait_item_fn(this, node);
         });
     }
 

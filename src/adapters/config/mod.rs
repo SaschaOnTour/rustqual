@@ -195,8 +195,14 @@ impl Config {
     pub fn load_from_file(config_path: &Path) -> Result<Self, String> {
         let content = std::fs::read_to_string(config_path)
             .map_err(|e| format!("Failed to read {}: {e}", config_path.display()))?;
-        toml::from_str(&content)
-            .map_err(|e| format!("Failed to parse {}: {e}", config_path.display()))
+        let mut config: Self = toml::from_str(&content)
+            .map_err(|e| format!("Failed to parse {}: {e}", config_path.display()))?;
+        // An index stands where the file says, seen from the file.
+        let folder = config_path.parent().unwrap_or(Path::new(""));
+        for index in &mut config.scip_index {
+            *index = folder.join(&*index).display().to_string();
+        }
+        Ok(config)
     }
 
     /// Try to load configuration from a `rustqual.toml` file.

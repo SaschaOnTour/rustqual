@@ -4,8 +4,8 @@
 use std::collections::HashSet;
 
 use proc_macro2::{Delimiter, Ident, TokenStream, TokenTree};
-use syn::visit::Visit;
 
+use super::scopes::Locals;
 use crate::adapters::analyzers::dry::macro_input::STD_MACROS;
 
 /// Who reads the names in a macro invocation, by how much it may do with them.
@@ -58,13 +58,13 @@ pub(super) fn names_for(
     tokens: &TokenStream,
     by: Reader,
     own_macros: &HashSet<String>,
-    locals: &HashSet<String>,
+    locals: &Locals,
 ) -> Vec<(Ident, bool)> {
     let reader_of = |tokens: &[TokenTree], at| {
         let name = macro_before(tokens, at);
         name.map_or(Reader::Rust, |name| Reader::of_macro(&name, own_macros))
     };
-    let is_local = |name: &Ident| locals.contains(&name.to_string());
+    let is_local = |name: &Ident| locals.are_behind(name);
     let varies = |tokens: &[TokenTree], at, by| may_vary(tokens, at, by);
     let is_alone = |tokens: &[TokenTree], at| stands_alone(tokens, at);
     let mut open = vec![(tokens.clone(), Delimiter::None, by)];
@@ -101,6 +101,32 @@ pub(super) fn macro_before(tokens: &[TokenTree], at: usize) -> Option<String> {
     }
 }
 
+/// Whether `fn` and the name at `at` are a signature without a body. A macro that
+/// gets one may call what has that name.
+/// Operation: search, no own calls.
+pub(super) fn is_signature(tokens: &[TokenTree], at: usize) -> bool {
+    let is_fn = at.checked_sub(1).map(|before| &tokens[before]);
+    let is_fn = matches!(is_fn, Some(TokenTree::Ident(word)) if word == "fn");
+    let is_body = |token: &TokenTree| matches!(token, TokenTree::Group(g) if g.delimiter() == Delimiter::Brace);
+    let is_end = |token: &TokenTree| matches!(token, TokenTree::Punct(p) if p.as_char() == ';');
+    let end = tokens[at..].iter().find(|t| is_body(t) || is_end(t));
+    is_fn && end.is_some_and(is_end)
+}
+
+/// Whether the group at `at` is that of a `trait` or an `extern` block, which
+/// declares its signatures.
+/// Operation: search back to the item before, no own calls.
+pub(super) fn is_declaring_block(tokens: &[TokenTree], at: usize) -> bool {
+    let is_end = |token: &TokenTree| match token {
+        TokenTree::Group(group) => group.delimiter() == Delimiter::Brace,
+        TokenTree::Punct(punct) => punct.as_char() == ';',
+        _ => false,
+    };
+    let header = tokens[..at].iter().rev().take_while(|token| !is_end(token));
+    let mut words = header.filter(|token| matches!(token, TokenTree::Ident(_)));
+    words.any(|word| ["trait", "extern"].contains(&word.to_string().as_str()))
+}
+
 /// Whether the name at `at` may mean several things to its reader.
 /// Operation: two tokens back, no own calls.
 fn may_vary(tokens: &[TokenTree], at: usize, by: Reader) -> bool {
@@ -119,23 +145,4 @@ fn stands_alone(tokens: &[TokenTree], at: usize) -> bool {
     let is_comma = |t: &TokenTree| matches!(t, TokenTree::Punct(p) if p.as_char() == ',');
     let before = at.checked_sub(1).map(|at| &tokens[at]);
     before.is_none_or(is_comma) && tokens.get(at + 1).is_none_or(is_comma)
-}
-
-/// Every name a function binds, its parameters included.
-/// Trivial: one walk.
-pub(super) fn locals_of(sig: &syn::Signature, body: &syn::Block) -> HashSet<String> {
-    let mut bound = Bound::default();
-    bound.visit_signature(sig);
-    bound.visit_block(body);
-    bound.0
-}
-
-#[derive(Default)]
-struct Bound(HashSet<String>);
-
-impl<'ast> Visit<'ast> for Bound {
-    fn visit_pat_ident(&mut self, node: &'ast syn::PatIdent) {
-        self.0.insert(node.ident.to_string());
-        syn::visit::visit_pat_ident(self, node);
-    }
 }
