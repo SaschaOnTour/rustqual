@@ -216,7 +216,7 @@ impl Reader {
         let path = message.iter().find_map(|f| f.text(document::PATH))?;
         let occurrences = message.iter();
         let occurrences = occurrences.filter_map(|f| f.message(document::OCCURRENCE));
-        let name = place.seen_from_root(path);
+        let name = place.seen_from_root(&path.replace('\\', "/"));
         let mut places = self.index.documents.remove(&name).unwrap_or_default();
         for message in occurrences {
             let place = self.occurrence(&fields(message)?);

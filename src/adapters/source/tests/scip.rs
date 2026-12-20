@@ -71,6 +71,13 @@ fn a_symbol_is_the_same_in_every_file() {
 }
 
 #[test]
+fn a_file_is_found_by_the_name_windows_gives_it() {
+    let places = [occurrence(&[0, 3, 7], WORK, true)];
+    let found = decoded(&index("", &[document(r"src\a\mod.rs", &places)]));
+    assert!(found.places("src/a/mod.rs").is_some());
+}
+
+#[test]
 fn a_range_over_several_lines_is_no_name() {
     let module = occurrence(&[0, 0, 9, 0], "rust-analyzer cargo app 0.1.0 lib/", true);
     let found = decoded(&index("", &[document("src/lib.rs", &[module])]));
