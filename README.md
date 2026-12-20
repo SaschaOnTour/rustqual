@@ -58,7 +58,7 @@ rustqual addresses each of these patterns through a separate quality dimension. 
 |---|---|
 | **IOSP** | Function separation: every function is either Integration (orchestrates) or Operation (logic), never both. From Ralf Westphal's Flow Design. |
 | **Complexity** | Cognitive/cyclomatic complexity, magic numbers, nesting depth, function length, `unsafe`, error-handling style. |
-| **DRY** | Duplicate functions, fragments, dead code, boilerplate (10 BP-* rules), repeated match patterns. |
+| **DRY** | Duplicate functions, fragments, dead code, unread fields, boilerplate (10 BP-* rules), repeated match patterns. |
 | **SRP** | Struct cohesion (LCOM4), module length, function clusters, structural method-checks (BTC, SLM, NMS). |
 | **Coupling** | Module instability, circular deps, Stable Dependencies Principle, structural checks (OI, SIT, DEH, IET). |
 | **Test Quality** | Assertion density, no-SUT tests, untested functions, optional LCOV-based coverage gaps. |
@@ -240,7 +240,7 @@ RUSTFLAGS="-Dwarnings" cargo clippy --all-targets  # lints (0 warnings)
 ## Known limitations
 
 1. **Syntactic analysis only.** Uses `syn` for AST parsing. Names are told apart by a SCIP index from rust-analyzer if you pass one (`--scip`), for the dead-code checks only. The receiver-type-inference engine (v1.2+) resolves most method-call receivers; what it can't resolve stays unresolved rather than being fabricated.
-2. **Macros.** Macro invocations are not expanded. `println!` etc. are special-cased; custom macros producing logic or calls may be misclassified. Configurable via `[architecture.call_parity].transparent_macros`. Attribute macros that generate a public dispatch surface around a syntactically-private user fn (rmcp `#[tool_router]` / `#[tool]`, axum `#[handler]`, poem `#[handler]`) leave the user fn invisible to call-parity's handler enumeration — opt in via `[architecture.call_parity].promoted_attributes` to lift the user fn onto the surface.
+2. **Macros.** Macro invocations are not expanded. `println!` etc. are special-cased; custom macros producing logic or calls may be misclassified. Attribute macros that generate a public dispatch surface around a syntactically-private user fn (rmcp `#[tool_router]` / `#[tool]`, axum `#[handler]`, poem `#[handler]`) leave the user fn invisible to call-parity's handler enumeration — opt in via `[architecture.call_parity].promoted_attributes` to lift the user fn onto the surface.
 3. **Sequential analysis pass.** `proc_macro2::Span` (with `span-locations` enabled for line numbers) is not `Sync`. File I/O is parallelised via `rayon`.
 
 ## License

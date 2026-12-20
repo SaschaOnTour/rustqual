@@ -26,8 +26,8 @@ use std::collections::HashMap;
 /// whose handler counts differ across adapters.
 /// Integration: builds per-adapter per-target counts from the shared
 /// `HandlerTouchpoints` cache, then probes each target for divergence.
-pub(crate) fn check_multiplicity_mismatch<'ast>(
-    pub_fns_by_layer: &HashMap<String, Vec<PubFnInfo<'ast>>>,
+pub(crate) fn check_multiplicity_mismatch(
+    pub_fns_by_layer: &HashMap<String, Vec<PubFnInfo>>,
     graph: &CallGraph,
     touchpoints: &HandlerTouchpoints,
     cp: &CompiledCallParity,
@@ -85,7 +85,6 @@ fn inspect_anchor(
         column: location.column,
         kind: ViolationKind::CallParityMultiplicityMismatch {
             target_fn: anchor.to_string(),
-            target_layer: cp.target.clone(),
             counts_per_adapter: per_adapter,
         },
     })
@@ -107,7 +106,7 @@ type AdapterTargetCounts = HashMap<String, HashMap<String, usize>>;
 /// it touches; deprecated handlers are absent from the cache.
 /// Integration: per-adapter counter rollup via `count_for_adapter`.
 fn build_per_adapter_target_counts(
-    pub_fns_by_layer: &HashMap<String, Vec<PubFnInfo<'_>>>,
+    pub_fns_by_layer: &HashMap<String, Vec<PubFnInfo>>,
     touchpoints: &HandlerTouchpoints,
     cp: &CompiledCallParity,
 ) -> AdapterTargetCounts {
@@ -123,7 +122,7 @@ fn build_per_adapter_target_counts(
 /// handler contributes one count per target it touches.
 /// Operation: bump-counter loop.
 fn count_for_adapter(
-    handlers: Option<&Vec<PubFnInfo<'_>>>,
+    handlers: Option<&Vec<PubFnInfo>>,
     touchpoints: &HandlerTouchpoints,
 ) -> HashMap<String, usize> {
     let mut per_target: HashMap<String, usize> = HashMap::new();
@@ -147,7 +146,7 @@ fn count_for_adapter(
 /// (otherwise it's a Check B concern) AND the count values differ.
 /// Operation: per-target probe.
 fn inspect_target(
-    info: &PubFnInfo<'_>,
+    info: &PubFnInfo,
     counts: &AdapterTargetCounts,
     cp: &CompiledCallParity,
 ) -> Option<MatchLocation> {
@@ -159,7 +158,7 @@ fn inspect_target(
     if !counts_diverge(&per_adapter) {
         return None;
     }
-    Some(build_finding(info, canonical, per_adapter, &cp.target))
+    Some(build_finding(info, canonical, per_adapter))
 }
 
 /// Build the per-adapter count list for one target. Returns adapters
@@ -193,10 +192,9 @@ fn counts_diverge(per_adapter: &[(String, usize)]) -> bool {
 /// Construct a `CallParityMultiplicityMismatch` MatchLocation.
 /// Operation: data construction.
 fn build_finding(
-    info: &PubFnInfo<'_>,
+    info: &PubFnInfo,
     canonical: String,
     counts_per_adapter: Vec<(String, usize)>,
-    target_layer: &str,
 ) -> MatchLocation {
     MatchLocation {
         file: info.file.clone(),
@@ -204,7 +202,6 @@ fn build_finding(
         column: 0,
         kind: ViolationKind::CallParityMultiplicityMismatch {
             target_fn: canonical,
-            target_layer: target_layer.to_string(),
             counts_per_adapter,
         },
     }

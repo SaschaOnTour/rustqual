@@ -26,7 +26,6 @@ fn layer_hit_projects_every_finding_field() {
     assert_eq!(f.file, "src/a.rs");
     assert_eq!(f.line, 7);
     assert_eq!(f.column, 3);
-    assert_eq!(f.dimension, Dimension::Architecture);
     assert_eq!(f.rule_id, "architecture/layer");
     assert_eq!(f.severity, Severity::High);
     assert!(!f.message.is_empty(), "message rendered");
@@ -52,7 +51,6 @@ fn forbidden_hit_projects_every_finding_field() {
     assert_eq!(f.file, "src/a.rs");
     assert_eq!(f.line, 7);
     assert_eq!(f.column, 3);
-    assert_eq!(f.dimension, Dimension::Architecture);
     assert_eq!(f.rule_id, "architecture/forbidden");
     assert_eq!(f.severity, Severity::High);
     assert!(

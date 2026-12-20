@@ -37,14 +37,6 @@ pub struct MagicNumberOccurrence {
     pub value: String,
 }
 
-/// One logic occurrence — used for TQ-005 mapping (which logic lines are
-/// covered).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LogicOccurrenceRecord {
-    pub line: usize,
-    pub kind: String,
-}
-
 /// Raw complexity metrics for a function (set when the function is
 /// non-trivial; absent for `Trivial` functions).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,7 +57,6 @@ pub struct ComplexityMetricsRecord {
     pub call_count: usize,
     pub hotspots: Vec<NestingHotspot>,
     pub magic_numbers: Vec<MagicNumberOccurrence>,
-    pub logic_occurrences: Vec<LogicOccurrenceRecord>,
 }
 
 /// State record for a single analyzed function.
@@ -95,7 +86,6 @@ pub struct FunctionRecord {
     pub parameter_count: usize,
     pub own_calls: Vec<String>,
     pub is_trait_impl: bool,
-    pub is_test: bool,
     /// Refactoring effort estimate, populated for violations only.
     pub effort_score: Option<f64>,
 

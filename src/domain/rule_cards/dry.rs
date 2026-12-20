@@ -166,4 +166,32 @@ pub(super) const CARDS: &[RuleCard] = &[
         suppress: "// qual:allow(dry, repeated_matches) reason: \"…\".",
         config: "[duplicates] detect_repeated_matches (default true).",
     },
+    RuleCard {
+        id: "DRY-007",
+        title: "Field filled but never read",
+        detects: "A named field of a struct or an enum variant that no production \
+            code reads: 'unread field' (nothing does) or 'field test-only' (only \
+            tests do). Reading is an access (config.timeout, also to call a method \
+            on it), taking it out in a pattern, Serialize, naming it in an \
+            attribute of its type (#[error(\"no {path}\")]) and any derive not known \
+            to leave the fields alone. Not reading is filling it in a struct \
+            literal, by an assignment or by Deserialize, counting it up \
+            (self.count += 1), and printing or copying it with Debug or Clone. \
+            Names are matched by bare name; with --scip each place names the field \
+            it means. A derived PartialEq counts as a read, unless the index \
+            shows no place where production compares a value of the type.",
+        why: "An unread field looks like a feature. A setting that is parsed and \
+            never looked at changes nothing, and nobody is told. rustc reports \
+            only private fields inside one crate.",
+        fix: "Remove the field, or give it the effect it was meant to have. Where \
+            only a comparison could read it, check first whether generic code, such \
+            as a cache or a UI framework, gets a value of the type and compares it. \
+            Fields code outside reads: mark // qual:api on the field or on its type. Values \
+            kept only to be dropped: a leading underscore.",
+        suppress: "// qual:api (public API) or // qual:test_helper, on the field or \
+            its type, or #[allow(dead_code)]. Deliberately NOT suppressible via \
+            qual:allow(dry, …), matching DRY-002 and DRY-006.",
+        config: "[duplicates] detect_unread_fields (default true). Fields of tuples \
+            (.0) are not judged, nor those of #[repr(C)] types.",
+    },
 ];

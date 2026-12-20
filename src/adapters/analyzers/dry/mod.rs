@@ -5,12 +5,16 @@ pub(crate) mod body_uses;
 pub mod boilerplate;
 pub(crate) mod call_rings;
 mod call_targets;
+pub(crate) mod comparisons;
 mod components;
 pub mod dead_code;
 pub mod dead_types;
+pub(crate) mod declared_fields;
 pub(crate) mod declared_types;
 pub(crate) mod doc_scan;
 pub(crate) mod expr_shape;
+pub(crate) mod field_tokens;
+pub(crate) mod field_uses;
 pub mod fragment_context;
 pub(crate) mod fragment_groups;
 pub mod fragment_places;
@@ -18,6 +22,7 @@ pub mod fragments;
 pub(crate) mod function_uses;
 pub mod functions;
 mod implicit_uses;
+mod implied_readers;
 pub(crate) mod inherited_allow;
 pub(crate) mod liveness;
 pub(crate) mod locals;
@@ -34,6 +39,7 @@ mod routes;
 pub(crate) mod split_names;
 pub mod token_threshold;
 pub(crate) mod type_references;
+pub mod unread_fields;
 pub(crate) mod usage;
 pub(crate) mod use_bindings;
 pub mod wildcards;
@@ -79,22 +85,27 @@ pub(crate) fn collect_declared_functions(
     collector.functions
 }
 
-/// Collect declared type and constant metadata from all parsed files, marking
-/// those from test-only files as test code.
+/// Collect declared type and constant metadata from all parsed files, and that
+/// of the fields, marking those from test-only files as test code.
 /// Operation: collection + flag pass, own calls hidden in the closures.
 pub(crate) fn collect_declared_types(
     parsed: &[(String, String, syn::File)],
     cfg_test_files: &std::collections::HashSet<String>,
-) -> Vec<crate::adapters::shared::declared_type::DeclaredType> {
+) -> (
+    Vec<crate::adapters::shared::declared_type::DeclaredType>,
+    declared_fields::DeclaredFields,
+) {
     let mut collector =
         declared_types::DeclaredTypeCollector::new(inherited_allow::inherited_levels(parsed));
     visit_all_files(parsed, &mut collector);
-    let mut declared = collector.types;
-    declared
-        .iter_mut()
-        .filter(|d| cfg_test_files.contains(&d.file))
-        .for_each(|d| d.is_test = true);
-    declared
+    let (mut types, mut fields) = (collector.types, collector.fields);
+    let is_test = |file: &String| cfg_test_files.contains(file);
+    let of_tests = types.iter_mut().filter(|d| is_test(&d.file));
+    of_tests.for_each(|d| d.is_test = true);
+    let of_tests = fields.fields.iter_mut().filter(|d| is_test(&d.file));
+    of_tests.for_each(|d| d.is_test = true);
+    fields.excuse_units();
+    (types, fields)
 }
 
 // ── Attribute helpers ───────────────────────────────────────────

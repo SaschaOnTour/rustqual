@@ -18,8 +18,6 @@ fn test_quality_score_with_violations() {
         make_result(
             "b",
             Classification::Violation {
-                has_logic: true,
-                has_own_calls: true,
                 logic_locations: vec![LogicOccurrence {
                     kind: "if".into(),
                     line: 1,

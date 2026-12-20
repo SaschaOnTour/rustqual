@@ -33,7 +33,6 @@ pub(super) fn structural_pieces(w: &StructuralWarning, dim: Dimension) -> Struct
             file: w.file.clone(),
             line: w.line,
             column: 0,
-            dimension: dim,
             rule_id: format!("{}/structural/{}", dim_prefix, code.to_lowercase()),
             message: format!("{}: '{}' \u{2014} {}", code, w.name, detail),
             severity: Severity::Medium,

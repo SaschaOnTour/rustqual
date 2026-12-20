@@ -9,12 +9,11 @@ use crate::domain::findings::{
 };
 use crate::domain::{Dimension, Severity};
 
-fn common(dim: Dimension, file: &str, suppressed: bool) -> Finding {
+fn common(_dim: Dimension, file: &str, suppressed: bool) -> Finding {
     Finding {
         file: file.into(),
         line: 5,
         column: 0,
-        dimension: dim,
         rule_id: "r".into(),
         message: "fallback".into(),
         severity: Severity::Medium,
@@ -155,8 +154,6 @@ fn coupling_messages_and_cycle_has_no_file_location() {
         cpl(
             CouplingFindingDetails::ThresholdExceeded {
                 module_name: "hot_mod".into(),
-                afferent: 1,
-                efferent: 9,
                 instability: 0.9,
             },
             "t.rs",
@@ -183,7 +180,6 @@ fn complexity_level_maps_kind_to_annotation_level() {
         kind,
         metric_value: 10,
         threshold: 5,
-        hotspot: None,
     };
     let cog = cx(ComplexityFindingKind::Cognitive);
     let magic = cx(ComplexityFindingKind::MagicNumber);

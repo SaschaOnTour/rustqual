@@ -6,20 +6,22 @@ use std::collections::HashSet;
 use proc_macro2::{Delimiter, Group, Ident, TokenStream, TokenTree};
 
 use super::contexts::{place_of, Place};
-use super::forms::{form_at, forms_in, Form};
+use super::forms::{form_at, forms_in, is_own_field, Form};
 use super::macro_names::{is_declaring_block, is_signature, macro_before, Reader as ReadBy};
 use crate::adapters::analyzers::dry::attribute_refs::BUILT_IN;
 use crate::adapters::analyzers::dry::doc_scan::{DocLine, DocScanner};
-use crate::adapters::shared::text_names::placeholder_names;
+use crate::adapters::shared::text_names::{members_in, placeholder_names};
 
 /// How a name stands in a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Standing {
     /// As a name, at this place.
     At(Place),
-    /// As part of a text that may mean it: a placeholder, an
-    /// expression in an attribute, a doc example.
-    InText,
+    /// As part of the text at this place: a placeholder, an expression in an
+    /// attribute.
+    InText(Place),
+    /// In the example of a doc comment, which is a test.
+    InExample,
 }
 
 /// A name, how it stands in the file, and how it is written.
@@ -40,7 +42,7 @@ pub(super) fn standing_names(
     let unread = || {
         mentioned
             .iter()
-            .map(|word| (word.to_string(), Standing::InText, Form::Any))
+            .map(|word| (word.to_string(), Standing::InText((1, 0)), Form::Any))
     };
     let tokens = without_shebang(source).parse::<TokenStream>();
     tokens.map_or_else(
@@ -96,6 +98,7 @@ impl<'a> Reader<'a> {
         let in_macro = self.in_macro;
         let form = |tokens: &[TokenTree], at| match form_at(tokens, at, alone.clone()) {
             Form::Declared if in_macro && is_signature(tokens, at) => Form::Any,
+            _ if in_attribute && is_own_field(tokens, at) => Form::Declared,
             form => form,
         };
         let is_handed = |tokens: &[TokenTree], at| {
@@ -116,7 +119,11 @@ impl<'a> Reader<'a> {
                     let stands = Standing::At(place(ident));
                     self.found.push((name, stands, form(&tokens, at)));
                 }
-                TokenTree::Literal(literal) => self.read_text(&literal.to_string(), in_attribute),
+                TokenTree::Literal(literal) => {
+                    let start = literal.span().start();
+                    let text = (literal.to_string(), (start.line, start.column));
+                    self.read_text(text, in_attribute);
+                }
                 TokenTree::Group(group) => {
                     let is_attribute = starts_attribute(&tokens, at);
                     let form = inside(&tokens, at).unwrap_or_else(|| alone.clone());
@@ -131,16 +138,22 @@ impl<'a> Reader<'a> {
 
     /// A placeholder, and in an attribute what reads as Rust.
     /// Operation: two lists, own calls in closures.
-    fn read_text(&mut self, text: &str, in_attribute: bool) {
+    fn read_text(&mut self, (text, place): (String, Place), in_attribute: bool) {
+        let text = text.as_str();
         let placeholders = placeholder_names(text).into_iter();
         let mut names: Vec<_> = placeholders.map(|n| (n, Form::Placeholder)).collect();
+        let members = members_in(text).into_iter();
+        names.extend(members.map(|(name, is_called)| match is_called {
+            true => (name, Form::Called),
+            false => (name, Form::Member),
+        }));
         let read = || names_of_expression(text);
         if in_attribute {
             names.extend(read());
         }
         let found = names.into_iter();
         self.found
-            .extend(found.map(|(name, form)| (name, Standing::InText, form)));
+            .extend(found.map(|(name, form)| (name, Standing::InText(place), form)));
     }
 
     /// A doc comment, whose lines follow each other, or tokens like any other.
@@ -177,7 +190,7 @@ impl<'a> Reader<'a> {
         };
         let mut add = |names: Vec<(String, Form)>| {
             let names = names.into_iter();
-            let names = names.map(|(name, form)| (name, Standing::InText, form));
+            let names = names.map(|(name, form)| (name, Standing::InExample, form));
             self.found.extend(names);
         };
         match self.docs.line(line) {

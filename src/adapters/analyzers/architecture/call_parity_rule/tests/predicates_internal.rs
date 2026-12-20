@@ -137,7 +137,6 @@ fn multi_touchpoint() -> ViolationKind {
 fn multiplicity_mismatch() -> ViolationKind {
     ViolationKind::CallParityMultiplicityMismatch {
         target_fn: "crate::app::search".into(),
-        target_layer: "app".into(),
         counts_per_adapter: vec![("cli".into(), 2), ("mcp".into(), 1)],
     }
 }

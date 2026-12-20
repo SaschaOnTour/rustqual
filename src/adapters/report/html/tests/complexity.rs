@@ -102,7 +102,6 @@ fn metrics_with(
         } else {
             vec![]
         },
-        logic_occurrences: vec![],
     }
 }
 

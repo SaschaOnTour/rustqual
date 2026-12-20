@@ -5,8 +5,6 @@ fn test_exclude_test_violations_reclassifies() {
     let mut fa = make_func_with_metrics(ComplexityMetrics::default());
     fa.is_test = true;
     fa.classification = Classification::Violation {
-        has_logic: true,
-        has_own_calls: true,
         logic_locations: vec![],
         call_locations: vec![],
     };
@@ -24,8 +22,6 @@ fn test_exclude_test_violations_keeps_non_test() {
     let mut fa = make_func_with_metrics(ComplexityMetrics::default());
     fa.is_test = false;
     fa.classification = Classification::Violation {
-        has_logic: true,
-        has_own_calls: true,
         logic_locations: vec![],
         call_locations: vec![],
     };

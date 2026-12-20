@@ -21,7 +21,6 @@ use super::bindings::CanonScope;
 use super::file_visibility::collect_file_root_visibility;
 use super::local_symbols::{collect_local_symbols_scoped, FileScope, LocalSymbols};
 use super::pub_fns_visibility::{collect_visible_type_canonicals_workspace, is_visible};
-use super::signature_params::extract_signature_params;
 use super::workspace_graph::resolve_impl_self_type;
 use crate::adapters::analyzers::architecture::layer_rule::LayerDefinitions;
 use crate::adapters::analyzers::architecture::MatchLocation;
@@ -33,10 +32,10 @@ use syn::visit::Visit;
 /// Run `inspect` over every pub-fn of every adapter layer, in adapter
 /// order, and collect the findings it returns. Shared scan of the
 /// per-handler checks (A and C). Operation: nested loop over closure.
-pub(super) fn collect_handler_hits<'ast>(
-    pub_fns_by_layer: &HashMap<String, Vec<PubFnInfo<'ast>>>,
+pub(super) fn collect_handler_hits(
+    pub_fns_by_layer: &HashMap<String, Vec<PubFnInfo>>,
     adapters: &[String],
-    mut inspect: impl FnMut(&PubFnInfo<'ast>, &str) -> Option<MatchLocation>,
+    mut inspect: impl FnMut(&PubFnInfo, &str) -> Option<MatchLocation>,
 ) -> Vec<MatchLocation> {
     let mut out = Vec::new();
     for adapter in adapters {
@@ -51,23 +50,10 @@ pub(super) fn collect_handler_hits<'ast>(
 /// Shape used by both Check A and Check B — we need the fn name to
 /// build the canonical-call-target string, the body to walk, and the
 /// source line for the finding anchor.
-pub(crate) struct PubFnInfo<'ast> {
+pub(crate) struct PubFnInfo {
     pub file: String,
     pub fn_name: String,
     pub line: usize,
-    /// Only the tests construct or read this; keeping it live for them while
-    /// rustc's own lint sees a production build that never touches it. rustqual
-    /// still judges it — the `cfg_attr` wrapper is invisible to `dead_code_level`,
-    /// deliberately, so removing the last test would surface it as DRY-002/006.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub body: &'ast syn::Block,
-    /// Signature parameters, parallel to `FnContext.signature_params`.
-    /// Only the tests construct or read this; keeping it live for them while
-    /// rustc's own lint sees a production build that never touches it. rustqual
-    /// still judges it — the `cfg_attr` wrapper is invisible to `dead_code_level`,
-    /// deliberately, so removing the last test would surface it as DRY-002/006.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub signature_params: Vec<(String, &'ast syn::Type)>,
     /// Type-name path of the enclosing `impl`, if any. Forms the
     /// `Self::method` resolution context for the call collector.
     pub self_type: Option<Vec<String>>,
@@ -108,10 +94,10 @@ pub(crate) struct PubFnInputs<'a, 'ast> {
 /// Integration: delegates per-file layer lookup + per-file collection.
 pub(crate) fn collect_pub_fns_by_layer<'ast>(
     inputs: PubFnInputs<'_, 'ast>,
-) -> HashMap<String, Vec<PubFnInfo<'ast>>> {
+) -> HashMap<String, Vec<PubFnInfo>> {
     let setup = WorkspaceSetup::build(&inputs);
     let empty_aliases = HashMap::new();
-    let mut out: HashMap<String, Vec<PubFnInfo<'ast>>> = HashMap::new();
+    let mut out: HashMap<String, Vec<PubFnInfo>> = HashMap::new();
     for (path, ast) in inputs.files {
         if inputs.workspace.cfg_test_files.contains(*path) {
             continue;
@@ -233,14 +219,14 @@ pub(super) fn build_reexports_for_pub_fns(
 
 /// Workspace-walker — visits items, tracks impl-type visibility
 /// for nested impl methods, collects pub fn metadata.
-struct PubFnCollector<'ast, 'vis> {
+struct PubFnCollector<'vis> {
     /// Owning copy of the file path — kept on the collector because
     /// `PubFnInfo` is constructed for each fn, each takes the file
     /// path by value, and `file.path: &str` from the borrowed
     /// `FileScope` doesn't satisfy `String` ownership requirements.
     file_path: String,
     file: &'vis FileScope<'vis>,
-    found: Vec<PubFnInfo<'ast>>,
+    found: Vec<PubFnInfo>,
     /// Workspace-wide set of canonical paths of publicly named types.
     /// `crate::<file_modules>::<mod_stack>::<ident>` joined as one
     /// string, comparable directly against `resolve_impl_self_type`'s
@@ -276,7 +262,7 @@ struct PubFnCollector<'ast, 'vis> {
     enclosing_mod_visible: bool,
 }
 
-impl<'ast, 'vis> PubFnCollector<'ast, 'vis> {
+impl PubFnCollector<'_> {
     fn current_self_type(&self) -> Option<Vec<String>> {
         self.impl_stack.last().map(|(segs, _, _)| segs.clone())
     }
@@ -289,20 +275,11 @@ impl<'ast, 'vis> PubFnCollector<'ast, 'vis> {
         self.impl_stack.last().map(|(_, _, t)| *t).unwrap_or(false)
     }
 
-    fn record_fn(
-        &mut self,
-        name: String,
-        line: usize,
-        body: &'ast syn::Block,
-        sig: &'ast syn::Signature,
-        attrs: &[syn::Attribute],
-    ) {
+    fn record_fn(&mut self, name: String, line: usize, attrs: &[syn::Attribute]) {
         self.found.push(PubFnInfo {
             file: self.file_path.clone(),
             fn_name: name,
             line,
-            body,
-            signature_params: extract_signature_params(sig),
             self_type: self.current_self_type(),
             mod_stack: self.mod_stack.clone(),
             deprecated: has_deprecated_attribute(attrs),
@@ -340,14 +317,14 @@ fn has_promoted_attribute(attrs: &[syn::Attribute], promoted: &HashSet<String>) 
     })
 }
 
-impl<'ast, 'vis> Visit<'ast> for PubFnCollector<'ast, 'vis> {
+impl<'ast, 'vis> Visit<'ast> for PubFnCollector<'vis> {
     fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
         let surface =
             is_visible(&node.vis) || has_promoted_attribute(&node.attrs, self.promoted_attributes);
         if self.enclosing_mod_visible && surface && !is_test_fn(&node.attrs) {
             let line = syn::spanned::Spanned::span(&node.sig.ident).start().line;
             let name = node.sig.ident.to_string();
-            self.record_fn(name, line, &node.block, &node.sig, &node.attrs);
+            self.record_fn(name, line, &node.attrs);
         }
         syn::visit::visit_item_fn(self, node);
     }
@@ -407,7 +384,7 @@ impl<'ast, 'vis> Visit<'ast> for PubFnCollector<'ast, 'vis> {
         if self.current_impl_visible() && method_visible && !is_test_fn(&node.attrs) {
             let line = syn::spanned::Spanned::span(&node.sig.ident).start().line;
             let name = node.sig.ident.to_string();
-            self.record_fn(name, line, &node.block, &node.sig, &node.attrs);
+            self.record_fn(name, line, &node.attrs);
         }
         syn::visit::visit_impl_item_fn(self, node);
     }

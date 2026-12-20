@@ -118,6 +118,7 @@ impl<'a> ReporterImpl for HtmlReporter<'a> {
         let mut html = String::with_capacity(HTML_INITIAL_CAPACITY);
         html.push_str(&html_header());
         html.push_str(&html_dashboard(self.summary));
+        html.push_str(&html_stats(self.summary));
         html.push_str(&format_iosp_section(&iosp, &iosp_data, self.summary));
         html.push_str(&format_complexity_section(&complexity, &complexity_data));
         html.push_str(&format_dry_section(&dry));
@@ -243,9 +244,13 @@ fn html_dashboard(summary: &Summary) -> String {
         ));
     });
     html.push_str("</section>\n\n");
+    html
+}
 
-    // Summary stats row
-    html.push_str("<section class=\"stats\">\n");
+/// The row of counts below the dashboard.
+/// Operation: formatting logic, no own calls.
+fn html_stats(summary: &Summary) -> String {
+    let mut html = String::from("<section class=\"stats\">\n");
     html.push_str(&format!(
         "  <div class=\"stat\"><div class=\"label\">Functions</div>\
          <div class=\"value\">{}</div></div>\n",
@@ -281,6 +286,12 @@ fn html_dashboard(summary: &Summary) -> String {
             ""
         },
     ));
+    if summary.index_not_used {
+        html.push_str(
+            "  <div class=\"stat\"><div class=\"label\">SCIP</div>\
+             <div class=\"value\"><span class=\"tag tag-warning\">index not used</span></div></div>\n",
+        );
+    }
     html.push_str("</section>\n\n");
     html
 }

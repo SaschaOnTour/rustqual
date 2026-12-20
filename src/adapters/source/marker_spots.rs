@@ -17,7 +17,7 @@ struct ItemLines {
     end: usize,
 }
 
-/// The items of a file, methods included, and its lines, to place annotations.
+/// The items of a file, methods and fields included, and its lines, to place annotations.
 pub(super) struct Places<'a> {
     lines: Vec<&'a str>,
     block_ends: HashMap<usize, usize>,
@@ -172,6 +172,14 @@ impl<'ast> Visit<'ast> for ItemWalk<'_> {
     fn visit_item(&mut self, node: &'ast syn::Item) {
         self.push(node, header_of(node));
         visit::visit_item(self, node);
+    }
+
+    /// A field may carry a marker of its own.
+    fn visit_field(&mut self, node: &'ast syn::Field) {
+        if let Some(name) = &node.ident {
+            self.push(node, name.span());
+        }
+        visit::visit_field(self, node);
     }
 
     member_visits! {

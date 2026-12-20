@@ -10,12 +10,11 @@ use crate::domain::{AnalysisData, AnalysisFindings, Dimension, Finding, Severity
 use crate::report::findings_list::{collect_all_findings, FindingEntry};
 use crate::report::{AnalysisResult, Summary};
 
-fn common(dim: Dimension) -> Finding {
+fn common(_dim: Dimension) -> Finding {
     Finding {
         file: "lib.rs".into(),
         line: 3,
         column: 0,
-        dimension: dim,
         rule_id: "r".into(),
         message: "the magic number here".into(),
         severity: Severity::Medium,
@@ -68,7 +67,6 @@ fn one_complexity(kind: ComplexityFindingKind, metric_value: usize) -> FindingEn
         kind,
         metric_value,
         threshold: 0,
-        hotspot: None,
     };
     collect(AnalysisFindings {
         complexity: vec![f],
@@ -111,6 +109,7 @@ fn dry_cases() -> Vec<DryCase> {
             DryFindingDetails::DeadCode {
                 qualified_name: "ghost".into(),
                 suggestion: None,
+                hint: "",
             },
             "DEAD_CODE",
             "ghost",
@@ -120,6 +119,7 @@ fn dry_cases() -> Vec<DryCase> {
             DryFindingDetails::DeadCode {
                 qualified_name: "ghost".into(),
                 suggestion: None,
+                hint: "",
             },
             "DEAD_CODE",
             "testonly ghost",
@@ -277,7 +277,6 @@ fn cog_entry_with_functions(
         kind: ComplexityFindingKind::Cognitive,
         metric_value: 10,
         threshold: 0,
-        hotspot: None,
     };
     collect_all_findings(&AnalysisResult {
         results: vec![],

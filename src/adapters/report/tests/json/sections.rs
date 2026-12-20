@@ -11,12 +11,11 @@ use crate::domain::findings::{
 use crate::domain::{AnalysisData, AnalysisFindings, Dimension, Finding, Severity};
 use crate::report::{AnalysisResult, Summary};
 
-fn common(dim: Dimension) -> Finding {
+fn common(_dim: Dimension) -> Finding {
     Finding {
         file: "lib.rs".into(),
         line: 3,
         column: 0,
-        dimension: dim,
         rule_id: "r".into(),
         message: "m".into(),
         severity: Severity::Medium,
@@ -77,6 +76,7 @@ fn all_dry() -> Vec<DryFinding> {
             DryFindingDetails::DeadCode {
                 qualified_name: "dead".into(),
                 suggestion: None,
+                hint: "",
             },
         ),
         dry(
@@ -306,6 +306,7 @@ fn dead_types_reach_their_own_json_array_and_summary_count() {
                 name: "Orphan".into(),
                 item: "struct",
                 suggestion: "struct `Orphan` is never used; consider removing".into(),
+                hint: "",
             },
         )],
         ..Default::default()

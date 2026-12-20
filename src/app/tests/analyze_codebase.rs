@@ -1,6 +1,6 @@
 use crate::app::analyze_codebase::analyze_codebase;
 use crate::config::Config;
-use crate::domain::{Dimension, Finding, Severity};
+use crate::domain::{Finding, Severity};
 use crate::ports::{AnalysisContext, DimensionAnalyzer, ParsedFile};
 
 struct StubAnalyzer {
@@ -20,7 +20,6 @@ fn empty_ctx() -> (Vec<ParsedFile>, Config) {
 fn stub_finding(rule: &str) -> Finding {
     Finding {
         rule_id: rule.to_string(),
-        dimension: Dimension::Architecture,
         severity: Severity::Medium,
         ..Finding::default()
     }

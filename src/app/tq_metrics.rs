@@ -2,6 +2,7 @@ use crate::adapters::analyzers::dry::body_uses::TEST_CODE;
 use crate::adapters::analyzers::dry::call_rings::CallRings;
 use crate::adapters::analyzers::dry::dead_code::is_excused_unmarked;
 use crate::adapters::analyzers::dry::dead_types::refs_beyond_rings;
+use crate::adapters::analyzers::dry::unread_fields::unread;
 use crate::adapters::analyzers::dry::usage::Usage;
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
 use crate::adapters::shared::declared_function::DeclaredFunction;
@@ -74,6 +75,8 @@ fn detect_stale_markers(usage: &Usage<'_>) -> Vec<crate::domain::findings::Orpha
         &crate::app::stale_markers::MarkerContext {
             declared_fns,
             declared_types,
+            declared_fields: usage.fields(),
+            is_unread: &|field| unread(usage, field).is_some(),
             prod_calls: &prod_uses,
             prod_refs: &prod_refs,
             api_lines: usage.api,

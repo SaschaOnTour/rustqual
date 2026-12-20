@@ -18,8 +18,6 @@ use crate::report::{AnalysisResult, Summary};
 /// the reporter tests use to exercise violation rendering.
 pub(crate) fn violation(logic_kind: &str, call_name: &str) -> Classification {
     Classification::Violation {
-        has_logic: true,
-        has_own_calls: true,
         logic_locations: vec![LogicOccurrence {
             kind: logic_kind.into(),
             line: 1,

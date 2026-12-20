@@ -253,12 +253,12 @@ fn a_module_with_a_capital_letter_may_go_by_another_name() {
 fn an_example_uses_what_its_texts_show() {
     let b = "pub const ‹+LEN=LEN.@b›: u8 = 1;";
     for (line, expected) in [
-        ("format!(\"{LEN}\");", Verdict::Unclear),
-        ("assert_eq!(format!(\"{LEN}\"),", Verdict::Unclear),
-        ("b::r#LEN;", Verdict::Unclear),
+        ("format!(\"{LEN}\");", Verdict::Tests),
+        ("assert_eq!(format!(\"{LEN}\"),", Verdict::Tests),
+        ("b::r#LEN;", Verdict::Tests),
         ("format!(\"LEN\");", Verdict::Nobody),
-        ("go(\"a\\\"b\", LEN);", Verdict::Unclear),
-        ("go('\"', LEN);", Verdict::Unclear),
+        ("go(\"a\\\"b\", LEN);", Verdict::Tests),
+        ("go('\"', LEN);", Verdict::Tests),
     ] {
         let a = format!("/// ```\n/// {line}\n/// ```\npub fn ‹+run@a›() {{}}");
         assert_eq!(verdict("LEN", b, &a), expected, "{line}");

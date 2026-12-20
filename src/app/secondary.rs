@@ -33,6 +33,8 @@ pub(crate) struct SecondaryResults {
     pub(crate) duplicates: Vec<crate::adapters::analyzers::dry::functions::DuplicateGroup>,
     pub(crate) dead_code: Vec<crate::adapters::analyzers::dry::dead_code::DeadCodeWarning>,
     pub(crate) dead_types: Vec<crate::adapters::analyzers::dry::dead_types::DeadTypeWarning>,
+    pub(crate) unread_fields:
+        Vec<crate::adapters::analyzers::dry::unread_fields::UnreadFieldWarning>,
     pub(crate) fragments: Vec<crate::adapters::analyzers::dry::fragments::FragmentGroup>,
     pub(crate) boilerplate: Vec<crate::adapters::analyzers::dry::boilerplate::BoilerplateFind>,
     pub(crate) wildcard_warnings:
@@ -88,6 +90,7 @@ pub(crate) fn run_secondary_analysis(
         duplicates: dry.duplicates,
         dead_code: dry.dead_code,
         dead_types: dry.dead_types,
+        unread_fields: dry.unread_fields,
         fragments: dry.fragments,
         boilerplate: dry.boilerplate,
         wildcard_warnings: dry.wildcard_warnings,

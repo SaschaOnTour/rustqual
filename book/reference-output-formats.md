@@ -53,7 +53,8 @@ flat array. Top-level keys:
     "complexity_warnings": 1, "duplicate_groups": 1, "dead_code_warnings": 1,
     "tq_no_assertion_warnings": 1, "architecture_warnings": 0,
     "orphan_suppressions": 0, "all_suppressions": 3,
-    "suppression_ratio_exceeded": false
+    "suppression_ratio_exceeded": false,
+    "index_not_used": false
     /* ... per-dimension counters ... */
   },
   "functions": [
@@ -201,6 +202,14 @@ full JSON, focused on what an agent needs to act:
   function name, empty for module-level findings), and `detail`
   (one-line description of the finding). Same content as `ai`,
   different encoding.
+
+  If `--scip` names an index that does not fit the code, the envelope
+  also has `"index_not_used": true`. `json` has it in the summary,
+  `sarif` as a notification of the run, `github` as a `::warning::`,
+  and `html` beside the counts.
+
+Unread fields (`DRY-007`) stand in `dead_types` with `"item": "field"` in `json`,
+and have the category `unread_field` in the `ai` formats.
 
 Useful when you're piping rustqual output into a coding agent
 (Claude Code, Cursor, etc.) and want to keep the prompt small.

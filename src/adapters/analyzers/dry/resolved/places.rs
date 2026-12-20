@@ -1,7 +1,7 @@
 //! The places of an index, read against the text of their file.
 
 use super::contexts::Place;
-use crate::adapters::source::scip::{Occurrence, SymbolId};
+use crate::adapters::source::scip::{Occurrence, ScipIndex, SymbolId};
 
 /// A name the index knows, as the file has it.
 pub(super) struct Named<'a> {
@@ -10,6 +10,8 @@ pub(super) struct Named<'a> {
     pub(super) text: &'a str,
     /// What it means, `None` for something local.
     pub(super) symbol: Option<SymbolId>,
+    /// What the index prints about it: `let key: ClaimKey`.
+    pub(super) printed: Option<&'a str>,
     pub(super) defines: bool,
 }
 
@@ -18,7 +20,7 @@ pub(super) struct Named<'a> {
 /// Operation: one pass over the places, own call in the closure.
 pub(super) fn named_places<'a>(
     source: &'a str,
-    occurrences: &[Occurrence],
+    (index, occurrences): (&'a ScipIndex, &[Occurrence]),
 ) -> Option<Vec<Named<'a>>> {
     let lines: Vec<&str> = source.lines().collect();
     let named = |occurrence: &Occurrence| {
@@ -29,6 +31,7 @@ pub(super) fn named_places<'a>(
             place: (occurrence.line, column),
             text: plain(text),
             symbol: occurrence.symbol,
+            printed: index.signature(occurrence),
             defines: occurrence.defines,
         })
     };

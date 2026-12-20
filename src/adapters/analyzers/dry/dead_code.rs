@@ -195,6 +195,8 @@ pub struct DeadCodeWarning {
     pub line: usize,
     pub kind: DeadCodeKind,
     pub suggestion: String,
+    /// What to check first, also part of `suggestion`. Empty if nothing.
+    pub hint: &'static str,
 }
 
 /// Classification of dead code.
@@ -273,11 +275,15 @@ impl Callers<'_> {
         !called && verdict.only(by, by_name)
     }
 
-    /// Operation: one branch, own call in the condition.
+    /// What to add if the names show a use the index gives to something else.
+    /// Operation: set lookups, no own calls.
     fn namesake_hint(&self, by: Verdict, d: &DeclaredFunction) -> &'static str {
-        match self.by_name(d, by) {
-            true => "",
-            false => NAMESAKE,
+        let named =
+            |names: &HashSet<String>| names.contains(&d.name) || names.contains(&d.qualified_name);
+        let in_tests = by == Verdict::Nobody && named(&self.used.tests);
+        match named(&self.used.production) || in_tests {
+            true => NAMESAKE,
+            false => "",
         }
     }
 }
@@ -295,6 +301,10 @@ fn find_uncalled(declared: &[DeclaredFunction], callers: &Callers<'_>) -> Vec<De
     let rings = &callers.rings;
     let is_api = |d: &DeclaredFunction| rings.may_have_a_caller_outside(&d.name);
     let in_ring = |d: &DeclaredFunction| rings.contains(&d.name);
+    let hint = |d: &DeclaredFunction| match in_ring(d) {
+        true => "",
+        false => callers.namesake_hint(Verdict::Nobody, d),
+    };
     let advice = |d: &DeclaredFunction| match (in_ring(d), is_api(d)) {
         (true, true) => concat!(
             "only called by itself or by functions nothing else calls; consider ",
@@ -303,15 +313,12 @@ fn find_uncalled(declared: &[DeclaredFunction], callers: &Callers<'_>) -> Vec<De
         .to_string(),
         (true, _) => "only called by itself or by functions nothing else calls; consider removing"
             .to_string(),
-        (false, _) => {
-            let hint = callers.namesake_hint(Verdict::Nobody, d);
-            format!("never called{hint}; consider removing")
-        }
+        (false, _) => format!("never called{}; consider removing", hint(d)),
     };
     let is_dead =
         |d: &DeclaredFunction| !should_exclude_uncalled(d) && callers.are_only(Verdict::Nobody, d);
     warnings_where(declared, DeadCodeKind::Uncalled, |d| {
-        is_dead(d).then(|| advice(d))
+        is_dead(d).then(|| (advice(d), hint(d)))
     })
 }
 
@@ -322,15 +329,16 @@ fn find_test_only(declared: &[DeclaredFunction], callers: &Callers<'_>) -> Vec<D
     let rings = &callers.rings;
     let who = |d: &DeclaredFunction| match rings.contains(&d.name) {
         true => "only called from test code, and by itself or by functions only that code reaches",
-        false => "only called from test code",
+        false => "only called from test code (a doc example counts)",
     };
     let advice = |d: &DeclaredFunction| {
         let hint = callers.namesake_hint(Verdict::Tests, d);
         let marker = rings.api_marker_for(&d.name);
-        format!(
+        let advice = format!(
             "{}{hint}; move to tests/ or annotate with {marker}// qual:test_helper (test-only helper)",
             who(d)
-        )
+        );
+        (advice, hint)
     };
     let is_dead =
         |d: &DeclaredFunction| !should_exclude_test_only(d) && callers.are_only(Verdict::Tests, d);
@@ -344,15 +352,17 @@ fn find_test_only(declared: &[DeclaredFunction], callers: &Callers<'_>) -> Vec<D
 fn warnings_where(
     declared: &[DeclaredFunction],
     kind: DeadCodeKind,
-    advice: impl Fn(&DeclaredFunction) -> Option<String>,
+    advice: impl Fn(&DeclaredFunction) -> Option<(String, &'static str)>,
 ) -> Vec<DeadCodeWarning> {
     let warning = |d: &DeclaredFunction| {
+        let (suggestion, hint) = advice(d)?;
         Some(DeadCodeWarning {
             function_name: d.name.clone(),
             qualified_name: d.qualified_name.clone(),
             file: d.file.clone(),
             line: d.line,
-            suggestion: advice(d)?,
+            suggestion,
+            hint,
             kind: kind.clone(),
         })
     };

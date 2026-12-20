@@ -17,6 +17,10 @@ pub struct ScipIndex {
     documents: HashMap<String, Vec<Occurrence>>,
     symbols: Vec<String>,
     ids: HashMap<String, SymbolId>,
+    /// What is printed about a symbol: `pub fn len(&self) -> usize`.
+    signatures: HashMap<SymbolId, String>,
+    /// The same for what is local to a function: `let key: ClaimKey`.
+    of_locals: Vec<String>,
     /// What one index declares at two places: `fn walk` inside `fn walk`.
     twice: HashSet<SymbolId>,
     /// The files that have changed since.
@@ -40,6 +44,8 @@ pub struct Occurrence {
     pub end: usize,
     /// What the name means, `None` for something local to a function.
     pub symbol: Option<SymbolId>,
+    /// Which text of `of_locals` is about it.
+    local: Option<usize>,
     /// Whether it is declared here.
     pub defines: bool,
 }
@@ -90,6 +96,14 @@ impl ScipIndex {
     /// Trivial: lookup.
     pub fn symbol(&self, id: SymbolId) -> &str {
         &self.symbols[id.0]
+    }
+
+    /// What is printed about the name at this place.
+    /// Operation: one lookup or the other, no own calls.
+    pub fn signature(&self, place: &Occurrence) -> Option<&str> {
+        let of_symbol = place.symbol.and_then(|id| self.signatures.get(&id));
+        let of_local = place.local.and_then(|local| self.of_locals.get(local));
+        of_symbol.or(of_local).map(String::as_str)
     }
 
     /// Trivial: lookup.
@@ -164,6 +178,13 @@ mod metadata {
 mod document {
     pub(super) const PATH: u64 = 1;
     pub(super) const OCCURRENCE: u64 = 2;
+    pub(super) const SYMBOL: u64 = 3;
+}
+mod symbol {
+    pub(super) const NAME: u64 = 1;
+    pub(super) const SIGNATURE: u64 = 7;
+    /// The field of the signature that holds its text.
+    pub(super) const TEXT: u64 = 5;
 }
 mod occurrence {
     pub(super) const RANGE: u64 = 1;
@@ -218,8 +239,11 @@ impl Reader {
         let occurrences = occurrences.filter_map(|f| f.message(document::OCCURRENCE));
         let name = place.seen_from_root(&path.replace('\\', "/"));
         let mut places = self.index.documents.remove(&name).unwrap_or_default();
+        let symbols = message.iter();
+        let symbols = symbols.filter_map(|f| f.message(document::SYMBOL));
+        let locals = self.add_signatures(symbols)?;
         for message in occurrences {
-            let place = self.occurrence(&fields(message)?);
+            let place = self.occurrence(&fields(message)?, &locals);
             let declared = place.filter(|place| place.defines);
             if let Some(id) = declared.and_then(|place| place.symbol) {
                 let is_second = !self.declared.insert(id);
@@ -233,10 +257,50 @@ impl Reader {
         Some(path)
     }
 
+    /// Take in what is printed about the symbols of a document, and say where that
+    /// about its locals went. Without a capital letter it names no type.
+    /// Operation: field dispatch, own calls in closures.
+    fn add_signatures<'a>(
+        &mut self,
+        symbols: impl Iterator<Item = &'a [u8]>,
+    ) -> Option<HashMap<&'a str, usize>> {
+        let read = |bytes| fields(bytes);
+        let mut id_of = |name| self.id_of(name);
+        let mut locals = HashMap::new();
+        let mut of_symbols = Vec::new();
+        let mut of_locals = Vec::new();
+        for message in symbols {
+            let message = read(message)?;
+            let name = message.iter().find_map(|f| f.text(symbol::NAME));
+            let printed = message.iter().find_map(|f| f.message(symbol::SIGNATURE));
+            let printed = read(printed.unwrap_or_default())?;
+            let text = printed.iter().find_map(|f| f.text(symbol::TEXT));
+            let (Some(name), Some(text)) = (name, text) else {
+                continue;
+            };
+            if name.starts_with("local ") {
+                let names_a_type = text.contains(|c: char| c.is_uppercase());
+                locals.extend(names_a_type.then_some((name, of_locals.len())));
+                of_locals.extend(names_a_type.then(|| text.to_string()));
+            } else {
+                of_symbols.push((id_of(name), text.to_string()));
+            }
+        }
+        let before = self.index.of_locals.len();
+        locals.values_mut().for_each(|at| *at += before);
+        self.index.of_locals.extend(of_locals);
+        self.index.signatures.extend(of_symbols);
+        Some(locals)
+    }
+
     /// `None` for what is not a name in one line: a whole file, as a module is
     /// declared. That may be one line, or none.
     /// Operation: field dispatch, own calls in closures.
-    fn occurrence(&mut self, message: &[Field<'_>]) -> Option<Occurrence> {
+    fn occurrence(
+        &mut self,
+        message: &[Field<'_>],
+        locals: &HashMap<&str, usize>,
+    ) -> Option<Occurrence> {
         let range = message.iter().find_map(|f| f.numbers(occurrence::RANGE))?;
         let &[line, start, end] = range.as_slice() else {
             return None;
@@ -253,6 +317,7 @@ impl Reader {
             start,
             end,
             symbol: (!is_local).then(|| self.id_of(name)),
+            local: locals.get(name).copied(),
             defines,
         })
     }

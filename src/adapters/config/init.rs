@@ -127,7 +127,6 @@ fail_on_warnings = false
 enabled = true
 max_cognitive = 15
 max_cyclomatic = 10
-include_nesting_penalty = true
 detect_magic_numbers = true
 allowed_magic_numbers = ["0", "1", "-1", "2"]
 
@@ -142,6 +141,7 @@ min_statements = 3
 ignore_trait_impls = true
 detect_dead_code = true
 detect_dead_types = true
+detect_unread_fields = true
 detect_wildcard_imports = true
 detect_repeated_matches = true
 
@@ -260,7 +260,6 @@ max_cognitive = {cognitive}           # current max: {max_cog}
 max_cyclomatic = {cyclomatic}          # current max: {max_cyc}
 max_nesting_depth = {nesting}            # current max: {max_nest}
 max_function_lines = {function_lines}         # current max: {max_lines}
-include_nesting_penalty = true
 detect_magic_numbers = true
 detect_unsafe = true
 detect_error_handling = true
@@ -277,6 +276,7 @@ min_statements = 3
 ignore_trait_impls = true
 detect_dead_code = true
 detect_dead_types = true
+detect_unread_fields = true
 detect_wildcard_imports = true
 detect_repeated_matches = true
 

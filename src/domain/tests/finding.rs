@@ -1,5 +1,5 @@
 use crate::domain::finding::Finding;
-use crate::domain::{Dimension, Severity};
+use crate::domain::Severity;
 
 #[test]
 fn default_finding_is_unsuppressed_and_zero_position() {
@@ -16,7 +16,6 @@ fn struct_literal_construction_is_ergonomic() {
     let f = Finding {
         file: "src/foo.rs".to_string(),
         line: 1,
-        dimension: Dimension::Iosp,
         rule_id: "iosp/VIOLATION".to_string(),
         message: "logic + calls".to_string(),
         severity: Severity::High,
@@ -30,7 +29,6 @@ fn struct_literal_construction_is_ergonomic() {
 #[test]
 fn project_wide_finding_allowed() {
     let f = Finding {
-        dimension: Dimension::Coupling,
         rule_id: "coupling/CYCLE".to_string(),
         message: "cycle: a > b > c".to_string(),
         severity: Severity::Medium,

@@ -171,7 +171,7 @@ pub(crate) type HandlerTouchpoints = HashMap<String, HashSet<String>>;
 /// (HashMap of Strings, no `syn`-bound state, so no Sync issue).
 /// Integration: collect active canonicals + delegate parallel BFS.
 pub(crate) fn build_handler_touchpoints(
-    pub_fns_by_layer: &HashMap<String, Vec<PubFnInfo<'_>>>,
+    pub_fns_by_layer: &HashMap<String, Vec<PubFnInfo>>,
     graph: &CallGraph,
     cp: &CompiledCallParity,
 ) -> HandlerTouchpoints {
@@ -199,7 +199,7 @@ pub(crate) fn build_handler_touchpoints(
 /// layer, so each canonical appears at most once across the result.
 /// Operation: nested fold.
 fn collect_active_handler_canonicals(
-    pub_fns_by_layer: &HashMap<String, Vec<PubFnInfo<'_>>>,
+    pub_fns_by_layer: &HashMap<String, Vec<PubFnInfo>>,
     cp: &CompiledCallParity,
 ) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();

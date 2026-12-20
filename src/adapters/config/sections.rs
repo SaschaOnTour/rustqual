@@ -30,6 +30,7 @@ pub const DEFAULT_MIN_LINES: usize = 5;
 pub const DEFAULT_MIN_STATEMENTS: usize = 3;
 pub const DEFAULT_DETECT_DEAD_CODE: bool = true;
 pub const DEFAULT_DETECT_DEAD_TYPES: bool = true;
+pub const DEFAULT_DETECT_UNREAD_FIELDS: bool = true;
 
 // Boilerplate
 pub const DEFAULT_BOILERPLATE_ENABLED: bool = true;
@@ -84,7 +85,6 @@ pub struct ComplexityConfig {
     pub max_cyclomatic: usize,
     pub max_nesting_depth: usize,
     pub max_function_lines: usize,
-    pub include_nesting_penalty: bool,
     pub detect_magic_numbers: bool,
     pub detect_unsafe: bool,
     pub detect_error_handling: bool,
@@ -100,7 +100,6 @@ impl Default for ComplexityConfig {
             max_cyclomatic: DEFAULT_MAX_CYCLOMATIC,
             max_nesting_depth: DEFAULT_MAX_NESTING_DEPTH,
             max_function_lines: DEFAULT_MAX_FUNCTION_LINES,
-            include_nesting_penalty: true,
             detect_magic_numbers: DEFAULT_DETECT_MAGIC_NUMBERS,
             detect_unsafe: DEFAULT_DETECT_UNSAFE,
             detect_error_handling: DEFAULT_DETECT_ERROR_HANDLING,
@@ -130,6 +129,8 @@ pub struct DuplicatesConfig {
     pub detect_dead_code: bool,
     /// DRY-006: report types and constants nothing refers to.
     pub detect_dead_types: bool,
+    /// DRY-007: report fields that are filled and never read.
+    pub detect_unread_fields: bool,
     pub detect_wildcard_imports: bool,
     pub detect_repeated_matches: bool,
 }
@@ -145,6 +146,7 @@ impl Default for DuplicatesConfig {
             ignore_trait_impls: true,
             detect_dead_code: DEFAULT_DETECT_DEAD_CODE,
             detect_dead_types: DEFAULT_DETECT_DEAD_TYPES,
+            detect_unread_fields: DEFAULT_DETECT_UNREAD_FIELDS,
             detect_wildcard_imports: DEFAULT_DETECT_WILDCARD_IMPORTS,
             detect_repeated_matches: DEFAULT_DETECT_REPEATED_MATCHES,
         }
@@ -342,25 +344,6 @@ impl Default for TestConfig {
             enabled: DEFAULT_TEST_ENABLED,
             coverage_file: None,
             extra_assertion_macros: vec![],
-        }
-    }
-}
-
-/// Configuration for rustqual-wide report aggregation (used in workspace mode).
-///
-/// Applies to all dimensions, not architecture-specific.
-#[derive(Debug, Deserialize, Clone)]
-#[serde(default, deny_unknown_fields)]
-pub struct ReportConfig {
-    /// Aggregation strategy across workspace member crates.
-    /// Allowed values: "loc_weighted" | "arithmetic".
-    pub aggregation: String,
-}
-
-impl Default for ReportConfig {
-    fn default() -> Self {
-        Self {
-            aggregation: "loc_weighted".to_string(),
         }
     }
 }

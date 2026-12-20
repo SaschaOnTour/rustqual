@@ -25,7 +25,7 @@ pub(super) fn globset(patterns: &[&str]) -> GlobSet {
 
 pub(super) fn empty() -> CompiledTraitContract {
     CompiledTraitContract {
-        name: "t".into(),
+        name: "ports".into(),
         scope: globset(&["**/*.rs"]),
         receiver_may_be: None,
         required_param_type_contains: None,

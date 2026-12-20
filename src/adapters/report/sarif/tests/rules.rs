@@ -26,7 +26,6 @@ fn finding_with_rule_id(rule_id: &str) -> Finding {
         file: "src/test.rs".into(),
         line: 1,
         column: 0,
-        dimension: crate::findings::Dimension::Architecture,
         rule_id: rule_id.into(),
         message: "x".into(),
         severity: Severity::Medium,
@@ -43,19 +42,12 @@ fn make_analysis_for(findings: AnalysisFindings) -> AnalysisResult {
     }
 }
 
-/// A `Finding` for `rule_id` with its dimension set to `kind`.
-fn dim_finding(kind: crate::findings::Dimension, rule_id: &str) -> Finding {
-    let mut f = finding_with_rule_id(rule_id);
-    f.dimension = kind;
-    f
-}
-
 /// The three DRY variants whose rule_ids were historically wrong: boilerplate
 /// (BP-007), wildcard (DRY-004), repeated-match (DRY-005).
 fn registry_dry_findings() -> Vec<DryFinding> {
     vec![
         DryFinding {
-            common: dim_finding(crate::findings::Dimension::Dry, "dry/boilerplate"),
+            common: finding_with_rule_id("dry/boilerplate"),
             kind: DryFindingKind::Boilerplate,
             details: DryFindingDetails::Boilerplate {
                 pattern_id: "BP-007".into(),
@@ -64,14 +56,14 @@ fn registry_dry_findings() -> Vec<DryFinding> {
             },
         },
         DryFinding {
-            common: dim_finding(crate::findings::Dimension::Dry, "dry/wildcard"),
+            common: finding_with_rule_id("dry/wildcard"),
             kind: DryFindingKind::Wildcard,
             details: DryFindingDetails::Wildcard {
                 module_path: "foo".into(),
             },
         },
         DryFinding {
-            common: dim_finding(crate::findings::Dimension::Dry, "dry/repeated_match"),
+            common: finding_with_rule_id("dry/repeated_match"),
             kind: DryFindingKind::RepeatedMatch,
             details: DryFindingDetails::RepeatedMatch {
                 enum_name: "Color".into(),
@@ -85,7 +77,7 @@ fn registry_dry_findings() -> Vec<DryFinding> {
 /// (BP-007, DRY-004, DRY-005, BTC, CP-002, the dynamic architecture id, IOSP).
 fn registry_coverage_analysis() -> AnalysisResult {
     let srp = vec![SrpFinding {
-        common: dim_finding(crate::findings::Dimension::Srp, "srp/structural"),
+        common: finding_with_rule_id("srp/structural"),
         kind: SrpFindingKind::Structural,
         details: SrpFindingDetails::Structural {
             item_name: "Foo".into(),
@@ -94,23 +86,18 @@ fn registry_coverage_analysis() -> AnalysisResult {
         },
     }];
     let coupling = vec![CouplingFinding {
-        common: dim_finding(crate::findings::Dimension::Coupling, "coupling/threshold"),
+        common: finding_with_rule_id("coupling/threshold"),
         kind: CouplingFindingKind::ThresholdExceeded,
         details: CouplingFindingDetails::ThresholdExceeded {
             module_name: "m".into(),
             instability: 0.9,
-            afferent: 1,
-            efferent: 9,
         },
     }];
     let architecture = vec![ArchitectureFinding {
-        common: dim_finding(
-            crate::findings::Dimension::Architecture,
-            "architecture/pattern/forbid_path_prefix",
-        ),
+        common: finding_with_rule_id("architecture/pattern/forbid_path_prefix"),
     }];
     let iosp = vec![IospFinding {
-        common: dim_finding(crate::findings::Dimension::Iosp, "iosp/violation"),
+        common: finding_with_rule_id("iosp/violation"),
         logic_locations: vec![],
         call_locations: vec![],
         effort_score: None,
@@ -164,19 +151,18 @@ fn every_emitted_rule_id_is_registered_in_rules_table() {
 }
 
 fn cxf(kind: ComplexityFindingKind, suppressed: bool) -> ComplexityFinding {
-    let mut common = dim_finding(crate::findings::Dimension::Complexity, "cx");
+    let mut common = finding_with_rule_id("cx");
     common.suppressed = suppressed;
     ComplexityFinding {
         common,
         kind,
         metric_value: 0,
         threshold: 0,
-        hotspot: None,
     }
 }
 
 fn tqf(kind: TqFindingKind, suppressed: bool) -> TqFinding {
-    let mut common = dim_finding(crate::findings::Dimension::TestQuality, "tq");
+    let mut common = finding_with_rule_id("tq");
     common.suppressed = suppressed;
     TqFinding {
         common,
@@ -188,7 +174,7 @@ fn tqf(kind: TqFindingKind, suppressed: bool) -> TqFinding {
 }
 
 fn drf(kind: DryFindingKind, suppressed: bool) -> DryFinding {
-    let mut common = dim_finding(crate::findings::Dimension::Dry, "dry");
+    let mut common = finding_with_rule_id("dry");
     common.suppressed = suppressed;
     DryFinding {
         common,
@@ -196,12 +182,13 @@ fn drf(kind: DryFindingKind, suppressed: bool) -> DryFinding {
         details: DryFindingDetails::DeadCode {
             qualified_name: String::new(),
             suggestion: None,
+            hint: "",
         },
     }
 }
 
 fn cpf(details: CouplingFindingDetails, suppressed: bool) -> CouplingFinding {
-    let mut common = dim_finding(crate::findings::Dimension::Coupling, "cp");
+    let mut common = finding_with_rule_id("cp");
     common.suppressed = suppressed;
     CouplingFinding {
         common,
@@ -234,8 +221,6 @@ fn sarif_results_exclude_suppressed_findings_and_emit_ratio() {
             cpf(
                 CouplingFindingDetails::ThresholdExceeded {
                     module_name: String::new(),
-                    afferent: 0,
-                    efferent: 0,
                     instability: 0.0,
                 },
                 true,
@@ -273,7 +258,7 @@ fn sarif_results_exclude_suppressed_findings_and_emit_ratio() {
 }
 
 fn srp_kind(kind: SrpFindingKind, suppressed: bool) -> SrpFinding {
-    let mut common = dim_finding(crate::findings::Dimension::Srp, "srp");
+    let mut common = finding_with_rule_id("srp");
     common.suppressed = suppressed;
     SrpFinding {
         common,

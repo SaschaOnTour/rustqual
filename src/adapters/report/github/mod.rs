@@ -24,7 +24,7 @@ use crate::domain::findings::{
 };
 use crate::ports::reporter::{ReporterImpl, Snapshot};
 use crate::ports::Reporter;
-use crate::report::{AnalysisResult, Summary};
+use crate::report::{AnalysisResult, Summary, INDEX_NOT_USED};
 
 /// GitHub Actions reporter — produces `::level file=,line=::message`
 /// annotations plus a trailing summary annotation. Orphan annotations
@@ -108,7 +108,7 @@ impl<'a> ReporterImpl for GithubReporter<'a> {
 /// Render the trailing summary annotation: `::error` whenever the run
 /// has any finding (matches the default-fail criterion in `lib::run`);
 /// `::notice` only on a clean run. Plus a `::warning` if the
-/// suppression ratio threshold is exceeded.
+/// suppression ratio threshold is exceeded or the SCIP index is not used.
 pub fn render_summary_annotation(summary: &Summary) -> String {
     let mut out = String::new();
     if summary.suppression_ratio_exceeded {
@@ -116,6 +116,9 @@ pub fn render_summary_annotation(summary: &Summary) -> String {
             "::warning::Suppression ratio exceeds configured maximum ({} suppressions across {} functions)\n",
             summary.all_suppressions, summary.total,
         ));
+    }
+    if summary.index_not_used {
+        out.push_str(&format!("::warning::{INDEX_NOT_USED}\n"));
     }
     let total = summary.total_findings();
     if total > 0 {

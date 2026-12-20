@@ -40,6 +40,28 @@ pub(crate) fn placeholder_names(text: &str) -> Vec<String> {
     out
 }
 
+/// The members a placeholder names, as `"{card.title}"` does where the macro of
+/// a user interface takes an expression there: each with whether it is called.
+/// `{x:.width$}` names none.
+/// Operation: character scan over the placeholders, own calls in closures.
+pub(crate) fn members_in(text: &str) -> Vec<(String, bool)> {
+    let of_name = |c: &char| c.is_alphanumeric() || *c == '_';
+    let mut found = Vec::new();
+    for placeholder in text.split('{').skip(1) {
+        let placeholder = placeholder.split('}').next().unwrap_or_default();
+        let chars: Vec<char> = placeholder.chars().collect();
+        for dot in (1..chars.len()).filter(|&at| chars[at] == '.') {
+            let name: String = chars[dot + 1..].iter().take_while(|c| of_name(c)).collect();
+            let follows_value = of_name(&chars[dot - 1]) || chars[dot - 1] == ')';
+            if follows_value && name.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+                let is_called = chars.get(dot + 1 + name.chars().count()) == Some(&'(');
+                found.push((name, is_called));
+            }
+        }
+    }
+    found
+}
+
 /// The item names a doc comment links to: the targets inside `[…]`, covering
 /// ``[`Name`]``, `[Name]` and `[text](Name)`. Only bracketed spans count —
 /// harvesting every word of prose would let any type whose name happens to

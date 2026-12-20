@@ -95,6 +95,11 @@ fn suppressible(
         K::Boilerplate => Some((default, "boilerplate")),
         K::RepeatedMatch => Some((default, "repeated_matches")),
         K::Wildcard => Some((MatchMode::LineWindow(windows::WILDCARD), "wildcard_imports")),
-        K::DeadCodeUncalled | K::DeadCodeTestOnly | K::DeadTypeUnused | K::DeadTypeTestOnly => None,
+        K::DeadCodeUncalled
+        | K::DeadCodeTestOnly
+        | K::DeadTypeUnused
+        | K::DeadTypeTestOnly
+        | K::FieldUnread
+        | K::FieldTestOnly => None,
     }
 }

@@ -47,15 +47,15 @@ use std::collections::{HashMap, HashSet};
 /// boundary-reach set isn't symmetric across the configured adapters.
 /// Integration: builds per-adapter coverage + the adapter-reachable
 /// target set, then per-target finding construction via `inspect_target`.
-pub(crate) fn check_missing_adapter<'ast>(
-    pub_fns_by_layer: &HashMap<String, Vec<PubFnInfo<'ast>>>,
+pub(crate) fn check_missing_adapter(
+    pub_fns_by_layer: &HashMap<String, Vec<PubFnInfo>>,
     graph: &CallGraph,
     touchpoints: &HandlerTouchpoints,
     cp: &CompiledCallParity,
 ) -> Vec<MatchLocation> {
     // Anchor-only target surfaces have no `PubFnInfo` entries; the
     // empty-slice fallback keeps the anchor enumeration alive.
-    let empty_targets: Vec<PubFnInfo<'ast>> = Vec::new();
+    let empty_targets: Vec<PubFnInfo> = Vec::new();
     let targets = pub_fns_by_layer.get(&cp.target).unwrap_or(&empty_targets);
     let coverage = build_adapter_coverage(pub_fns_by_layer, touchpoints, cp);
     let reachable = build_adapter_reachable_targets(&coverage, graph, &cp.target, &cp.adapters);
@@ -116,16 +116,12 @@ fn inspect_anchor(anchor: &str, info: &AnchorInfo, ctx: &TargetCtx<'_>) -> Optio
     // suppression-window matching or SARIF — drop rather than emit
     // line=0.
     let location = info.location.as_ref()?;
-    let mut reached = reached;
-    reached.sort();
     Some(MatchLocation {
         file: location.file.clone(),
         line: location.line,
         column: location.column,
         kind: ViolationKind::CallParityMissingAdapter {
             target_fn: anchor.to_string(),
-            target_layer: ctx.cp.target.clone(),
-            reached_adapters: reached,
             missing_adapters: missing,
             hint: None,
         },
@@ -145,7 +141,7 @@ struct TargetCtx<'a> {
 /// `None` otherwise (silent for excluded targets and post-boundary
 /// helpers wired into adapter coverage).
 /// Integration: probe coverage + suppress post-boundary plumbing.
-fn inspect_target(info: &PubFnInfo<'_>, ctx: &TargetCtx<'_>) -> Option<MatchLocation> {
+fn inspect_target(info: &PubFnInfo, ctx: &TargetCtx<'_>) -> Option<MatchLocation> {
     let canonical = canonical_name_for_pub_fn(info);
     if is_excluded(&canonical, ctx.cp) {
         return None;
@@ -158,13 +154,7 @@ fn inspect_target(info: &PubFnInfo<'_>, ctx: &TargetCtx<'_>) -> Option<MatchLoca
     if reached.is_empty() && ctx.reachable.contains(&canonical) {
         return None;
     }
-    Some(build_finding(
-        info,
-        canonical,
-        reached,
-        missing,
-        &ctx.cp.target,
-    ))
+    Some(build_finding(info, canonical, missing))
 }
 
 /// True iff any adapter has `concrete` in its coverage. Gates the
@@ -230,22 +220,13 @@ fn adapters_missing(reached: &[String], adapters: &[String]) -> Vec<String> {
 
 /// Construct a `CallParityMissingAdapter` MatchLocation. Operation:
 /// data construction + sort.
-fn build_finding(
-    info: &PubFnInfo<'_>,
-    canonical: String,
-    mut reached: Vec<String>,
-    missing: Vec<String>,
-    target_layer: &str,
-) -> MatchLocation {
-    reached.sort();
+fn build_finding(info: &PubFnInfo, canonical: String, missing: Vec<String>) -> MatchLocation {
     MatchLocation {
         file: info.file.clone(),
         line: info.line,
         column: 0,
         kind: ViolationKind::CallParityMissingAdapter {
             target_fn: canonical,
-            target_layer: target_layer.to_string(),
-            reached_adapters: reached,
             missing_adapters: missing,
             hint: None,
         },

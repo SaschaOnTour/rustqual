@@ -22,12 +22,11 @@ fn empty_analysis() -> AnalysisResult {
     }
 }
 
-fn common(file: &str, line: usize, dim: crate::findings::Dimension) -> Finding {
+fn common(file: &str, line: usize, _dim: crate::findings::Dimension) -> Finding {
     Finding {
         file: file.into(),
         line,
         column: 0,
-        dimension: dim,
         rule_id: "test".into(),
         message: "test".into(),
         severity: crate::domain::Severity::Medium,
@@ -65,14 +64,12 @@ fn test_collect_magic_number_per_occurrence() {
             kind: ComplexityFindingKind::MagicNumber,
             metric_value: 1,
             threshold: 0,
-            hotspot: None,
         },
         ComplexityFinding {
             common: common("src/lib.rs", 15, crate::findings::Dimension::Complexity),
             kind: ComplexityFindingKind::MagicNumber,
             metric_value: 1,
             threshold: 0,
-            hotspot: None,
         },
     ];
     let findings = collect_all_findings(&analysis);
@@ -91,14 +88,12 @@ fn test_sorted_by_file_and_line() {
             kind: ComplexityFindingKind::ErrorHandling,
             metric_value: 1,
             threshold: 0,
-            hotspot: None,
         },
         ComplexityFinding {
             common: common("src/a.rs", 10, crate::findings::Dimension::Complexity),
             kind: ComplexityFindingKind::ErrorHandling,
             metric_value: 1,
             threshold: 0,
-            hotspot: None,
         },
     ];
     let findings = collect_all_findings(&analysis);

@@ -25,7 +25,6 @@ pub(crate) fn function_record(
         parameter_count: 0,
         own_calls: vec![],
         is_trait_impl: false,
-        is_test: false,
         effort_score: None,
         suppressed: false,
         complexity_suppressed: false,

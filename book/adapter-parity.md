@@ -180,7 +180,7 @@ A naive analyzer sees `.diff()` on something it can't name and gives up — that
 
 Anything that can't be resolved cleanly stays unresolved — no fabricated edges. **False positives kill architectural rules**; missing an edge is recoverable, inventing one isn't.
 
-## Framework extractors and macro transparency
+## Framework extractors and attribute macros
 
 Web frameworks wrap state in extractor types (`State<T>`, `Data<T>`, `Json<T>`). Without help, the call graph stops at the extractor. Add them as transparent wrappers:
 
@@ -189,12 +189,11 @@ Web frameworks wrap state in extractor types (`State<T>`, `Data<T>`, `Json<T>`).
 adapters = ["cli", "mcp"]
 target   = "application"
 transparent_wrappers = ["State", "Extension", "Json", "Data"]
-transparent_macros   = ["tracing::instrument", "async_trait::async_trait"]
 ```
 
 Now `fn h(State(db): State<Db>) { db.query() }` resolves through the `State<T>` peel and the `Db::query` edge is recorded.
 
-The default `transparent_macros` list already covers the common cases; entries here extend it.
+Attribute macros such as `#[tracing::instrument]` or `#[async_trait]` need no entry: rustqual reads the function below them as written.
 
 ## What you'll see
 

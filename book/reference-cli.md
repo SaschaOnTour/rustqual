@@ -22,7 +22,7 @@ rustqual [OPTIONS] [PATH]
 |---|---|
 | `-c`, `--config <FILE>` | Path to config. Default: `rustqual.toml` in the target directory. |
 | `--coverage <LCOV>` | Path to LCOV coverage file. Enables TQ-004 / TQ-005. |
-| `--scip <INDEX>` | Path to a SCIP index, as `rust-analyzer scip . --output index.scip` writes it. Tells items of the same name apart for DRY-002, DRY-006 and stale markers. Repeatable, with an index for each target or feature set. See [code-reuse.md](./code-reuse.md#items-of-the-same-name). |
+| `--scip <INDEX>` | Path to a SCIP index, as `rust-analyzer scip . --output index.scip` writes it. Tells items of the same name apart for DRY-002, DRY-006, DRY-007 and stale markers. Repeatable, with an index for each target or feature set. See [code-reuse.md](./code-reuse.md#items-of-the-same-name). |
 | `--explain <FILE>` | Diagnostic mode: explain architecture-rule classification for one file. |
 | `--watch` | Watch for file changes and re-analyse continuously. |
 

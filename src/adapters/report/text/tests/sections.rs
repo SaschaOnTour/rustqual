@@ -4,7 +4,7 @@
 use crate::adapters::report::projections::srp::StructuralRow;
 use crate::adapters::report::projections::tq::TqRow;
 use crate::domain::findings::ArchitectureFinding;
-use crate::domain::{Dimension, Finding, Severity};
+use crate::domain::{Finding, Severity};
 use crate::report::findings_list::FindingEntry;
 use crate::report::text::architecture::{build_architecture_view, format_architecture_section};
 use crate::report::text::format_findings_list;
@@ -44,7 +44,6 @@ fn arch_finding(file: &str, suppressed: bool) -> ArchitectureFinding {
             file: file.into(),
             line: 5,
             column: 0,
-            dimension: Dimension::Architecture,
             rule_id: "architecture/layer".into(),
             message: "layer violation".into(),
             severity: Severity::Medium,

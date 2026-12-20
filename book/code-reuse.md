@@ -23,6 +23,7 @@ rustqual covers four families:
 | `DRY-001` | Two functions are duplicates (identical, or at least 85% token similarity by default) |
 | `DRY-002` | Dead code — function defined but never called or used as a value |
 | `DRY-006` | Dead type or constant — declared but nothing refers to it |
+| `DRY-007` | Unread field — filled, but never read |
 | `DRY-003` | Duplicate code fragment (the same run of at least 3 statements in several functions) |
 | `DRY-004` | Wildcard import (`use module::*;`) |
 | `DRY-005` | Repeated match pattern across functions (≥3 arms identical, ≥3 instances) |
@@ -68,7 +69,7 @@ This suppresses the DRY-001 finding without counting against the suppression rat
 
 Functions that only call each other, or only themselves, are dead as well. If one of them is public API, only that one is reported: it may have callers outside the workspace, and a `// qual:api` on it settles the others. A name that two functions share is not judged this way, since a call does not say which of them it means.
 
-An `#[allow(dead_code)]` or `#[expect(dead_code)]` in force at the function excuses it, with a `reason = "…"` or without, and so does `unused`, the group the lint belongs to. The same holds for types (`DRY-006`).
+An `#[allow(dead_code)]` or `#[expect(dead_code)]` in force at the function excuses it, with a `reason = "…"` or without, and so does `unused`, the group the lint belongs to. The same holds for types (`DRY-006`) and fields (`DRY-007`).
 
 Two important escape hatches:
 
@@ -80,7 +81,7 @@ pub fn parse_config(input: &str) -> Result<Config> { /* … */ }
 pub fn assert_in_range(actual: f64, expected: f64, tol: f64) { /* … */ }
 ```
 
-`qual:api` and `qual:test_helper` exclude the declaration from `DRY-002` / `DRY-006` *and* from `TQ-003` (untested), without counting against `max_suppression_ratio`. Use them on things exported to consumers outside the crate or used only by integration tests. Both markers are verified — see [reference-suppression.md](./reference-suppression.md).
+`qual:api` and `qual:test_helper` exclude the declaration from `DRY-002` / `DRY-006` / `DRY-007` *and* from `TQ-003` (untested), without counting against `max_suppression_ratio`. Use them on things exported to consumers outside the crate or used only by integration tests. Both markers are verified — see [reference-suppression.md](./reference-suppression.md).
 
 A `use` — plain import or `pub use` re-export — is not a call. It says where a name can be reached from, not that anything reaches for it, so a function whose only mention is its own re-export is dead, and a re-export that is a real entry point for code outside the workspace is what `qual:api` is for. Calls *through* the re-exported name count as calls, by that name, and a renamed import (`use work as perform`) is resolved so that calling `perform` keeps `work` alive. The same holds for a variant import: using `Circle` after `use Shape::*` keeps `Shape` alive, while the unused import alone does not, and neither does a qualified `Kind::Circle` or `Ordering::Less`, which is a use of that type. A re-export reached through its module (`facade::Circle`, `facade::perform()`) counts like a bare use; module or type is told by Rust's naming convention, with declared module names overriding it. All of this matches by bare name: two things sharing a name pool, and the check then errs toward a missed finding, never a false one. Precision beyond that needs a [resolver's index](#items-of-the-same-name).
 
@@ -95,7 +96,7 @@ rust-analyzer scip . --output index.scip
 rustqual --scip index.scip
 ```
 
-With the index, rustqual also reports a function, type or constant that nothing uses, or only tests do, although its name is in use elsewhere. The message then says *what is used is another item of this name*. It also no longer calls a `// qual:api` spent because production uses a namesake.
+With the index, rustqual also reports a function, type or constant that nothing uses, or only tests do, although its name is in use elsewhere. The same holds for a [field](#unread-fields) nothing reads. The message then says *what is used is another item of this name*. It also no longer calls a `// qual:api` spent because production uses a namesake.
 
 The index does not cover macro bodies, names in format strings, or code behind a `cfg` it was not made for. A name that stands there may be a use, so it still keeps an item quiet, but only one it can mean:
 
@@ -103,12 +104,13 @@ The index does not cover macro bodies, names in format strings, or code behind a
 |---|---|
 | `println!("{len}")` | a constant, a static, a type without fields |
 | `x.len()` | a method |
+| `x.len` | a field |
 | `len()`, `module::len()` | a free function, a constant, a type |
 | `Shape::len()` | what belongs to `Shape`, or to a type `Shape` is another name for |
 | `Circle`, after `use Shape::Circle` or `use Shape::*` | the enum `Shape`, too |
 | `shapes::Circle`, after `pub use Shape::Circle` | the same |
 
-A link in a doc comment uses nothing.
+A link in a doc comment uses nothing. Where such a place is in test code or in an example, only a test can use the item there.
 
 An index describes one build. If your code has several, for other targets or other features, write one for each and pass them all. An item is then unused if none of them shows a use:
 
@@ -187,6 +189,39 @@ dimension, but types are numerous enough that it shows up here first, so check
 stderr for parse warnings before acting on a surprising batch of findings. And
 code generated at build time (`include!(concat!(env!("OUT_DIR"), …))`) is not in
 the `.rs` set at all; mark what it consumes with `// qual:api`.
+
+## Unread fields
+
+`DRY-007` reports a named field that is filled and never read. The typical case is
+a setting that is parsed and then forgotten: whoever sets it changes nothing, and
+nobody tells them. rustc sees this only for private fields inside one crate.
+
+| This reads a field | This does not |
+|---|---|
+| an access, `config.timeout`, also to call a method on it | a struct literal, `Config { timeout: 5 }` |
+| taking it out in a pattern, `let Config { timeout, .. } = c` | an assignment, `config.timeout = 5` |
+| `#[derive(Serialize)]`, which writes it out | `#[derive(Deserialize)]` |
+| an attribute of its type that names it, `#[error("no {path}")]` | counting it up, `self.count += 1` |
+| any derive or attribute macro rustqual does not know | `Debug`, `Clone`, `Default` |
+
+A field only tests read is reported as such.
+
+A derived `PartialEq` reads every field, but only if someone compares. With an
+[index](#items-of-the-same-name) rustqual sees whether production compares a value
+of the type, or of one that contains it: with `==` or `!=`, `contains`, `assert_eq!`
+and the like. If it finds nothing, it reports the field and says so. What generic
+code does with a value it does not see. So before you remove the field, look for a
+cache or a UI framework that gets one and compares it. Without an index such a field
+is never reported.
+
+Not reported are fields with a leading `_` or `#[allow(dead_code)]`, those of a
+type whose layout counts (`#[repr(C)]`, `transparent`, `packed`, `simd`),
+`PhantomData`, `()` and types like `struct Token;`, which hold no value, fields of a type that is itself reported as dead, and fields of
+tuples (`.0`). If code outside the workspace reads a field, put `// qual:api` on
+the field or on its type. `// qual:allow(dry, …)` does not silence the finding.
+To switch the check off: `[duplicates] detect_unread_fields = false`.
+
+Without an index a field counts as read if any field of that name is.
 
 ## Code fragments and repeated matches
 

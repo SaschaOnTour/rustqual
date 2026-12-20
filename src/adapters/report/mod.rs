@@ -48,6 +48,11 @@ pub struct AnalysisResult {
     pub data: crate::domain::AnalysisData,
 }
 
+/// For the outputs that say `Summary::index_not_used` in a sentence. Which file is
+/// to blame stands on stderr.
+pub(crate) const INDEX_NOT_USED: &str = "The SCIP index is not used, as it does not fit the code; \
+     names decide instead. Build it again with `rust-analyzer scip . --output <INDEX>`.";
+
 /// Summary statistics for a full analysis run.
 #[derive(Debug, Default)]
 pub struct Summary {
@@ -82,6 +87,8 @@ pub struct Summary {
     pub dead_code_warnings: usize,
     /// Number of dead type / constant warnings (DRY-006).
     pub dead_type_warnings: usize,
+    /// Number of fields production does not read (DRY-007).
+    pub unread_field_warnings: usize,
     /// Whether a coverage report contributed anything at all.
     pub coverage_measured: bool,
     /// How many `untested` findings the report did not cover, so the call graph
@@ -129,7 +136,8 @@ pub struct Summary {
     pub all_suppressions: usize,
     /// Whether the suppression ratio exceeds the configured maximum.
     pub suppression_ratio_exceeded: bool,
-    /// Whether a SCIP index was asked for and does not fit the code.
+    /// Whether a SCIP index was asked for and does not fit the code. Every output
+    /// says so, since names decide then.
     pub index_not_used: bool,
     /// Number of reported `// qual:allow(...)` markers: stale (matched no
     /// finding in their annotation window — a fixed/moved finding or a
@@ -205,6 +213,7 @@ impl Summary {
                 + self.fragment_groups
                 + self.dead_code_warnings
                 + self.dead_type_warnings
+                + self.unread_field_warnings
                 + self.boilerplate_warnings
                 + self.wildcard_import_warnings
                 + self.repeated_match_groups) as f64
@@ -254,6 +263,7 @@ impl Summary {
             + self.fragment_groups
             + self.dead_code_warnings
             + self.dead_type_warnings
+            + self.unread_field_warnings
             + self.boilerplate_warnings
             + self.srp_struct_warnings
             + self.srp_module_warnings

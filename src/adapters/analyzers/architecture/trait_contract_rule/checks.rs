@@ -7,6 +7,7 @@ use crate::adapters::analyzers::architecture::{MatchLocation, ViolationKind};
 /// Everything a check needs to know about one trait in one file.
 pub(super) struct TraitSite<'a> {
     pub path: &'a str,
+    pub contract: &'a str,
     pub t: &'a syn::ItemTrait,
     pub methods: &'a [&'a syn::TraitItemFn],
     pub ast: &'a syn::File,
@@ -324,7 +325,7 @@ fn hit_at(
         kind: ViolationKind::TraitContract {
             trait_name: site.t.ident.to_string(),
             check,
-            detail,
+            detail: format!("{detail} (contract \"{}\")", site.contract),
         },
     }
 }

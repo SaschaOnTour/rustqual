@@ -10,13 +10,13 @@
 //! The port `DimensionAnalyzer` produces `Vec<Finding>` so the Application
 //! layer can treat all analyzers uniformly.
 
-use crate::domain::{Dimension, Severity};
+use crate::domain::Severity;
 
 /// A projection of any analyzer's output into a single cross-dimension shape.
 ///
 /// Construct directly via struct literal; all fields are `pub`. The
 /// `Default` impl gives a neutral starting point for the common case
-/// `Finding { file, line, dimension, rule_id, message, ..Default::default() }`
+/// `Finding { file, line, rule_id, message, ..Default::default() }`
 /// where column is unknown, severity is `Medium`, and the finding is not
 /// suppressed.
 ///
@@ -35,8 +35,6 @@ pub struct Finding {
     pub line: usize,
     /// 0-based column, or 0 when the source position carries no column.
     pub column: usize,
-    /// The dimension that produced this finding.
-    pub dimension: Dimension,
     /// Stable identifier for the specific rule, used in suppression strings
     /// and SARIF output. Convention: `"<dimension>/<rule>"` (snake_case),
     /// e.g. `"iosp/violation"`, `"dry/duplicate"`,
@@ -59,7 +57,6 @@ impl Default for Finding {
             file: String::new(),
             line: 0,
             column: 0,
-            dimension: Dimension::Iosp,
             rule_id: String::new(),
             message: String::new(),
             severity: Severity::Medium,

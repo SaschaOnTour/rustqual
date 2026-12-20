@@ -5,7 +5,7 @@ use super::*;
 use crate::adapters::report::tests::fixtures::function_record;
 use crate::domain::analysis_data::{FunctionClassification, FunctionRecord};
 use crate::domain::findings::{IospFinding, LogicLocation};
-use crate::domain::{AnalysisData, AnalysisFindings, Dimension, Finding, Severity};
+use crate::domain::{AnalysisData, AnalysisFindings, Finding, Severity};
 use crate::report::{AnalysisResult, Summary};
 
 fn finding_at(file: &str, line: usize) -> Finding {
@@ -13,7 +13,6 @@ fn finding_at(file: &str, line: usize) -> Finding {
         file: file.into(),
         line,
         column: 0,
-        dimension: Dimension::Iosp,
         rule_id: "iosp/violation".into(),
         message: "m".into(),
         severity: Severity::High,

@@ -313,18 +313,6 @@ pub struct CallParityConfig {
     #[serde(default)]
     pub transparent_wrappers: Vec<String>,
 
-    /// Stage 3 — transparent attribute-macro names. These are
-    /// attribute macros whose expansion does not alter the fn body
-    /// semantically from a call-graph perspective
-    /// (`#[tracing::instrument]`, `#[async_trait]`, `#[tokio::main]`).
-    /// The default list covers the most common cases; user entries
-    /// extend it. Recorded here for authorial intent and future
-    /// extensions — the default syn-based AST walk already treats
-    /// attribute macros as transparent, so this config currently
-    /// documents rather than changes behaviour.
-    #[serde(default)]
-    pub transparent_macros: Vec<String>,
-
     /// Attribute names that promote a private impl method to the
     /// adapter-handler surface. Default: empty (pure opt-in).
     ///

@@ -16,8 +16,6 @@ fn test_print_json_carries_violation_logic_and_call_locations() {
     let analysis = make_analysis(vec![make_result(
         "bad_fn",
         Classification::Violation {
-            has_logic: true,
-            has_own_calls: true,
             logic_locations: vec![LogicOccurrence {
                 kind: "if".into(),
                 line: 1,
@@ -50,8 +48,6 @@ fn test_print_json_classifications_all_four() {
         make_result(
             "d",
             Classification::Violation {
-                has_logic: true,
-                has_own_calls: true,
                 logic_locations: vec![LogicOccurrence {
                     kind: "match".into(),
                     line: 1,
@@ -86,7 +82,7 @@ fn test_print_json_carries_near_duplicate_similarity() {
     use crate::domain::findings::{
         DryFinding, DryFindingDetails, DryFindingKind, DuplicateParticipant,
     };
-    use crate::domain::{Dimension, Finding, Severity};
+    use crate::domain::{Finding, Severity};
     let participants = vec![
         DuplicateParticipant {
             function_name: "a".into(),
@@ -107,7 +103,6 @@ fn test_print_json_carries_near_duplicate_similarity() {
             file: "lib.rs".into(),
             line: 10,
             column: 0,
-            dimension: Dimension::Dry,
             rule_id: "dry/duplicate/similar".into(),
             message: "near duplicate".into(),
             severity: Severity::Medium,
@@ -137,12 +132,11 @@ fn test_print_json_carries_repeated_match_arm_count_and_distinct_groups() {
     use crate::domain::findings::{
         DryFinding, DryFindingDetails, DryFindingKind, RepeatedMatchParticipant,
     };
-    use crate::domain::{Dimension, Finding, Severity};
+    use crate::domain::{Finding, Severity};
     let common = |line: usize| Finding {
         file: "lib.rs".into(),
         line,
         column: 0,
-        dimension: Dimension::Dry,
         rule_id: "dry/repeated_match".into(),
         message: "repeated match".into(),
         severity: Severity::Medium,

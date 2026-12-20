@@ -35,8 +35,6 @@ pub enum CouplingFindingDetails {
     },
     ThresholdExceeded {
         module_name: String,
-        afferent: usize,
-        efferent: usize,
         instability: f64,
     },
     /// Structural binary check (OI/SIT/DEH/IET). `code` is the short
@@ -51,7 +49,7 @@ pub enum CouplingFindingDetails {
 /// Coupling finding — cycle, SDP violation, or threshold breach.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CouplingFinding {
-    /// Common metadata. `common.dimension == Dimension::Coupling`.
+    /// Common metadata.
     pub common: Finding,
     /// Which Coupling sub-category triggered.
     pub kind: CouplingFindingKind,

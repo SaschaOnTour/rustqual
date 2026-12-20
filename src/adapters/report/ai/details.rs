@@ -100,6 +100,7 @@ pub(super) fn dry_category_detail(f: &DryFinding) -> (&'static str, String) {
         DryFindingDetails::DeadCode {
             qualified_name,
             suggestion,
+            ..
         } => {
             let s = suggestion.clone().unwrap_or_default();
             let detail = if s.is_empty() {
@@ -113,7 +114,15 @@ pub(super) fn dry_category_detail(f: &DryFinding) -> (&'static str, String) {
             name,
             item,
             suggestion,
-        } => ("dead_type", format!("{item} {name} ({suggestion})")),
+            ..
+        } => {
+            let category = match f.kind {
+                crate::domain::findings::DryFindingKind::FieldUnread
+                | crate::domain::findings::DryFindingKind::FieldTestOnly => "unread_field",
+                _ => "dead_type",
+            };
+            (category, format!("{item} {name} ({suggestion})"))
+        }
         DryFindingDetails::Wildcard { module_path } => ("wildcard_import", module_path.clone()),
         DryFindingDetails::Boilerplate {
             pattern_id,

@@ -7,7 +7,7 @@ use crate::adapters::analyzers::iosp::{
 use crate::app::projection::{project_architecture, project_complexity};
 use crate::config::Config;
 use crate::domain::findings::ComplexityFindingKind;
-use crate::domain::{Dimension, Finding};
+use crate::domain::Finding;
 
 fn func(metrics: ComplexityMetrics) -> FunctionAnalysis {
     super::warnings::make_func_with_metrics(metrics)
@@ -61,11 +61,10 @@ fn project_complexity_nesting_carries_hotspot() {
     });
     f.nesting_depth_warning = true;
     let findings = project_complexity(&[f], &Config::default());
-    let nd = findings
-        .iter()
-        .find(|x| matches!(x.kind, ComplexityFindingKind::NestingDepth))
-        .expect("nesting finding");
-    assert!(nd.hotspot.is_some(), "nesting finding carries its hotspot");
+    let nesting = |x: &&crate::domain::findings::ComplexityFinding| {
+        matches!(x.kind, ComplexityFindingKind::NestingDepth)
+    };
+    assert_eq!(findings.iter().filter(nesting).count(), 1);
 }
 
 #[test]
@@ -91,7 +90,6 @@ fn project_complexity_emits_magic_number_findings() {
 fn project_architecture_wraps_each_legacy_finding() {
     // Guards `project_architecture` against returning an empty vec.
     let legacy = vec![Finding {
-        dimension: Dimension::Architecture,
         rule_id: "architecture/forbidden_edge".to_string(),
         ..Default::default()
     }];

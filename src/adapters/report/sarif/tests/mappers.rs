@@ -9,12 +9,11 @@ use crate::domain::findings::{
 use crate::domain::{Dimension, Finding, Severity};
 use crate::report::sarif::rules::*;
 
-fn common(dim: Dimension) -> Finding {
+fn common(_dim: Dimension) -> Finding {
     Finding {
         file: "x.rs".into(),
         line: 1,
         column: 0,
-        dimension: dim,
         rule_id: "r".into(),
         message: "m".into(),
         severity: Severity::Medium,
@@ -55,31 +54,22 @@ fn complexity_rule_maps_each_kind() {
     }
 }
 
+/// For a kind whose rule does not depend on them.
+fn any_details() -> DryFindingDetails {
+    DryFindingDetails::DeadCode {
+        qualified_name: String::new(),
+        suggestion: None,
+        hint: "",
+    }
+}
+
 #[test]
 fn dry_rule_maps_each_kind() {
-    let dup = dry(
-        DryFindingKind::DuplicateExact,
-        DryFindingDetails::DeadCode {
-            qualified_name: String::new(),
-            suggestion: None,
-        },
-    );
+    let dup = dry(DryFindingKind::DuplicateExact, any_details());
     assert_eq!(dry_rule(&dup), "DRY-001");
-    let dead = dry(
-        DryFindingKind::DeadCodeUncalled,
-        DryFindingDetails::DeadCode {
-            qualified_name: String::new(),
-            suggestion: None,
-        },
-    );
+    let dead = dry(DryFindingKind::DeadCodeUncalled, any_details());
     assert_eq!(dry_rule(&dead), "DRY-002");
-    let frag = dry(
-        DryFindingKind::Fragment,
-        DryFindingDetails::DeadCode {
-            qualified_name: String::new(),
-            suggestion: None,
-        },
-    );
+    let frag = dry(DryFindingKind::Fragment, any_details());
     assert_eq!(dry_rule(&frag), "DRY-003");
     let bp = dry(
         DryFindingKind::Boilerplate,
@@ -161,8 +151,6 @@ fn coupling_rule_maps_each_detail() {
     assert_eq!(
         coupling_rule(&cpl(CouplingFindingDetails::ThresholdExceeded {
             module_name: String::new(),
-            afferent: 0,
-            efferent: 0,
             instability: 0.0,
         })),
         "CP-003"

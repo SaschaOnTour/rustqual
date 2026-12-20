@@ -111,7 +111,7 @@ fn a_raw_name_is_the_same_name() {
             ("a/src/lib.rs", a),
         ]);
         let declaration = ("b/src/lib.rs", 1, "r#try");
-        let resolved = super::Resolved::of(
+        let resolved = super::resolved_of(
             &code.index,
             &code.parsed,
             &Default::default(),

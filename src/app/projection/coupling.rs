@@ -45,7 +45,6 @@ fn project_cycle(report: &CycleReport) -> CouplingFinding {
             file: String::new(),
             line: 0,
             column: 0,
-            dimension: DIM,
             rule_id: "coupling/cycle".into(),
             message: format!("circular dependency: {}", report.modules.join(" -> ")),
             severity: SEV,
@@ -64,7 +63,6 @@ fn project_sdp(v: &SdpViolation) -> CouplingFinding {
             file: String::new(),
             line: 0,
             column: 0,
-            dimension: DIM,
             rule_id: "coupling/sdp".into(),
             message: format!(
                 "SDP violation: {} (instability {:.2}) depends on {} (instability {:.2})",
@@ -89,7 +87,6 @@ fn project_threshold_breach(m: &CouplingMetrics) -> CouplingFinding {
             file: String::new(),
             line: 0,
             column: 0,
-            dimension: DIM,
             rule_id: "coupling/threshold".into(),
             message: format!(
                 "{}: instability {:.2} exceeds threshold (Ca={}, Ce={})",
@@ -101,8 +98,6 @@ fn project_threshold_breach(m: &CouplingMetrics) -> CouplingFinding {
         kind: CouplingFindingKind::ThresholdExceeded,
         details: CouplingFindingDetails::ThresholdExceeded {
             module_name: m.module_name.clone(),
-            afferent: m.afferent,
-            efferent: m.efferent,
             instability: m.instability,
         },
     }

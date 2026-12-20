@@ -72,7 +72,6 @@ pub(super) fn make_config(
         call_depth,
         exclude_targets: globset(exclude_targets),
         transparent_wrappers: HashSet::new(),
-        transparent_macros: HashSet::new(),
         promoted_attributes: HashSet::new(),
         single_touchpoint: crate::config::architecture::SingleTouchpointMode::default(),
     }
@@ -170,7 +169,6 @@ pub(super) fn ports_cp() -> CompiledCallParity {
         call_depth: 3,
         exclude_targets: globset(&[]),
         transparent_wrappers: HashSet::new(),
-        transparent_macros: HashSet::new(),
         promoted_attributes: HashSet::new(),
         single_touchpoint: crate::config::architecture::SingleTouchpointMode::default(),
     }

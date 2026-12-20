@@ -91,6 +91,7 @@ fn build_dimensions(s: &Summary) -> Vec<DimensionEntry> {
                 (s.fragment_groups, "fragments"),
                 (s.dead_code_warnings, "dead code"),
                 (s.dead_type_warnings, "dead types"),
+                (s.unread_field_warnings, "unread fields"),
                 (s.boilerplate_warnings, "boilerplate"),
                 (s.wildcard_import_warnings, "wildcards"),
                 (s.repeated_match_groups, "repeated match"),
@@ -168,16 +169,16 @@ fn push_dimension_scores(out: &mut String, summary: &Summary, findings: &[Findin
 }
 
 /// Append `→ file:line (detail)` sub-lines for findings in a given dimension.
-fn push_inline_locations(out: &mut String, dim_name: &str, findings: &[FindingEntry]) {
+pub(crate) fn push_inline_locations(out: &mut String, dim_name: &str, findings: &[FindingEntry]) {
     let dim_cats = dimension_categories(dim_name);
     findings
         .iter()
         .filter(|f| dim_cats.contains(&f.category) && !f.file.is_empty())
         .for_each(|f| {
-            let loc = if f.detail.is_empty() {
-                f.function_name.clone()
-            } else {
-                format!("{} — {}", f.function_name, f.detail)
+            let loc = match (f.function_name.as_str(), f.detail.as_str()) {
+                (function, "") => function.to_string(),
+                ("", detail) => detail.to_string(),
+                (function, detail) => format!("{function} — {detail}"),
             };
             let _ = writeln!(out, "    {} {}:{} ({})", "→".dimmed(), f.file, f.line, loc);
         });
@@ -203,6 +204,7 @@ const DIMENSION_CATEGORIES: &[(&str, &[&str])] = &[
             "DUPLICATE",
             "DEAD_CODE",
             "DEAD_TYPE",
+            "UNREAD_FIELD",
             "FRAGMENT",
             "BOILERPLATE",
             "WILDCARD",

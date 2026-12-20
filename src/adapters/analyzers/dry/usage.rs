@@ -3,19 +3,35 @@
 //! their work, so each piece is collected once: when first asked for.
 
 use std::cell::OnceCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use super::call_targets::collect_function_uses;
+use super::declared_fields::DeclaredFields;
+use super::field_uses::FieldUses;
 use super::function_uses::UsedFunctions;
 use super::resolved::Resolved;
 use super::type_references::{collect_reference_graph, UsedTypes};
 use super::use_bindings::{collect_declared_names, DeclaredNames};
+use crate::adapters::shared::declared_field::DeclaredField;
 use crate::adapters::shared::declared_function::DeclaredFunction;
 use crate::adapters::shared::declared_type::DeclaredType;
 use crate::adapters::shared::marked_declaration::{mark_annotated, MarkerLines};
 use crate::adapters::shared::reachability::{compute_external_reach, ExternalReach};
 use crate::adapters::source::scip::ScipIndex;
+
+/// What a marker on a type says holds for its fields.
+/// Operation: lookup per field, no own calls.
+fn mark_with_their_type(fields: &mut [DeclaredField], types: &[DeclaredType]) {
+    let by_place = types.iter().map(|d| ((d.file.as_str(), d.line), d));
+    let by_place: HashMap<(&str, usize), &DeclaredType> = by_place.collect();
+    for field in fields {
+        if let Some(ty) = by_place.get(&(field.file.as_str(), field.type_line)) {
+            field.is_api |= ty.is_api;
+            field.is_test_helper |= ty.is_test_helper;
+        }
+    }
+}
 
 pub(crate) struct Usage<'a> {
     pub(crate) parsed: &'a [(String, String, syn::File)],
@@ -28,11 +44,13 @@ pub(crate) struct Usage<'a> {
     index: Option<&'a ScipIndex>,
     names: OnceCell<Rc<DeclaredNames>>,
     functions: OnceCell<Vec<DeclaredFunction>>,
-    types: OnceCell<Vec<DeclaredType>>,
+    types: OnceCell<(Vec<DeclaredType>, DeclaredFields)>,
+    field_uses: OnceCell<FieldUses>,
     used_functions: OnceCell<UsedFunctions>,
     used_types: OnceCell<UsedTypes>,
     reach: OnceCell<ExternalReach>,
     resolved: OnceCell<Resolved>,
+    compared_types: OnceCell<HashSet<String>>,
 }
 
 impl<'a> Usage<'a> {
@@ -52,10 +70,12 @@ impl<'a> Usage<'a> {
             names: OnceCell::new(),
             functions: OnceCell::new(),
             types: OnceCell::new(),
+            field_uses: OnceCell::new(),
             used_functions: OnceCell::new(),
             used_types: OnceCell::new(),
             reach: OnceCell::new(),
             resolved: OnceCell::new(),
+            compared_types: OnceCell::new(),
         }
     }
 
@@ -86,15 +106,46 @@ impl<'a> Usage<'a> {
         })
     }
 
-    /// The same for every declared type and constant.
+    /// The same for every declared type and constant, and for the fields.
     /// Integration: collect, then mark.
-    pub(crate) fn types(&self) -> &[DeclaredType] {
+    fn types_and_fields(&self) -> &(Vec<DeclaredType>, DeclaredFields) {
         self.types.get_or_init(|| {
-            let mut declared = super::collect_declared_types(self.parsed, self.cfg_test_files);
-            mark_annotated(&mut declared, self.api, |d| d.is_api = true);
-            mark_annotated(&mut declared, self.test_helper, |d| d.is_test_helper = true);
-            declared
+            let (mut types, mut fields) =
+                super::collect_declared_types(self.parsed, self.cfg_test_files);
+            mark_annotated(&mut types, self.api, |d| d.is_api = true);
+            mark_annotated(&mut types, self.test_helper, |d| d.is_test_helper = true);
+            mark_annotated(&mut fields.fields, self.api, |d| d.is_api = true);
+            mark_annotated(&mut fields.fields, self.test_helper, |d| {
+                d.is_test_helper = true
+            });
+            mark_with_their_type(&mut fields.fields, &types);
+            (types, fields)
         })
+    }
+
+    /// Trivial: one half.
+    pub(crate) fn types(&self) -> &[DeclaredType] {
+        &self.types_and_fields().0
+    }
+
+    /// Trivial: one half.
+    pub(crate) fn fields(&self) -> &[DeclaredField] {
+        &self.types_and_fields().1.fields
+    }
+
+    /// The types production compares with a derived `PartialEq`, as far as the
+    /// index shows, and those they contain.
+    /// Trivial: one lookup around the walk.
+    pub(crate) fn compared_types(&self) -> &HashSet<String> {
+        let contents = || &self.types_and_fields().1.contents;
+        self.compared_types
+            .get_or_init(|| self.resolved().compared_with(contents()))
+    }
+
+    /// Trivial: one lookup around the collection.
+    pub(crate) fn field_uses(&self) -> &FieldUses {
+        self.field_uses
+            .get_or_init(|| FieldUses::of(self.parsed, self.cfg_test_files))
     }
 
     /// Integration: collect, then settle.
@@ -122,7 +173,7 @@ impl<'a> Usage<'a> {
             .get_or_init(|| compute_external_reach(self.parsed))
     }
 
-    /// What the index says about every function and type. Without one it says
+    /// What the index says about every function, type and field. Without one it says
     /// nothing about any.
     /// Operation: one lookup around the computation, own calls in closures.
     pub(crate) fn resolved(&self) -> &Resolved {
@@ -131,8 +182,14 @@ impl<'a> Usage<'a> {
             let functions = functions.map(|d| (d.file.as_str(), d.line, d.name.as_str()));
             let types = self.types().iter();
             let types = types.map(|d| (d.file.as_str(), d.line, d.name.as_str()));
-            let declared = || functions.chain(types).collect::<Vec<_>>();
-            let of = |index| Resolved::of(index, self.parsed, self.cfg_test_files, &declared());
+            let fields = self.fields().iter();
+            let fields = fields.map(|d| (d.file.as_str(), d.line, d.name.as_str()));
+            let declared = || functions.chain(types).chain(fields).collect::<Vec<_>>();
+            let of = |index| {
+                let fields = self.field_uses();
+                let code = (self.parsed, self.cfg_test_files);
+                Resolved::of(index, code, fields, &declared())
+            };
             self.index.map(of).unwrap_or_default()
         })
     }

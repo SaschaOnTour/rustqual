@@ -112,12 +112,12 @@ pub(crate) struct JsonDeadCodeWarning {
     pub(crate) suggestion: String,
 }
 
-/// DRY-006. Kept apart from `dead_code` rather than folded into it: a machine
+/// DRY-006 and DRY-007. Kept apart from `dead_code` rather than folded into it: a machine
 /// consumer reading `function_name` must not be handed a struct name.
 #[derive(serde::Serialize)]
 pub(crate) struct JsonDeadTypeWarning {
     pub(crate) name: String,
-    /// `struct`, `enum`, `union`, `type alias`, `const` or `static`.
+    /// `struct`, `enum`, `union`, `type alias`, `const`, `static` or `field`.
     pub(crate) item: String,
     pub(crate) file: String,
     pub(crate) line: usize,

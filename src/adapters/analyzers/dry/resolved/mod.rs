@@ -14,16 +14,21 @@ mod contexts;
 mod forms;
 mod macro_names;
 mod meaning;
+mod open_places;
 mod paths;
 mod places;
 mod scopes;
 mod standing;
+mod symbols;
 mod uses;
+mod value_types;
 
 use std::collections::{HashMap, HashSet};
 
+pub(crate) use contexts::{place_of, Place};
 use uses::Uses;
 
+use super::field_uses::FieldUses;
 use crate::adapters::source::scip::ScipIndex;
 
 /// Who uses a declaration.
@@ -55,6 +60,8 @@ pub(crate) type Declaration<'a> = (&'a str, usize, &'a str);
 pub(crate) struct Resolved {
     /// By file, line and name.
     verdicts: HashMap<String, HashMap<(usize, String), Verdict>>,
+    /// The types production compares with a derived `PartialEq`.
+    compared: HashSet<String>,
     /// The files the index was made from in another state.
     pub(crate) outdated: Vec<String>,
     /// The indexes made from other code.
@@ -68,11 +75,12 @@ impl Resolved {
     /// closures.
     pub(crate) fn of(
         index: &ScipIndex,
-        parsed: &[(String, String, syn::File)],
-        cfg_test_files: &HashSet<String>,
+        (parsed, cfg_test_files): (&[(String, String, syn::File)], &HashSet<String>),
+        fields: &FieldUses,
         declared: &[Declaration<'_>],
     ) -> Self {
-        let uses = || Uses::of(index, parsed, cfg_test_files);
+        let uses = || Uses::of(index, (parsed, cfg_test_files), fields);
+        let compared = |uses: &Uses<'_>| uses.compared();
         let verdicts = |uses: &Uses<'_>| uses.verdicts(parsed, declared);
         if !index.outdated.is_empty() || !index.foreign.is_empty() {
             return Self {
@@ -88,10 +96,28 @@ impl Resolved {
         };
         Self {
             verdicts,
+            compared: compared(&uses),
             outdated: uses.outdated,
             foreign: Vec::new(),
             fitting: uses.fitting,
         }
+    }
+
+    /// The types production compares, and those they contain, where `contents` are
+    /// the names in the fields of each.
+    /// Operation: walk from the compared types inwards, no own calls.
+    pub(crate) fn compared_with(
+        &self,
+        contents: &HashMap<String, HashSet<String>>,
+    ) -> HashSet<String> {
+        let mut open: Vec<&String> = self.compared.iter().collect();
+        let mut seen = HashSet::new();
+        while let Some(name) = open.pop() {
+            if seen.insert(name.clone()) {
+                open.extend(contents.get(name).into_iter().flatten());
+            }
+        }
+        seen
     }
 
     /// Operation: lookup, no own calls.

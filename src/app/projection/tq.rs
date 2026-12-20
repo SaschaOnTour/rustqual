@@ -2,9 +2,8 @@
 
 use crate::adapters::analyzers::tq::{TqAnalysis, TqWarning, TqWarningKind};
 use crate::domain::findings::{CoverageEvidence, TqFinding, TqFindingKind};
-use crate::domain::{Dimension, Finding, Severity};
+use crate::domain::{Finding, Severity};
 
-const DIM: Dimension = Dimension::TestQuality;
 const SEV: Severity = Severity::Medium;
 
 /// Project TQ analyzer output into typed TqFinding entries.
@@ -58,7 +57,6 @@ fn project_warning(w: &TqWarning) -> TqFinding {
             file: w.file.clone(),
             line: w.line,
             column: 0,
-            dimension: DIM,
             rule_id: rule_id.into(),
             message: format!("{}: {}", rule_id, w.function_name),
             severity: SEV,

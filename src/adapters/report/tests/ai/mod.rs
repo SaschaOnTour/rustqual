@@ -36,6 +36,7 @@ pub(super) fn build_ai_value(analysis: &AnalysisResult, config: &Config) -> Valu
     let reporter = AiReporter {
         config,
         coverage_mode: analysis.summary.coverage_mode(),
+        index_not_used: analysis.summary.index_not_used,
         data: &analysis.data,
         format: AiOutputFormat::Json,
     };
@@ -57,7 +58,6 @@ pub(super) fn arch_common(file: &str, line: usize, severity: crate::domain::Seve
         file: file.into(),
         line,
         column: 0,
-        dimension: crate::findings::Dimension::Architecture,
         rule_id: "architecture/test".into(),
         message: "test".into(),
         severity,
@@ -74,6 +74,7 @@ pub(super) fn make_reporter<'a>(
     AiReporter {
         config,
         coverage_mode: "call-graph-only",
+        index_not_used: false,
         data,
         format: AiOutputFormat::Json,
     }
@@ -81,7 +82,7 @@ pub(super) fn make_reporter<'a>(
 
 /// A visible, medium-severity `Finding` at `file:line` with message `x`.
 pub(super) fn finding_at(
-    dimension: crate::findings::Dimension,
+    _dimension: crate::findings::Dimension,
     rule_id: &str,
     file: &str,
     line: usize,
@@ -90,7 +91,6 @@ pub(super) fn finding_at(
         file: file.into(),
         line,
         column: 0,
-        dimension,
         rule_id: rule_id.into(),
         message: "x".into(),
         severity: crate::domain::Severity::Medium,
@@ -143,7 +143,6 @@ pub(super) fn violation_record(file: &str, line: usize) -> FunctionRecord {
         parameter_count: 0,
         own_calls: vec![],
         is_trait_impl: false,
-        is_test: false,
         effort_score: None,
         suppressed: false,
         complexity_suppressed: false,

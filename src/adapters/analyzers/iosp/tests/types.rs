@@ -52,8 +52,6 @@ fn test_complexity_metrics_default() {
 #[test]
 fn test_compute_severity_low() {
     let c = Classification::Violation {
-        has_logic: true,
-        has_own_calls: true,
         logic_locations: vec![LogicOccurrence {
             kind: "if".into(),
             line: 1,
@@ -69,8 +67,6 @@ fn test_compute_severity_low() {
 #[test]
 fn test_compute_severity_medium() {
     let c = Classification::Violation {
-        has_logic: true,
-        has_own_calls: true,
         logic_locations: vec![
             LogicOccurrence {
                 kind: "if".into(),
@@ -92,8 +88,6 @@ fn test_compute_severity_medium() {
 #[test]
 fn test_compute_severity_high() {
     let c = Classification::Violation {
-        has_logic: true,
-        has_own_calls: true,
         logic_locations: vec![
             LogicOccurrence {
                 kind: "if".into(),

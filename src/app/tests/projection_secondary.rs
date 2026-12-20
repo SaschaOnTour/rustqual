@@ -123,6 +123,7 @@ fn empty_secondary() -> SecondaryResults {
         duplicates: vec![],
         dead_code: vec![],
         dead_types: vec![],
+        unread_fields: vec![],
         fragments: vec![],
         boilerplate: vec![],
         wildcard_warnings: vec![],

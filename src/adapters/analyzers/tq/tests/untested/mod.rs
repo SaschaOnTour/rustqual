@@ -151,6 +151,7 @@ fn test_dead_code_excluded() {
             kind: crate::adapters::analyzers::dry::dead_code::DeadCodeKind::Uncalled,
             qualified_name: "dead_fn".to_string(),
             suggestion: String::new(),
+            hint: "",
         },
     ];
 

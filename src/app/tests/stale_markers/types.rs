@@ -16,14 +16,11 @@ fn detect_type(
     reach: &ExternalReach,
 ) -> Vec<OrphanSuppression> {
     crate::app::stale_markers::detect_stale_marker_orphans(&MarkerContext {
-        declared_fns: &[],
         declared_types: declared,
-        prod_calls: &HashSet::new(),
         prod_refs,
         api_lines,
-        test_helper_lines: &HashMap::new(),
         reach,
-        resolved: &Default::default(),
+        ..nothing()
     })
 }
 
@@ -104,12 +101,10 @@ fn a_name_shared_with_a_function_is_not_attributable() {
     let out = crate::app::stale_markers::detect_stale_marker_orphans(&MarkerContext {
         declared_fns: &[declared("Entry", 20, false, false)],
         declared_types: &[declared_type("Entry", 10, true, false)],
-        prod_calls: &HashSet::new(),
         prod_refs: &names(&["Entry"]),
         api_lines: &marker_lines(&[9]),
-        test_helper_lines: &HashMap::new(),
         reach: &public_entry(),
-        resolved: &Default::default(),
+        ..nothing()
     });
     assert!(
         out.is_empty(),
@@ -121,14 +116,11 @@ fn a_name_shared_with_a_function_is_not_attributable() {
 fn a_test_helper_marker_on_a_type_is_verified_too() {
     // Judged by use only — being crate-internal is a helper's normal state.
     let out = crate::app::stale_markers::detect_stale_marker_orphans(&MarkerContext {
-        declared_fns: &[],
         declared_types: &[declared_type("Fixture", 10, false, true)],
-        prod_calls: &HashSet::new(),
         prod_refs: &names(&["Fixture"]),
-        api_lines: &HashMap::new(),
         test_helper_lines: &marker_lines(&[9]),
         reach: &reach_of(&[("src/lib.rs", "mod hidden;")]),
-        resolved: &Default::default(),
+        ..nothing()
     });
     assert_eq!(out.len(), 1, "{out:?}");
     assert_eq!(out[0].marker, MarkerKind::TestHelper);
@@ -158,14 +150,12 @@ fn a_marker_belongs_to_the_nearest_declaration() {
         declared_fns: &[declared("helper", 4, true, false)],
         declared_types: &[declared_type("Exposed", 2, true, false)],
         prod_calls: &names(&["helper"]),
-        prod_refs: &HashSet::new(),
         api_lines: &marker_lines(&[1]),
-        test_helper_lines: &HashMap::new(),
         reach: &reach_of(&[(
             "src/lib.rs",
             "pub struct Exposed; pub fn helper() -> u8 { 1 }",
         )]),
-        resolved: &Default::default(),
+        ..nothing()
     });
     assert!(
         out.is_empty(),
@@ -208,13 +198,9 @@ fn a_marker_on_a_public_method_is_not_accused() {
     );
     let out = crate::app::stale_markers::detect_stale_marker_orphans(&MarkerContext {
         declared_fns: &[d],
-        declared_types: &[],
-        prod_calls: &HashSet::new(),
-        prod_refs: &HashSet::new(),
         api_lines: &lines,
-        test_helper_lines: &HashMap::new(),
         reach: &reach,
-        resolved: &Default::default(),
+        ..nothing()
     });
     assert!(
         out.is_empty(),

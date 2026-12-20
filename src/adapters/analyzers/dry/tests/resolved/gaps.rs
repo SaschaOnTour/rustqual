@@ -15,17 +15,9 @@ fn a_place_the_index_does_not_explain_leaves_it_open() {
             "a type in a string",
             "#[schemars(with = \"Option<b::len>\")] struct ‹+S=S#@a›;",
         ),
-        ("an example in the docs of the crate", "//! ```\n//! b::len();\n//! ```\npub fn ‹+run@a›() {}"),
-        ("an example in a block comment", "/** Text.\n```\nb::len();\n``` */\npub fn ‹+run@a›() {}"),
-        ("an example between tildes", "/// ~~~\n/// b::len();\n/// ~~~\npub fn ‹+run@a›() {}"),
-        ("an example after a broken one", "/// ```\npub fn ‹+x@a›() {}\n/// ```\n/// b::len();\n/// ```\npub fn ‹+run@a›() {}"),
         (
             "code that is not built",
             "#[cfg(windows)] fn run() { b::len() }",
-        ),
-        (
-            "a doc example",
-            "/// ```\n/// b::len();\n/// ```\npub fn ‹+run@a›() {}",
         ),
         (
             "a declaration that is missing",
@@ -33,6 +25,34 @@ fn a_place_the_index_does_not_explain_leaves_it_open() {
         ),
     ] {
         assert_eq!(verdict("len", LEN, a), Verdict::Unclear, "{what}");
+    }
+}
+
+#[test]
+fn an_example_is_a_test() {
+    for (what, a) in [
+        (
+            "an example in the docs of the crate",
+            "//! ```\n//! b::len();\n//! ```\npub fn ‹+run@a›() {}",
+        ),
+        (
+            "an example in a block comment",
+            "/** Text.\n```\nb::len();\n``` */\npub fn ‹+run@a›() {}",
+        ),
+        (
+            "an example between tildes",
+            "/// ~~~\n/// b::len();\n/// ~~~\npub fn ‹+run@a›() {}",
+        ),
+        (
+            "an example after a broken one",
+            "/// ```\npub fn ‹+x@a›() {}\n/// ```\n/// b::len();\n/// ```\npub fn ‹+run@a›() {}",
+        ),
+        (
+            "a doc example",
+            "/// ```\n/// b::len();\n/// ```\npub fn ‹+run@a›() {}",
+        ),
+    ] {
+        assert_eq!(verdict("len", LEN, a), Verdict::Tests, "{what}");
     }
 }
 

@@ -6,12 +6,11 @@ fn srp_composite_analysis() -> AnalysisResult {
     use crate::domain::findings::{
         ResponsibilityCluster, SrpFinding, SrpFindingDetails, SrpFindingKind,
     };
-    use crate::domain::{Dimension, Finding, Severity};
+    use crate::domain::{Finding, Severity};
     let common = |line: usize| Finding {
         file: "lib.rs".into(),
         line,
         column: 0,
-        dimension: Dimension::Srp,
         rule_id: "srp/cohesion".into(),
         message: "low cohesion".into(),
         severity: Severity::Medium,
@@ -127,8 +126,6 @@ fn test_print_json_marks_suppressed_function() {
     let mut func = make_result(
         "suppressed",
         Classification::Violation {
-            has_logic: true,
-            has_own_calls: true,
             logic_locations: vec![LogicOccurrence {
                 kind: "if".into(),
                 line: 1,
@@ -155,8 +152,6 @@ fn test_print_json_carries_high_severity_for_many_violations() {
     let analysis = make_analysis(vec![make_result(
         "complex",
         Classification::Violation {
-            has_logic: true,
-            has_own_calls: true,
             logic_locations: vec![
                 LogicOccurrence {
                     kind: "if".into(),

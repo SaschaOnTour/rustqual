@@ -51,7 +51,6 @@ impl PathPrefixVisitor<'_> {
                     line: start.line,
                     column: start.column,
                     kind: ViolationKind::PathPrefix {
-                        prefix: prefix.clone(),
                         rendered_path: rendered.to_string(),
                     },
                 });
@@ -150,7 +149,6 @@ impl<'ast> Visit<'ast> for PathPrefixVisitor<'_> {
                     line: start.line,
                     column: start.column,
                     kind: ViolationKind::PathPrefix {
-                        prefix: prefix.clone(),
                         rendered_path: name.clone(),
                     },
                 });

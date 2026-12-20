@@ -40,6 +40,8 @@ pub struct DeadTypeWarning {
     pub line: usize,
     pub kind: DeadTypeKind,
     pub suggestion: String,
+    /// What to check first, also part of `suggestion`. Empty if nothing.
+    pub hint: &'static str,
 }
 
 /// Detect dead types and constants across the workspace.
@@ -85,7 +87,9 @@ impl Users<'_> {
     fn are_only(&self, by: Verdict, d: &DeclaredType) -> Option<&'static str> {
         let verdict = self.resolved.verdict((&d.file, d.line, &d.name));
         let by_name = self.by_name(d, by);
-        let hint = if by_name { "" } else { NAMESAKE };
+        let in_tests = by == Verdict::Nobody && self.alive.tests.contains(&d.name);
+        let is_other = self.alive.production.contains(&d.name) || in_tests;
+        let hint = if is_other { NAMESAKE } else { "" };
         verdict.only(by, by_name).then_some(hint)
     }
 }
@@ -166,7 +170,7 @@ fn excused_names(declared: &[DeclaredType]) -> HashSet<String> {
 fn find_unused(declared: &[DeclaredType], users: &Users<'_>) -> Vec<DeadTypeWarning> {
     warnings_where(declared, DeadTypeKind::Unused, |d| {
         let hint = users.are_only(Verdict::Nobody, d)?;
-        Some(format!("never used{hint}; consider removing"))
+        Some((format!("never used{hint}; consider removing"), hint))
     })
 }
 
@@ -176,11 +180,12 @@ fn find_test_only(declared: &[DeclaredType], users: &Users<'_>) -> Vec<DeadTypeW
     warnings_where(declared, DeadTypeKind::TestOnly, |d| {
         let hint = users.are_only(Verdict::Tests, d)?;
         (!d.is_test_helper).then(|| {
-            format!(
+            let advice = format!(
                 "only used from test code (a doc example counts){hint}; annotate with \
                  // qual:api if it is public API, // qual:test_helper if it serves \
                  the tests, or move it to the tests"
-            )
+            );
+            (advice, hint)
         })
     })
 }
@@ -191,11 +196,11 @@ fn find_test_only(declared: &[DeclaredType], users: &Users<'_>) -> Vec<DeadTypeW
 fn warnings_where(
     declared: &[DeclaredType],
     kind: DeadTypeKind,
-    advice: impl Fn(&DeclaredType) -> Option<String>,
+    advice: impl Fn(&DeclaredType) -> Option<(String, &'static str)>,
 ) -> Vec<DeadTypeWarning> {
     let judged = declared.iter().filter(|d| !excluded(d));
     judged
-        .filter_map(|d| Some(warning(d, kind, &advice(d)?)))
+        .filter_map(|d| Some(warning(d, kind, advice(d)?)))
         .collect()
 }
 
@@ -215,7 +220,11 @@ fn excused_unmarked(d: &DeclaredType) -> bool {
 
 /// Build one warning, naming the kind of declaration it is about.
 /// Operation: struct construction, no own calls.
-fn warning(d: &DeclaredType, kind: DeadTypeKind, advice: &str) -> DeadTypeWarning {
+fn warning(
+    d: &DeclaredType,
+    kind: DeadTypeKind,
+    (advice, hint): (String, &'static str),
+) -> DeadTypeWarning {
     DeadTypeWarning {
         name: d.name.clone(),
         item: d.kind,
@@ -223,5 +232,6 @@ fn warning(d: &DeclaredType, kind: DeadTypeKind, advice: &str) -> DeadTypeWarnin
         line: d.line,
         kind,
         suggestion: format!("{} `{}` is {advice}", d.kind.label(), d.name),
+        hint,
     }
 }

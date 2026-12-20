@@ -2,7 +2,7 @@
 //! `Shape::len` a member of `Shape`. Where the index has no answer, this rules
 //! out most of what only shares the name.
 
-use proc_macro2::{TokenStream, TokenTree};
+use proc_macro2::{Delimiter, TokenStream, TokenTree};
 
 use super::paths::member_of;
 use crate::adapters::shared::text_names::placeholder_names;
@@ -16,6 +16,10 @@ pub(super) enum Form {
     Around,
     /// `x.len`
     Member,
+    /// `x.len()`
+    Called,
+    /// `len` in the pattern `Shape { len }`.
+    Taken,
     /// `Shape::len`, or `module::len`.
     Of(String),
     /// `{len}` in a text.
@@ -28,14 +32,20 @@ pub(super) enum Form {
 }
 
 /// How the name at `at` is written. `alone` is for one with nothing in front.
-/// Operation: one test more for what is free, own call in the closure.
+/// Operation: one test more for what is free or a member, own call in the closure.
 pub(super) fn form_at(tokens: &[TokenTree], at: usize, alone: Form) -> Form {
     let form = || form_behind(tokens, at, alone);
     let is_colon = |token: &TokenTree| matches!(token, TokenTree::Punct(p) if p.as_char() == ':');
     let is_around =
         matches!(&tokens[at + 1..], [a, b, TokenTree::Ident(_), ..] if is_colon(a) && is_colon(b));
+    let is_called = match tokens.get(at + 1) {
+        Some(TokenTree::Group(group)) => group.delimiter() == Delimiter::Parenthesis,
+        Some(next) => is_colon(next),
+        None => false,
+    };
     match form() {
         Form::Free if is_around => Form::Around,
+        Form::Member if is_called => Form::Called,
         form => form,
     }
 }
@@ -61,6 +71,18 @@ fn form_behind(tokens: &[TokenTree], at: usize, alone: Form) -> Form {
         [.., dot] if is(dot, '.') => Form::Member,
         [around @ .., a, b] if is(a, ':') && is(b, ':') => member_of(around),
         _ => alone,
+    }
+}
+
+/// Whether the name at `at` is the `path` of `#[error("{}", .path.display())]`,
+/// given the tokens of an attribute: a field of the type that has it.
+/// Operation: two tokens back, no own calls.
+pub(super) fn is_own_field(tokens: &[TokenTree], at: usize) -> bool {
+    let is = |token: &TokenTree, c| matches!(token, TokenTree::Punct(p) if p.as_char() == c);
+    match &tokens[..at] {
+        [dot] => is(dot, '.'),
+        [.., comma, dot] => is(comma, ',') && is(dot, '.'),
+        _ => false,
     }
 }
 

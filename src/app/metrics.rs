@@ -76,6 +76,8 @@ pub(super) struct DryResults {
     pub(super) duplicates: Vec<crate::adapters::analyzers::dry::functions::DuplicateGroup>,
     pub(super) dead_code: Vec<crate::adapters::analyzers::dry::dead_code::DeadCodeWarning>,
     pub(super) dead_types: Vec<crate::adapters::analyzers::dry::dead_types::DeadTypeWarning>,
+    pub(super) unread_fields:
+        Vec<crate::adapters::analyzers::dry::unread_fields::UnreadFieldWarning>,
     pub(super) fragments: Vec<crate::adapters::analyzers::dry::fragments::FragmentGroup>,
     pub(super) boilerplate: Vec<crate::adapters::analyzers::dry::boilerplate::BoilerplateFind>,
     pub(super) wildcard_warnings:
@@ -110,8 +112,46 @@ fn run_dead_type_detection(
     )
 }
 
-/// Run all DRY detection passes (duplicates, dead code, dead types, fragments,
-/// boilerplate, wildcards).
+/// DRY-007: fields production does not read, but for those of `dead_types`.
+/// Operation: guarded detection, own calls hidden in the closure.
+fn run_unread_field_detection(
+    usage: &Usage<'_>,
+    config: &Config,
+    dead_types: &[crate::adapters::analyzers::dry::dead_types::DeadTypeWarning],
+) -> Vec<crate::adapters::analyzers::dry::unread_fields::UnreadFieldWarning> {
+    run_guarded_detection(
+        config.duplicates.enabled && config.duplicates.detect_unread_fields,
+        |_, _| {
+            crate::adapters::analyzers::dry::unread_fields::detect_unread_fields(usage, dead_types)
+        },
+        usage.parsed,
+        config,
+    )
+}
+
+/// DRY-003: duplicate fragments.
+/// Operation: guarded detection, own calls hidden in the closure.
+fn run_fragment_detection(
+    parsed: &[(String, String, syn::File)],
+    config: &Config,
+    test_code: &crate::adapters::analyzers::dry::token_threshold::TestCode<'_>,
+) -> Vec<crate::adapters::analyzers::dry::fragments::FragmentGroup> {
+    run_guarded_detection(
+        config.duplicates.enabled,
+        |p, c| {
+            crate::adapters::analyzers::dry::fragments::detect_fragments(
+                p,
+                &c.duplicates,
+                test_code,
+            )
+        },
+        parsed,
+        config,
+    )
+}
+
+/// Run all DRY detection passes (duplicates, dead code, dead types, unread
+/// fields, fragments, boilerplate, wildcards).
 /// Integration: orchestrates detection sub-functions, no logic.
 pub(super) fn run_dry_detection(
     usage: &Usage<'_>,
@@ -137,18 +177,8 @@ pub(super) fn run_dry_detection(
     );
     let dead_code = run_dead_code_detection(usage, config);
     let dead_types = run_dead_type_detection(usage, config);
-    let fragments = run_guarded_detection(
-        config.duplicates.enabled,
-        |p, c| {
-            crate::adapters::analyzers::dry::fragments::detect_fragments(
-                p,
-                &c.duplicates,
-                &test_code,
-            )
-        },
-        parsed,
-        config,
-    );
+    let unread_fields = run_unread_field_detection(usage, config, &dead_types);
+    let fragments = run_fragment_detection(parsed, config, &test_code);
     let boilerplate = run_guarded_detection(
         config.boilerplate.enabled,
         |p, c| crate::adapters::analyzers::dry::boilerplate::detect_boilerplate(p, &c.boilerplate),
@@ -172,6 +202,7 @@ pub(super) fn run_dry_detection(
         duplicates,
         dead_code,
         dead_types,
+        unread_fields,
         fragments,
         boilerplate,
         wildcard_warnings,
@@ -187,6 +218,7 @@ pub(super) fn count_dry_findings(
 ) {
     summary.dead_code_warnings = dry.dead_code.len();
     summary.dead_type_warnings = dry.dead_types.len();
+    summary.unread_field_warnings = dry.unread_fields.len();
     summary.wildcard_import_warnings = dry
         .wildcard_warnings
         .iter()

@@ -41,8 +41,6 @@ pub(crate) fn classify_from_findings(
         (true, false) => Classification::Operation,
         (false, false) => Classification::Trivial,
         (true, true) => Classification::Violation {
-            has_logic,
-            has_own_calls,
             logic_locations: logic,
             call_locations: own_calls,
         },

@@ -206,6 +206,7 @@ fn dead_row(f: &DryFinding) -> Option<DeadCodeRow> {
         DryFindingDetails::DeadCode {
             qualified_name,
             suggestion,
+            ..
         } => (qualified_name, suggestion.clone().unwrap_or_default()),
         DryFindingDetails::DeadType {
             name, suggestion, ..

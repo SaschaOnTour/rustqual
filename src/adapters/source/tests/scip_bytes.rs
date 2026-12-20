@@ -33,6 +33,15 @@ pub(crate) fn occurrence(range: &[u64], symbol: &str, defines: bool) -> Vec<u8> 
     message
 }
 
+/// What an index prints about a symbol: `let key: ClaimKey`.
+pub(crate) fn signature(symbol: &str, text: &str) -> Vec<u8> {
+    [
+        bytes(1, symbol.as_bytes()),
+        bytes(7, &bytes(5, text.as_bytes())),
+    ]
+    .concat()
+}
+
 pub(crate) fn document(path: &str, occurrences: &[Vec<u8>]) -> Vec<u8> {
     let occurrences = occurrences.iter().flat_map(|o| bytes(2, o));
     let path = bytes(1, path.as_bytes()).into_iter();

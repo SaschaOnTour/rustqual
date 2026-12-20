@@ -53,17 +53,39 @@ pub(super) fn dry_category_detail(f: &DryFinding) -> (&'static str, String) {
                 statement_count, ..
             },
         ) => ("FRAGMENT", format!("{statement_count} stmts")),
-        (DryFindingKind::DeadCodeUncalled, DryFindingDetails::DeadCode { qualified_name, .. }) => {
-            ("DEAD_CODE", qualified_name.clone())
+        (
+            DryFindingKind::DeadCodeUncalled,
+            DryFindingDetails::DeadCode {
+                qualified_name,
+                hint,
+                ..
+            },
+        ) => ("DEAD_CODE", format!("{qualified_name}{hint}")),
+        (
+            DryFindingKind::DeadCodeTestOnly,
+            DryFindingDetails::DeadCode {
+                qualified_name,
+                hint,
+                ..
+            },
+        ) => ("DEAD_CODE", format!("testonly {qualified_name}{hint}")),
+        (
+            DryFindingKind::DeadTypeUnused,
+            DryFindingDetails::DeadType {
+                name, item, hint, ..
+            },
+        ) => ("DEAD_TYPE", format!("{item} {name}{hint}")),
+        (
+            DryFindingKind::DeadTypeTestOnly,
+            DryFindingDetails::DeadType {
+                name, item, hint, ..
+            },
+        ) => ("DEAD_TYPE", format!("testonly {item} {name}{hint}")),
+        (DryFindingKind::FieldUnread, DryFindingDetails::DeadType { name, hint, .. }) => {
+            ("UNREAD_FIELD", format!("{name}{hint}"))
         }
-        (DryFindingKind::DeadCodeTestOnly, DryFindingDetails::DeadCode { qualified_name, .. }) => {
-            ("DEAD_CODE", format!("testonly {qualified_name}"))
-        }
-        (DryFindingKind::DeadTypeUnused, DryFindingDetails::DeadType { name, item, .. }) => {
-            ("DEAD_TYPE", format!("{item} {name}"))
-        }
-        (DryFindingKind::DeadTypeTestOnly, DryFindingDetails::DeadType { name, item, .. }) => {
-            ("DEAD_TYPE", format!("testonly {item} {name}"))
+        (DryFindingKind::FieldTestOnly, DryFindingDetails::DeadType { name, hint, .. }) => {
+            ("UNREAD_FIELD", format!("testonly {name}{hint}"))
         }
         (DryFindingKind::Wildcard, DryFindingDetails::Wildcard { module_path }) => {
             ("WILDCARD", module_path.clone())

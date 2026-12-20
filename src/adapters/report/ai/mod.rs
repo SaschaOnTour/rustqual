@@ -42,6 +42,8 @@ pub struct AiReporter<'a> {
     /// How `untested` was answered across the run — see
     /// `Summary::coverage_mode`.
     pub(crate) coverage_mode: &'static str,
+    /// See `Summary::index_not_used`.
+    pub(crate) index_not_used: bool,
     pub(crate) data: &'a AnalysisData,
     pub(crate) format: AiOutputFormat,
 }
@@ -205,6 +207,9 @@ impl<'a> ReporterImpl for AiReporter<'a> {
             // whether to delete something needs to know which it is holding.
             "coverage": self.coverage_mode,
         });
+        if self.index_not_used {
+            value["index_not_used"] = json!(true);
+        }
         if total > 0 {
             value["findings_by_file"] = output::group_by_file(all_entries);
         }
@@ -221,6 +226,7 @@ pub fn print_ai(analysis: &AnalysisResult, config: &Config) {
     let reporter = AiReporter {
         config,
         coverage_mode: analysis.summary.coverage_mode(),
+        index_not_used: analysis.summary.index_not_used,
         data: &analysis.data,
         format: AiOutputFormat::Toon,
     };
@@ -231,6 +237,7 @@ pub fn print_ai_json(analysis: &AnalysisResult, config: &Config) {
     let reporter = AiReporter {
         config,
         coverage_mode: analysis.summary.coverage_mode(),
+        index_not_used: analysis.summary.index_not_used,
         data: &analysis.data,
         format: AiOutputFormat::Json,
     };

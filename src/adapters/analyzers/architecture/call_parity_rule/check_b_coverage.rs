@@ -25,7 +25,7 @@ pub(super) type AdapterCoverage = HashMap<String, HashSet<String>>;
 /// handlers are already filtered out of `touchpoints`.
 /// Operation: nested fold over the cache.
 pub(super) fn build_adapter_coverage(
-    pub_fns_by_layer: &HashMap<String, Vec<PubFnInfo<'_>>>,
+    pub_fns_by_layer: &HashMap<String, Vec<PubFnInfo>>,
     touchpoints: &HandlerTouchpoints,
     cp: &CompiledCallParity,
 ) -> AdapterCoverage {

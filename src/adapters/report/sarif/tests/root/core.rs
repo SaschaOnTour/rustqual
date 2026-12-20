@@ -19,8 +19,6 @@ fn test_print_sarif_emits_violation_with_location() {
     let analysis = make_analysis(vec![make_result(
         "bad_fn",
         Classification::Violation {
-            has_logic: true,
-            has_own_calls: true,
             logic_locations: vec![LogicOccurrence {
                 kind: "if".into(),
                 line: 5,
@@ -51,8 +49,6 @@ fn test_print_sarif_severity_for_many_violations_is_error_or_warning() {
     let analysis = make_analysis(vec![make_result(
         "complex_fn",
         Classification::Violation {
-            has_logic: true,
-            has_own_calls: true,
             logic_locations: vec![
                 LogicOccurrence {
                     kind: "if".into(),
@@ -104,8 +100,6 @@ fn test_print_sarif_multiple_violations() {
         make_result(
             "bad1",
             Classification::Violation {
-                has_logic: true,
-                has_own_calls: true,
                 logic_locations: vec![LogicOccurrence {
                     kind: "if".into(),
                     line: 1,
@@ -119,8 +113,6 @@ fn test_print_sarif_multiple_violations() {
         make_result(
             "bad2",
             Classification::Violation {
-                has_logic: true,
-                has_own_calls: true,
                 logic_locations: vec![LogicOccurrence {
                     kind: "while".into(),
                     line: 10,

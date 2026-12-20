@@ -23,6 +23,7 @@ fn ai_toon_render_on_empty_analysis_emits_zero_findings() {
     let reporter = AiReporter {
         config: &config,
         coverage_mode: "call-graph-only",
+        index_not_used: false,
         data: &analysis.data,
         format: AiOutputFormat::Toon,
     };
@@ -56,7 +57,6 @@ fn ai_value_includes_complexity_finding_metric_and_location() {
             file: "test.rs".into(),
             line: 4,
             column: 0,
-            dimension: crate::findings::Dimension::Complexity,
             rule_id: "complexity/magic_number".into(),
             message: "magic number 42 in f".into(),
             severity: crate::domain::Severity::Medium,
@@ -65,7 +65,6 @@ fn ai_value_includes_complexity_finding_metric_and_location() {
         kind: ComplexityFindingKind::MagicNumber,
         metric_value: 1,
         threshold: 0,
-        hotspot: None,
     }];
     let entries = single_finding_entries(&analysis, "test.rs");
     let magic_entries: Vec<_> = entries

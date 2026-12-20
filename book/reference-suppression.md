@@ -7,8 +7,8 @@ Annotation forms, ordered from most-restricted to least:
 | `// qual:allow(<dim>, <target>[=N]) reason: "…"` | One finding-kind within a multi-kind dimension (`complexity`, `dry`, `srp`, `coupling`, `test_quality`, `architecture`) | Yes |
 | `// qual:allow(iosp)` | The whole `iosp` dimension (its only form — `iosp` has no targets) | Yes |
 | `// qual:allow(unsafe)` | `CX-006` only | No |
-| `// qual:api` | Excludes from `DRY-002`, `DRY-006`, `TQ-003` | No |
-| `// qual:test_helper` | Excludes from `DRY-002` / `DRY-006` (test-only), `TQ-003` | No |
+| `// qual:api` | Excludes from `DRY-002`, `DRY-006`, `DRY-007`, `TQ-003` | No |
+| `// qual:test_helper` | Excludes from `DRY-002` / `DRY-006` / `DRY-007` (test-only), `TQ-003` | No |
 | `// qual:inverse(<fn>)` | Suppresses `DRY-001` (exact and near-duplicate) for inverse pairs | No |
 | `// qual:recursive` | Removes self-calls from own-calls before leaf reclassification | No |
 
@@ -66,6 +66,7 @@ Excludes from:
 
 - `DRY-002` (dead code) — the function isn't dead, it's exported.
 - `DRY-006` (dead type) — same, for a type or constant (since 1.8.0).
+- `DRY-007` (unread field) — same, for a field, or for all fields of the type that carries the marker (since 1.11.0).
 - `TQ-003` (untested) — the function may be tested by downstream consumers.
 
 Other dimensions still apply (complexity, IOSP, etc.). Doesn't count against `max_suppression_ratio`.
@@ -77,7 +78,7 @@ declaration *production never uses*, so rustqual reports it as
 | Situation | What you get |
 |---|---|
 | Reachable from outside the crate, nothing in the workspace uses it | Silent — the marker is doing its job |
-| Production uses the function (calls it, or takes it as a value) / refers to the type | *spent* — remove the marker (an `untested` finding may surface; that is the point). Not if only the item itself does, or others that nothing but it uses: a recursive `pub fn walk` needs its marker |
+| Production uses the function (calls it, or takes it as a value) / refers to the type | *spent* — remove the marker (an `untested` finding may surface; that is the point). Not if only the item itself does, or others that nothing but it uses: a recursive `pub fn walk` needs its marker. Nor on a type with a field production does not read |
 | Item can't be named from outside (private `mod`, not `pub`, or in a binary) | *never applied* — remove the marker; if nothing in the crate uses the item either, a dead-code finding surfaces |
 | The marker reaches no declaration at all (a `pub use`, a module, a trait, an `impl`) | *not attached* — it silences nothing; move it to the function or type it is meant for, or remove it |
 
@@ -95,7 +96,7 @@ pub fn assert_in_range(actual: f64, expected: f64, tol: f64) {
 }
 ```
 
-Same exclusions as `qual:api` (`DRY-002`, `DRY-006`, `TQ-003`). Use when a helper — a function, or since 1.8.0 a type — lives in `src/` so it's importable from integration tests in `tests/`, but isn't used from any production code.
+Same exclusions as `qual:api` (`DRY-002`, `DRY-006`, `DRY-007`, `TQ-003`). Use when a helper — a function, or since 1.8.0 a type — lives in `src/` so it's importable from integration tests in `tests/`, but isn't used from any production code.
 
 Unlike a blanket exclusion, `qual:test_helper` only silences DRY-002 and TQ-003 — complexity / SRP / IOSP all still apply. (rustqual has no function-name ignore list; the blunt `ignore_functions` option was removed in 1.5.0.)
 

@@ -9,6 +9,7 @@ fn declared(code: &str) -> Vec<DeclaredType> {
         &[("src/lib.rs".to_string(), code.to_string(), syntax)],
         &std::collections::HashSet::new(),
     )
+    .0
 }
 
 fn kinds_of(code: &str) -> Vec<(String, TypeItemKind)> {
