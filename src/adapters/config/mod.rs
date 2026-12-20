@@ -5,6 +5,9 @@ pub mod sections;
 use globset::GlobSet;
 use serde::Deserialize;
 use std::path::Path;
+use std::sync::Arc;
+
+use crate::adapters::source::scip::ScipIndex;
 
 pub use architecture::ArchitectureConfig;
 use sections::DEFAULT_MAX_SUPPRESSION_RATIO;
@@ -77,6 +80,14 @@ pub struct Config {
     /// Rustqual-wide report aggregation settings (workspace mode).
     pub report: ReportConfig,
 
+    /// SCIP indexes, as `rust-analyzer scip .` writes them, one for each build:
+    /// they tell namesakes apart for the dead-code checks.
+    pub scip_index: Vec<String>,
+
+    /// The index, once it is read.
+    #[serde(skip)]
+    pub index: Option<Arc<ScipIndex>>,
+
     /// Pre-compiled glob set for exclude_files patterns.
     #[serde(skip)]
     compiled_exclude_files: Option<GlobSet>,
@@ -104,6 +115,8 @@ impl Default for Config {
             suppression: SuppressionConfig::default(),
             weights: WeightsConfig::default(),
             report: ReportConfig::default(),
+            scip_index: Vec::new(),
+            index: None,
             compiled_exclude_files: None,
         }
     }
@@ -195,6 +208,18 @@ impl Config {
         find_config_file(project_root)
             .map(|p| Self::load_from_file(&p))
             .unwrap_or_else(|| Ok(Self::default()))
+    }
+
+    /// Read the SCIP indexes, if any are configured, for an analysis of `root`.
+    /// Without a readable one there is none, also where there was one before.
+    /// Operation: conditional read, own call in the closure.
+    pub fn read_index(&mut self, root: &Path) -> Result<(), String> {
+        let read = |paths: &[String]| ScipIndex::read(paths, root).map(Arc::new);
+        self.index = None;
+        if !self.scip_index.is_empty() {
+            self.index = Some(read(&self.scip_index)?);
+        }
+        Ok(())
     }
 
     /// Check if a file path matches any exclude_files pattern.

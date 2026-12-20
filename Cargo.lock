@@ -704,7 +704,7 @@ dependencies = [
 
 [[package]]
 name = "rustqual"
-version = "1.9.6"
+version = "1.10.0"
 dependencies = [
  "clap",
  "clap_complete",

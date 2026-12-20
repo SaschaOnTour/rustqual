@@ -139,3 +139,10 @@ fn test_cfg_test_mod_calls_classified_as_test() {
         "Function called from production should not be flagged"
     );
 }
+
+#[test]
+fn a_function_inside_a_test_function_is_test_code() {
+    let code = "#[test] fn t() { fn twice(n: u8) -> u8 { n * 2 } assert_eq!(twice(1), 2); }";
+    let found = detect_unmarked(code);
+    assert!(found.is_empty(), "{found:?}");
+}

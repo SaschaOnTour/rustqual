@@ -36,10 +36,6 @@ use globset::{Glob, GlobSet, GlobSetBuilder};
 pub struct ArchitectureAnalyzer;
 
 impl DimensionAnalyzer for ArchitectureAnalyzer {
-    fn dimension_name(&self) -> &'static str {
-        "architecture"
-    }
-
     /// Integration: delegate per-rule-type work and collect findings.
     fn analyze(&self, ctx: &AnalysisContext<'_>) -> Vec<Finding> {
         let arch = &ctx.config.architecture;

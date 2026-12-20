@@ -82,9 +82,50 @@ pub fn assert_in_range(actual: f64, expected: f64, tol: f64) { /* … */ }
 
 `qual:api` and `qual:test_helper` exclude the declaration from `DRY-002` / `DRY-006` *and* from `TQ-003` (untested), without counting against `max_suppression_ratio`. Use them on things exported to consumers outside the crate or used only by integration tests. Both markers are verified — see [reference-suppression.md](./reference-suppression.md).
 
-A `use` — plain import or `pub use` re-export — is not a call. It says where a name can be reached from, not that anything reaches for it, so a function whose only mention is its own re-export is dead, and a re-export that is a real entry point for code outside the workspace is what `qual:api` is for. Calls *through* the re-exported name count as calls, by that name, and a renamed import (`use work as perform`) is resolved so that calling `perform` keeps `work` alive. The same holds for a variant import: using `Circle` after `use Shape::*` keeps `Shape` alive, while the unused import alone does not, and neither does a qualified `Kind::Circle` or `Ordering::Less`, which is a use of that type. A re-export reached through its module (`facade::Circle`, `facade::perform()`) counts like a bare use; module or type is told by Rust's naming convention, with declared module names overriding it. All of this matches by bare name: two things sharing a name pool, and the check then errs toward a missed finding, never a false one. Precision beyond that needs a resolver — see the `--lsif` issue.
+A `use` — plain import or `pub use` re-export — is not a call. It says where a name can be reached from, not that anything reaches for it, so a function whose only mention is its own re-export is dead, and a re-export that is a real entry point for code outside the workspace is what `qual:api` is for. Calls *through* the re-exported name count as calls, by that name, and a renamed import (`use work as perform`) is resolved so that calling `perform` keeps `work` alive. The same holds for a variant import: using `Circle` after `use Shape::*` keeps `Shape` alive, while the unused import alone does not, and neither does a qualified `Kind::Circle` or `Ordering::Less`, which is a use of that type. A re-export reached through its module (`facade::Circle`, `facade::perform()`) counts like a bare use; module or type is told by Rust's naming convention, with declared module names overriding it. All of this matches by bare name: two things sharing a name pool, and the check then errs toward a missed finding, never a false one. Precision beyond that needs a [resolver's index](#items-of-the-same-name).
 
 By default, the dead-code analysis treats a package's `tests/**` files as call-sites — both the analysis-root crate's `tests/**` and each member's `crates/*/tests/**` — so a function used only from integration tests is not dead.
+
+### Items of the same name
+
+A dead `fn len` goes unnoticed as long as anything calls a `len`. rust-analyzer knows which one is meant, and can write that down:
+
+```bash
+rust-analyzer scip . --output index.scip
+rustqual --scip index.scip
+```
+
+With the index, rustqual also reports a function, type or constant that nothing uses, or only tests do, although its name is in use elsewhere. The message then says *what is used is another item of this name*. It also no longer calls a `// qual:api` spent because production uses a namesake.
+
+The index does not cover macro bodies, names in format strings, or code behind a `cfg` it was not made for. A name that stands there may be a use, so it still keeps an item quiet, but only one it can mean:
+
+| In such a place | It can mean |
+|---|---|
+| `println!("{len}")` | a constant or a static |
+| `x.len()` | a method |
+| `len()`, `module::len()` | a free function, a constant, a type |
+| `Shape::len()` | what belongs to `Shape`, or to a type `Shape` is another name for |
+
+A link in a doc comment uses nothing.
+
+An index describes one build. If your code has several, for other targets or other features, write one for each and pass them all. An item is then unused if none of them shows a use:
+
+```bash
+echo '{"cargo": {"target": "wasm32-unknown-unknown"}}' > wasm.json
+rust-analyzer scip . --output wasm.scip --config-path wasm.json
+rustqual --scip index.scip --scip wasm.scip
+```
+
+For features it is `{"cargo": {"features": "all"}}`. With one index only, a method may be reported that is used in the other build alone: if `conn` is a `Tls` with one feature and a `Plain` without it, `conn.peer()` is a use of `Plain::peer` in the index, and `Tls::peer` looks dead.
+
+Write the index after the last change, in CI in the same job: one that is cached or committed has a new date and old contents. If a Rust file is newer than the index, rustqual warns and does not use it. Index and analyse the same directory, too. What lies outside of it, what `exclude_files` leaves out, what a build script generates and what `include!` brings in from a file that does not end in `.rs` is not looked at. A use from there counts only if the index shows it. The same holds for what a derive or another crate's macro calls without being given the name, as templates do.
+
+Writing the index takes time and memory: about 10 seconds and 1.5 GB for rustqual itself, one to two minutes and 8 GB for a workspace of 85 crates. If that is too much, leave out the dependencies. That needs about a quarter of the memory and finds less, since a name that cannot be resolved stays open:
+
+```bash
+echo '{"cargo": {"noDeps": true}}' > ra.json
+rust-analyzer scip . --output index.scip --config-path ra.json
+```
 
 ## Dead types and constants
 

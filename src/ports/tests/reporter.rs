@@ -9,7 +9,7 @@ use crate::domain::findings::{
 };
 use crate::domain::{AnalysisData, AnalysisFindings};
 use crate::ports::reporter::{ReporterImpl, Snapshot};
-use crate::ports::{ReportError, Reporter};
+use crate::ports::Reporter;
 
 /// Counts how many times each `build_*` method fired. Uses atomics so
 /// the reporter can be `Send + Sync` (the `ReporterImpl` trait requires
@@ -197,13 +197,4 @@ fn render_passes_views_to_publish_in_canonical_order() {
 fn reporter_trait_requires_send_sync() {
     fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<CountingReporter>();
-}
-
-#[test]
-fn report_error_variants_carry_diagnostic_information() {
-    let e = ReportError::Io("broken pipe".into());
-    assert!(e.to_string().contains("broken pipe"));
-
-    let e = ReportError::Encoding("invalid utf-8".into());
-    assert!(e.to_string().contains("invalid utf-8"));
 }

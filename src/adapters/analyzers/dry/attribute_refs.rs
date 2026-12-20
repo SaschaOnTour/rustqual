@@ -18,7 +18,7 @@ pub(super) struct AttributeRefs {
 }
 
 /// Attributes the compiler reads itself, where every word is its own.
-const BUILT_IN: [&str; 9] = [
+pub(super) const BUILT_IN: [&str; 9] = [
     "cfg", "derive", "doc", "allow", "expect", "warn", "deny", "forbid", "repr",
 ];
 

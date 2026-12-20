@@ -35,6 +35,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::adapters::analyzers::dry::resolved::{self, Declaration, Resolved};
 use crate::adapters::shared::declared_function::DeclaredFunction;
 use crate::adapters::shared::declared_type::DeclaredType;
 use crate::adapters::shared::marked_declaration::{marker_of, MarkerLines};
@@ -53,6 +54,9 @@ pub(crate) struct MarkerContext<'a> {
     pub api_lines: &'a MarkerLines,
     pub test_helper_lines: &'a MarkerLines,
     pub reach: &'a ExternalReach,
+    /// What an index says about a declaration the names cannot tell from its
+    /// namesakes.
+    pub resolved: &'a Resolved,
 }
 
 /// One marked declaration, whatever kind. The check asks a function and a type
@@ -145,7 +149,9 @@ fn marked_fns<'a>(ctx: &'a MarkerContext<'a>, ambiguous: &HashSet<&str>) -> Vec<
                  analysis (an #[allow(dead_code)] in force, or an entry point \
                  called from outside, such as #[no_mangle] or #[pymethods])",
             ),
-            used: attributed_use(&d.qualified_name, &d.name, ctx.prod_calls, ambiguous),
+            used: production_use(ctx, (&d.file, d.line, &d.name), || {
+                attributed_use(&d.qualified_name, &d.name, ctx.prod_calls, ambiguous)
+            }),
             kind: FUNCTION,
         })
         .collect()
@@ -168,7 +174,9 @@ fn marked_types<'a>(ctx: &'a MarkerContext<'a>, ambiguous: &HashSet<&str>) -> Ve
                  #[allow(dead_code)] in force, or an export such as #[no_mangle] or #[wasm_bindgen]), \
                  or its name starts with `_`",
             ),
-            used: attributed_use(&d.name, &d.name, ctx.prod_refs, ambiguous),
+            used: production_use(ctx, (&d.file, d.line, &d.name), || {
+                attributed_use(&d.name, &d.name, ctx.prod_refs, ambiguous)
+            }),
             kind: TYPE,
         })
         .collect()
@@ -317,6 +325,21 @@ fn classify(m: &Marked<'_>, reach: &ExternalReach, marker: MarkerKind) -> Option
     match m.used? {
         true => Some(Verdict::Spent),
         false => None,
+    }
+}
+
+/// Whether production uses the declaration. A use of the name is none if the
+/// index shows that it means something else.
+/// Operation: verdict dispatch, own call in the closure.
+fn production_use(
+    ctx: &MarkerContext<'_>,
+    declaration: Declaration<'_>,
+    by_name: impl Fn() -> Option<bool>,
+) -> Option<bool> {
+    use resolved::Verdict as V;
+    match ctx.resolved.verdict(declaration) {
+        V::Tests | V::Nobody => Some(false),
+        V::Production | V::Unclear => by_name(),
     }
 }
 

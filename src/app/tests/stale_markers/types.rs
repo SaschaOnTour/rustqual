@@ -23,6 +23,7 @@ fn detect_type(
         api_lines,
         test_helper_lines: &HashMap::new(),
         reach,
+        resolved: &Default::default(),
     })
 }
 
@@ -108,6 +109,7 @@ fn a_name_shared_with_a_function_is_not_attributable() {
         api_lines: &marker_lines(&[9]),
         test_helper_lines: &HashMap::new(),
         reach: &public_entry(),
+        resolved: &Default::default(),
     });
     assert!(
         out.is_empty(),
@@ -126,6 +128,7 @@ fn a_test_helper_marker_on_a_type_is_verified_too() {
         api_lines: &HashMap::new(),
         test_helper_lines: &marker_lines(&[9]),
         reach: &reach_of(&[("src/lib.rs", "mod hidden;")]),
+        resolved: &Default::default(),
     });
     assert_eq!(out.len(), 1, "{out:?}");
     assert_eq!(out[0].marker, MarkerKind::TestHelper);
@@ -162,6 +165,7 @@ fn a_marker_belongs_to_the_nearest_declaration() {
             "src/lib.rs",
             "pub struct Exposed; pub fn helper() -> u8 { 1 }",
         )]),
+        resolved: &Default::default(),
     });
     assert!(
         out.is_empty(),
@@ -210,6 +214,7 @@ fn a_marker_on_a_public_method_is_not_accused() {
         api_lines: &lines,
         test_helper_lines: &HashMap::new(),
         reach: &reach,
+        resolved: &Default::default(),
     });
     assert!(
         out.is_empty(),

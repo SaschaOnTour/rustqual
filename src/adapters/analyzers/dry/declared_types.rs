@@ -10,8 +10,8 @@
 use syn::visit::Visit;
 
 use super::allow_scope::{AllowScope, DeadCodeLevel};
-use super::has_cfg_test;
 use super::inherited_allow::InheritedLevels;
+use super::{has_cfg_test, is_test_scope};
 use crate::adapters::shared::declared_type::{DeclaredType, TypeItemKind};
 use crate::adapters::shared::file_visitor::FileVisitor;
 use crate::adapters::shared::item_shape::{impl_item_attrs, item_attrs, trait_item_attrs};
@@ -106,7 +106,8 @@ impl<'ast> Visit<'ast> for DeclaredTypeCollector {
         let attrs = item_attrs(node);
         let prev_in_test = self.in_test;
         let prev_allow = self.allow.enter(attrs);
-        self.in_test = prev_in_test || has_cfg_test(attrs);
+        let is_fn = matches!(node, syn::Item::Fn(_));
+        self.in_test = prev_in_test || is_test_scope(attrs, is_fn);
         syn::visit::visit_item(self, node);
         self.allow.leave(prev_allow);
         self.in_test = prev_in_test;
@@ -119,7 +120,8 @@ impl<'ast> Visit<'ast> for DeclaredTypeCollector {
         let attrs = impl_item_attrs(node);
         let prev_in_test = self.in_test;
         let prev_allow = self.allow.enter(attrs);
-        self.in_test = prev_in_test || has_cfg_test(attrs);
+        let is_fn = matches!(node, syn::ImplItem::Fn(_));
+        self.in_test = prev_in_test || is_test_scope(attrs, is_fn);
         syn::visit::visit_impl_item(self, node);
         self.allow.leave(prev_allow);
         self.in_test = prev_in_test;

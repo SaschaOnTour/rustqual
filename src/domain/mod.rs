@@ -16,7 +16,6 @@ pub mod marker_spot;
 pub mod rule_cards;
 pub mod score;
 pub mod severity;
-pub mod source_unit;
 pub mod suppression;
 pub mod suppression_target;
 
@@ -27,7 +26,6 @@ pub use findings::AnalysisFindings;
 pub use marker_spot::MarkerSpot;
 pub use score::PERCENTAGE_MULTIPLIER;
 pub use severity::Severity;
-pub use source_unit::SourceUnit;
 pub use suppression::Suppression;
 pub use suppression_target::{target_kind, target_names, SuppressionTarget, TargetKind};
 

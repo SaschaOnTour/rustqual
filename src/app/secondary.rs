@@ -5,6 +5,7 @@
 //! (`run_secondary_analysis`) walks the passes in dependency order and
 //! gathers their outputs into one `SecondaryResults` bundle.
 
+use crate::adapters::analyzers::dry::resolved::Resolved;
 use crate::adapters::analyzers::dry::usage::Usage;
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
 use crate::config::Config;
@@ -70,7 +71,9 @@ pub(crate) fn run_secondary_analysis(
         &api_lines,
         &test_helper_lines,
         ctx.cfg_test_files,
-    );
+    )
+    .with_index(ctx.config.index.as_deref());
+    warn_about_index(&usage, ctx.config);
 
     let coupling = run_coupling_pass(ctx, summary);
     let (dry, repeated_matches) = run_dry_pass(ctx, &usage, summary);
@@ -93,6 +96,32 @@ pub(crate) fn run_secondary_analysis(
         tq,
         structural,
         stale_markers,
+    }
+}
+
+/// Say so if the index and the code do not fit together.
+/// Operation: conditional I/O, own calls in the closure.
+fn warn_about_index(usage: &Usage<'_>, config: &Config) {
+    let warning = || index_warning(usage.resolved());
+    if let Some(warning) = config.index.as_ref().and_then(|_| warning()) {
+        eprintln!("{warning}");
+    }
+}
+
+/// The word about an index older than the code, or made from other code. It is
+/// not used then, and names decide, so this costs findings only.
+/// Operation: two conditions, no own calls.
+pub(crate) fn index_warning(resolved: &Resolved) -> Option<String> {
+    let advice = "build it again with `rust-analyzer scip . --output <INDEX>`";
+    match (resolved.outdated.first(), resolved.fitting) {
+        (Some(first), _) => Some(format!(
+            "Warning: the SCIP index is not used, it is older than {} file(s), e.g. {first}; {advice}",
+            resolved.outdated.len()
+        )),
+        (None, 0) => Some(format!(
+            "Warning: the SCIP index knows none of the analysed files; {advice}"
+        )),
+        (None, _) => None,
     }
 }
 

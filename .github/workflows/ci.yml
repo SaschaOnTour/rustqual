@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy, llvm-tools-preview
+          components: rustfmt, clippy, llvm-tools-preview, rust-analyzer, rust-src
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with:
@@ -38,5 +38,8 @@ jobs:
       - name: Coverage
         run: cargo llvm-cov --lcov --output-path coverage.lcov nextest
 
+      - name: SCIP index
+        run: rust-analyzer scip . --output index.scip
+
       - name: Self-analysis
-        run: cargo run -- . --fail-on-warnings --coverage coverage.lcov
+        run: cargo run -- . --fail-on-warnings --coverage coverage.lcov --scip index.scip

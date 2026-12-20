@@ -1,0 +1,260 @@
+//! Reading a SCIP index: the file in which `rust-analyzer scip` writes down
+//! which declaration each name in the code means.
+//!
+//! The format is protobuf. Only five of its messages are needed, so the fields
+//! are read here instead of through a generated reader. What is not known is
+//! stepped over; a file that is no index at all is an error.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use super::filesystem::collect_rust_files;
+use super::protobuf::{fields, Field};
+
+/// Who uses what, as far as the index knows.
+#[derive(Debug, Default)]
+pub struct ScipIndex {
+    /// The places of each file, in the order of the file.
+    documents: HashMap<String, Vec<Occurrence>>,
+    symbols: Vec<String>,
+    ids: HashMap<String, SymbolId>,
+    /// What one index declares at two places: `fn walk` inside `fn walk`.
+    twice: HashSet<SymbolId>,
+    /// The files that have changed since.
+    pub outdated: Vec<String>,
+}
+
+/// The number of a symbol in its index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SymbolId(usize);
+
+/// A place where a name stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Occurrence {
+    /// Counted from 1.
+    pub line: usize,
+    /// The first and the last byte in the line, counted from 0, the last one
+    /// not included.
+    pub start: usize,
+    pub end: usize,
+    /// What the name means, `None` for something local to a function.
+    pub symbol: Option<SymbolId>,
+    /// Whether it is declared here.
+    pub defines: bool,
+}
+
+impl ScipIndex {
+    /// Read the indexes at `paths` into one. Each is of another build, so a place
+    /// may have a meaning in one only, or several. The files are named as seen
+    /// from `root`, the directory under analysis.
+    /// Operation: read, decode, compare the times, own calls in closures.
+    pub fn read(paths: &[String], root: &Path) -> Result<Self, String> {
+        let mut reader = Reader::default();
+        let mut decode = |bytes: Vec<u8>| reader.read(&bytes, root);
+        let newer = |path| files_newer_than(Path::new(path), root);
+        for path in paths {
+            std::fs::read(path)
+                .map_err(|e| e.to_string())
+                .and_then(&mut decode)
+                .map_err(|e| format!("cannot use the SCIP index {path}: {e}"))?;
+        }
+        let mut outdated: Vec<String> = paths.iter().flat_map(newer).collect();
+        outdated.sort();
+        outdated.dedup();
+        Ok(Self {
+            outdated,
+            ..reader.index
+        })
+    }
+
+    /// The places in `file`, `None` if the index does not know the file.
+    /// Trivial: lookup.
+    pub fn places(&self, file: &str) -> Option<&[Occurrence]> {
+        self.documents.get(file).map(Vec::as_slice)
+    }
+
+    /// Trivial: iteration.
+    pub fn files(&self) -> impl Iterator<Item = (&str, &[Occurrence])> {
+        let files = self.documents.iter();
+        files.map(|(file, places)| (file.as_str(), places.as_slice()))
+    }
+
+    /// The full name of a symbol: package, version and path.
+    /// Trivial: lookup.
+    pub fn symbol(&self, id: SymbolId) -> &str {
+        &self.symbols[id.0]
+    }
+
+    /// Trivial: lookup.
+    pub fn is_declared_twice(&self, id: SymbolId) -> bool {
+        self.twice.contains(&id)
+    }
+
+    /// Operation: lookup, no own calls.
+    pub fn find(&self, symbol: &str) -> Option<SymbolId> {
+        self.ids.get(symbol).copied()
+    }
+}
+
+/// The Rust files under `root` written after the file at `path`. Without times
+/// there are none.
+/// Operation: filter over the files, own calls in closures.
+fn files_newer_than(path: &Path, root: &Path) -> Vec<String> {
+    let written = |path: &Path| path.metadata().and_then(|m| m.modified()).ok();
+    let files = || collect_rust_files(root);
+    let Some(index) = written(path) else {
+        return Vec::new();
+    };
+    let newer = files().into_iter().filter(|f| written(f) > Some(index));
+    let shown = |file: PathBuf| {
+        let file = file
+            .strip_prefix(root)
+            .map(Path::to_path_buf)
+            .unwrap_or(file);
+        file.to_string_lossy().replace('\\', "/")
+    };
+    newer.map(shown).collect()
+}
+
+/// The numbers of the fields read, by message.
+mod index {
+    pub(super) const METADATA: u64 = 1;
+    pub(super) const DOCUMENT: u64 = 2;
+}
+mod metadata {
+    pub(super) const PROJECT_ROOT: u64 = 3;
+}
+mod document {
+    pub(super) const PATH: u64 = 1;
+    pub(super) const OCCURRENCE: u64 = 2;
+}
+mod occurrence {
+    pub(super) const RANGE: u64 = 1;
+    pub(super) const SYMBOL: u64 = 2;
+    pub(super) const ROLES: u64 = 3;
+    /// The bit of `ROLES` that says the symbol is declared here.
+    pub(super) const DEFINITION: u64 = 1;
+}
+
+/// Builds the index document by document.
+#[derive(Default)]
+pub(crate) struct Reader {
+    pub(crate) index: ScipIndex,
+    /// What the index being read has declared so far.
+    declared: HashSet<SymbolId>,
+}
+
+impl Reader {
+    /// Add what stands in the file of one index.
+    /// Operation: one pass over the messages, own calls in closures.
+    pub(crate) fn read(&mut self, bytes: &[u8], root: &Path) -> Result<(), String> {
+        let not_an_index = || "it is not a SCIP index; write one with `rust-analyzer scip .`";
+        let read = |bytes| fields(bytes).ok_or_else(not_an_index);
+        let message = read(bytes)?;
+        let metadata = message.iter().find_map(|f| f.message(index::METADATA));
+        let metadata = read(metadata.ok_or_else(not_an_index)?)?;
+        let project = metadata.iter().find_map(|f| f.text(metadata::PROJECT_ROOT));
+        let place = Placement::of(project.unwrap_or_default(), root);
+        self.declared.clear();
+        message
+            .iter()
+            .filter_map(|f| f.message(index::DOCUMENT))
+            .try_for_each(|document| self.add(document, &place))
+            .ok_or_else(|| not_an_index().to_string())
+    }
+
+    /// `None` if the message cannot be read.
+    /// Operation: field dispatch, own calls in closures.
+    fn add(&mut self, message: &[u8], place: &Placement) -> Option<()> {
+        let message = fields(message)?;
+        let path = message.iter().find_map(|f| f.text(document::PATH))?;
+        let occurrences = message.iter();
+        let occurrences = occurrences.filter_map(|f| f.message(document::OCCURRENCE));
+        let path = place.seen_from_root(path);
+        let mut places = self.index.documents.remove(&path).unwrap_or_default();
+        for message in occurrences {
+            let place = self.occurrence(&fields(message)?);
+            let declared = place.filter(|place| place.defines);
+            if let Some(id) = declared.and_then(|place| place.symbol) {
+                let is_second = !self.declared.insert(id);
+                self.index.twice.extend(is_second.then_some(id));
+            }
+            places.extend(place);
+        }
+        places.sort();
+        places.dedup();
+        self.index.documents.insert(path, places);
+        Some(())
+    }
+
+    /// `None` for what is not a name in one line: a whole file, as a module is
+    /// declared.
+    /// Operation: field dispatch, own calls in closures.
+    fn occurrence(&mut self, message: &[Field<'_>]) -> Option<Occurrence> {
+        let range = message.iter().find_map(|f| f.numbers(occurrence::RANGE))?;
+        let &[line, start, end] = range.as_slice() else {
+            return None;
+        };
+        let name = message.iter().find_map(|f| f.text(occurrence::SYMBOL))?;
+        let roles = message.iter().find_map(|f| f.number(occurrence::ROLES));
+        let is_local = name.starts_with("local ");
+        Some(Occurrence {
+            line: line.checked_add(1)?,
+            start,
+            end,
+            symbol: (!is_local).then(|| self.id_of(name)),
+            defines: roles.unwrap_or_default() & occurrence::DEFINITION != 0,
+        })
+    }
+
+    /// Operation: lookup or insert, no own calls.
+    fn id_of(&mut self, name: &str) -> SymbolId {
+        if let Some(&id) = self.index.ids.get(name) {
+            return id;
+        }
+        let id = SymbolId(self.index.symbols.len());
+        self.index.symbols.push(name.to_string());
+        self.index.ids.insert(name.to_string(), id);
+        id
+    }
+}
+
+/// Where the directory under analysis lies, seen from the one that was indexed.
+enum Placement {
+    /// Below it, at this path.
+    Below(String),
+    /// Above it, and this is the way back down.
+    Above(String),
+    Same,
+}
+
+impl Placement {
+    /// `project` is a `file://` address. If either directory is not there, the
+    /// index was made elsewhere, and its paths are taken as they are.
+    /// Operation: two prefix tests, no own calls.
+    fn of(project: &str, root: &Path) -> Self {
+        let project = Path::new(project.trim_start_matches("file://")).canonicalize();
+        let (Ok(project), Ok(root)) = (project, root.canonicalize()) else {
+            return Self::Same;
+        };
+        let slashed = |path: &Path| path.to_string_lossy().replace('\\', "/");
+        match (root.strip_prefix(&project), project.strip_prefix(&root)) {
+            (Ok(below), Err(_)) => Self::Below(format!("{}/", slashed(below))),
+            (Err(_), Ok(above)) => Self::Above(format!("{}/", slashed(above))),
+            _ => Self::Same,
+        }
+    }
+
+    /// A file outside the directory under analysis keeps its path, behind `../`,
+    /// because what it uses is in use.
+    /// Operation: one match, no own calls.
+    fn seen_from_root(&self, path: &str) -> String {
+        match self {
+            Self::Below(root) => path
+                .strip_prefix(root.as_str())
+                .map_or_else(|| format!("../{path}"), str::to_string),
+            Self::Above(way) => format!("{way}{path}"),
+            Self::Same => path.to_string(),
+        }
+    }
+}

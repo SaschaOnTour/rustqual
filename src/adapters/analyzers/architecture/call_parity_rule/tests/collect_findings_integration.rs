@@ -15,7 +15,6 @@ use std::collections::HashMap;
 fn parsed(path: &str, src: &str) -> ParsedFile {
     ParsedFile {
         path: path.to_string(),
-        content: src.to_string(),
         ast: syn::parse_file(src).expect("parse file"),
     }
 }

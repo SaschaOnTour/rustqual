@@ -21,7 +21,7 @@ use super::macro_syntax::readable_pieces;
 use crate::adapters::shared::{macro_samples, macro_tokens};
 
 /// The standard library's macros. They take plain Rust and bind no name.
-const STD_MACROS: [&str; 22] = [
+pub(super) const STD_MACROS: [&str; 22] = [
     "assert",
     "assert_eq",
     "assert_ne",

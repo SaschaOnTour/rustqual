@@ -79,6 +79,7 @@ fn detect_stale_markers(usage: &Usage<'_>) -> Vec<crate::domain::findings::Orpha
             api_lines: usage.api,
             test_helper_lines: usage.test_helper,
             reach: usage.reach(),
+            resolved: usage.resolved(),
         },
     )
 }

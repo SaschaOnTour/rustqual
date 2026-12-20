@@ -5,6 +5,7 @@ mod fragments;
 mod functions;
 mod match_patterns;
 mod near_duplicates;
+pub(crate) mod resolved;
 mod root;
 mod test_min_tokens;
 mod type_references;

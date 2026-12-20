@@ -29,8 +29,10 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
+use quote::ToTokens;
 use syn::visit::Visit;
 
+use super::attribute_refs::attribute_refs;
 use super::doc_scan::{DocLine, DocScanner};
 use super::liveness::ReferenceGraph;
 use super::split_names::{collect_split, test_scoped_visits, SplitCollector, SplitNames};
@@ -309,6 +311,10 @@ impl<'ast> Visit<'ast> for TypeReferenceCollector {
         self.visit_path(&node.path);
         let idents: Vec<String> = macro_tokens::all_idents(&node.tokens).collect();
         self.record_heads(idents);
+        // serde names `Limits::floor` in a string.
+        let named = attribute_refs(&syn::Meta::List(node.clone())).values;
+        let names = |value: &syn::Expr| macro_tokens::all_idents(&value.to_token_stream());
+        self.record_heads(named.iter().flat_map(names).collect::<Vec<_>>());
     }
 
     /// A macro body is an opaque token stream to `syn`, so every reference

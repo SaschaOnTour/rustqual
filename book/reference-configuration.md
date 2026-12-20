@@ -18,6 +18,7 @@ Below is the full schema, grouped by section. Every field has a default; a minim
 | `allow_recursion` | `false` | Allow self-calls without counting as IOSP violation |
 | `strict_error_propagation` | `false` | Count `?` as logic |
 | `max_suppression_ratio` | `0.05` | Cap on `qual:allow` annotations as fraction of functions |
+| `scip_index` | `[]` | Paths to SCIP indexes, same as `--scip`. The flag wins. rustqual stops if the file is missing |
 
 ```toml
 exclude_files = ["examples/**", "vendor/**"]

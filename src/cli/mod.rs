@@ -132,6 +132,12 @@ pub(crate) struct Cli {
     #[arg(long, value_name = "LCOV_FILE")]
     pub coverage: Option<PathBuf>,
 
+    /// Path to a SCIP index (`rust-analyzer scip . --output index.scip`). Tells
+    /// items of the same name apart for DRY-002, DRY-006 and stale markers. May
+    /// be given several times, with an index for each target or feature set.
+    #[arg(long, value_name = "INDEX")]
+    pub scip: Vec<PathBuf>,
+
     /// Explain one thing: a rule id ("BP-009" prints its rule card), "allow"
     /// (the qual:allow suppression guide), or a .rs file (architecture-rule
     /// classification for that file).

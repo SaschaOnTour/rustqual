@@ -13,11 +13,6 @@
 //! - Symbol rules: `[[architecture.pattern]]`
 //! - Trait-signature rules: `[[architecture.trait_contract]]`
 
-// Fields on these structs are deserialized but not yet read — the architecture
-// analyzer that consumes them is implemented progressively across Phases 1–9.
-// Tests exercise parsing (the public contract we care about in Phase 0).
-#![allow(dead_code)]
-
 use serde::Deserialize;
 use std::collections::HashMap;
 
@@ -194,9 +189,6 @@ pub struct SymbolPattern {
     /// Default `true`.
     #[serde(default = "default_true")]
     pub allow_prelude_glob: bool,
-    /// Escape hatch: raw regex applied to AST-aware source (comments/strings masked).
-    #[serde(default)]
-    pub regex: Option<String>,
 
     /// Human-readable reason for the rule.
     pub reason: String,

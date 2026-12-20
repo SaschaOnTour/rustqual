@@ -62,13 +62,6 @@ fn forbidden_hit_projects_every_finding_field() {
     );
 }
 
-#[test]
-fn dimension_name_is_architecture() {
-    use crate::adapters::analyzers::architecture::ArchitectureAnalyzer;
-    use crate::ports::DimensionAnalyzer;
-    assert_eq!(ArchitectureAnalyzer.dimension_name(), "architecture");
-}
-
 fn pattern(
     allowed_in: Option<Vec<String>>,
     forbidden_in: Option<Vec<String>>,
@@ -86,7 +79,6 @@ fn pattern(
         forbid_derive: None,
         forbid_glob_import: None,
         allow_prelude_glob: true,
-        regex: None,
         reason: String::new(),
     }
 }
@@ -204,7 +196,6 @@ fn analyze_emits_findings_for_layer_violation_only_when_enabled() {
     let src = "use crate::adapters::X;";
     let files = vec![ParsedFile {
         path: "src/domain/bad.rs".into(),
-        content: src.into(),
         ast: syn::parse_file(src).unwrap(),
     }];
     // Enabled: a domain file importing an adapter is an inner→outer layer
@@ -241,7 +232,6 @@ fn glob_policy_prelude_exemption_is_config_gated() {
     let src = "use dioxus::prelude::*;\nuse crate::guts::*;\n";
     let file = crate::ports::ParsedFile {
         path: "src/a.rs".into(),
-        content: src.into(),
         ast: syn::parse_file(src).expect("parse fixture"),
     };
     let mut pat = pattern(None, None);

@@ -64,6 +64,22 @@ fn a_name_used_only_in_a_doc_test_is_a_test_reference() {
 }
 
 #[test]
+fn only_its_own_mark_closes_a_doc_fence() {
+    for (open, inside, close) in [
+        ("```text", "~~~ ^^^ no", "```"),
+        ("~~~", "```", "~~~"),
+        ("````", "```", "`````"),
+    ] {
+        let code = format!("/// {open}\n/// {inside}\n/// {close}\n///\n/// A Word.\n/// ```\n/// DocTested::new();\n/// ```\npub fn f() {{}}");
+        let (_, tests) = split_refs("src/lib.rs", &code, &[]);
+        assert!(
+            tests.contains("DocTested") && !tests.contains("Word"),
+            "{open}"
+        );
+    }
+}
+
+#[test]
 fn prose_outside_a_doc_fence_is_still_not_a_reference() {
     // The fence is what separates code from prose; without it, any type named
     // in a sentence would keep itself alive.
