@@ -21,6 +21,15 @@ fn test_sarif_rules_contain_boilerplate_patterns() {
     }
 }
 
+/// A module over the instability limit of 0.8 with `value`.
+fn instability(value: f64) -> crate::domain::findings::CouplingBreach {
+    crate::domain::findings::CouplingBreach {
+        limit: crate::domain::findings::CouplingLimit::Instability,
+        value,
+        max: 0.8,
+    }
+}
+
 fn finding_with_rule_id(rule_id: &str) -> Finding {
     Finding {
         file: "src/test.rs".into(),
@@ -90,7 +99,7 @@ fn registry_coverage_analysis() -> AnalysisResult {
         kind: CouplingFindingKind::ThresholdExceeded,
         details: CouplingFindingDetails::ThresholdExceeded {
             module_name: "m".into(),
-            instability: 0.9,
+            breach: instability(0.9),
         },
     }];
     let architecture = vec![ArchitectureFinding {
@@ -221,7 +230,7 @@ fn sarif_results_exclude_suppressed_findings_and_emit_ratio() {
             cpf(
                 CouplingFindingDetails::ThresholdExceeded {
                     module_name: String::new(),
-                    instability: 0.0,
+                    breach: instability(0.0),
                 },
                 true,
             ),

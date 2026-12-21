@@ -62,7 +62,7 @@ enabled = true
 # smell_threshold = 0.6  # composite score for SRP-001
 ```
 
-`--init` calibrates these to your current codebase metrics so initial findings are realistic.
+`--init` writes these defaults; it calibrates the complexity limits only, so adjust these by hand where your codebase needs it.
 
 ## Refactor patterns
 

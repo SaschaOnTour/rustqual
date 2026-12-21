@@ -22,9 +22,8 @@ pub(super) fn complexity_category(kind: ComplexityFindingKind) -> &'static str {
 
 pub(super) fn complexity_detail(f: &ComplexityFinding) -> String {
     match f.kind {
-        ComplexityFindingKind::Cognitive | ComplexityFindingKind::Cyclomatic => {
-            format!("complexity {}", f.metric_value)
-        }
+        ComplexityFindingKind::Cognitive => format!("cognitive {}", f.metric_value),
+        ComplexityFindingKind::Cyclomatic => format!("cyclomatic {}", f.metric_value),
         ComplexityFindingKind::NestingDepth => format!("depth {}", f.metric_value),
         ComplexityFindingKind::FunctionLength => format!("{} lines", f.metric_value),
         ComplexityFindingKind::MagicNumber => f
@@ -151,9 +150,8 @@ pub(super) fn coupling_category_detail(f: &CouplingFinding) -> (&'static str, St
         } => ("SDP", format!("{from_module} -> {to_module}")),
         CouplingFindingDetails::ThresholdExceeded {
             module_name,
-            instability,
-            ..
-        } => ("COUPLING", format!("{module_name} I={instability:.2}")),
+            breach,
+        } => ("COUPLING", format!("{module_name} {}", breach.describe())),
         CouplingFindingDetails::Structural { code, .. } => ("COUPLING_STRUCTURAL", code.clone()),
     }
 }

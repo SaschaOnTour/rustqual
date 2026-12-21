@@ -8,7 +8,7 @@ use super::dry::{
     build_boilerplate, build_dead_code, build_dead_types, build_duplicates, build_fragments,
     build_repeated_matches, build_wildcards,
 };
-use super::functions::build_functions;
+use super::functions::{build_complexity_findings, build_functions};
 use super::misc::{build_architecture, build_tq};
 use super::srp_coupling::{
     build_coupling_modules, build_cycles, build_sdp_violations, build_srp_lists, build_structural,
@@ -54,10 +54,11 @@ impl<'a> ReporterImpl for JsonReporter<'a> {
         JsonChunk::default()
     }
 
-    fn build_complexity(&self, _: &[ComplexityFinding]) -> JsonChunk {
-        // Complexity warnings are reflected in per-function entries
-        // built in `build_iosp_data` via `FunctionRecord.complexity`.
-        JsonChunk::default()
+    fn build_complexity(&self, findings: &[ComplexityFinding]) -> JsonChunk {
+        JsonChunk {
+            complexity: build_complexity_findings(findings),
+            ..Default::default()
+        }
     }
 
     fn build_dry(&self, findings: &[DryFinding]) -> JsonChunk {

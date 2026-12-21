@@ -28,8 +28,8 @@ pub struct CouplingMetrics {
     pub incoming: Vec<String>,
     /// Names of modules this one depends on (outgoing).
     pub outgoing: Vec<String>,
-    /// Whether this module exceeds coupling thresholds (set by pipeline).
-    pub warning: bool,
+    /// The limits this module exceeds and no marker excuses (set by pipeline).
+    pub breaches: Vec<crate::domain::findings::CouplingBreach>,
 }
 
 /// A strongly connected component (cycle) in the module graph.

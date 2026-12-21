@@ -3,6 +3,7 @@ mod baseline;
 mod dot;
 mod findings_list;
 mod findings_list_categories;
+mod findings_list_coupling;
 pub(crate) mod fixtures;
 mod github;
 mod json;

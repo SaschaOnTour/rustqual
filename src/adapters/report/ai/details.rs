@@ -200,9 +200,8 @@ pub(super) fn coupling_category_detail(f: &CouplingFinding) -> (&'static str, St
         ),
         CouplingFindingDetails::ThresholdExceeded {
             module_name,
-            instability,
-            ..
-        } => ("coupling", format!("{module_name}: I={instability:.2}")),
+            breach,
+        } => ("coupling", format!("{module_name}: {}", breach.describe())),
         CouplingFindingDetails::Structural { code, detail, .. } => {
             ("structural", format!("{code}: {detail}"))
         }

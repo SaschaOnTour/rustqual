@@ -39,9 +39,11 @@ fn coupling_section_renders_cycles_sdp_and_modules() {
             afferent: 1,
             efferent: 9,
             instability: 0.9,
+            breaches: vec!["fan-out 9 (max 6)".into()],
         }],
     };
     let html = format_coupling_section(&view, &data);
+    assert!(html.contains("fan-out 9 (max 6)"), "breach: {html}");
     assert!(html.contains("1 Module, 1 Cycle"), "header: {html}");
     assert!(html.contains("mod_node"), "module subsection: {html}");
     assert!(
@@ -94,4 +96,24 @@ fn tq_section_renders_row() {
     let html = format_tq_section(&view);
     assert!(html.contains("test_it"), "tq row: {html}");
     assert!(html.contains("no assertion"), "tq label: {html}");
+}
+
+/// The limit a module record exceeds reaches its row.
+#[test]
+fn a_module_record_shows_its_breach() {
+    let record = crate::domain::analysis_data::ModuleCouplingRecord {
+        module_name: "hot".into(),
+        afferent: 1,
+        efferent: 9,
+        instability: 0.9,
+        incoming: vec![],
+        outgoing: vec![],
+        breaches: vec![crate::domain::findings::CouplingBreach {
+            limit: crate::domain::findings::CouplingLimit::FanOut,
+            value: 9.0,
+            max: 6.0,
+        }],
+    };
+    let data = crate::report::html::coupling::build_coupling_data_view(&[record]);
+    assert_eq!(data.modules[0].breaches, ["fan-out 9 (max 6)"]);
 }

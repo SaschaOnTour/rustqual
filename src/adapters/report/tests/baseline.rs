@@ -254,3 +254,18 @@ fn test_comparison_lines_v1_skips_findings_line() {
     );
     assert!(regressed, "v1 IOSP 0.8 < 0.9 → regressed");
 }
+
+/// A baseline saved from a run reads back as that run: comparing the same
+/// result with it is no regression, whatever digits the score has.
+#[test]
+fn a_saved_baseline_compares_equal_to_its_own_run() {
+    for score in [0.9140909090909087, 0.9029411764705881, 0.1 + 0.2, 1.0 / 3.0] {
+        let mut summary = make_summary(&[]);
+        summary.quality_score = score;
+        let saved = create_baseline(&[], &summary);
+        assert!(
+            !print_comparison(&saved, &[], &summary),
+            "{score} read back lower"
+        );
+    }
+}

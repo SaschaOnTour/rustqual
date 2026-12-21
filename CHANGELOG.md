@@ -5,6 +5,45 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.1] - 2026-12-21
+
+### Fixed
+- **A coupling limit finding names the limit it exceeds (CP-003, #79).** A module
+  over `max_fan_out` or `max_fan_in` was reported as `I=0.67`, its instability, even
+  when that was below `max_instability`, and the summary called it `instability`. Now
+  each limit a module exceeds is a finding of its own, such as `fan-out 7 (max 6)`, and
+  the summary says `over limit`.
+- **The summary counts what is reported.** A function over both the cognitive and the
+  cyclomatic limit gave two findings but counted as one in the summary, and a module
+  over two coupling limits likewise. The totals and the quality score now count each
+  finding, so the score of such a project drops a little: save a baseline for
+  `--compare` again, and check a `--min-quality-score` floor.
+- **The module table names the limit** a module exceeds (`⚠ fan-out 7 (max 6)`) instead of
+  `exceeds threshold` next to its instability.
+- **An instability over its limit no longer reads as equal to it.** `instability 0.80
+  (max 0.80)` for 0.804 now shows as many decimals as it takes, up to seven:
+  `0.804 (max 0.800)`.
+- **JSON and HTML say which limit is exceeded.** A coupling module in JSON lists its
+  `breaches` (`limit`, `value`, `max`), and the new `complexity_findings` section has one
+  entry per complexity finding with its kind, value and limit; until now the JSON of a
+  function over the cognitive limit could not be told from one over the cyclomatic
+  limit. The HTML complexity section counts findings instead of functions and names the
+  exceeded limits per row; its coupling table has an `Over limit` column.
+- **The short references in the text summary name the measure**: `cognitive 16` and
+  `cyclomatic 16` instead of `complexity 16` twice.
+- **Comparing with a baseline just saved is no regression.** A score such as
+  `0.9140909090909087` was read back one bit higher, so `--fail-on-regression` failed
+  on unchanged code. Baselines are now read back exactly.
+- **`--min-quality-score 100` passes on a clean project.** The weighted sum came to
+  `0.9999999999999992`; a rest below a billionth of a percent no longer counts.
+- **`[coupling].max_instability` outside 0 to 1 is rejected.** `nan` and `inf` silently
+  reported nothing, a negative value every module something depends on.
+- **Docs:** CP-003 is in the coupling chapter's rule table; the rule card says that a
+  module nothing depends on is not reported for its instability; `--init` is no longer
+  said to calibrate the coupling and SRP limits (it calibrates the complexity ones); a
+  coupling marker in a `//!` doc comment is not read, as one sentence already said and
+  the next contradicted.
+
 ## [1.12.0] - 2026-12-21
 
 ### Fixed

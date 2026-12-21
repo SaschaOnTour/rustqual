@@ -72,6 +72,10 @@ fn format_summary_section_shows_each_dimension_score_and_label() {
     assert!(out.contains("50.0%"), "IOSP 0.50 → 50.0%: {out}");
     assert!(out.contains("60.0%"), "Complexity 0.60 → 60.0%: {out}");
     assert!(out.contains("99.0%"), "Architecture 0.99 → 99.0%: {out}");
+    assert!(
+        out.contains("(1 over limit)"),
+        "coupling count label: {out}"
+    );
     // Every label present pins build_dimensions != empty/default.
     for label in [
         "Complexity:",

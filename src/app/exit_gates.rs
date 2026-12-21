@@ -68,11 +68,16 @@ pub(crate) fn check_quality_gates(cli: &Cli, summary: &Summary) -> Result<(), i3
         .try_for_each(|&s| check_min_quality_score(s, summary))
 }
 
-/// Return Err(1) iff the quality score is below `min_score`.
+/// How far below the floor a score may be and still reach it: the rest a
+/// weighted sum of floats leaves, far below what any report shows.
+const SCORE_TOLERANCE: f64 = 1e-9;
+
+/// Return Err(1) iff the quality score is below `min_score`. A clean project
+/// sums to `0.9999999999999992`, which reaches 100.
 /// Operation: conditional check.
 pub(crate) fn check_min_quality_score(min_score: f64, summary: &Summary) -> Result<(), i32> {
     let actual = summary.quality_score * PERCENTAGE_MULTIPLIER;
-    if actual < min_score {
+    if actual + SCORE_TOLERANCE < min_score {
         eprintln!("Quality score {actual:.1}% is below minimum {min_score:.1}%");
         return Err(1);
     }

@@ -3,9 +3,29 @@
 
 use std::collections::BTreeMap;
 
-use super::super::json_types::{JsonComplexity, JsonFunction, JsonHotspot, JsonMagicNumber};
+use super::super::json_types::{
+    JsonComplexity, JsonComplexityFinding, JsonFunction, JsonHotspot, JsonMagicNumber,
+};
 use crate::domain::analysis_data::{FunctionClassification, FunctionRecord};
-use crate::domain::findings::IospFinding;
+use crate::domain::findings::{ComplexityFinding, IospFinding};
+
+/// One entry per open complexity finding: the measures of a function are in
+/// `functions`, but only here is it said which limit each one exceeds.
+pub(super) fn build_complexity_findings(
+    findings: &[ComplexityFinding],
+) -> Vec<JsonComplexityFinding> {
+    findings
+        .iter()
+        .map(|f| JsonComplexityFinding {
+            file: f.common.file.clone(),
+            line: f.common.line,
+            message: f.common.message.clone(),
+            kind: f.kind.meta().ai_category,
+            value: f.metric_value,
+            max: f.threshold,
+        })
+        .collect()
+}
 
 pub(super) fn build_functions(
     functions: &[FunctionRecord],

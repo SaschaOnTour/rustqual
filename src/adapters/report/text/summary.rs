@@ -123,7 +123,7 @@ fn structure_dimensions(s: &Summary) -> Vec<DimensionEntry> {
             "Coupling",
             cp,
             vec![
-                (s.coupling_warnings, "instability"),
+                (s.coupling_warnings, "over limit"),
                 (s.coupling_cycles, "cycles"),
                 (s.sdp_violations, "SDP"),
                 (s.structural_coupling_warnings, "structural"),

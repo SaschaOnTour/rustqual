@@ -27,6 +27,31 @@ pub(crate) struct JsonCouplingModule {
     pub(crate) afferent: usize,
     pub(crate) efferent: usize,
     pub(crate) instability: f64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) breaches: Vec<JsonCouplingBreach>,
+}
+
+/// A limit the module exceeds (CP-003): `instability`, `fan_in` or `fan_out`.
+#[derive(serde::Serialize)]
+pub(crate) struct JsonCouplingBreach {
+    pub(crate) limit: &'static str,
+    pub(crate) value: f64,
+    pub(crate) max: f64,
+}
+
+/// An open complexity finding: `kind` is the AI category
+/// (`cognitive_complexity`, `long_function`, …), `value` what was measured and
+/// `max` the limit it exceeds; `message` names the function. A magic number,
+/// an `unsafe` block or an error-handling finding has no limit to speak of:
+/// its value and max say only that it is there, `message` says what it is.
+#[derive(serde::Serialize)]
+pub(crate) struct JsonComplexityFinding {
+    pub(crate) file: String,
+    pub(crate) line: usize,
+    pub(crate) message: String,
+    pub(crate) kind: &'static str,
+    pub(crate) value: usize,
+    pub(crate) max: usize,
 }
 
 #[derive(serde::Serialize)]

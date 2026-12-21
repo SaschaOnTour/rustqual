@@ -173,7 +173,11 @@ fn one_module() -> AnalysisData {
             instability: 0.9,
             incoming: vec![],
             outgoing: vec![],
-            warning: true,
+            breaches: vec![crate::domain::findings::CouplingBreach {
+                limit: crate::domain::findings::CouplingLimit::FanOut,
+                value: 9.0,
+                max: 6.0,
+            }],
         }],
         ..Default::default()
     }

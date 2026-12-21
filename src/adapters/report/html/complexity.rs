@@ -77,6 +77,15 @@ fn issues_of(keys: &[HtmlComplexityKey], row: &HtmlComplexityFunctionRow) -> Opt
     if numbers.is_empty() && !at_line {
         return None;
     }
+    let limits = [
+        ComplexityFindingKind::Cognitive,
+        ComplexityFindingKind::Cyclomatic,
+        ComplexityFindingKind::NestingDepth,
+        ComplexityFindingKind::FunctionLength,
+    ];
+    let over = limits.into_iter().filter(|k| at_row(*k));
+    let over: Vec<&str> = over.map(|k| k.meta().description).collect();
+    let over = (!over.is_empty()).then(|| over.join("; "));
     let magic = (!numbers.is_empty()).then(|| format!("magic: {}", numbers.join(", ")));
     let unsafe_blocks =
         at_row(ComplexityFindingKind::Unsafe).then(|| format!("{} unsafe", row.unsafe_blocks));
@@ -96,7 +105,7 @@ fn issues_of(keys: &[HtmlComplexityKey], row: &HtmlComplexityFunctionRow) -> Opt
     });
     // Another function on the line may have the error-handling finding.
     let errors = errors.filter(|parts| !parts.is_empty());
-    let issues: Vec<String> = [magic, unsafe_blocks, errors]
+    let issues: Vec<String> = [over, magic, unsafe_blocks, errors]
         .into_iter()
         .flatten()
         .collect();
@@ -107,7 +116,7 @@ fn issues_of(keys: &[HtmlComplexityKey], row: &HtmlComplexityFunctionRow) -> Opt
 }
 
 /// Format the complexity section: the rows a finding concerns, with what is
-/// reported of them.
+/// reported of them. The heading counts findings, two of one function as two.
 pub(super) fn format_complexity_section(
     finding_view: &HtmlComplexityView,
     data_view: &HtmlComplexityDataView,
@@ -120,10 +129,14 @@ pub(super) fn format_complexity_section(
         .collect();
     let mut html = String::new();
     html.push_str(&format!(
-        "<details>\n<summary>Complexity \u{2014} {} Warning{}</summary>\n\
+        "<details>\n<summary>Complexity \u{2014} {} Finding{}</summary>\n\
          <div class=\"detail-content\">\n",
-        warnings.len(),
-        if warnings.len() == 1 { "" } else { "s" },
+        finding_view.flagged_keys.len(),
+        if finding_view.flagged_keys.len() == 1 {
+            ""
+        } else {
+            "s"
+        },
     ));
     if warnings.is_empty() {
         html.push_str("<p class=\"empty-state\">No complexity warnings.</p>\n");

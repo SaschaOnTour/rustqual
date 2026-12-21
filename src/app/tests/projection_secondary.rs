@@ -13,7 +13,13 @@ use crate::app::secondary::SecondaryResults;
 use crate::domain::findings::{CouplingFindingKind, DryFindingKind, SrpFindingKind};
 use crate::findings::Dimension;
 
-fn metric(name: &str, warning: bool) -> CouplingMetrics {
+/// A module with `breaches`, each a limit it exceeds.
+fn metric(name: &str, breaches: &[crate::domain::findings::CouplingLimit]) -> CouplingMetrics {
+    let breach = |&limit| crate::domain::findings::CouplingBreach {
+        limit,
+        value: 9.0,
+        max: 6.0,
+    };
     CouplingMetrics {
         module_name: name.into(),
         afferent: 1,
@@ -21,7 +27,7 @@ fn metric(name: &str, warning: bool) -> CouplingMetrics {
         instability: 0.9,
         incoming: vec![],
         outgoing: vec![],
-        warning,
+        breaches: breaches.iter().map(breach).collect(),
     }
 }
 
@@ -47,15 +53,16 @@ fn structural_warning(dim: Dimension, kind: StructuralWarningKind) -> Structural
 }
 
 #[test]
-fn project_coupling_threshold_filter_is_warning() {
-    // Only a metric with `warning` set becomes a ThresholdExceeded finding;
-    // a marker that excuses it leaves `warning` unset.
-    let coupling = coupling_with(vec![metric("live", true), metric("quiet", false)]);
+fn project_coupling_gives_one_finding_per_breach() {
+    // Each limit a module exceeds is a ThresholdExceeded finding of its own; a
+    // marker that excuses one leaves it out of `breaches`.
+    use crate::domain::findings::CouplingLimit::{FanIn, FanOut};
+    let coupling = coupling_with(vec![metric("live", &[FanIn, FanOut]), metric("quiet", &[])]);
     let breaches = project_coupling(Some(&coupling), None)
         .into_iter()
         .filter(|f| matches!(f.kind, CouplingFindingKind::ThresholdExceeded))
         .count();
-    assert_eq!(breaches, 1, "only the warning metric breaches");
+    assert_eq!(breaches, 2, "one per limit of the module that exceeds two");
 }
 
 #[test]
@@ -101,9 +108,15 @@ fn project_srp_takes_only_srp_dimension_structural_warnings() {
 #[test]
 fn project_data_emits_one_module_record_per_metric() {
     // Guards `project_modules` against `-> vec![]`.
-    let coupling = coupling_with(vec![metric("m", true)]);
+    use crate::domain::findings::CouplingLimit::FanOut;
+    let coupling = coupling_with(vec![metric("m", &[FanOut]), metric("calm", &[])]);
     let data = project_data(&[], Some(&coupling));
-    assert_eq!(data.modules.len(), 1, "one ModuleCouplingRecord per metric");
+    let warned: Vec<bool> = data
+        .modules
+        .iter()
+        .map(|m| !m.breaches.is_empty())
+        .collect();
+    assert_eq!(warned, [true, false], "one ModuleCouplingRecord per metric");
 }
 
 fn empty_secondary() -> SecondaryResults {

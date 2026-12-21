@@ -231,7 +231,8 @@ fn srp_category_and_detail_per_kind() {
 #[test]
 fn complexity_detail_per_kind() {
     use ComplexityFindingKind::*;
-    assert_eq!(one_complexity(Cognitive, 10).detail, "complexity 10");
+    assert_eq!(one_complexity(Cognitive, 10).detail, "cognitive 10");
+    assert_eq!(one_complexity(Cyclomatic, 11).detail, "cyclomatic 11");
     assert_eq!(one_complexity(NestingDepth, 5).detail, "depth 5");
     assert_eq!(one_complexity(FunctionLength, 80).detail, "80 lines");
     assert_eq!(one_complexity(Unsafe, 2).detail, "2 blocks");

@@ -4,6 +4,9 @@
 //! asserted total.
 use super::*;
 use crate::adapters::analyzers::coupling::{CouplingAnalysis, CouplingMetrics};
+use crate::app::coupling_metrics::{
+    compute_coupling, count_coupling_warnings, count_sdp_violations,
+};
 use crate::app::coupling_suppressions::ModuleCouplingSuppressions;
 use crate::config::sections::CouplingConfig;
 
@@ -24,7 +27,7 @@ fn metric(afferent: usize, efferent: usize, instability: f64) -> CouplingMetrics
         instability,
         incoming: vec![],
         outgoing: vec![],
-        warning: false,
+        breaches: Vec::new(),
     }
 }
 

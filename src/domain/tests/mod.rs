@@ -1,3 +1,4 @@
+mod coupling_breach;
 mod dimension;
 mod finding;
 mod marker_spot;

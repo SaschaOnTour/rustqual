@@ -2,9 +2,11 @@
 //! breaches → typed `Vec<CouplingFinding>`.
 
 use crate::adapters::analyzers::coupling::sdp::SdpViolation;
-use crate::adapters::analyzers::coupling::{CouplingAnalysis, CouplingMetrics, CycleReport};
+use crate::adapters::analyzers::coupling::{CouplingAnalysis, CycleReport};
 use crate::adapters::analyzers::structural::{StructuralAnalysis, StructuralWarning};
-use crate::domain::findings::{CouplingFinding, CouplingFindingDetails, CouplingFindingKind};
+use crate::domain::findings::{
+    CouplingBreach, CouplingFinding, CouplingFindingDetails, CouplingFindingKind,
+};
 use crate::domain::{Dimension, Finding, Severity};
 
 const DIM: Dimension = Dimension::Coupling;
@@ -23,12 +25,13 @@ pub(crate) fn project_coupling(
     if let Some(c) = coupling {
         out.extend(c.cycles.iter().map(project_cycle));
         out.extend(c.sdp_violations.iter().map(project_sdp));
-        out.extend(
-            c.metrics
+        let breaches = c.metrics.iter().flat_map(|m| {
+            let name = &m.module_name;
+            m.breaches
                 .iter()
-                .filter(|m| m.warning)
-                .map(project_threshold_breach),
-        );
+                .map(move |b| project_threshold_breach(name, b))
+        });
+        out.extend(breaches);
     }
     if let Some(s) = structural {
         s.warnings
@@ -81,24 +84,21 @@ fn project_sdp(v: &SdpViolation) -> CouplingFinding {
     }
 }
 
-fn project_threshold_breach(m: &CouplingMetrics) -> CouplingFinding {
+fn project_threshold_breach(module_name: &str, breach: &CouplingBreach) -> CouplingFinding {
     CouplingFinding {
         common: Finding {
             file: String::new(),
             line: 0,
             column: 0,
             rule_id: "coupling/threshold".into(),
-            message: format!(
-                "{}: instability {:.2} exceeds threshold (Ca={}, Ce={})",
-                m.module_name, m.instability, m.afferent, m.efferent
-            ),
+            message: format!("{module_name}: {} exceeds the limit", breach.describe()),
             severity: SEV,
             suppressed: false,
         },
         kind: CouplingFindingKind::ThresholdExceeded,
         details: CouplingFindingDetails::ThresholdExceeded {
-            module_name: m.module_name.clone(),
-            instability: m.instability,
+            module_name: module_name.to_string(),
+            breach: *breach,
         },
     }
 }

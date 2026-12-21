@@ -111,3 +111,17 @@ fn wrong_target_does_not_suppress() {
     let fa = run_extended(m, &targeted("max_cognitive", Some(99.0)));
     assert!(fa.unsafe_warning, "unsafe must still fire");
 }
+
+/// A marker takes its finding out of the count, the other one stays in it.
+#[test]
+fn a_marker_takes_its_finding_out_of_the_count() {
+    let mut results = vec![make_func_with_metrics(ComplexityMetrics {
+        cognitive_complexity: 20,
+        cyclomatic_complexity: 20,
+        ..Default::default()
+    })];
+    let mut summary = Summary::from_results(&[]);
+    let sups = targeted("max_cognitive", Some(20.0));
+    apply_complexity_warnings(&mut results, &Config::default(), &mut summary, &sups);
+    assert_eq!(summary.complexity_warnings, 1);
+}

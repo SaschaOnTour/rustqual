@@ -42,7 +42,7 @@ fn a_row_is_shown_when_a_finding_concerns_it() {
         vec![key(5, Kind::Cognitive)],
         vec![row("shown_fn", 5), row("other_line_fn", 99)],
     );
-    assert!(html.contains("Complexity \u{2014} 1 Warning"), "{html}");
+    assert!(html.contains("Complexity \u{2014} 1 Finding<"), "{html}");
     assert!(html.contains("shown_fn"), "{html}");
     assert!(!html.contains("other_line_fn"), "{html}");
 }
@@ -74,7 +74,19 @@ fn the_issues_are_what_is_reported() {
     );
     assert!(html.contains("magic: 42 (line 7); 1unwrap"), "{html}");
     let html = rendered(vec![key(1, Kind::FunctionLength)], vec![row("f", 1)]);
-    assert!(html.contains("<td>\u{2014}</td>"), "{html}");
+    assert!(html.contains("<td>function length</td>"), "{html}");
+}
+
+/// Two limits one function exceeds are two findings, each named in its row.
+#[test]
+fn each_limit_a_function_exceeds_is_counted_and_named() {
+    let keys = vec![key(1, Kind::Cognitive), key(1, Kind::Cyclomatic)];
+    let html = rendered(keys, vec![row("f", 1)]);
+    assert!(html.contains("Complexity \u{2014} 2 Findings"), "{html}");
+    let named = "<td>cognitive complexity; cyclomatic complexity</td>";
+    assert!(html.contains(named), "{html}");
+    let html = rendered(vec![key(1, Kind::NestingDepth)], vec![row("f", 1)]);
+    assert!(html.contains("<td>nesting depth</td>"), "{html}");
 }
 
 /// An error-handling finding of another function on the line adds nothing.

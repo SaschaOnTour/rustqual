@@ -151,7 +151,11 @@ fn coupling_rule_maps_each_detail() {
     assert_eq!(
         coupling_rule(&cpl(CouplingFindingDetails::ThresholdExceeded {
             module_name: String::new(),
-            instability: 0.0,
+            breach: crate::domain::findings::CouplingBreach {
+                limit: crate::domain::findings::CouplingLimit::Instability,
+                value: 0.0,
+                max: 0.8,
+            },
         })),
         "CP-003"
     );
