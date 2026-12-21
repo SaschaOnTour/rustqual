@@ -56,6 +56,31 @@ fn report_coupling_cycle_emits_arrow_chain() {
 }
 
 #[test]
+fn report_coupling_breach_names_the_limit() {
+    let breach = crate::domain::findings::CouplingBreach {
+        limit: crate::domain::findings::CouplingLimit::FanIn,
+        value: 7.0,
+        max: 5.0,
+    };
+    let over = CouplingFinding {
+        common: finding_at(
+            crate::findings::Dimension::Coupling,
+            "coupling/threshold",
+            "",
+            0,
+        ),
+        kind: CouplingFindingKind::ThresholdExceeded,
+        details: CouplingFindingDetails::ThresholdExceeded {
+            module_name: "m".into(),
+            breach,
+        },
+    };
+    let entries = entries(|r| r.build_coupling(&[over]), format_coupling_entry);
+    assert_eq!(entries[0]["category"], "coupling");
+    assert_eq!(entries[0]["detail"], "m: fan-in 7 (max 5)");
+}
+
+#[test]
 fn build_test_quality_emit_correct_categories() {
     let tq = TqFinding {
         common: Finding {

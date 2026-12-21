@@ -6,59 +6,6 @@ use crate::config::Config;
 use crate::findings::Suppression;
 use crate::report::Summary;
 
-/// Compute coupling analysis if enabled.
-/// Operation: conditional check + module-qualified call.
-pub(super) fn compute_coupling(
-    parsed: &[(String, String, syn::File)],
-    config: &Config,
-) -> Option<crate::adapters::analyzers::coupling::CouplingAnalysis> {
-    if !config.coupling.enabled {
-        return None;
-    }
-    let mut coupling = crate::adapters::analyzers::coupling::analyze_coupling(parsed);
-    if !config.coupling.check_sdp {
-        coupling.sdp_violations.clear();
-    }
-    Some(coupling)
-}
-
-/// Count coupling warnings and update summary. Each module-level metric
-/// (instability / fan-in / fan-out) is gated by a targeted
-/// `allow(coupling, …)`; leaf modules (afferent=0) are instability-exempt.
-/// Operation: iterates metrics, delegating the per-module decision.
-pub(super) fn count_coupling_warnings(
-    analysis: Option<&mut crate::adapters::analyzers::coupling::CouplingAnalysis>,
-    config: &crate::config::sections::CouplingConfig,
-    sups: &crate::app::coupling_suppressions::ModuleCouplingSuppressions,
-    summary: &mut Summary,
-) {
-    let Some(analysis) = analysis else { return };
-    for m in &mut analysis.metrics {
-        m.warning = module_coupling_warns(m, config, sups);
-        if m.warning {
-            summary.coupling_warnings += 1;
-        }
-    }
-    summary.coupling_cycles = analysis.cycles.len();
-}
-
-/// Whether a module has any unsuppressed coupling metric breach.
-/// Operation: per-metric checks reaching the suppression helper.
-fn module_coupling_warns(
-    m: &crate::adapters::analyzers::coupling::CouplingMetrics,
-    config: &crate::config::sections::CouplingConfig,
-    sups: &crate::app::coupling_suppressions::ModuleCouplingSuppressions,
-) -> bool {
-    let inst = m.afferent > 0
-        && m.instability > config.max_instability
-        && !sups.suppresses(&m.module_name, "max_instability", Some(m.instability));
-    let fan_in = m.afferent > config.max_fan_in
-        && !sups.suppresses(&m.module_name, "max_fan_in", Some(m.afferent as f64));
-    let fan_out = m.efferent > config.max_fan_out
-        && !sups.suppresses(&m.module_name, "max_fan_out", Some(m.efferent as f64));
-    inst || fan_in || fan_out
-}
-
 /// Run a detection pass if enabled, returning empty vec when disabled.
 /// Operation: conditional guard + closure invocation (lenient).
 pub(super) fn run_guarded_detection<T>(
@@ -264,24 +211,6 @@ pub(super) fn mark_wildcard_suppressions(
             });
         }
     });
-}
-
-/// Count SDP violations and update summary, excluding suppressed entries.
-/// Operation: iteration + conditional counting, no own calls.
-pub(super) fn count_sdp_violations(
-    coupling: Option<&crate::adapters::analyzers::coupling::CouplingAnalysis>,
-    config: &crate::config::sections::CouplingConfig,
-    summary: &mut Summary,
-) {
-    let Some(coupling) = coupling else { return };
-    if !config.check_sdp {
-        return;
-    }
-    summary.sdp_violations = coupling
-        .sdp_violations
-        .iter()
-        .filter(|v| !v.suppressed)
-        .count();
 }
 
 /// Build per-file call graph from IOSP analysis results.

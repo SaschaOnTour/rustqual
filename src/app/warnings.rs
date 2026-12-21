@@ -127,9 +127,8 @@ pub(super) fn apply_complexity_warnings(
             cyclomatic as f64,
             "max_cyclomatic",
         );
-        if fa.cognitive_warning || fa.cyclomatic_warning {
-            summary.complexity_warnings += 1;
-        }
+        summary.complexity_warnings += fa.cognitive_warning as usize;
+        summary.complexity_warnings += fa.cyclomatic_warning as usize;
         // Magic numbers are expected in tests (assert_eq!(x, 42) etc.), so
         // skip test functions for this specific check.
         let present = !fa.is_test && magic_count > 0;

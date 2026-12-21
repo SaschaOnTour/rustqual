@@ -154,7 +154,11 @@ fn coupling_messages_and_cycle_has_no_file_location() {
         cpl(
             CouplingFindingDetails::ThresholdExceeded {
                 module_name: "hot_mod".into(),
-                instability: 0.9,
+                breach: crate::domain::findings::CouplingBreach {
+                    limit: crate::domain::findings::CouplingLimit::Instability,
+                    value: 0.9,
+                    max: 0.8,
+                },
             },
             "t.rs",
         ),
@@ -167,7 +171,7 @@ fn coupling_messages_and_cycle_has_no_file_location() {
     assert!(out.contains("SDP violation: x"), "{out}");
     assert!(out.contains("file=c.rs"), "located form for SDP: {out}");
     assert!(
-        out.contains("Coupling threshold exceeded: hot_mod"),
+        out.contains("Coupling limit exceeded: hot_mod, instability 0.90 (max 0.80)"),
         "threshold message: {out}"
     );
 }

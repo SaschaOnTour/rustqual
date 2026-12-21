@@ -21,6 +21,6 @@ pub struct ModuleCouplingRecord {
     pub incoming: Vec<String>,
     /// Names of modules this one depends on (outgoing edges).
     pub outgoing: Vec<String>,
-    /// Whether the module exceeds the configured coupling threshold.
-    pub warning: bool,
+    /// The limits the module exceeds and no marker excuses.
+    pub breaches: Vec<crate::domain::findings::CouplingBreach>,
 }

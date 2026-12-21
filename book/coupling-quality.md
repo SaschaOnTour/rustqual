@@ -18,6 +18,7 @@ Coupling is what makes a refactor cost a week instead of an hour. Two modules th
 |---|---|
 | `CP-001` | Circular module dependency |
 | `CP-002` | Stable Dependencies Principle violation — a stable module depends on a less stable one |
+| `CP-003` | A module exceeds `max_instability`, `max_fan_in` or `max_fan_out`; one finding per limit, naming it |
 | `OI`     | Orphaned impl: `impl Foo` block in a different file from `struct Foo` |
 | `SIT`    | Single-impl trait: non-`pub` trait with exactly one implementation |
 | `DEH`    | Downcast escape hatch: use of `Any::downcast` |
@@ -31,6 +32,8 @@ For each module, rustqual computes `I = fan_out / (fan_in + fan_out)`:
 
 - `I = 0` — purely depended-upon, depends on nothing (stable: domain types).
 - `I = 1` — depends on everything, nothing depends on it (unstable: top-level orchestration).
+
+A module is the first path segment of a file relative to the analysed directory, after a leading `src/` (`src/orders/service.rs` belongs to `orders`). In a workspace analysed from its root that segment is the same for every crate (`crates`), so analyse each crate on its own for coupling. A module nothing depends on is never reported for its instability (it is a top-level entry by definition), only for its fan-out.
 
 The Stable Dependencies Principle says *dependencies should flow toward stability* — stable modules at the bottom, unstable ones at the top. `CP-002` fires when a stable module imports an unstable one, which inverts the dependency direction.
 
@@ -52,13 +55,14 @@ check_deh = true
 check_iet = true
 ```
 
-`--init` calibrates `max_fan_in` and `max_fan_out` to your current codebase metrics.
+`--init` writes these defaults; it calibrates the complexity limits, not the coupling ones.
 
 ## What you'll see
 
 ```
 ✗ CP-001  src/auth/session.rs ↔ src/auth/token.rs (cycle of length 2)
 ✗ CP-002  src/domain/user.rs depends on src/api/handlers.rs (I=0.91)
+⚠ CP-003  orders: fan-out 14 (max 12)
 ⚠ OI      impl Order in src/orders/persistence.rs (struct in src/orders/types.rs)
 ⚠ SIT     trait OrderValidator (1 impl: BasicOrderValidator)
 ⚠ DEH     downcast in src/registry/lookup.rs (line 88)
@@ -90,7 +94,7 @@ Coupling **metric** findings (instability, fan-in, fan-out) are *module-level*, 
 // qual:allow(coupling, max_instability=0.95) reason: "orchestration layer, intentionally depends on every adapter."
 ```
 
-The inner `//!` form attaches to the module, not a single item; the pin re-fires if the metric climbs past it.
+Any file of the module will do. In a `//!` doc comment the marker is not read. The pin re-fires if the metric climbs past it.
 
 The structural-binary checks each have their own boolean target named by the lowercased code — `oi`, `sit`, `deh`, `iet` (and `btc`, `slm`, `nms` on the SRP side). Prefer fixing the smell (move the impl, inline the single-impl trait, replace the downcast), but for the genuinely-unfixable case — an impl forced away by orphan rules, a single-impl trait that is a real API boundary, a `downcast` plugin seam — name it at the item:
 

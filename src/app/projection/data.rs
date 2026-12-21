@@ -103,7 +103,7 @@ fn project_modules(coupling: Option<&CouplingAnalysis>) -> Vec<ModuleCouplingRec
             instability: m.instability,
             incoming: m.incoming.clone(),
             outgoing: m.outgoing.clone(),
-            warning: m.warning,
+            breaches: m.breaches.clone(),
         })
         .collect()
 }

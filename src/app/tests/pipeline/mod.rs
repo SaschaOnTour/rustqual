@@ -10,6 +10,7 @@ mod alias_markers;
 mod components;
 mod coupling;
 mod file_collection;
+mod finding_count;
 mod fixed_values;
 mod function_kinds;
 mod implicit_reach;

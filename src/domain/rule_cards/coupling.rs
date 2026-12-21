@@ -35,10 +35,12 @@ pub(super) const CARDS: &[RuleCard] = &[
     },
     RuleCard {
         id: "CP-003",
-        title: "Module instability exceeds configured threshold",
+        title: "Module coupling exceeds a configured limit",
         detects: "A module whose instability I = Ce/(Ca+Ce) exceeds \
-            max_instability (default 0.8), or whose fan-in/fan-out exceed \
-            max_fan_in/max_fan_out.",
+            max_instability (default 0.8) while at least one module depends \
+            on it, or whose fan-in/fan-out exceed max_fan_in/max_fan_out. \
+            Each limit a module exceeds is a finding \
+            of its own and names the limit, its value and the maximum.",
         why: "A module that depends on many others while many depend on it \
             is a change amplifier: edits anywhere reach it, and its edits \
             reach everywhere.",

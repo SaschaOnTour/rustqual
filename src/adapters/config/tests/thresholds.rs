@@ -30,6 +30,19 @@ fn the_bounds_of_the_similarity_interval_are_valid() {
     }
 }
 
+/// An instability is a share between 0 and 1: `nan` or `inf` reported nothing
+/// at all, a negative limit every module something depends on.
+#[test]
+fn an_instability_limit_outside_zero_to_one_is_rejected() {
+    for value in ["1.1", "-0.1", "nan", "inf"] {
+        assert_rejected("coupling", "max_instability", value);
+    }
+    for value in ["0.0", "0.8", "1.0"] {
+        let toml = format!("[coupling]\nmax_instability = {value}\n");
+        assert_eq!(validated(&toml), Ok(()), "{value}");
+    }
+}
+
 #[test]
 fn an_empty_fragment_window_is_rejected() {
     assert_rejected("duplicates", "min_statements", "0");

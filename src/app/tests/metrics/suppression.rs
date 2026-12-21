@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::coupling_metrics::count_sdp_violations;
 
 // ── SDP suppression tests ──────────────────────────────
 

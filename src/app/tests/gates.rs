@@ -264,3 +264,19 @@ fn test_check_default_fail_no_fail_mode() {
 fn test_check_default_fail_no_findings() {
     assert!(check_default_fail(false, 0).is_ok());
 }
+
+/// A score that reaches the floor up to the last bit of a float passes; one a
+/// thousandth of a percent below does not.
+#[test]
+fn a_score_at_the_floor_up_to_rounding_passes() {
+    let at = |score: f64, floor: f64| {
+        let summary = crate::report::Summary {
+            quality_score: score,
+            ..Default::default()
+        };
+        check_min_quality_score(floor, &summary).is_ok()
+    };
+    assert!(at(0.9999999999999992, 100.0));
+    assert!(at(0.811 - 1e-16, 81.1));
+    assert!(!at(0.99999, 100.0));
+}

@@ -42,6 +42,7 @@ impl<'a> JsonOutputComposer<'a> {
         let output = JsonOutput {
             summary: misc::build_summary(self.summary),
             functions: merged.functions,
+            complexity_findings: merged.complexity,
             coupling: if merged.coupling_modules.is_empty() && merged.cycles.is_empty() {
                 None
             } else {

@@ -16,23 +16,26 @@ It catches what AI agents consistently produce and what tired humans consistentl
 $ cargo install rustqual
 $ rustqual .
 
-── src/order.rs
-  ✓ INTEGRATION process_order (line 12)
-  ✓ OPERATION   calculate_discount (line 28)
-  ✗ VIOLATION   process_payment (line 48) [MEDIUM]
-
 ═══ Summary ═══
-  Functions: 24    Quality Score: 82.3%
+  Functions: 7    Quality Score: 41.0%    4 findings
 
-  IOSP:           85.7%
-  Complexity:     90.0%
-  DRY:            95.0%
-  SRP:           100.0%
-  Test Quality:  100.0%
-  Coupling:      100.0%
-  Architecture:  100.0%
+  IOSP:        100.0%  (1I, 3O, 3T)
+  Complexity:   71.4%  (1 magic numbers, 1 error handling)
+    → src/order.rs:9 (10)
+    → src/order.rs:12 (charge — 2 calls)
+  DRY:          85.7%  (1 dead code)
+    → src/order.rs:21 (audit — audit)
+  SRP:         100.0%
+  Coupling:    100.0%
+  Test Quality: 85.7%  (1 untested)
+    → src/order.rs:17 (refund — refund)
+  Architecture:100.0%
 
-4 quality findings. Run with --verbose for details.
+═══ 4 Findings ═══
+  src/order.rs:9  MAGIC_NUMBER  10
+  src/order.rs:12  ERROR_HANDLING  2 calls  in charge
+  src/order.rs:17  TQ_UNTESTED  refund  in refund
+  src/order.rs:21  DEAD_CODE  audit  in audit
 ```
 
 Exit code `1` on findings — drop it into CI without ceremony.
@@ -60,7 +63,7 @@ rustqual addresses each of these patterns through a separate quality dimension. 
 | **Complexity** | Cognitive/cyclomatic complexity, magic numbers, nesting depth, function length, `unsafe`, error-handling style. |
 | **DRY** | Duplicate functions, fragments, dead code, unread fields, boilerplate (10 BP-* rules), repeated match patterns. |
 | **SRP** | Struct cohesion (LCOM4), module length, function clusters, structural method-checks (BTC, SLM, NMS). |
-| **Coupling** | Module instability, circular deps, Stable Dependencies Principle, structural checks (OI, SIT, DEH, IET). |
+| **Coupling** | Module instability, fan-in and fan-out, circular deps, Stable Dependencies Principle, structural checks (OI, SIT, DEH, IET). |
 | **Test Quality** | Assertion density, no-SUT tests, untested functions, optional LCOV-based coverage gaps. |
 | **Architecture** | Layer rules, forbidden edges, symbol patterns, trait contracts, **call parity** across adapters. |
 
@@ -94,7 +97,7 @@ The hard part is making the call graph honest across method chains, field access
 - **Adopting on a large existing codebase** — four staged adoption patterns from "lightest touch" to full enforcement. → [book/legacy-adoption.md](./book/legacy-adoption.md)
 - **Function-level quality** (IOSP, complexity, structural method checks). → [book/function-quality.md](./book/function-quality.md)
 - **Module-level quality** (SRP, LCOM4, file length). → [book/module-quality.md](./book/module-quality.md)
-- **Coupling quality** (instability, SDP, OI/SIT/DEH/IET). → [book/coupling-quality.md](./book/coupling-quality.md)
+- **Coupling quality** (instability, fan-in/fan-out, SDP, OI/SIT/DEH/IET). → [book/coupling-quality.md](./book/coupling-quality.md)
 - **Architecture rules** (layers, forbidden edges, symbol patterns, trait contracts). → [book/architecture-rules.md](./book/architecture-rules.md)
 - **Adapter parity** — call parity, the architecture rule that's unique to rustqual. → [book/adapter-parity.md](./book/adapter-parity.md)
 - **Code reuse** (DRY, dead code, boilerplate). → [book/code-reuse.md](./book/code-reuse.md)
@@ -202,15 +205,15 @@ pub fn build_test_session() -> Session { /* … */ }
 
 ## Self-compliance
 
-rustqual analyses itself — the full source tree (~2.5k functions across all seven dimensions) reports `Quality Score: 100.0%` with zero findings and zero warnings:
+rustqual analyses itself — the full source tree (~5.9k functions, tests included, across all seven dimensions) reports `Quality Score: 100.0%` with zero findings and zero warnings:
 
 ```bash
 $ cargo run -- . --fail-on-warnings --coverage coverage.lcov --scip index.scip
 
 ═══ Summary ═══
-  Quality Score: 100.0%
+  Functions: 5857    Quality Score: 100.0%
 
-  IOSP:        100.0%
+  IOSP:        100.0%  (2904I, 1105O, 1848T)
   Complexity:  100.0%
   DRY:         100.0%
   SRP:         100.0%
@@ -239,8 +242,8 @@ RUSTFLAGS="-Dwarnings" cargo clippy --all-targets  # lints (0 warnings)
 
 ## Known limitations
 
-1. **Syntactic analysis only.** Uses `syn` for AST parsing. Names are told apart by a SCIP index from rust-analyzer if you pass one (`--scip`), for the dead-code checks only. The receiver-type-inference engine (v1.2+) resolves most method-call receivers; what it can't resolve stays unresolved rather than being fabricated.
-2. **Macros.** Macro invocations are not expanded. `println!` etc. are special-cased; custom macros producing logic or calls may be misclassified. Attribute macros that generate a public dispatch surface around a syntactically-private user fn (rmcp `#[tool_router]` / `#[tool]`, axum `#[handler]`, poem `#[handler]`) leave the user fn invisible to call-parity's handler enumeration — opt in via `[architecture.call_parity].promoted_attributes` to lift the user fn onto the surface.
+1. **Syntactic analysis only.** Uses `syn` for AST parsing. Names are told apart by a SCIP index from rust-analyzer if you pass one (`--scip`), for the dead-code and unread-field checks (DRY-002, DRY-006, DRY-007) only. The receiver-type-inference engine (v1.2+) resolves most method-call receivers; what it can't resolve stays unresolved rather than being fabricated.
+2. **Macros.** Macro invocations are not expanded. `println!` etc. are special-cased; custom macros producing logic or calls may be misclassified. An `unwrap` or an `unsafe` block passed to a macro, as in `println!("{}", x.unwrap())`, is not seen by the complexity checks yet ([#76](https://github.com/SaschaOnTour/rustqual/issues/76)). Attribute macros that generate a public dispatch surface around a syntactically-private user fn (rmcp `#[tool_router]` / `#[tool]`, axum `#[handler]`, poem `#[handler]`) leave the user fn invisible to call-parity's handler enumeration — opt in via `[architecture.call_parity].promoted_attributes` to lift the user fn onto the surface.
 3. **Sequential analysis pass.** `proc_macro2::Span` (with `span-locations` enabled for line numbers) is not `Sync`. File I/O is parallelised via `rayon`.
 
 ## License

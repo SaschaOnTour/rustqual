@@ -65,7 +65,19 @@ flat array. Top-level keys:
       "calls": [{ "name": "log", "line": "53" }],
       "parameter_count": 2, "is_trait_impl": false }
   ],
-  "coupling": { "modules": [/* … */], "cycles": [], "sdp_violations": [] },
+  "complexity_findings": [
+    { "file": "src/order.rs", "line": 48,
+      "message": "cognitive complexity 16 in process_payment",
+      "kind": "cognitive_complexity", "value": 16, "max": 15 }
+  ],
+  "coupling": {
+    "modules": [
+      { "name": "order", "afferent": 1, "efferent": 7, "instability": 0.875,
+        "breaches": [{ "limit": "instability", "value": 0.875, "max": 0.8 },
+                     { "limit": "fan_out", "value": 7.0, "max": 6.0 }] }
+    ],
+    "cycles": [], "sdp_violations": []
+  },
   "duplicates": [/* … */],
   "dead_code":  [/* … */],
   "fragments":  [/* … */],
@@ -159,7 +171,7 @@ The HTML report includes:
 - Collapsible `<details>` sections per dimension with the full
   finding tables (IOSP, Complexity, DRY, SRP, Coupling, Test Quality,
   Architecture).
-- Per-module coupling table (afferent / efferent / instability).
+- Per-module coupling table (afferent / efferent / instability, and each limit the module exceeds).
 - Orphan-suppression table when stale or too-loose `qual:allow` markers exist (with a Status column).
 
 The artifact is fully self-contained — no external CSS, no scripts,

@@ -119,6 +119,8 @@ pub struct HtmlCouplingModuleRow {
     pub afferent: usize,
     pub efferent: usize,
     pub instability: f64,
+    /// Each limit the module exceeds, as `fan-out 7 (max 6)`.
+    pub breaches: Vec<String>,
 }
 
 // ── Structural (cross-dim, shared between SrpView and CouplingView) ─

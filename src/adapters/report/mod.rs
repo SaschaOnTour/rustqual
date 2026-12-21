@@ -65,7 +65,8 @@ pub struct Summary {
     /// IOSP compliance score (0.0 = all violations, 1.0 = fully compliant).
     /// Trivial and suppressed functions are excluded from the calculation.
     pub iosp_score: f64,
-    /// Number of functions exceeding complexity thresholds.
+    /// Open cognitive and cyclomatic findings: a function over both limits
+    /// counts twice.
     pub complexity_warnings: usize,
     /// Number of individual magic number occurrences across all functions.
     pub magic_number_warnings: usize,
@@ -77,7 +78,8 @@ pub struct Summary {
     pub unsafe_warnings: usize,
     /// Number of functions with error handling issues (unwrap/panic/todo).
     pub error_handling_warnings: usize,
-    /// Number of modules with coupling warnings (exceeding thresholds).
+    /// Open CP-003 findings: one per limit (instability, fan-in, fan-out) a
+    /// module exceeds.
     pub coupling_warnings: usize,
     /// Number of circular dependencies found.
     pub coupling_cycles: usize,

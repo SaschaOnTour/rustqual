@@ -34,7 +34,8 @@ pub struct ModuleRow {
     pub afferent: usize,
     pub efferent: usize,
     pub instability: f64,
-    pub warning: bool,
+    /// What each limit the module exceeds reads like: `fan-out 7 (max 6)`.
+    pub breaches: Vec<String>,
     pub incoming: Vec<String>,
     pub outgoing: Vec<String>,
 }

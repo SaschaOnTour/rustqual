@@ -27,7 +27,7 @@ pub(super) fn build_coupling_table_view(modules: &[ModuleCouplingRecord]) -> Cou
             afferent: m.afferent,
             efferent: m.efferent,
             instability: m.instability,
-            warning: m.warning,
+            breaches: m.breaches.iter().map(|b| b.describe()).collect(),
             incoming: m.incoming.clone(),
             outgoing: m.outgoing.clone(),
         })
@@ -119,11 +119,8 @@ fn push_legend(out: &mut String, modules: &[ModuleRow]) {
 
 fn push_rows(out: &mut String, modules: &[ModuleRow], verbose: bool) {
     let module_tag = |m: &ModuleRow| -> String {
-        if m.warning {
-            format!("  {} exceeds threshold", "⚠".yellow())
-        } else {
-            String::new()
-        }
+        let over = m.breaches.iter().map(|b| format!("  {} {b}", "⚠".yellow()));
+        over.collect()
     };
 
     modules.iter().for_each(|m| {

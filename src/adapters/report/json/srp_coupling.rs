@@ -3,13 +3,13 @@
 //! Findings/Data so the JsonReporter trait methods can compose them.
 
 use super::super::json_types::{
-    JsonCouplingModule, JsonModuleSrpWarning, JsonParamSrpWarning, JsonSdpViolation,
-    JsonSrpCluster, JsonSrpWarning, JsonStructuralWarning,
+    JsonCouplingBreach, JsonCouplingModule, JsonModuleSrpWarning, JsonParamSrpWarning,
+    JsonSdpViolation, JsonSrpCluster, JsonSrpWarning, JsonStructuralWarning,
 };
 use crate::domain::analysis_data::ModuleCouplingRecord;
 use crate::domain::findings::{
-    CouplingFinding, CouplingFindingDetails, ResponsibilityCluster, SrpFinding, SrpFindingDetails,
-    SrpFindingKind,
+    CouplingBreach, CouplingFinding, CouplingFindingDetails, CouplingLimit, ResponsibilityCluster,
+    SrpFinding, SrpFindingDetails, SrpFindingKind,
 };
 
 pub(super) fn build_coupling_modules(modules: &[ModuleCouplingRecord]) -> Vec<JsonCouplingModule> {
@@ -20,8 +20,22 @@ pub(super) fn build_coupling_modules(modules: &[ModuleCouplingRecord]) -> Vec<Js
             afferent: m.afferent,
             efferent: m.efferent,
             instability: m.instability,
+            breaches: m.breaches.iter().map(json_breach).collect(),
         })
         .collect()
+}
+
+fn json_breach(b: &CouplingBreach) -> JsonCouplingBreach {
+    let limit = match b.limit {
+        CouplingLimit::Instability => "instability",
+        CouplingLimit::FanIn => "fan_in",
+        CouplingLimit::FanOut => "fan_out",
+    };
+    JsonCouplingBreach {
+        limit,
+        value: b.value,
+        max: b.max,
+    }
 }
 
 pub(super) fn build_cycles(findings: &[CouplingFinding]) -> Vec<Vec<String>> {

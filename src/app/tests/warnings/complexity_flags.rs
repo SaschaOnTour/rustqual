@@ -99,3 +99,14 @@ fn disabled_complexity_emits_no_warnings() {
     };
     assert_eq!(apply_cx(m, &config), (false, false, 0, 0));
 }
+
+/// Over both limits are two findings, and the summary counts two.
+#[test]
+fn both_limits_over_count_as_two_findings() {
+    let m = ComplexityMetrics {
+        cognitive_complexity: 6,
+        cyclomatic_complexity: 6,
+        ..Default::default()
+    };
+    assert_eq!(apply_cx(m, &cx_config(5, 5)), (true, true, 2, 0));
+}

@@ -27,6 +27,7 @@ pub(super) fn build_coupling_data_view(modules: &[ModuleCouplingRecord]) -> Html
             afferent: m.afferent,
             efferent: m.efferent,
             instability: m.instability,
+            breaches: m.breaches.iter().map(|b| b.describe()).collect(),
         })
         .collect();
     HtmlCouplingDataView { modules }
@@ -116,16 +117,17 @@ fn format_modules_subsection(
     let mut html = String::new();
     html.push_str(
         "<h3>Module Metrics</h3>\n<table>\n<thead><tr><th>Module</th>\
-         <th>Fan-in</th><th>Fan-out</th><th>Instability</th>\
+         <th>Fan-in</th><th>Fan-out</th><th>Instability</th><th>Over limit</th>\
          </tr></thead>\n<tbody>\n",
     );
     modules.iter().for_each(|m| {
         html.push_str(&format!(
-            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{:.2}</td></tr>\n",
+            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{:.2}</td><td>{}</td></tr>\n",
             esc(&m.name),
             m.afferent,
             m.efferent,
             m.instability,
+            esc(&m.breaches.join(", ")),
         ));
     });
     html.push_str("</tbody></table>\n");

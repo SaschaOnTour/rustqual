@@ -11,12 +11,12 @@ use crate::adapters::analyzers::iosp::FunctionAnalysis;
 use crate::config::Config;
 use crate::report::Summary;
 
+use super::coupling_metrics::{compute_coupling, count_coupling_warnings, count_sdp_violations};
 use super::coupling_suppressions::{mark_sdp_target_suppressions, ModuleCouplingSuppressions};
 use super::dry_suppressions;
 use super::metrics::{
-    self, apply_parameter_warnings, build_file_call_graph, compute_coupling, compute_srp,
-    count_coupling_warnings, count_dry_findings, count_srp_warnings, run_dry_detection,
-    run_guarded_detection,
+    self, apply_parameter_warnings, build_file_call_graph, compute_srp, count_dry_findings,
+    count_srp_warnings, run_dry_detection, run_guarded_detection,
 };
 use super::srp_suppressions::mark_srp_suppressions;
 use super::structural_metrics::{
@@ -77,7 +77,7 @@ pub(crate) fn run_secondary_analysis(
 
     let coupling = run_coupling_pass(ctx, summary);
     let (dry, repeated_matches) = run_dry_pass(ctx, &usage, summary);
-    metrics::count_sdp_violations(coupling.as_ref(), &ctx.config.coupling, summary);
+    count_sdp_violations(coupling.as_ref(), &ctx.config.coupling, summary);
 
     let srp = run_srp_pass(ctx, summary);
     let (tq, stale_markers) = run_tq_pass(ctx, &usage, &dry.dead_code, summary);

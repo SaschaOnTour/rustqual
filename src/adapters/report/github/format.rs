@@ -147,10 +147,12 @@ fn format_coupling_message(r: &GithubCouplingRow) -> String {
         }
         CouplingFindingDetails::ThresholdExceeded {
             module_name,
-            instability,
-            ..
+            breach,
         } => {
-            format!("Coupling threshold exceeded: {module_name} (I={instability:.2})")
+            format!(
+                "Coupling limit exceeded: {module_name}, {}",
+                breach.describe()
+            )
         }
         _ => r.fallback_message.clone(),
     }
