@@ -277,6 +277,28 @@ fn a_part_for_tests_alone_still_counts_unsafe_and_complexity() {
     }
 }
 
+/// Logic and calls in a part for tests alone make no production function a
+/// violation of IOSP: production never runs them.
+#[test]
+fn a_part_for_tests_alone_is_no_logic_of_production() {
+    let shape = |part: &str, inside: &str| {
+        let code = format!(
+            "fn f(a: u8) {{ own(); {} }}\nfn own() {{}}",
+            part.replace("{part}", inside)
+        );
+        let m = metrics_of_f(&code);
+        (m.logic_count, m.call_count)
+    };
+    for part in TEST_ONLY_PARTS {
+        let inside = "{ if a > 1 { own() } }";
+        assert_eq!(shape(part, inside), shape(part, "{}"), "{part}");
+        let open = part.replace("cfg(test)", "cfg(not(test))");
+        assert_ne!(shape(&open, inside), shape(&open, "{}"), "{open}");
+    }
+    let code = "fn f(a: u8) { own(); #[cfg(test)] if a > 1 { own() } }\nfn own() {}";
+    assert_eq!(class_of_f(&analysed_as("src/lib.rs", code)), "integration");
+}
+
 /// A macro in the place of a type or a pattern runs nothing.
 #[test]
 fn a_panic_counts_only_where_it_runs() {

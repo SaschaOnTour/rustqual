@@ -81,7 +81,7 @@ allow_expect = false   # set true to permit .expect() but still flag .unwrap()
 
 ### Test-aware
 
-`A20` and `CX-003` skip test functions (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`, `#[rstest]`, `#[test_case]`, `#[proptest]`, `#[wasm_bindgen_test]`, any `…::test`) and files in a package's `tests/**` directory — the analysis-root crate's `tests/**` and each member's `crates/*/tests/**` alike. Asserting on `.unwrap()` in a test is fine; it's panicking in production that matters. A statement only a test build has counts as test code, too: `#[cfg(test)] let x = read().unwrap();` in a production function. So does a `#[cfg(test)]` arm of a `match`, element of an array or a tuple, or field of a struct literal. The other complexity checks (`CX-001`, `CX-002`, `CX-004`, `CX-005`, `CX-006`) apply to test code as well.
+`A20` and `CX-003` skip test functions (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`, `#[rstest]`, `#[test_case]`, `#[proptest]`, `#[wasm_bindgen_test]`, any `…::test`) and files in a package's `tests/**` directory — the analysis-root crate's `tests/**` and each member's `crates/*/tests/**` alike. Asserting on `.unwrap()` in a test is fine; it's panicking in production that matters. A statement only a test build has counts as test code, too: `#[cfg(test)] let x = read().unwrap();` in a production function. So does a `#[cfg(test)]` arm of a `match`, element of an array or a tuple, or field of a struct literal. Logic and calls in such a part do not make the function an IOSP violation, since production never runs them. The other complexity checks (`CX-001`, `CX-002`, `CX-004`, `CX-005`, `CX-006`) apply to test code as well.
 
 ## Method-shape checks
 

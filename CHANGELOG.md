@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `panic!`, no `unsafe`, no length, no magic numbers. `fs::read("a").unwrap()` alone in a
   function went unnoticed, and so did a function of 130 lines. Expect new findings. The
   classification and the IOSP score stay as they are, except for a single `#[cfg(test)] fn`
-  (see below). A function with an empty body is measured, too.
+  and `#[cfg(test)]` parts of a function (see below). A function with an empty body is measured, too.
   - A `qual:allow(complexity, …)` or `qual:allow(unsafe)` on such a function works now.
     The first used to be reported as stale.
   - A trivial function that only gives back a fixed value names the numbers in it, as a
@@ -30,7 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `qual:allow` for that is no longer needed and reported as stale.
 - **The ends of `200..=299 =>` are no magic numbers**, as `200 =>` never was one.
 - **A `#[cfg(test)]` statement in a production function is test code**, so an `unwrap` or a
-  number in it is not reported. `unsafe` there still is. The same holds for a `#[cfg(test)]`
+  number in it is not reported, and its logic and calls make the function no IOSP
+  violation. `unsafe` and the complexity there still count. The same holds for a `#[cfg(test)]`
   arm of a `match`, an element of an array or a tuple, and a field of a struct literal.
 - **`qual:allow(iosp)` no longer switches the complexity and coverage checks off.** It
   excuses a violation of IOSP, not an `unwrap`, nor a function or a branch no test runs
