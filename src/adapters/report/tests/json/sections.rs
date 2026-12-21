@@ -173,7 +173,6 @@ fn one_module() -> AnalysisData {
             instability: 0.9,
             incoming: vec![],
             outgoing: vec![],
-            suppressed: false,
             warning: true,
         }],
         ..Default::default()

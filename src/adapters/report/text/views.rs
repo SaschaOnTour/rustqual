@@ -34,7 +34,6 @@ pub struct ModuleRow {
     pub afferent: usize,
     pub efferent: usize,
     pub instability: f64,
-    pub suppressed: bool,
     pub warning: bool,
     pub incoming: Vec<String>,
     pub outgoing: Vec<String>,

@@ -24,7 +24,9 @@ fn marker(line: usize, dim: Dimension) -> HashMap<String, Vec<crate::findings::S
             spot: crate::domain::MarkerSpot::at(line),
             dimensions: vec![dim],
             reason: None,
-            target: None,
+            target: Some(crate::domain::SuppressionTarget::Boolean {
+                name: "layer".into(),
+            }),
         }],
     )]
     .into()
@@ -32,7 +34,7 @@ fn marker(line: usize, dim: Dimension) -> HashMap<String, Vec<crate::findings::S
 
 #[test]
 fn architecture_marker_in_window_suppresses_finding() {
-    // A `qual:allow(architecture)` at line 5 covers a finding at line 6 (within
+    // A `qual:allow(architecture, layer)` at line 5 covers a finding at line 6 (within
     // ANNOTATION_WINDOW). Pins `mark_architecture_suppressions` against being a
     // no-op (`-> ()`), which would leave the finding active.
     let mut findings = vec![arch_finding(6, false)];

@@ -18,6 +18,7 @@ mod warnings;
 pub(super) fn one_suppression(
     line: usize,
     dim: crate::findings::Dimension,
+    target: &str,
 ) -> std::collections::HashMap<String, Vec<crate::findings::Suppression>> {
     [(
         "test.rs".to_string(),
@@ -25,7 +26,9 @@ pub(super) fn one_suppression(
             spot: crate::domain::MarkerSpot::at(line),
             dimensions: vec![dim],
             reason: None,
-            target: None,
+            target: Some(crate::domain::SuppressionTarget::Boolean {
+                name: target.into(),
+            }),
         }],
     )]
     .into()

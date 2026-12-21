@@ -11,18 +11,14 @@ const SEV: Severity = Severity::Medium;
 
 /// Project Complexity warnings (cognitive, cyclomatic, nesting, length,
 /// magic-number, unsafe, error-handling) into typed ComplexityFinding
-/// entries. Functions with `complexity_suppressed = true` are skipped
-/// (they wouldn't carry warning flags either way, but the guard makes
-/// the contract explicit).
+/// entries. A finding is never suppressed: a warning flag is set only where
+/// no marker excuses it, and `qual:allow(iosp)` excuses no complexity finding.
 pub(crate) fn project_complexity(
     results: &[FunctionAnalysis],
     config: &Config,
 ) -> Vec<ComplexityFinding> {
     let mut out = Vec::new();
     for f in results {
-        if f.complexity_suppressed {
-            continue;
-        }
         push_threshold_findings(&mut out, f, config);
         push_magic_number_findings(&mut out, f);
     }
@@ -36,6 +32,11 @@ fn push_threshold_findings(
 ) {
     let metrics = f.complexity.as_ref();
     let cx = &config.complexity;
+    let max_lines = match f.is_test {
+        true => config.tests.max_function_lines,
+        false => None,
+    };
+    let errors = |m: &ComplexityMetrics| error_handling_count(m, cx.allow_expect);
     let specs = [
         (
             f.cognitive_warning,
@@ -59,7 +60,7 @@ fn push_threshold_findings(
             f.function_length_warning,
             ComplexityFindingKind::FunctionLength,
             metrics.map_or(0, |m| m.function_lines),
-            cx.max_function_lines,
+            max_lines.unwrap_or(cx.max_function_lines),
         ),
         (
             f.unsafe_warning,
@@ -70,7 +71,7 @@ fn push_threshold_findings(
         (
             f.error_handling_warning,
             ComplexityFindingKind::ErrorHandling,
-            metrics.map_or(0, error_handling_count),
+            metrics.map_or(0, errors),
             0,
         ),
     ];
@@ -95,8 +96,10 @@ fn push_metric_threshold(
     }
 }
 
-fn error_handling_count(m: &ComplexityMetrics) -> usize {
-    m.unwrap_count + m.expect_count + m.panic_count + m.todo_count
+/// The calls the error-handling check reports: an allowed `expect` is none.
+fn error_handling_count(m: &ComplexityMetrics, allow_expect: bool) -> usize {
+    let expect = if allow_expect { 0 } else { m.expect_count };
+    m.unwrap_count + expect + m.panic_count + m.todo_count
 }
 
 fn push_magic_number_findings(out: &mut Vec<ComplexityFinding>, f: &FunctionAnalysis) {
@@ -116,7 +119,7 @@ fn push_magic_number_findings(out: &mut Vec<ComplexityFinding>, f: &FunctionAnal
                 rule_id: meta.rule_id.into(),
                 message: format!("{} {} in {}", meta.description, mn.value, f.qualified_name),
                 severity: SEV,
-                suppressed: f.suppressed,
+                suppressed: false,
             },
             kind: ComplexityFindingKind::MagicNumber,
             metric_value: 1,
@@ -143,7 +146,7 @@ fn threshold(
                 meta.description, f.qualified_name
             ),
             severity: SEV,
-            suppressed: f.suppressed,
+            suppressed: false,
         },
         kind,
         metric_value,

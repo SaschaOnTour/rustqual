@@ -172,50 +172,30 @@ fn test_error_handling_expect_not_allowed() {
     );
 }
 
+/// `qual:allow(iosp)` excuses no complexity finding.
 #[test]
-fn test_suppressed_functions_skipped() {
-    let config = Config::default();
-    let mut summary = Summary::default();
-    let mut func = make_func_with_metrics(ComplexityMetrics {
-        max_nesting: 10,
-        function_lines: 100,
-        unsafe_blocks: 3,
-        unwrap_count: 5,
-        ..Default::default()
-    });
-    func.suppressed = true;
-    let mut results = vec![func];
-    apply_extended_warnings(
-        &mut results,
-        &config,
-        &mut summary,
-        &HashMap::new(),
-        &HashMap::new(),
-    );
-    assert!(!results[0].nesting_depth_warning);
-    assert!(!results[0].function_length_warning);
-    assert!(!results[0].unsafe_warning);
-    assert!(!results[0].error_handling_warning);
-}
-
-#[test]
-fn test_complexity_suppressed_functions_skipped() {
-    let config = Config::default();
-    let mut summary = Summary::default();
-    let mut func = make_func_with_metrics(ComplexityMetrics {
-        max_nesting: 10,
-        function_lines: 100,
-        ..Default::default()
-    });
-    func.complexity_suppressed = true;
-    let mut results = vec![func];
-    apply_extended_warnings(
-        &mut results,
-        &config,
-        &mut summary,
-        &HashMap::new(),
-        &HashMap::new(),
-    );
-    assert!(!results[0].nesting_depth_warning);
-    assert!(!results[0].function_length_warning);
+fn a_marker_for_iosp_skips_no_check() {
+    let warned = |iosp: bool| {
+        let mut func = make_func_with_metrics(ComplexityMetrics {
+            max_nesting: 10,
+            function_lines: 100,
+            unsafe_blocks: 3,
+            unwrap_count: 5,
+            ..Default::default()
+        });
+        func.iosp_suppressed = iosp;
+        let mut results = vec![func];
+        let (config, mut summary) = (Config::default(), Summary::default());
+        let none = HashMap::new();
+        apply_extended_warnings(&mut results, &config, &mut summary, &none, &HashMap::new());
+        let f = &results[0];
+        [
+            f.nesting_depth_warning,
+            f.function_length_warning,
+            f.unsafe_warning,
+            f.error_handling_warning,
+        ]
+    };
+    assert_eq!(warned(true), [true; 4]);
+    assert_eq!(warned(false), [true; 4]);
 }

@@ -66,7 +66,8 @@ impl ReporterImpl for DotReporter {
 
     /// IOSP data view: project function records into nodes + edges.
     fn build_iosp_data(&self, functions: &[FunctionRecord]) -> DotIospDataView {
-        let visible: Vec<&FunctionRecord> = functions.iter().filter(|f| !f.suppressed).collect();
+        let visible: Vec<&FunctionRecord> =
+            functions.iter().filter(|f| !f.iosp_suppressed).collect();
         let nodes = visible
             .iter()
             .map(|f| DotNode {

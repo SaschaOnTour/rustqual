@@ -75,8 +75,7 @@ fn run_architecture_dimension(
 /// Window-scoped (not file-scoped), see `MarkerSpot::reaches`. Otherwise a single
 /// `qual:allow(architecture)` for one helper would silence unrelated
 /// call-parity, layer, or forbidden-edge findings elsewhere in the
-/// same file. A blanket `allow(architecture)` silences any family; a
-/// targeted `allow(architecture, layer)` silences only that family (the
+/// same file. `allow(architecture, layer)` silences only that family (the
 /// `architecture/<family>/…` segment of the finding's rule id).
 /// Operation: per-finding lookup over the suppression map.
 pub(super) fn mark_architecture_suppressions(
@@ -102,9 +101,8 @@ pub(super) fn mark_architecture_suppressions(
 
 /// Top-level rule family of an architecture finding: the first segment after
 /// `architecture/` (`architecture/layer/unmatched` → `layer`). Empty when the
-/// id has no family — then only a blanket marker could silence it, but a bare
-/// `allow(architecture)` is no longer constructible via the parser (the flip),
-/// so such a finding is effectively unsuppressible. Shared with the orphan
+/// id has no family — no marker can name it, so such a finding cannot be
+/// suppressed. Shared with the orphan
 /// detector so marking and orphan-matching read the same segment.
 /// Operation: prefix strip + first segment.
 pub(crate) fn arch_family(rule_id: &str) -> &str {

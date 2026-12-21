@@ -5,7 +5,7 @@ Annotation forms, ordered from most-restricted to least:
 | Annotation | Scope | Counts against `max_suppression_ratio` |
 |---|---|---|
 | `// qual:allow(<dim>, <target>[=N]) reason: "…"` | One finding-kind within a multi-kind dimension (`complexity`, `dry`, `srp`, `coupling`, `test_quality`, `architecture`) | Yes |
-| `// qual:allow(iosp)` | The whole `iosp` dimension (its only form — `iosp` has no targets) | Yes |
+| `// qual:allow(iosp)` | The whole `iosp` dimension (its only form — `iosp` has no targets), no finding of another dimension | Yes |
 | `// qual:allow(unsafe)` | `CX-006` only | No |
 | `// qual:api` | Excludes from `DRY-002`, `DRY-006`, `DRY-007`, `TQ-003` | No |
 | `// qual:test_helper` | Excludes from `DRY-002` / `DRY-006` / `DRY-007` (test-only), `TQ-003` | No |
@@ -50,10 +50,10 @@ The `reason:` is mandatory for every targeted marker — reviewers and future-yo
 
 ```rust
 // qual:allow(unsafe) — FFI boundary, audited 2026-Q1
-unsafe fn raw_call() { /* … */ }
+fn raw_call() -> i32 { unsafe { ffi::raw_call() } }
 ```
 
-Separate path that does *not* count against `max_suppression_ratio`. Intended for FFI shims and low-level optimisations where `unsafe` is intrinsic.
+Separate path that does *not* count against `max_suppression_ratio`. Intended for FFI shims and low-level optimisations where `unsafe` is intrinsic. Unlike `qual:allow(complexity, unsafe)`, this marker is not checked for staleness: it stays silent when the block is gone.
 
 ## `// qual:api` — public API entry points
 

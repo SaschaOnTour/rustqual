@@ -26,7 +26,7 @@ pub(crate) fn project_coupling(
         out.extend(
             c.metrics
                 .iter()
-                .filter(|m| m.warning && !m.suppressed)
+                .filter(|m| m.warning)
                 .map(project_threshold_breach),
         );
     }
@@ -93,7 +93,7 @@ fn project_threshold_breach(m: &CouplingMetrics) -> CouplingFinding {
                 m.module_name, m.instability, m.afferent, m.efferent
             ),
             severity: SEV,
-            suppressed: m.suppressed,
+            suppressed: false,
         },
         kind: CouplingFindingKind::ThresholdExceeded,
         details: CouplingFindingDetails::ThresholdExceeded {

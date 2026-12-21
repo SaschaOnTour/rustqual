@@ -3,7 +3,7 @@
 //! so the comparison / `||` / `!` mutations in the counting logic flip the
 //! asserted total.
 use super::*;
-use crate::adapters::analyzers::coupling::{CouplingAnalysis, CouplingMetrics, ModuleGraph};
+use crate::adapters::analyzers::coupling::{CouplingAnalysis, CouplingMetrics};
 use crate::app::coupling_suppressions::ModuleCouplingSuppressions;
 use crate::config::sections::CouplingConfig;
 
@@ -24,7 +24,6 @@ fn metric(afferent: usize, efferent: usize, instability: f64) -> CouplingMetrics
         instability,
         incoming: vec![],
         outgoing: vec![],
-        suppressed: false,
         warning: false,
     }
 }
@@ -34,7 +33,6 @@ fn coupling_warnings(metrics: Vec<CouplingMetrics>) -> usize {
         metrics,
         cycles: vec![],
         sdp_violations: vec![],
-        graph: ModuleGraph::default(),
     };
     let config = coupling_config();
     let mut summary = Summary::from_results(&[]);
@@ -131,7 +129,6 @@ fn count_sdp_violations_excludes_suppressed_with_distinct_counts() {
         metrics: vec![],
         cycles: vec![],
         sdp_violations: vec![sdp(true), sdp(true), sdp(false)],
-        graph: ModuleGraph::default(),
     };
     let config = CouplingConfig::default();
     let mut summary = Summary::from_results(&[]);
@@ -155,7 +152,9 @@ fn sups_at(line: usize, dim: Dimension) -> HashMap<String, Vec<Suppression>> {
             spot: crate::domain::MarkerSpot::at(line),
             dimensions: vec![dim],
             reason: None,
-            target: None,
+            target: Some(crate::domain::SuppressionTarget::Boolean {
+                name: "wildcard_imports".into(),
+            }),
         }],
     )]
     .into()

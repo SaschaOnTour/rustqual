@@ -15,20 +15,20 @@ use crate::domain::Dimension;
 pub struct Suppression {
     /// Where the comment stands and what it stands above.
     pub spot: MarkerSpot,
-    /// Which dimensions to suppress. Empty means suppress all dimensions.
+    /// Which dimensions to suppress; the parser always names at least one.
     pub dimensions: Vec<Dimension>,
     /// Optional human-readable reason.
     pub reason: Option<String>,
-    /// When `Some`, the suppression targets ONE finding-kind within its
-    /// (single) dimension — `allow(srp, file_length=400)` — rather than the
-    /// whole dimension. `None` is the blanket `allow(dim)` form.
+    /// The ONE finding-kind the suppression targets within its (single)
+    /// dimension — `allow(srp, file_length=400)`. `None` only for
+    /// `allow(iosp)`, as IOSP has a single kind: the parser rejects an
+    /// untargeted marker for every other dimension.
     pub target: Option<SuppressionTarget>,
 }
 
 impl Suppression {
-    /// Construct a blanket (whole-dimension) suppression — the `allow(dim)`
-    /// form with no target. Convenience for the many call sites that predate
-    /// targeted suppressions.
+    /// Construct a suppression without a target: `allow(iosp)`, the one
+    /// dimension without kinds to name.
     pub fn blanket(line: usize, dimensions: Vec<Dimension>, reason: Option<String>) -> Self {
         Self {
             spot: MarkerSpot::at(line),
@@ -39,14 +39,13 @@ impl Suppression {
     }
 
     /// Check if this suppression covers a given dimension.
-    /// An empty `dimensions` list covers all dimensions.
     pub fn covers(&self, dim: Dimension) -> bool {
-        self.dimensions.is_empty() || self.dimensions.contains(&dim)
+        self.dimensions.contains(&dim)
     }
 
     /// Whether this suppression silences `dim`'s `target_name` finding at the
-    /// given metric `value`. A blanket suppression (no target) silences every
-    /// finding of its dimension. A metric pin silences only while
+    /// given metric `value`. A suppression without a target (`allow(iosp)`)
+    /// names no kind, so it silences none. A metric pin silences only while
     /// `value <= pin` — above the pin it re-fires; a boolean target silences
     /// by name. `value` is `None` for findings that carry no metric.
     /// Operation: dimension + target dispatch, no own calls beyond `covers`.
@@ -55,7 +54,7 @@ impl Suppression {
             return false;
         }
         match &self.target {
-            None => true,
+            None => false,
             Some(t) if t.name() == target_name => match t {
                 // A metric pin silences only while the finding's value stays
                 // at or below it; a finding that carries no value cannot be

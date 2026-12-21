@@ -10,7 +10,7 @@ fn record(classification: FunctionClassification, suppressed: bool) -> FunctionR
     FunctionRecord {
         name: "f".into(),
         severity: Some(crate::domain::Severity::High),
-        suppressed,
+        iosp_suppressed: suppressed,
         ..function_record("a.rs", 5, "viol_fn", classification)
     }
 }

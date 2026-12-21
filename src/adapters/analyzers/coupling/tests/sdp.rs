@@ -18,23 +18,6 @@ fn sdp_graph() -> ModuleGraph {
     }
 }
 
-/// Run SDP on `sdp_graph()`, optionally pre-suppressing the metric at
-/// `suppress_idx`, and report whether the (single) violation is suppressed.
-fn sdp_first_violation_suppressed(suppress_idx: Option<usize>) -> bool {
-    let graph = sdp_graph();
-    let mut metrics = compute_coupling_metrics(&graph);
-    if let Some(i) = suppress_idx {
-        metrics[i].suppressed = true;
-    }
-    let violations = check_sdp(&graph, &metrics);
-    assert_eq!(
-        violations.len(),
-        1,
-        "fixture must have exactly one violation"
-    );
-    violations[0].suppressed
-}
-
 #[test]
 fn test_no_violations_all_same_instability() {
     // A → B, both have same structure → no SDP violation
@@ -186,22 +169,3 @@ fn test_zero_violations_for_stable_leaves() {
 // (Former `test_violation_details` folded into
 // `sdp_flags_stable_module_depending_on_unstable_one_with_exact_instabilities`
 // above — same fixture (`sdp_graph()`), stronger oracle.)
-
-#[test]
-fn sdp_violation_inherits_suppression_from_either_endpoint() {
-    // A violation defaults to not-suppressed, but is created suppressed when
-    // EITHER the from-module (`a`, idx 0) or the to-module (`b`, idx 1) is
-    // suppressed. (label, suppressed_metric_idx, violation_suppressed)
-    let cases: &[(&str, Option<usize>, bool)] = &[
-        ("no module suppressed → not suppressed", None, false),
-        ("from-module (a) suppressed", Some(0), true),
-        ("to-module (b) suppressed", Some(1), true),
-    ];
-    for (label, suppress_idx, expected) in cases {
-        assert_eq!(
-            sdp_first_violation_suppressed(*suppress_idx),
-            *expected,
-            "case {label}"
-        );
-    }
-}

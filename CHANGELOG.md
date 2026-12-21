@@ -5,6 +5,56 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.0] - 2026-12-21
+
+### Fixed
+- **The complexity checks look at trivial functions, too (#74).** A function without
+  logic and without a call to an own function got none of them: no `unwrap` or
+  `panic!`, no `unsafe`, no length, no magic numbers. `fs::read("a").unwrap()` alone in a
+  function went unnoticed, and so did a function of 130 lines. Expect new findings. The
+  classification and the IOSP score stay as they are, except for a single `#[cfg(test)] fn`
+  (see below). A function with an empty body is measured, too.
+  - A `qual:allow(complexity, …)` or `qual:allow(unsafe)` on such a function works now.
+    The first used to be reported as stale.
+  - A trivial function that only gives back a fixed value names the numbers in it, as a
+    `const` does: `fn port() -> u16 { 8080 }` is fine, and so is `Duration::from_secs(30)`.
+    A parameter, `Instant::now()` or `TcpListener::bind(…)` is no fixed value.
+  - Numbers in the arms of a `match` that only looks something up (`"ftp" => Some(21)`)
+    are reported, as they were in other functions.
+- **`panic!(…);` as a statement counts.** With a semicolon behind it, `panic!`,
+  `unreachable!` and `todo!` were not seen, in functions of any kind. `unimplemented!` is
+  reported as well, as the description of A20 says.
+- **A single `#[cfg(test)] fn` is test code**, also as a method in an `impl` or a trait, and so
+  is a `#[cfg(test)] trait` in a module. They were held to the rules for production, IOSP
+  included. A
+  `qual:allow` for that is no longer needed and reported as stale.
+- **The ends of `200..=299 =>` are no magic numbers**, as `200 =>` never was one.
+- **A `#[cfg(test)]` statement in a production function is test code**, so an `unwrap` or a
+  number in it is not reported. `unsafe` there still is. The same holds for a `#[cfg(test)]`
+  arm of a `match`, an element of an array or a tuple, and a field of a struct literal.
+- **`qual:allow(iosp)` no longer switches the complexity and coverage checks off.** It
+  excuses a violation of IOSP, not an `unwrap`, nor a function or a branch no test runs
+  (TQ-004/005), which are reported now in such a function.
+- **A structural coupling marker whose finding is gone is reported as stale**, e.g.
+  `qual:allow(coupling, sit)` after the SIT finding was fixed. It was skipped when no
+  other coupling finding was left in the file.
+- **`--verbose` shows a magic number only if it is reported**, not one that is excused, in a
+  test, or switched off.
+- **A long test names the limit for tests** in its finding, `9 (max 4)`, not the one for
+  production it was never held to.
+- **An allowed `expect` is not counted** in an error-handling finding
+  (`[complexity] allow_expect = true`). The one-line list says how many calls there are,
+  instead of `unwrap/panic/todo` for an `expect` alone. `--verbose` and HTML still list
+  every call they found in the function.
+- **`check_sdp = false` reports no SDP violation.** It only kept them out of the summary,
+  so they still appeared in every list and in the GitHub annotations.
+
+### Changed
+- `rustqual --init` explains more of the settings in a config made for your project.
+- The code for a bare `qual:allow(complexity)` or `qual:allow(coupling)` is gone. Such a
+  marker has been rejected since 1.5.0, so it never applied. What is reported stays the
+  same; the HTML table of modules loses its Status column, which only that marker filled.
+
 ## [1.11.0] - 2026-12-20
 
 ### Added

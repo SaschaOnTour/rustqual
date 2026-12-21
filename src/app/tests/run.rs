@@ -200,7 +200,7 @@ fn test_extract_init_metrics_with_complexity() {
         line: 1,
         classification: crate::adapters::analyzers::iosp::Classification::Operation,
         parent_type: None,
-        suppressed: false,
+        iosp_suppressed: false,
         complexity: Some(crate::adapters::analyzers::iosp::ComplexityMetrics {
             cognitive_complexity: 12,
             cyclomatic_complexity: 8,
@@ -217,7 +217,6 @@ fn test_extract_init_metrics_with_complexity() {
         function_length_warning: false,
         unsafe_warning: false,
         error_handling_warning: false,
-        complexity_suppressed: false,
         own_calls: vec![],
         parameter_count: 0,
         is_trait_impl: false,

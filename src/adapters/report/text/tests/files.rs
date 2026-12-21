@@ -35,6 +35,7 @@ fn warned_operation() -> FunctionAnalysis {
         ..Default::default()
     });
     f.cognitive_warning = true;
+    f.magic_number_warning = true;
     f.nesting_depth_warning = true;
     f.function_length_warning = true;
     f.unsafe_warning = true;
@@ -87,12 +88,31 @@ fn suppressed_function_keeps_its_file_visible() {
     // A file whose only function is suppressed is still shown (has_suppressed),
     // pinning the `!has_suppressed` term of the skip condition.
     let mut f = make_result("hidden", Classification::Operation);
-    f.suppressed = true;
+    f.iosp_suppressed = true;
     let out = format_files_section(&[f], false);
     assert!(
         out.contains("test.rs"),
         "suppressed-only file header shown: {out}"
     );
+}
+
+/// `qual:allow(iosp)` excuses no complexity finding, so `--verbose` shows them.
+#[test]
+fn a_function_excused_for_iosp_shows_its_complexity_warnings() {
+    let mut f = warned_operation();
+    f.iosp_suppressed = true;
+    let out = format_files_section(&[f], true);
+    assert!(out.contains("SUPPRESSED"), "{out}");
+    assert!(out.contains("2 unsafe blocks"), "{out}");
+}
+
+/// A number that is excused, or in a test, is no warning, though it is measured.
+#[test]
+fn a_magic_number_is_shown_only_if_it_is_reported() {
+    let mut f = warned_operation();
+    f.magic_number_warning = false;
+    let out = format_files_section(&[f], true);
+    assert!(!out.contains("magic numbers:"), "{out}");
 }
 
 #[test]

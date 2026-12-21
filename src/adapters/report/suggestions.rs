@@ -22,7 +22,9 @@ pub(crate) fn collect_suggestions(results: &[FunctionAnalysis]) -> Vec<FunctionS
     let lines = |f: &FunctionAnalysis| suggestion_messages(f);
     results
         .iter()
-        .filter(|f| !f.suppressed && matches!(f.classification, Classification::Violation { .. }))
+        .filter(|f| {
+            !f.iosp_suppressed && matches!(f.classification, Classification::Violation { .. })
+        })
         .map(|f| FunctionSuggestion {
             qualified_name: f.qualified_name.clone(),
             line: f.line,

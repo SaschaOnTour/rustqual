@@ -18,7 +18,7 @@ fn tq_suppressed(w_line: usize, sup_line: usize, dim: Dimension) -> bool {
     let mut tq = TqAnalysis {
         warnings: vec![warning(w_line, TqWarningKind::NoAssertion, false)],
     };
-    let sups = super::one_suppression(sup_line, dim);
+    let sups = super::one_suppression(sup_line, dim, "no_assertion");
     mark_tq_suppressions(Some(&mut tq), &sups);
     tq.warnings[0].suppressed
 }

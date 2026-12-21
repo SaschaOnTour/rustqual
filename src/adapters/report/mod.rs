@@ -170,7 +170,7 @@ impl Summary {
             ..Default::default()
         };
         for r in results {
-            if r.suppressed {
+            if r.iosp_suppressed {
                 s.suppressed += 1;
                 continue;
             }

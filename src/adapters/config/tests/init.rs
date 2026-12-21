@@ -28,7 +28,7 @@ fn tailored_config(metrics: &ProjectMetrics) -> Config {
 #[test]
 fn test_generate_default_config_is_valid_toml() {
     let content = generate_default_config();
-    let result: Result<Config, _> = toml::from_str(content);
+    let result: Result<Config, _> = toml::from_str(&content);
     assert!(
         result.is_ok(),
         "Generated config must be valid TOML: {:?}",

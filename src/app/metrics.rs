@@ -15,13 +15,15 @@ pub(super) fn compute_coupling(
     if !config.coupling.enabled {
         return None;
     }
-    Some(crate::adapters::analyzers::coupling::analyze_coupling(
-        parsed,
-    ))
+    let mut coupling = crate::adapters::analyzers::coupling::analyze_coupling(parsed);
+    if !config.coupling.check_sdp {
+        coupling.sdp_violations.clear();
+    }
+    Some(coupling)
 }
 
 /// Count coupling warnings and update summary. Each module-level metric
-/// (instability / fan-in / fan-out) is gated by a blanket or targeted
+/// (instability / fan-in / fan-out) is gated by a targeted
 /// `allow(coupling, …)`; leaf modules (afferent=0) are instability-exempt.
 /// Operation: iterates metrics, delegating the per-module decision.
 pub(super) fn count_coupling_warnings(
@@ -336,11 +338,10 @@ pub(super) fn apply_parameter_warnings(
 ) {
     let Some(srp) = srp else { return };
     let max = config.max_parameters;
-    // Emit warnings for every over-threshold function and mark
-    // suppressed ones explicitly; don't filter suppressed out of the
-    // collection. This way the orphan-suppression checker can see that
-    // a `// qual:allow(srp)` marker did have a target (it just
-    // preemptively silenced the finding).
+    // Emit a warning for every over-threshold function, open:
+    // `mark_srp_suppressions` marks the excused ones afterwards, so the
+    // orphan-suppression checker still sees what a `qual:allow(srp, …)`
+    // marker covers. `qual:allow(iosp)` excuses none of them.
     srp.param_warnings = results
         .iter()
         .filter(|fa| !fa.is_trait_impl && fa.parameter_count > max)
@@ -349,7 +350,7 @@ pub(super) fn apply_parameter_warnings(
             file: fa.file.clone(),
             line: fa.line,
             parameter_count: fa.parameter_count,
-            suppressed: fa.suppressed,
+            suppressed: false,
         })
         .collect();
 }

@@ -1,6 +1,5 @@
 //! Target-aware suppression marking for the SRP dimension.
 //!
-//! A blanket `// qual:allow(srp)` silences every srp finding; a targeted
 //! `allow(srp, <target>[=N])` silences exactly one finding-kind: `god_struct`
 //! (struct), `file_length` / `max_independent_clusters` (module), or
 //! `max_parameters` (param). Metric targets honour their pin value, so a

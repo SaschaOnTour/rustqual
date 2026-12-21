@@ -88,6 +88,23 @@ fn test_bare_multikind_dim_rejected() {
         }
         other => panic!("expected BlanketNotAllowed, got {other:?}"),
     }
+    // Every dimension with targets, also with a reason or next to `iosp`:
+    // nothing downstream handles a marker without a target any more.
+    for dim in [
+        "complexity",
+        "dry",
+        "srp",
+        "coupling",
+        "test_quality",
+        "architecture",
+    ] {
+        for marker in [
+            format!("// qual:allow({dim}) reason: \"x\""),
+            format!("// qual:allow(iosp, {dim})"),
+        ] {
+            assert!(parse_suppression(1, &marker).is_none(), "{marker}");
+        }
+    }
     // `iosp` has no targets, so its bare form stays valid.
     assert!(parse_suppression(1, "// qual:allow(iosp)").is_some());
 }

@@ -72,6 +72,7 @@ fn test_print_json_carries_srp_composite_score_clusters_length_score() {
         Some(2),
         "cluster methods preserved; got {v}"
     );
+    assert_eq!(clusters[0]["fields"], serde_json::json!(["f1"]), "{v}");
     let m = v["srp"]["module_warnings"]
         .as_array()
         .and_then(|a| a.first())
@@ -136,7 +137,7 @@ fn test_print_json_marks_suppressed_function() {
             }],
         },
     );
-    func.suppressed = true;
+    func.iosp_suppressed = true;
     let analysis = make_analysis(vec![func]);
     let v = json_value(&analysis);
     let f = function_named(&v, "suppressed");

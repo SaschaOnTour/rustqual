@@ -10,7 +10,7 @@ pub struct SdpViolation {
     pub from_instability: f64,
     /// Instability of the depended-upon module.
     pub to_instability: f64,
-    /// Whether this violation is suppressed (either module has a coupling suppression).
+    /// Whether `allow(coupling, sdp)` in either module excuses it (set by the pipeline).
     pub suppressed: bool,
 }
 
@@ -24,12 +24,6 @@ pub(super) fn check_sdp(
     let instability: std::collections::HashMap<&str, f64> = metrics
         .iter()
         .map(|m| (m.module_name.as_str(), m.instability))
-        .collect();
-
-    let suppressed_modules: std::collections::HashSet<&str> = metrics
-        .iter()
-        .filter(|m| m.suppressed)
-        .map(|m| m.module_name.as_str())
         .collect();
 
     let mut violations = Vec::new();
@@ -50,14 +44,12 @@ pub(super) fn check_sdp(
             };
             // SDP violation: stable module depends on less stable module
             if from_inst < to_inst {
-                let suppressed = suppressed_modules.contains(from_name.as_str())
-                    || suppressed_modules.contains(to_name.as_str());
                 violations.push(SdpViolation {
                     from_module: from_name.clone(),
                     to_module: to_name.clone(),
                     from_instability: from_inst,
                     to_instability: to_inst,
-                    suppressed,
+                    suppressed: false,
                 });
             }
         }

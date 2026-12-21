@@ -186,7 +186,6 @@ tr:hover{background:#f7fafc}
 .tag{display:inline-block;padding:.1rem .5rem;border-radius:4px;font-size:.8rem;font-weight:500}
 .tag-violation{background:#fed7d7;color:#c53030}
 .tag-warning{background:#fefcbf;color:#975a16}
-.tag-ok{background:#c6f6d5;color:#276749}
 .empty-state{padding:2rem;text-align:center;color:#a0aec0;font-style:italic}
 footer{margin-top:2rem;padding-top:1rem;border-top:1px solid #e2e8f0;font-size:.8rem;color:#a0aec0;text-align:center}
 </style>
@@ -196,14 +195,18 @@ footer{margin-top:2rem;padding-top:1rem;border-top:1px solid #e2e8f0;font-size:.
     .to_string()
 }
 
+/// The scores from which a dimension is shown in green and in yellow.
+const GOOD_SCORE: f64 = 0.8;
+const FAIR_SCORE: f64 = 0.5;
+
 /// Build the HTML dashboard with quality score and dimension cards.
 /// Operation: formatting logic with closures for color coding.
 fn html_dashboard(summary: &Summary) -> String {
     let pct = |v: f64| v * PERCENTAGE_MULTIPLIER;
     let color = |s: f64| -> &str {
-        if s >= 0.8 {
+        if s >= GOOD_SCORE {
             "#48bb78"
-        } else if s >= 0.5 {
+        } else if s >= FAIR_SCORE {
             "#ecc94b"
         } else {
             "#f56565"

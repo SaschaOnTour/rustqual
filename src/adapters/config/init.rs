@@ -4,6 +4,140 @@ use std::path::Path;
 /// Headroom factor applied to current maximums for tailored config thresholds.
 const HEADROOM_FACTOR: f64 = 1.2;
 
+/// What a default config says about the analysis as a whole and complexity.
+const GENERAL_SECTIONS: &str = r#"# rustqual.toml — Configuration for the rustqual code quality analyzer
+#
+# Place this file in your project root.
+# Run `rustqual --init` to generate this file.
+
+# Glob patterns for files to exclude from analysis.
+# Examples: "generated/**", "tests/**"
+exclude_files = []
+
+# If true, closures count as "logic" even when passed to iterator adaptors.
+# Default: false (lenient — closures inside .map()/.filter() are ignored).
+strict_closures = false
+
+# If true, iterator chains (.map, .filter, .fold, ...) count as own calls.
+# Default: false.
+strict_iterator_chains = false
+
+# If true, recursive calls (function calling itself) are allowed and don't
+# count as violations. Default: false.
+allow_recursion = false
+
+# If true, the ? operator counts as logic (implicit control flow).
+# Default: false.
+strict_error_propagation = false
+
+# ── Suppression Health ───────────────────────────────────────────────────
+
+# Maximum ratio of suppressed functions before a warning is emitted.
+# Default: 0.05 (5%).
+max_suppression_ratio = 0.05
+
+# If true, exit with code 1 when warnings are present (e.g. suppression ratio exceeded).
+# Default: false. Use --fail-on-warnings CLI flag to enable.
+fail_on_warnings = false
+
+# Optional: what `rust-analyzer scip . --output index.scip` wrote. Tells items
+# of the same name apart in the dead-code checks.
+# scip_index = ["index.scip"]
+
+# ── Complexity Analysis ──────────────────────────────────────────────────
+
+[complexity]
+enabled = true
+max_cognitive = 15
+max_cyclomatic = 10
+detect_magic_numbers = true
+allowed_magic_numbers = ["0", "1", "-1", "2"]
+
+"#;
+
+/// The sections that are the same in a default and in a tailored config.
+const REMAINING_SECTIONS: &str = r#"# ── DRY / Duplicate Detection ───────────────────────────────────────────
+
+[duplicates]
+enabled = true
+similarity_threshold = 0.85
+min_tokens = 30
+min_lines = 5
+min_statements = 3
+ignore_trait_impls = true
+detect_dead_code = true
+detect_dead_types = true
+detect_unread_fields = true
+detect_wildcard_imports = true
+detect_repeated_matches = true
+
+# ── Boilerplate Detection ───────────────────────────────────────────────
+
+[boilerplate]
+enabled = true
+# Optional: limit to specific patterns (empty = all patterns).
+# patterns = ["BP-001", "BP-003"]
+suggest_crates = true
+
+# ── SRP (Single Responsibility) ─────────────────────────────────────────
+
+[srp]
+enabled = true
+smell_threshold = 0.6
+max_fields = 12
+max_methods = 20
+max_fan_out = 10
+lcom4_threshold = 2
+weights = [0.4, 0.25, 0.15, 0.2]
+file_length = 300
+max_independent_clusters = 2
+min_cluster_statements = 5
+# Maximum number of parameters before a function triggers SRP-004.
+max_parameters = 5
+
+# ── Coupling Analysis ───────────────────────────────────────────────────
+
+[coupling]
+enabled = true
+max_instability = 0.8
+max_fan_in = 15
+max_fan_out = 12
+# Check Stable Dependencies Principle (stable modules should not depend on unstable ones).
+check_sdp = true
+
+# ── Test Quality Analysis ──────────────────────────────────────────────
+
+[test_quality]
+enabled = true
+# Optional: path to LCOV coverage file for TQ-004/TQ-005 checks.
+# coverage_file = "lcov.info"
+
+# ── Test-Code Thresholds ───────────────────────────────────────────────
+# A curated subset of checks also runs on test code: DRY-001/003/005, LONG_FN
+# (function length), cognitive and cyclomatic complexity, nesting, unsafe,
+# SRP file-length, and the god-struct check (SRP-001). Each
+# key below overrides the matching production threshold FOR TEST CODE ONLY; an
+# unset key inherits the production value. Which checks apply is fixed.
+
+[tests]
+# max_function_lines   = 60      # overrides [complexity].max_function_lines
+# file_length          = 300     # overrides [srp].file_length
+# min_tokens           = 100     # overrides [duplicates].min_tokens (duplicates and fragments)
+
+# ── Quality Score Weights ──────────────────────────────────────────────
+# Weights for each dimension in the overall quality score.
+# Must sum to approximately 1.0.
+
+[weights]
+iosp         = 0.22
+complexity   = 0.18
+dry          = 0.13
+srp          = 0.18
+coupling     = 0.09
+test_quality = 0.10
+architecture = 0.10
+"#;
+
 /// Project metrics collected during init for tailored config generation.
 pub struct ProjectMetrics {
     pub file_count: usize,
@@ -21,7 +155,7 @@ pub struct ProjectMetrics {
 pub fn prepare_init_content(path: &Path) -> String {
     let files = crate::adapters::source::filesystem::collect_rust_files(path);
     if files.is_empty() {
-        return generate_default_config().to_string();
+        return generate_default_config();
     }
     let metrics = compute_project_metrics(&files, path);
     generate_tailored_config(&metrics)
@@ -80,136 +214,9 @@ pub fn extract_init_metrics(
 }
 
 /// Generate a default rustqual.toml configuration file content.
-/// Operation: pure string construction.
-pub fn generate_default_config() -> &'static str {
-    r#"# rustqual.toml — Configuration for the rustqual code quality analyzer
-#
-# Place this file in your project root.
-# Run `rustqual --init` to generate this file.
-
-# Glob patterns for files to exclude from analysis.
-# Examples: "generated/**", "tests/**"
-exclude_files = []
-
-# If true, closures count as "logic" even when passed to iterator adaptors.
-# Default: false (lenient — closures inside .map()/.filter() are ignored).
-strict_closures = false
-
-# If true, iterator chains (.map, .filter, .fold, ...) count as own calls.
-# Default: false.
-strict_iterator_chains = false
-
-# If true, recursive calls (function calling itself) are allowed and don't
-# count as violations. Default: false.
-allow_recursion = false
-
-# If true, the ? operator counts as logic (implicit control flow).
-# Default: false.
-strict_error_propagation = false
-
-# ── Suppression Health ───────────────────────────────────────────────────
-
-# Maximum ratio of suppressed functions before a warning is emitted.
-# Default: 0.05 (5%).
-max_suppression_ratio = 0.05
-
-# If true, exit with code 1 when warnings are present (e.g. suppression ratio exceeded).
-# Default: false. Use --fail-on-warnings CLI flag to enable.
-fail_on_warnings = false
-
-# Optional: what `rust-analyzer scip . --output index.scip` wrote. Tells items
-# of the same name apart in the dead-code checks.
-# scip_index = ["index.scip"]
-
-# ── Complexity Analysis ──────────────────────────────────────────────────
-
-[complexity]
-enabled = true
-max_cognitive = 15
-max_cyclomatic = 10
-detect_magic_numbers = true
-allowed_magic_numbers = ["0", "1", "-1", "2"]
-
-# ── DRY / Duplicate Detection ───────────────────────────────────────────
-
-[duplicates]
-enabled = true
-similarity_threshold = 0.85
-min_tokens = 30
-min_lines = 5
-min_statements = 3
-ignore_trait_impls = true
-detect_dead_code = true
-detect_dead_types = true
-detect_unread_fields = true
-detect_wildcard_imports = true
-detect_repeated_matches = true
-
-# ── Boilerplate Detection ───────────────────────────────────────────────
-
-[boilerplate]
-enabled = true
-# Optional: limit to specific patterns (empty = all patterns).
-# patterns = ["BP-001", "BP-003"]
-suggest_crates = true
-
-# ── SRP (Single Responsibility) ─────────────────────────────────────────
-
-[srp]
-enabled = true
-smell_threshold = 0.6
-max_fields = 12
-max_methods = 20
-max_fan_out = 10
-lcom4_threshold = 2
-weights = [0.4, 0.25, 0.15, 0.2]
-file_length = 300
-max_independent_clusters = 2
-min_cluster_statements = 5
-# Maximum number of parameters before a function triggers SRP-004.
-max_parameters = 5
-
-# ── Coupling Analysis ───────────────────────────────────────────────────
-
-[coupling]
-enabled = true
-max_instability = 0.8
-max_fan_in = 15
-max_fan_out = 12
-# Check Stable Dependencies Principle (stable modules should not depend on unstable ones).
-check_sdp = true
-
-# ── Test Quality Analysis ──────────────────────────────────────────────
-
-[test_quality]
-enabled = true
-# Optional: path to LCOV coverage file for TQ-004/TQ-005 checks.
-# coverage_file = "lcov.info"
-
-# ── Test-Code Thresholds ───────────────────────────────────────────────
-# A curated subset of checks also runs on test code: DRY-001/004/005, LONG_FN
-# (function length), SRP file-length, and the god-struct check (SRP-001). Each
-# key below overrides the matching production threshold FOR TEST CODE ONLY; an
-# unset key inherits the production value. Which checks apply is fixed.
-
-[tests]
-# max_function_lines   = 60      # overrides [complexity].max_function_lines
-# file_length          = 300     # overrides [srp].file_length
-# min_tokens           = 100     # overrides [duplicates].min_tokens (duplicates and fragments)
-
-# ── Quality Score Weights ──────────────────────────────────────────────
-# Weights for each dimension in the overall quality score.
-# Must sum to approximately 1.0.
-
-[weights]
-iosp         = 0.22
-complexity   = 0.18
-dry          = 0.13
-srp          = 0.18
-coupling     = 0.09
-test_quality = 0.10
-architecture = 0.10
-"#
+/// Operation: concatenation.
+pub fn generate_default_config() -> String {
+    [GENERAL_SECTIONS, REMAINING_SECTIONS].concat()
 }
 
 /// Compute tailored thresholds: current max + headroom, at least the default.
@@ -226,7 +233,8 @@ fn compute_tailored_thresholds(m: &ProjectMetrics) -> [usize; 4] {
     [cognitive, cyclomatic, nesting, function_lines]
 }
 
-/// Format a tailored rustqual.toml from metrics and computed thresholds.
+/// Format what a tailored rustqual.toml says in place of `GENERAL_SECTIONS`, from
+/// metrics and computed thresholds.
 /// Trivial: pure string formatting (format! macro, no logic or own calls).
 fn format_tailored_config(m: &ProjectMetrics, thresholds: &[usize; 4]) -> String {
     let [cognitive, cyclomatic, nesting, function_lines] = *thresholds;
@@ -265,78 +273,6 @@ detect_unsafe = true
 detect_error_handling = true
 allowed_magic_numbers = ["0", "1", "-1", "2"]
 
-# ── DRY / Duplicate Detection ───────────────────────────────────────────
-
-[duplicates]
-enabled = true
-similarity_threshold = 0.85
-min_tokens = 30
-min_lines = 5
-min_statements = 3
-ignore_trait_impls = true
-detect_dead_code = true
-detect_dead_types = true
-detect_unread_fields = true
-detect_wildcard_imports = true
-detect_repeated_matches = true
-
-# ── Boilerplate Detection ───────────────────────────────────────────────
-
-[boilerplate]
-enabled = true
-suggest_crates = true
-
-# ── SRP (Single Responsibility) ─────────────────────────────────────────
-
-[srp]
-enabled = true
-smell_threshold = 0.6
-max_fields = 12
-max_methods = 20
-max_fan_out = 10
-lcom4_threshold = 2
-weights = [0.4, 0.25, 0.15, 0.2]
-file_length = 300
-max_independent_clusters = 2
-min_cluster_statements = 5
-max_parameters = 5
-
-# ── Coupling Analysis ───────────────────────────────────────────────────
-
-[coupling]
-enabled = true
-max_instability = 0.8
-max_fan_in = 15
-max_fan_out = 12
-check_sdp = true
-
-# ── Test Quality Analysis ──────────────────────────────────────────────
-
-[test_quality]
-enabled = true
-# coverage_file = "lcov.info"
-
-# ── Test-Code Thresholds ───────────────────────────────────────────────
-# A curated subset of checks also runs on test code (DRY-001/004/005, LONG_FN,
-# SRP file-length, god-struct SRP-001). Each key overrides the matching
-# production threshold FOR TEST CODE ONLY; unset = inherit production.
-
-[tests]
-# max_function_lines   = 60      # overrides [complexity].max_function_lines
-# file_length          = 300     # overrides [srp].file_length
-# min_tokens           = 100     # overrides [duplicates].min_tokens (duplicates and fragments)
-
-# ── Quality Score Weights ──────────────────────────────────────────────
-# Must sum to approximately 1.0.
-
-[weights]
-iosp         = 0.22
-complexity   = 0.18
-dry          = 0.13
-srp          = 0.18
-coupling     = 0.09
-test_quality = 0.10
-architecture = 0.10
 "#,
         file_count = m.file_count,
         function_count = m.function_count,
@@ -351,5 +287,5 @@ architecture = 0.10
 /// Integration: orchestrates threshold computation and formatting.
 pub fn generate_tailored_config(m: &ProjectMetrics) -> String {
     let thresholds = compute_tailored_thresholds(m);
-    format_tailored_config(m, &thresholds)
+    format_tailored_config(m, &thresholds) + REMAINING_SECTIONS
 }

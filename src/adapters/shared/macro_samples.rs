@@ -84,8 +84,9 @@ fn sample_of(body: TokenStream, kinds: &Fragments) -> TokenStream {
 fn skip_repetition_marks(trees: &mut Peekable<token_stream::IntoIter>) {
     let is_operator =
         |tree: &TokenTree| matches!(tree, TokenTree::Punct(p) if "*+?".contains(p.as_char()));
-    // No separator has more than two marks.
-    let _ = trees.by_ref().take(3).find(is_operator);
+    /// No separator has more than two marks, and the operator is one.
+    const MOST_MARKS: usize = 3;
+    let _ = trees.by_ref().take(MOST_MARKS).find(is_operator);
 }
 
 /// What stands for a metavariable: nothing for a kind that may be empty or is

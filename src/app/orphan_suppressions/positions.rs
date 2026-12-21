@@ -53,8 +53,8 @@ pub(super) struct FindingPosition {
 /// Enumerate every finding's position across all seven dimensions.
 /// Findings with empty `file` (global coupling / SDP / cycle reports)
 /// are skipped — they have no point-location a line-scoped
-/// suppression could target. Coupling is handled at the is_verifiable
-/// layer, not here.
+/// suppression could target; a marker for one of their kinds is left
+/// unverified by `is_verifiable`.
 /// Integration: delegates per-dimension collection to small helpers.
 pub(super) fn enumerate_finding_positions(
     analysis: &crate::report::AnalysisResult,
@@ -77,8 +77,8 @@ pub(super) fn enumerate_finding_positions(
 
 /// Positions for IOSP violations + Complexity warnings. Reads the raw
 /// complexity metrics against config thresholds (not the
-/// `*_warning` flags), so a suppressed `// qual:allow(complexity)`
-/// marker — which clears those flags — still registers as a matching
+/// `*_warning` flags), so a `// qual:allow(complexity, <kind>)` marker
+/// — which leaves its flag unset — still registers as a matching
 /// target for the orphan checker. Mirrors the same config-gated
 /// predicates that `apply_extended_warnings` uses (`detect_unsafe`,
 /// `detect_error_handling`, `allow_expect`, `detect_magic_numbers`,
@@ -345,7 +345,7 @@ fn collect_architecture_positions<F>(
         // Resolve the finding's `architecture/<family>/…` segment to the
         // canonical (`'static`) target name, so a targeted `allow(
         // architecture, layer)` matches only layer findings. A family with
-        // no vocabulary entry leaves `target = None` (blanket-only).
+        // no vocabulary entry leaves `target = None`: no marker names it.
         let family = crate::app::architecture::arch_family(&f.common.rule_id);
         let target = crate::domain::target_names(Dimension::Architecture)
             .iter()

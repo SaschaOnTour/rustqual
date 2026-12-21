@@ -45,9 +45,10 @@ pub(super) fn make_srp() -> crate::adapters::analyzers::srp::SrpAnalysis {
     }
 }
 
-/// A single `qual:allow(dry)` suppression at `line` in `test.rs`.
+/// A single `qual:allow(dry, <target>)` suppression at `line` in `test.rs`.
 pub(super) fn dry_suppression_at(
     line: usize,
+    target: &str,
 ) -> std::collections::HashMap<String, Vec<Suppression>> {
     [(
         "test.rs".to_string(),
@@ -55,7 +56,9 @@ pub(super) fn dry_suppression_at(
             spot: crate::domain::MarkerSpot::at(line),
             dimensions: vec![crate::findings::Dimension::Dry],
             reason: None,
-            target: None,
+            target: Some(crate::domain::SuppressionTarget::Boolean {
+                name: target.into(),
+            }),
         }],
     )]
     .into()

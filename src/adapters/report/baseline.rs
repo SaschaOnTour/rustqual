@@ -64,7 +64,9 @@ struct BaselineViolation {
 pub fn create_baseline(results: &[FunctionAnalysis], summary: &Summary) -> String {
     let violation_details: Vec<BaselineViolation> = results
         .iter()
-        .filter(|f| !f.suppressed && matches!(f.classification, Classification::Violation { .. }))
+        .filter(|f| {
+            !f.iosp_suppressed && matches!(f.classification, Classification::Violation { .. })
+        })
         .map(|f| BaselineViolation {
             name: f.qualified_name.clone(),
             file: f.file.clone(),

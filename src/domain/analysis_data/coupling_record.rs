@@ -21,9 +21,6 @@ pub struct ModuleCouplingRecord {
     pub incoming: Vec<String>,
     /// Names of modules this one depends on (outgoing edges).
     pub outgoing: Vec<String>,
-    /// Whether this module's coupling warnings are suppressed via
-    /// `// qual:allow(coupling)`.
-    pub suppressed: bool,
     /// Whether the module exceeds the configured coupling threshold.
     pub warning: bool,
 }

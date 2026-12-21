@@ -36,7 +36,8 @@ pub(super) const CARDS: &[RuleCard] = &[
         id: "CX-003",
         title: "Magic number literal in non-const context",
         detects: "A numeric literal outside const/static context in \
-            production code (test functions are exempt). Negative literals \
+            production code (test functions are exempt, and so is one that \
+            only gives back a fixed value, as fn port() -> u16 { 8080 }). Negative literals \
             count once; allowed_magic_numbers are skipped.",
         why: "An unnamed constant hides intent and invites divergent copies \
             of the same value across the codebase.",
@@ -77,7 +78,9 @@ pub(super) const CARDS: &[RuleCard] = &[
     RuleCard {
         id: "CX-006",
         title: "Unsafe block detected",
-        detects: "An unsafe block or unsafe fn in analyzed code.",
+        detects: "An unsafe block in analyzed code. An unsafe fn counts through \
+            the blocks in it, which edition 2024 asks for around each unsafe \
+            operation.",
         why: "Each unsafe block is a manual proof obligation the compiler no \
             longer checks; the score keeps visible where those live.",
         fix: "Encapsulate the unsafe behind a small, audited safe API with a \
@@ -90,7 +93,7 @@ pub(super) const CARDS: &[RuleCard] = &[
         id: "A20",
         title: "Error handling issue (unwrap/expect/panic/todo)",
         detects: "unwrap(), expect() (unless allow_expect = true), panic!, \
-            todo!, or unimplemented! in production code (test functions are \
+            unreachable!, todo!, or unimplemented! in production code (test functions are \
             exempt).",
         why: "Each is a crash path that bypasses Result-based error flow — an \
             input the author did not handle, not an error strategy.",

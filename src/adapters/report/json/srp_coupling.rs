@@ -8,7 +8,8 @@ use super::super::json_types::{
 };
 use crate::domain::analysis_data::ModuleCouplingRecord;
 use crate::domain::findings::{
-    CouplingFinding, CouplingFindingDetails, SrpFinding, SrpFindingDetails, SrpFindingKind,
+    CouplingFinding, CouplingFindingDetails, ResponsibilityCluster, SrpFinding, SrpFindingDetails,
+    SrpFindingKind,
 };
 
 pub(super) fn build_coupling_modules(modules: &[ModuleCouplingRecord]) -> Vec<JsonCouplingModule> {
@@ -79,6 +80,14 @@ pub(super) fn build_srp_lists(
     (struct_warnings, module_warnings, param_warnings)
 }
 
+/// Trivial: one field each.
+fn json_cluster(c: &ResponsibilityCluster) -> JsonSrpCluster {
+    JsonSrpCluster {
+        methods: c.methods.clone(),
+        fields: c.fields.clone(),
+    }
+}
+
 fn collect_srp_into(
     f: &SrpFinding,
     structs: &mut Vec<JsonSrpWarning>,
@@ -106,13 +115,7 @@ fn collect_srp_into(
             method_count: *method_count,
             fan_out: *fan_out,
             composite_score: *composite_score,
-            clusters: clusters
-                .iter()
-                .map(|c| JsonSrpCluster {
-                    methods: c.methods.clone(),
-                    fields: c.fields.clone(),
-                })
-                .collect(),
+            clusters: clusters.iter().map(json_cluster).collect(),
         }),
         (
             SrpFindingKind::ModuleLength,

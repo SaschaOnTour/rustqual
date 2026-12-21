@@ -1,9 +1,9 @@
 //! Per-kind, module-global coupling suppression: `allow(coupling, <kind>[=N])`
 //! silences one finding-kind (metric pins honour their value), leaving the
-//! other coupling findings of the module active. Blanket `allow(coupling)`
-//! silences everything for the module.
+//! other coupling findings of the module active. A marker naming no kind
+//! silences nothing (the parser builds none for coupling).
 use crate::adapters::analyzers::coupling::sdp::SdpViolation;
-use crate::adapters::analyzers::coupling::{CouplingAnalysis, CouplingMetrics, ModuleGraph};
+use crate::adapters::analyzers::coupling::{CouplingAnalysis, CouplingMetrics};
 use crate::app::coupling_suppressions::{mark_sdp_target_suppressions, ModuleCouplingSuppressions};
 use crate::app::metrics::count_coupling_warnings;
 use crate::config::sections::CouplingConfig;
@@ -22,12 +22,10 @@ fn analysis() -> CouplingAnalysis {
             instability: 0.83,
             incoming: vec![],
             outgoing: vec![],
-            suppressed: false,
             warning: false,
         }],
         cycles: vec![],
         sdp_violations: vec![],
-        graph: ModuleGraph::default(),
     }
 }
 
@@ -89,8 +87,8 @@ fn wrong_metric_target_leaves_instability_firing() {
 }
 
 #[test]
-fn blanket_allow_coupling_suppresses_module() {
-    assert_eq!(warnings(&sups(None)), 0, "blanket silences the module");
+fn a_marker_naming_no_kind_silences_nothing() {
+    assert_eq!(warnings(&sups(None)), 1);
 }
 
 #[test]

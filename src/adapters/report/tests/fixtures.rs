@@ -26,14 +26,13 @@ pub(crate) fn function_record(
         own_calls: vec![],
         is_trait_impl: false,
         effort_score: None,
-        suppressed: false,
-        complexity_suppressed: false,
+        iosp_suppressed: false,
     }
 }
 
 /// A suppressed `if` + own-call violation named `suppressed_fn`.
 pub(crate) fn suppressed_violation(call_name: &str) -> FunctionAnalysis {
     let mut func = make_result("suppressed_fn", violation("if", call_name));
-    func.suppressed = true;
+    func.iosp_suppressed = true;
     func
 }

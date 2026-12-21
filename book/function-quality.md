@@ -51,17 +51,17 @@ Tighten with `--strict-closures` / `--strict-iterators` if you want closures and
 
 ## Complexity
 
-IOSP shapes the *structure* of functions; complexity caps the *size* of each piece. The defaults are deliberate:
+IOSP shapes the *structure* of functions; complexity caps the *size* of each piece. These checks apply to every function, whatever IOSP makes of it, a trivial one included. The defaults are deliberate:
 
 | Rule | Default | What it catches |
 |---|---|---|
 | `CX-001` | cognitive ≤ 15 | Hard-to-read control flow (deep nesting + boolean combinators). Cognitive penalises nesting more than cyclomatic does. |
 | `CX-002` | cyclomatic ≤ 10 | Decision-point density. |
-| `CX-003` | magic number ≤ 0 | Bare numeric literals outside `const`/`static`. Forces named constants. |
+| `CX-003` | magic number ≤ 0 | Bare numeric literals outside `const`/`static`. Forces named constants. A function that only gives back a fixed value names it, too: `fn port() -> u16 { 8080 }`. Fixed are literals, constants and what is made of them with `Type { … }`, a variant such as `Some(…)`, `Type::new(…)`, `Type::default()`, `Type::from(…)`, `Type::from_…(…)` or `Type::with_…(…)`, arrays or `vec![…]`. Not fixed are a parameter, a `const` generic of the function or of its `impl` or trait, what a free function gives back, a call such as `Instant::now()` or `TcpListener::bind(…)`, and a call to a function of the workspace, `Type::new(…)` included: the function is no longer trivial then. |
 | `CX-004` | length ≤ 60 lines | Function size. |
 | `CX-005` | nesting ≤ 4 levels | Pyramid-of-doom guard. |
-| `CX-006` | `detect_unsafe = true` | `unsafe { … }` blocks. Use `// qual:allow(unsafe)` for genuine FFI. |
-| `A20` | `detect_error_handling = true` | `.unwrap()`, `.expect()`, `panic!`, `todo!` in production code. |
+| `CX-006` | `detect_unsafe = true` | `unsafe { … }` blocks. An `unsafe fn` counts through the blocks in it: since edition 2024 the compiler asks for one around each unsafe operation there, too. Use `// qual:allow(unsafe)` for genuine FFI. |
+| `A20` | `detect_error_handling = true` | `.unwrap()`, `.expect()`, `panic!`, `todo!`, `unreachable!`, `unimplemented!` in production code. |
 
 Configure thresholds in `rustqual.toml`:
 
@@ -81,7 +81,7 @@ allow_expect = false   # set true to permit .expect() but still flag .unwrap()
 
 ### Test-aware
 
-`A20` and `CX-004` skip test functions (`#[test]`, `#[tokio::test]`, `#[rstest]`, `#[test_case]`, `#[proptest]`, `#[wasm_bindgen_test]`, any `…::test`) and files in a package's `tests/**` directory — the analysis-root crate's `tests/**` and each member's `crates/*/tests/**` alike. Asserting on `.unwrap()` in a test is fine; it's panicking in production that matters.
+`A20` and `CX-003` skip test functions (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`, `#[rstest]`, `#[test_case]`, `#[proptest]`, `#[wasm_bindgen_test]`, any `…::test`) and files in a package's `tests/**` directory — the analysis-root crate's `tests/**` and each member's `crates/*/tests/**` alike. Asserting on `.unwrap()` in a test is fine; it's panicking in production that matters. A statement only a test build has counts as test code, too: `#[cfg(test)] let x = read().unwrap();` in a production function. So does a `#[cfg(test)]` arm of a `match`, element of an array or a tuple, or field of a struct literal. The other complexity checks (`CX-001`, `CX-002`, `CX-004`, `CX-005`, `CX-006`) apply to test code as well.
 
 ## Method-shape checks
 
@@ -141,7 +141,7 @@ fn dispatch(cmd: Command) -> Result<()> { /* … */ }
 fn rule_table() -> &'static [Rule] { /* … */ }
 
 // qual:allow(unsafe) — FFI boundary, audited 2026-Q1
-unsafe fn raw_call() { /* … */ }
+fn raw_call() -> i32 { unsafe { ffi::call() } }
 ```
 
 Suppressions count against `max_suppression_ratio` (default 5%) so they can't silently take over the codebase. `unsafe`-specific suppression has a separate path that doesn't count against that ratio.

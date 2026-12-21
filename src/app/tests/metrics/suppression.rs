@@ -23,7 +23,6 @@ fn test_count_sdp_violations_excludes_suppressed() {
                 suppressed: false,
             },
         ],
-        graph: crate::adapters::analyzers::coupling::ModuleGraph::default(),
     };
     let config = crate::config::sections::CouplingConfig::default();
     let mut summary = Summary::from_results(&[]);
@@ -36,19 +35,15 @@ fn test_count_sdp_violations_excludes_suppressed() {
 
 #[test]
 fn dry_suppression_marks_every_group_kind() {
-    // `qual:allow(dry)` on the line before an entry (line 4 → entry line 5)
-    // suppresses every DRY finding kind: duplicate, repeated-match, fragment,
-    // and boilerplate.
-    let sups = dry_suppression_at(4);
+    // A marker on the line before an entry (line 4 → entry line 5) suppresses
+    // each DRY finding kind that it names.
     let (mut dup, mut rep, mut frag, mut bp) = dry_group_fixtures();
-    mark_dry_suppressions(std::slice::from_mut(&mut dup), &sups);
-    mark_dry_suppressions(std::slice::from_mut(&mut rep), &sups);
-    mark_dry_suppressions(std::slice::from_mut(&mut frag), &sups);
-    mark_dry_suppressions(std::slice::from_mut(&mut bp), &sups);
-    assert!(
-        dup.suppressed,
-        "duplicate group suppressed by qual:allow(dry)"
-    );
+    let mark = |target| dry_suppression_at(4, target);
+    mark_dry_suppressions(std::slice::from_mut(&mut dup), &mark("duplicate"));
+    mark_dry_suppressions(std::slice::from_mut(&mut rep), &mark("repeated_matches"));
+    mark_dry_suppressions(std::slice::from_mut(&mut frag), &mark("fragment"));
+    mark_dry_suppressions(std::slice::from_mut(&mut bp), &mark("boilerplate"));
+    assert!(dup.suppressed, "duplicate group suppressed");
     assert!(rep.suppressed, "repeated-match group suppressed");
     assert!(frag.suppressed, "fragment group suppressed");
     assert!(bp.suppressed, "boilerplate find suppressed");

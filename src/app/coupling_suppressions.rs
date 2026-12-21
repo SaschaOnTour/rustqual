@@ -1,9 +1,8 @@
 //! Module-keyed, target-aware coupling suppression.
 //!
-//! Coupling markers are MODULE-GLOBAL: `// qual:allow(coupling[, target])` in
-//! any file of a module applies to that whole module. A blanket allow(coupling)
-//! silences every coupling finding for the module; targeted forms silence one
-//! kind: `max_fan_in` / `max_fan_out` / `max_instability` (metric pins) or
+//! Coupling markers are MODULE-GLOBAL: `// qual:allow(coupling, target)` in
+//! any file of a module applies to that whole module. Each marker silences one
+//! kind (a bare `allow(coupling)` is rejected by the parser): `max_fan_in` / `max_fan_out` / `max_instability` (metric pins) or
 //! `sdp` (boolean). Cycles are never suppressible.
 
 use std::collections::HashMap;
@@ -34,16 +33,8 @@ impl ModuleCouplingSuppressions {
         Self { by_module }
     }
 
-    /// Whether `module` has a blanket (untargeted) coupling suppression.
-    /// Operation: lookup + any.
-    pub(crate) fn blanket(&self, module: &str) -> bool {
-        self.by_module
-            .get(module)
-            .is_some_and(|v| v.iter().any(|s| s.target.is_none()))
-    }
-
-    /// Whether `module`'s `target` finding at `value` is silenced (blanket or a
-    /// matching targeted pin).
+    /// Whether `module`'s `target` finding at `value` is silenced by a
+    /// matching marker.
     /// Operation: lookup + any.
     pub(crate) fn suppresses(&self, module: &str, target: &str, value: Option<f64>) -> bool {
         self.by_module.get(module).is_some_and(|v| {
@@ -53,24 +44,8 @@ impl ModuleCouplingSuppressions {
     }
 }
 
-/// Mark each module's blanket suppression flag (used for SDP inheritance and
-/// leaf handling). Targeted metric/sdp suppression is applied at count time.
-/// Operation: iterates metrics setting the blanket flag.
-pub(crate) fn mark_coupling_blanket(
-    analysis: Option<&mut CouplingAnalysis>,
-    sups: &ModuleCouplingSuppressions,
-) {
-    let Some(analysis) = analysis else { return };
-    analysis.metrics.iter_mut().for_each(|m| {
-        if sups.blanket(&m.module_name) {
-            m.suppressed = true;
-        }
-    });
-}
-
-/// Suppress SDP violations whose source/target module carries a targeted
-/// `allow(coupling, sdp)` (blanket suppression is already inherited in
-/// `populate_sdp_violations`).
+/// Suppress SDP violations whose source/target module carries
+/// `allow(coupling, sdp)`.
 /// Operation: iterates violations applying the sdp target.
 pub(crate) fn mark_sdp_target_suppressions(
     analysis: &mut CouplingAnalysis,

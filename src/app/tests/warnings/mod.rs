@@ -64,13 +64,12 @@ pub(super) type CountFn = fn(&Summary) -> usize;
 // ── Regression tests: no false-positive orphans when the marker ──
 // ── clears warning flags via suppression.                       ──
 //
-// These tests reproduce the Bug 3 iteration where my first orphan
-// checker read `fa.cognitive_warning` and friends — flags that
-// `apply_file_suppressions` clears when `// qual:allow(complexity)`
-// matches. The checker then saw no position and flagged the marker
-// as orphan, even though it was actively doing its job. The fixed
-// checker reads raw `complexity` metrics against config thresholds,
-// independent of the suppression flags.
+// These tests reproduce the Bug 3 iteration where the first orphan
+// checker read `fa.cognitive_warning` and friends — flags a matching
+// `// qual:allow(complexity, <kind>)` leaves unset. The checker then saw
+// no position and flagged the marker as orphan, even though it was
+// actively doing its job. The fixed checker reads raw `complexity`
+// metrics against config thresholds, independent of the warning flags.
 
 pub(super) fn make_fa_with_complexity(
     file: &str,
@@ -84,7 +83,7 @@ pub(super) fn make_fa_with_complexity(
         line,
         classification: Classification::Operation,
         parent_type: None,
-        suppressed: false,
+        iosp_suppressed: false,
         complexity: Some(metrics),
         severity: None,
         cognitive_warning: false,
@@ -94,7 +93,6 @@ pub(super) fn make_fa_with_complexity(
         function_length_warning: false,
         unsafe_warning: false,
         error_handling_warning: false,
-        complexity_suppressed: true,
         own_calls: vec![],
         parameter_count: 0,
         is_trait_impl: false,

@@ -144,8 +144,7 @@ pub(super) fn violation_record(file: &str, line: usize) -> FunctionRecord {
         own_calls: vec![],
         is_trait_impl: false,
         effort_score: None,
-        suppressed: false,
-        complexity_suppressed: false,
+        iosp_suppressed: false,
     }
 }
 

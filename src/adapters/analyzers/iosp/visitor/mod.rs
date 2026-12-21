@@ -1,3 +1,5 @@
+mod counts;
+mod literals;
 mod visit;
 
 use std::collections::HashMap;
@@ -50,7 +52,7 @@ pub(crate) struct BodyVisitor<'a> {
     pub expect_count: usize,
     /// Number of `panic!` / `unreachable!` macro invocations (all contexts).
     pub panic_count: usize,
-    /// Number of `todo!` macro invocations (all contexts).
+    /// Number of `todo!`/`unimplemented!` macro invocations (all contexts).
     pub todo_count: usize,
     /// Current impl type (for self.method() resolution).
     pub(super) parent_type: Option<String>,

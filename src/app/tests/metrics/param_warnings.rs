@@ -33,24 +33,18 @@ fn test_param_warning_trait_impl_excluded() {
 }
 
 #[test]
-fn test_param_warning_suppressed_fn_is_flagged_but_marked_suppressed() {
-    // Suppressed over-threshold functions now emit a warning with
-    // `suppressed=true` instead of being filtered out silently. This
-    // lets the orphan-suppression checker see that a `qual:allow(srp)`
-    // marker did have a target. `summary.srp_param_warnings` still
-    // counts only non-suppressed entries, so user-visible behavior
-    // (finding count, quality score) is unchanged.
+fn a_marker_for_iosp_leaves_the_parameter_count_alone() {
+    // `iosp_suppressed` is what `qual:allow(iosp)` sets. Too many parameters
+    // is excused by `qual:allow(srp, max_parameters=N)` alone, which
+    // `mark_srp_suppressions` applies afterwards.
     let config = SrpConfig::default();
-    let mut func = make_func("suppressed_fn", 10, false);
-    func.suppressed = true;
+    let mut func = make_func("marked_for_iosp", 10, false);
+    func.iosp_suppressed = true;
     let results = vec![func];
     let mut srp = make_srp();
     apply_parameter_warnings(&results, Some(&mut srp), &config);
     assert_eq!(srp.param_warnings.len(), 1, "entry recorded");
-    assert!(
-        srp.param_warnings[0].suppressed,
-        "entry must be marked suppressed"
-    );
+    assert!(!srp.param_warnings[0].suppressed, "entry must stay open");
 }
 
 #[test]

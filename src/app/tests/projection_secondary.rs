@@ -13,7 +13,7 @@ use crate::app::secondary::SecondaryResults;
 use crate::domain::findings::{CouplingFindingKind, DryFindingKind, SrpFindingKind};
 use crate::findings::Dimension;
 
-fn metric(name: &str, warning: bool, suppressed: bool) -> CouplingMetrics {
+fn metric(name: &str, warning: bool) -> CouplingMetrics {
     CouplingMetrics {
         module_name: name.into(),
         afferent: 1,
@@ -21,7 +21,6 @@ fn metric(name: &str, warning: bool, suppressed: bool) -> CouplingMetrics {
         instability: 0.9,
         incoming: vec![],
         outgoing: vec![],
-        suppressed,
         warning,
     }
 }
@@ -31,7 +30,6 @@ fn coupling_with(metrics: Vec<CouplingMetrics>) -> CouplingAnalysis {
         metrics,
         cycles: vec![],
         sdp_violations: vec![],
-        graph: Default::default(),
     }
 }
 
@@ -49,23 +47,15 @@ fn structural_warning(dim: Dimension, kind: StructuralWarningKind) -> Structural
 }
 
 #[test]
-fn project_coupling_threshold_filter_is_warning_and_not_suppressed() {
-    // Only a metric that is `warning && !suppressed` becomes a ThresholdExceeded
-    // finding. A second, non-warning metric must be dropped — pinning the
-    // `warning && !suppressed` filter (`&&`→`||` would admit it, deleting `!`
-    // would reject the live one).
-    let coupling = coupling_with(vec![
-        metric("live", true, false),
-        metric("quiet", false, false),
-    ]);
+fn project_coupling_threshold_filter_is_warning() {
+    // Only a metric with `warning` set becomes a ThresholdExceeded finding;
+    // a marker that excuses it leaves `warning` unset.
+    let coupling = coupling_with(vec![metric("live", true), metric("quiet", false)]);
     let breaches = project_coupling(Some(&coupling), None)
         .into_iter()
         .filter(|f| matches!(f.kind, CouplingFindingKind::ThresholdExceeded))
         .count();
-    assert_eq!(
-        breaches, 1,
-        "only the warning, unsuppressed metric breaches"
-    );
+    assert_eq!(breaches, 1, "only the warning metric breaches");
 }
 
 #[test]
@@ -111,7 +101,7 @@ fn project_srp_takes_only_srp_dimension_structural_warnings() {
 #[test]
 fn project_data_emits_one_module_record_per_metric() {
     // Guards `project_modules` against `-> vec![]`.
-    let coupling = coupling_with(vec![metric("m", true, false)]);
+    let coupling = coupling_with(vec![metric("m", true)]);
     let data = project_data(&[], Some(&coupling));
     assert_eq!(data.modules.len(), 1, "one ModuleCouplingRecord per metric");
 }
