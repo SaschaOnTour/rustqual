@@ -27,31 +27,6 @@ fn classify_named_fn(code: &str, fn_name: &str) -> Classification {
 }
 
 #[test]
-fn test_is_trivial_body_empty() {
-    let block: syn::Block = syn::parse_quote!({});
-    assert!(is_trivial_body(&block).is_some());
-}
-
-#[test]
-fn test_is_trivial_body_single_expr_now_analyzed() {
-    // A5: single-expression bodies are now analyzed by BodyVisitor
-    let block: syn::Block = syn::parse_quote!({ 42 });
-    assert!(
-        is_trivial_body(&block).is_none(),
-        "Single-expr body should not be trivially skipped"
-    );
-}
-
-#[test]
-fn test_is_trivial_body_multiple() {
-    let block: syn::Block = syn::parse_quote!({
-        let x = 1;
-        let y = 2;
-    });
-    assert!(is_trivial_body(&block).is_none());
-}
-
-#[test]
 fn test_classify_from_findings_integration() {
     let logic = vec![];
     let own_calls = vec![CallOccurrence {
@@ -151,28 +126,6 @@ fn test_dedup_calls_empty() {
 }
 
 #[test]
-fn test_attach_metrics_non_trivial() {
-    let metrics = ComplexityMetrics {
-        logic_count: 2,
-        call_count: 1,
-        max_nesting: 1,
-        ..Default::default()
-    };
-    let expected = metrics.clone();
-    let (class, m) = attach_metrics(Classification::Operation, metrics);
-    assert_eq!(class, Classification::Operation);
-    assert_eq!(m, Some(expected));
-}
-
-#[test]
-fn test_attach_metrics_trivial() {
-    let metrics = ComplexityMetrics::default();
-    let (class, m) = attach_metrics(Classification::Trivial, metrics);
-    assert_eq!(class, Classification::Trivial);
-    assert!(m.is_none());
-}
-
-#[test]
 fn test_build_classification_result_operation() {
     let logic = vec![LogicOccurrence {
         kind: "if".to_string(),
@@ -205,7 +158,7 @@ fn test_build_classification_result_trivial() {
     };
     let (class, result_metrics, _own_calls) = build_classification_result(vec![], vec![], metrics);
     assert_eq!(class, Classification::Trivial);
-    assert!(result_metrics.is_none());
+    assert_eq!(result_metrics.unwrap().cyclomatic_complexity, 1);
 }
 
 #[test]

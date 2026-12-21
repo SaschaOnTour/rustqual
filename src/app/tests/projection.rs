@@ -47,6 +47,48 @@ fn project_complexity_error_handling_sums_all_counts() {
     assert_eq!(eh.metric_value, 4, "1 + 1 + 1 + 1");
 }
 
+/// An allowed `expect` is no finding, so it is not counted in one either.
+#[test]
+fn an_allowed_expect_is_not_counted() {
+    let mut f = func(ComplexityMetrics {
+        unwrap_count: 1,
+        expect_count: 1,
+        ..Default::default()
+    });
+    f.error_handling_warning = true;
+    let mut config = Config::default();
+    config.complexity.allow_expect = true;
+    let findings = project_complexity(&[f], &config);
+    let eh = findings
+        .iter()
+        .find(|x| matches!(x.kind, ComplexityFindingKind::ErrorHandling))
+        .expect("error-handling finding");
+    assert_eq!(eh.metric_value, 1);
+    assert!(
+        eh.common.message.contains(" 1 in "),
+        "{}",
+        eh.common.message
+    );
+}
+
+/// A test function is held to the limit for tests, and the finding names that one.
+#[test]
+fn a_long_test_names_the_limit_for_tests() {
+    let mut f = func(ComplexityMetrics {
+        function_lines: 9,
+        ..Default::default()
+    });
+    f.is_test = true;
+    f.function_length_warning = true;
+    let mut config = Config::default();
+    config.tests.max_function_lines = Some(4);
+    let findings = project_complexity(&[f.clone()], &config);
+    assert_eq!(findings[0].threshold, 4);
+    f.is_test = false;
+    let findings = project_complexity(&[f], &config);
+    assert_eq!(findings[0].threshold, config.complexity.max_function_lines);
+}
+
 #[test]
 fn project_complexity_nesting_carries_hotspot() {
     // Guards `nesting_hotspot` against returning None.

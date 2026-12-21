@@ -89,7 +89,7 @@ fn test_suppressed_flag_default_false() {
     "#;
     let results = parse_and_analyze(code);
     let f = results.iter().find(|r| r.name == "f").unwrap();
-    assert!(!f.suppressed);
+    assert!(!f.iosp_suppressed);
 }
 
 // ---------------------------------------------------------------

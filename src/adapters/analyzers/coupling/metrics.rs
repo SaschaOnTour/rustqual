@@ -37,7 +37,6 @@ pub(super) fn compute_coupling_metrics(graph: &ModuleGraph) -> Vec<CouplingMetri
                 instability,
                 incoming,
                 outgoing,
-                suppressed: false,
                 warning: false,
             }
         })

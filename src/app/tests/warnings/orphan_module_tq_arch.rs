@@ -3,15 +3,23 @@ use super::*;
 #[test]
 fn srp_module_marker_anywhere_in_file_is_not_orphan() {
     // SRP module warnings are suppressed file-globally by
-    // `mark_srp_suppressions` — any qual:allow(srp) anywhere in the
+    // `mark_srp_suppressions` — any qual:allow(srp, file_length=N) anywhere in the
     // file matches. The orphan checker must not require line
     // proximity for module-level SRP findings.
     let findings = crate::domain::AnalysisFindings {
         srp: vec![make_srp_module_finding("src/big.rs")],
         ..Default::default()
     };
-    let orphans =
-        blanket_marker_orphans("src/big.rs", 500, crate::findings::Dimension::Srp, findings);
+    let orphans = marker_orphans(
+        "src/big.rs",
+        500,
+        crate::findings::Dimension::Srp,
+        crate::domain::SuppressionTarget::Metric {
+            name: "file_length".into(),
+            pin: 900.0,
+        },
+        findings,
+    );
     assert!(
         orphans.is_empty(),
         "SRP module marker at any line must match the file-global module finding, got: {orphans:?}"
@@ -26,10 +34,13 @@ fn tq_marker_within_5_line_window_is_not_orphan() {
         test_quality: vec![make_tq_finding("src/foo.rs", 15, kind)],
         ..Default::default()
     };
-    let orphans = blanket_marker_orphans(
+    let orphans = marker_orphans(
         "src/foo.rs",
         10,
         crate::findings::Dimension::TestQuality,
+        crate::domain::SuppressionTarget::Boolean {
+            name: "no_assertion".into(),
+        },
         findings,
     );
     assert!(

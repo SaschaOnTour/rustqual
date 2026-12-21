@@ -74,24 +74,18 @@ pub(super) fn exclude_test_violations(results: &mut [FunctionAnalysis]) {
         });
 }
 
-/// Apply IOSP and complexity suppression flags to a function analysis.
-/// Operation: checks suppression lines against function line, sets suppressed flags.
+/// Apply the IOSP suppression flag to a function analysis. The complexity
+/// markers all name a kind and are applied per kind by the warning passes.
+/// Operation: checks suppression lines against function line, sets the flag.
 pub(super) fn apply_file_suppressions(fa: &mut FunctionAnalysis, suppressions: &[Suppression]) {
     let covers_iosp = |s: &Suppression| s.covers(crate::findings::Dimension::Iosp);
-    // Only a BLANKET `allow(complexity)` (no target) silences the whole
-    // dimension; targeted `allow(complexity, <kind>)` forms are handled
-    // per-kind in `apply_complexity_warnings` / `apply_extended_warnings`.
-    let blanket_cx =
-        |s: &Suppression| s.covers(crate::findings::Dimension::Complexity) && s.target.is_none();
     let window = crate::findings::ANNOTATION_WINDOW;
     let is_adjacent = |s: &Suppression| s.spot.reaches(fa.line, window);
 
-    fa.suppressed = fa.suppressed
+    fa.iosp_suppressed = fa.iosp_suppressed
         || suppressions
             .iter()
             .any(|s| is_adjacent(s) && covers_iosp(s));
-    fa.complexity_suppressed =
-        fa.complexity_suppressed || suppressions.iter().any(|s| is_adjacent(s) && blanket_cx(s));
 }
 
 /// Set cognitive/cyclomatic complexity and magic number warning flags.
@@ -106,9 +100,6 @@ pub(super) fn apply_complexity_warnings(
         return;
     }
     for fa in results.iter_mut() {
-        if fa.suppressed || fa.complexity_suppressed {
-            continue;
-        }
         // Copy the metrics out so the per-kind suppression check (which borrows
         // `fa`) doesn't overlap the warning-flag writes.
         let Some((cognitive, cyclomatic, magic_count)) = fa.complexity.as_ref().map(|m| {
@@ -225,12 +216,9 @@ pub(super) fn apply_extended_warnings(
         return;
     }
     let cx = ExtendedCx::from(config);
-    results
-        .iter_mut()
-        .filter(|fa| !fa.suppressed && !fa.complexity_suppressed)
-        .for_each(|fa| {
-            apply_extended_to_fn(fa, &cx, unsafe_allow_lines, suppression_lines, summary)
-        });
+    results.iter_mut().for_each(|fa| {
+        apply_extended_to_fn(fa, &cx, unsafe_allow_lines, suppression_lines, summary)
+    });
 }
 
 /// Apply nesting / length / unsafe / error-handling checks to one function,

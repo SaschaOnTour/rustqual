@@ -11,9 +11,7 @@ use crate::adapters::analyzers::iosp::FunctionAnalysis;
 use crate::config::Config;
 use crate::report::Summary;
 
-use super::coupling_suppressions::{
-    mark_coupling_blanket, mark_sdp_target_suppressions, ModuleCouplingSuppressions,
-};
+use super::coupling_suppressions::{mark_sdp_target_suppressions, ModuleCouplingSuppressions};
 use super::dry_suppressions;
 use super::metrics::{
     self, apply_parameter_warnings, build_file_call_graph, compute_coupling, compute_srp,
@@ -143,12 +141,7 @@ fn run_coupling_pass(
 ) -> Option<crate::adapters::analyzers::coupling::CouplingAnalysis> {
     let mut coupling = compute_coupling(ctx.parsed, ctx.config);
     let sups = ModuleCouplingSuppressions::build(ctx.suppression_lines);
-    // Blanket flag first (drives leaf handling + SDP inheritance), then
-    // populate SDP (inherits the blanket state), then add the targeted-sdp
-    // suppressions on top.
-    mark_coupling_blanket(coupling.as_mut(), &sups);
     if let Some(ca) = coupling.as_mut() {
-        crate::adapters::analyzers::coupling::populate_sdp_violations(ca);
         mark_sdp_target_suppressions(ca, &sups);
     }
     count_coupling_warnings(coupling.as_mut(), &ctx.config.coupling, &sups, summary);

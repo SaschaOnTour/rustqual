@@ -152,7 +152,7 @@ fn test_mixed_leaf_and_integration_calls_safe() {
 #[test]
 fn own_call_only_inside_macro_is_not_counted_deliberate_safe_direction() {
     // DELIBERATE non-fix (macro-token-blindness sweep): IOSP own-call counting
-    // does NOT descend into macro bodies — `iosp::visitor::walk_macro` only
+    // does NOT descend into macro bodies — `iosp::visitor::count_panic` only
     // counts panic!/todo! for error-handling, never own-calls. So `helper()`,
     // reachable only inside `vec![helper(); 1]`, is absent from `own_calls`.
     //

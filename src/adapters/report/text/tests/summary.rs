@@ -255,3 +255,20 @@ fn summary_suppression_section_preceded_by_blank_line() {
         "blank line before the all-allows line"
     );
 }
+
+#[test]
+fn each_dimension_shows_its_own_score_in_the_documented_order() {
+    let out = rich_render();
+    let mut lines = out.lines();
+    for (label, score) in [
+        ("Complexity:", "60.0%"),
+        ("DRY:", "70.0%"),
+        ("SRP:", "80.0%"),
+        ("Coupling:", "90.0%"),
+        ("Test Quality:", "95.0%"),
+        ("Architecture:", "99.0%"),
+    ] {
+        let shown = lines.any(|line| line.contains(label) && line.contains(score));
+        assert!(shown, "{label} {score} in {out}");
+    }
+}

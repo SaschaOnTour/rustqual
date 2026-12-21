@@ -39,7 +39,6 @@ fn coupling_section_renders_cycles_sdp_and_modules() {
             afferent: 1,
             efferent: 9,
             instability: 0.9,
-            suppressed: false,
         }],
     };
     let html = format_coupling_section(&view, &data);

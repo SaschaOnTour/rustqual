@@ -35,7 +35,10 @@ pub(super) fn complexity_detail(f: &ComplexityFinding) -> String {
             .unwrap_or(&f.common.message)
             .to_string(),
         ComplexityFindingKind::Unsafe => format!("{} blocks", f.metric_value),
-        ComplexityFindingKind::ErrorHandling => "unwrap/panic/todo".into(),
+        ComplexityFindingKind::ErrorHandling => match f.metric_value {
+            1 => "1 call".into(),
+            n => format!("{n} calls"),
+        },
     }
 }
 

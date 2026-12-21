@@ -56,7 +56,7 @@ rustqual --no-fail
 4 quality findings. Run with --verbose for details.
 ```
 
-Each function is classified as **Integration** (orchestrates other functions, no logic), **Operation** (logic, no own calls), **Violation** (mixes both — the smell to fix), or **Trivial** (too small to matter).
+Each function is classified as **Integration** (orchestrates other functions, no logic), **Operation** (logic, no own calls), **Violation** (mixes both — the smell to fix), or **Trivial** (neither logic nor own calls). The complexity checks apply to all of them.
 
 `--verbose` shows every function plus its complexity metrics. `--findings` prints one location per line, useful for piping to `grep`.
 

@@ -27,15 +27,7 @@ use super::support::{
 use crate::adapters::analyzers::architecture::{MatchLocation, ViolationKind};
 use std::collections::HashSet;
 
-/// The fixture files. Paths determine layer membership:
-/// - `src/application/**` → application (target)
-/// - `src/cli/**` → cli adapter
-/// - `src/mcp/**` → mcp adapter
-fn session_handler_fixture() -> Vec<(&'static str, &'static str)> {
-    vec![
-        (
-            "src/application/session.rs",
-            r#"
+const SESSION: &str = r#"
             pub struct Session;
             pub struct Response;
             pub struct Error;
@@ -49,11 +41,9 @@ fn session_handler_fixture() -> Vec<(&'static str, &'static str)> {
                 pub fn stats(&self) -> Response { todo!() }
                 pub fn genuinely_unused(&self) {}
             }
-            "#,
-        ),
-        (
-            "src/cli/handlers.rs",
-            r#"
+            "#;
+
+const CLI_HANDLERS: &str = r#"
             use crate::application::session::Session;
 
             pub struct CliError;
@@ -74,11 +64,9 @@ fn session_handler_fixture() -> Vec<(&'static str, &'static str)> {
                 let _ = session.stats();
                 Ok(())
             }
-            "#,
-        ),
-        (
-            "src/mcp/handlers.rs",
-            r#"
+            "#;
+
+const MCP_HANDLERS: &str = r#"
             use crate::application::session::Session;
 
             pub fn handle_diff(session: &Session, path: &str) -> String {
@@ -93,8 +81,17 @@ fn session_handler_fixture() -> Vec<(&'static str, &'static str)> {
                 let _ = session.insert(content);
                 String::new()
             }
-            "#,
-        ),
+            "#;
+
+/// The fixture files. Paths determine layer membership:
+/// - `src/application/**` → application (target)
+/// - `src/cli/**` → cli adapter
+/// - `src/mcp/**` → mcp adapter
+fn session_handler_fixture() -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("src/application/session.rs", SESSION),
+        ("src/cli/handlers.rs", CLI_HANDLERS),
+        ("src/mcp/handlers.rs", MCP_HANDLERS),
     ]
 }
 

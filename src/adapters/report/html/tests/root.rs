@@ -101,6 +101,20 @@ fn test_html_with_violations_table() {
     assert!(html.contains("helper"));
 }
 
+/// A function reported for its `unsafe` alone is listed, with what is reported.
+#[test]
+fn a_function_with_only_unsafe_is_listed() {
+    let mut func = make_result("raw_fn", Classification::Operation);
+    func.complexity = Some(ComplexityMetrics {
+        unsafe_blocks: 2,
+        ..Default::default()
+    });
+    func.unsafe_warning = true;
+    let html = build_html_string(&make_analysis(vec![func]));
+    assert!(html.contains("raw_fn"), "{html}");
+    assert!(html.contains("2 unsafe"), "{html}");
+}
+
 #[test]
 fn test_html_complexity_section() {
     let mut func = make_result("complex_fn", Classification::Operation);
@@ -117,10 +131,11 @@ fn test_html_complexity_section() {
         ..Default::default()
     });
     func.cognitive_warning = true;
+    func.magic_number_warning = true;
     let analysis = make_analysis(vec![func]);
     let html = build_html_string(&analysis);
     assert!(html.contains("complex_fn"));
-    assert!(html.contains("42"));
+    assert!(html.contains("magic: 42 (line 10)"), "{html}");
 }
 
 #[test]

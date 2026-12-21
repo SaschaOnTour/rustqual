@@ -1,4 +1,4 @@
-//! `apply_file_suppressions` (IOSP/Complexity proximity window = 3) and
+//! `apply_file_suppressions` (IOSP proximity window = 3) and
 //! `apply_recursive_annotations` (drop self-calls). Fixtures place a
 //! suppression at a window boundary / wrong dimension, and a recursive marker
 //! over a function whose own-calls include its own name & qualified name.
@@ -6,9 +6,9 @@ use super::*;
 use crate::adapters::analyzers::iosp::ComplexityMetrics;
 use crate::findings::{Dimension, Suppression};
 
-/// `(suppressed, complexity_suppressed)` for a function at `fa_line` with a
-/// single suppression at `sup_line` covering `dim`.
-fn file_suppressed(fa_line: usize, sup_line: usize, dim: Dimension) -> (bool, bool) {
+/// Whether a function at `fa_line` is excused for IOSP by a single
+/// suppression at `sup_line` covering `dim`.
+fn file_suppressed(fa_line: usize, sup_line: usize, dim: Dimension) -> bool {
     let mut fa = make_func_with_metrics(ComplexityMetrics::default());
     fa.line = fa_line;
     let sup = Suppression {
@@ -18,40 +18,38 @@ fn file_suppressed(fa_line: usize, sup_line: usize, dim: Dimension) -> (bool, bo
         target: None,
     };
     apply_file_suppressions(&mut fa, &[sup]);
-    (fa.suppressed, fa.complexity_suppressed)
+    fa.iosp_suppressed
 }
 
 #[test]
-fn iosp_suppression_on_same_line_suppresses_iosp_only() {
-    // An IOSP suppression in window marks `suppressed` (kills the outer `||`→`&&`
-    // and the `is_adjacent && covers_iosp` conjunction) but NOT
-    // `complexity_suppressed` (kills the complexity arm's `&&`→`||`).
-    assert_eq!(file_suppressed(5, 5, Dimension::Iosp), (true, false));
+fn iosp_suppression_on_same_line_suppresses_iosp() {
+    // Kills the outer `||`→`&&` and the `is_adjacent && covers_iosp` conjunction.
+    assert!(file_suppressed(5, 5, Dimension::Iosp));
 }
 
 #[test]
-fn complexity_suppression_on_same_line_suppresses_complexity_only() {
-    assert_eq!(file_suppressed(5, 5, Dimension::Complexity), (false, true));
+fn a_marker_of_another_dimension_does_not_excuse_iosp() {
+    assert!(!file_suppressed(5, 5, Dimension::Complexity));
 }
 
 #[test]
 fn suppression_at_window_edge_applies() {
     // diff 3 == window → adjacent.
-    assert_eq!(file_suppressed(5, 2, Dimension::Iosp), (true, false));
+    assert!(file_suppressed(5, 2, Dimension::Iosp));
 }
 
 #[test]
 fn suppression_just_outside_window_does_not_apply() {
     // fa.line 6, sup.line 2 → diff 4 > window 3 → not adjacent. Guards the
     // `fa.line - s.line` subtraction (a `/` gives 6/2=3 ≤ 3 and would apply).
-    assert_eq!(file_suppressed(6, 2, Dimension::Iosp), (false, false));
+    assert!(!file_suppressed(6, 2, Dimension::Iosp));
 }
 
 #[test]
 fn suppression_below_function_does_not_apply() {
     // sup.line 5 > fa.line 2 → not adjacent (and the `&&` short-circuits before
     // the subtraction underflows).
-    assert_eq!(file_suppressed(2, 5, Dimension::Iosp), (false, false));
+    assert!(!file_suppressed(2, 5, Dimension::Iosp));
 }
 
 #[test]

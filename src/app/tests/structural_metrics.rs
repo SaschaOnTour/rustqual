@@ -29,7 +29,7 @@ fn struct_suppressed(w_line: usize, sup_line: usize, w_dim: Dimension, sup_dim: 
     let mut analysis = StructuralAnalysis {
         warnings: vec![warning(w_line, w_dim, false)],
     };
-    let sups = super::one_suppression(sup_line, sup_dim);
+    let sups = super::one_suppression(sup_line, sup_dim, "slm");
     mark_structural_suppressions(Some(&mut analysis), &sups);
     analysis.warnings[0].suppressed
 }

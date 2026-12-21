@@ -43,7 +43,7 @@ max_suppression_ratio = 0.05
 | `max_nesting_depth` | `4` | `CX-005` threshold |
 | `max_function_lines` | `60` | `CX-004` threshold |
 | `detect_unsafe` | `true` | Emit `CX-006` on `unsafe` blocks |
-| `detect_error_handling` | `true` | Emit `A20` on `unwrap`/`expect`/`panic!`/`todo!` |
+| `detect_error_handling` | `true` | Emit `A20` on `unwrap`/`expect`/`panic!`/`todo!`/`unreachable!`/`unimplemented!` |
 | `allow_expect` | `false` | Permit `.expect()` while still flagging `.unwrap()` |
 
 ## `[duplicates]`
@@ -153,7 +153,8 @@ extra_assertion_macros = ["verify", "check_invariant", "expect_that"]
 
 Per-test-code threshold overrides. rustqual applies a **fixed, curated**
 subset of checks to test code — `DRY-001`/`DRY-003`/`DRY-005`, `LONG_FN`
-(function length), and SRP **file-length** (`SRP_MODULE`). The rest stay
+(function length), the other complexity checks (`CX-001`, `CX-002`, `CX-005`,
+`CX-006`), and SRP **file-length** (`SRP_MODULE`). The rest stay
 test-exempt (`ERROR_HANDLING`, `MAGIC_NUMBER`, IOSP, `DRY-002` dead code,
 `DRY-004` wildcard imports, Coupling, all Structural detectors). The SRP
 **module-cohesion** check (independent function clusters) is also

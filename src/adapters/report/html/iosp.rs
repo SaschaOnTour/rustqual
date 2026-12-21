@@ -39,7 +39,7 @@ pub(super) fn build_iosp_view(findings: &[IospFinding]) -> HtmlIospView {
 pub(super) fn build_iosp_data_view(functions: &[FunctionRecord]) -> HtmlIospDataView {
     let violations = functions
         .iter()
-        .filter(|f| !f.suppressed && f.classification == FunctionClassification::Violation)
+        .filter(|f| !f.iosp_suppressed && f.classification == FunctionClassification::Violation)
         .map(|f| {
             let (sc, st) = match &f.severity {
                 Some(Severity::High) => ("severity-high", "High"),

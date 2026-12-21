@@ -124,6 +124,11 @@ fn dry_cases() -> Vec<DryCase> {
             "DEAD_CODE",
             "testonly ghost",
         ),
+    ]
+}
+
+fn other_dry_cases() -> Vec<DryCase> {
+    vec![
         (
             DryFindingKind::Wildcard,
             DryFindingDetails::Wildcard {
@@ -158,7 +163,7 @@ fn dry_cases() -> Vec<DryCase> {
 
 #[test]
 fn dry_category_and_detail_per_kind() {
-    for (kind, details, cat, detail) in dry_cases() {
+    for (kind, details, cat, detail) in dry_cases().into_iter().chain(other_dry_cases()) {
         let e = one_dry(kind, details);
         assert_eq!(e.category, cat, "{kind:?} category");
         assert_eq!(e.detail, detail, "{kind:?} detail");
@@ -230,7 +235,8 @@ fn complexity_detail_per_kind() {
     assert_eq!(one_complexity(NestingDepth, 5).detail, "depth 5");
     assert_eq!(one_complexity(FunctionLength, 80).detail, "80 lines");
     assert_eq!(one_complexity(Unsafe, 2).detail, "2 blocks");
-    assert_eq!(one_complexity(ErrorHandling, 0).detail, "unwrap/panic/todo");
+    assert_eq!(one_complexity(ErrorHandling, 2).detail, "2 calls");
+    assert_eq!(one_complexity(ErrorHandling, 1).detail, "1 call");
 }
 
 #[test]

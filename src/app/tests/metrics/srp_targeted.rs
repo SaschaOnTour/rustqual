@@ -1,7 +1,6 @@
 //! Target-aware SRP module suppression: a `file_length` pin silences the
 //! length warning only while `production_lines <= pin` (re-firing above), and
-//! never hides a co-occurring cohesion finding. Blanket `allow(srp)` still
-//! silences everything.
+//! never hides a co-occurring cohesion finding.
 use super::*;
 use crate::adapters::analyzers::srp::{ModuleSrpWarning, SrpAnalysis};
 use crate::domain::SuppressionTarget;
@@ -80,9 +79,10 @@ fn file_length_pin_does_not_hide_cohesion() {
 }
 
 #[test]
-fn blanket_allow_srp_suppresses_module() {
+fn a_marker_naming_no_kind_silences_nothing() {
+    // The parser builds none for srp; `allow(iosp)` is the only one.
     let w = module_warning(350, 350.0 / 300.0, 5);
-    assert!(suppressed(w, &sups(None)));
+    assert!(!suppressed(w, &sups(None)));
 }
 
 #[test]

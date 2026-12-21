@@ -4,17 +4,22 @@
 //! boundary so the `&&` / `-` / comparison mutations flip the verdict.
 use super::*;
 use crate::adapters::analyzers::srp::{ParamSrpWarning, SrpWarning};
+use crate::domain::SuppressionTarget;
 use crate::findings::Dimension;
 use std::collections::HashMap;
 
-fn srp_sups(line: usize, dim: Dimension) -> HashMap<String, Vec<Suppression>> {
+fn srp_sups(
+    line: usize,
+    dim: Dimension,
+    target: SuppressionTarget,
+) -> HashMap<String, Vec<Suppression>> {
     [(
         "test.rs".to_string(),
         vec![Suppression {
             spot: crate::domain::MarkerSpot::at(line),
             dimensions: vec![dim],
             reason: None,
-            target: None,
+            target: Some(target),
         }],
     )]
     .into()
@@ -40,7 +45,13 @@ fn srp_struct_suppressed(w_line: usize, sup_line: usize, dim: Dimension) -> bool
     srp.struct_warnings.push(struct_warning(w_line));
     mark_srp_suppressions(
         Some(&mut srp),
-        &srp_sups(sup_line, dim),
+        &srp_sups(
+            sup_line,
+            dim,
+            SuppressionTarget::Boolean {
+                name: "god_struct".into(),
+            },
+        ),
         &crate::config::sections::SrpConfig::default(),
     );
     srp.struct_warnings[0].suppressed
@@ -57,7 +68,14 @@ fn srp_param_suppressed(w_line: usize, sup_line: usize, dim: Dimension) -> bool 
     });
     mark_srp_suppressions(
         Some(&mut srp),
-        &srp_sups(sup_line, dim),
+        &srp_sups(
+            sup_line,
+            dim,
+            SuppressionTarget::Metric {
+                name: "max_parameters".into(),
+                pin: 6.0,
+            },
+        ),
         &crate::config::sections::SrpConfig::default(),
     );
     srp.param_warnings[0].suppressed

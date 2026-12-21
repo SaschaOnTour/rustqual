@@ -278,7 +278,7 @@ fn test_complexity_in_function_analysis() {
         line: 1,
         classification: Classification::Operation,
         parent_type: None,
-        suppressed: false,
+        iosp_suppressed: false,
         complexity: Some(ComplexityMetrics {
             logic_count: 3,
             call_count: 0,
@@ -294,7 +294,6 @@ fn test_complexity_in_function_analysis() {
         function_length_warning: false,
         unsafe_warning: false,
         error_handling_warning: false,
-        complexity_suppressed: false,
         own_calls: vec![],
         parameter_count: 0,
         is_trait_impl: false,

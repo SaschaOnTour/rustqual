@@ -28,8 +28,6 @@ pub struct CouplingMetrics {
     pub incoming: Vec<String>,
     /// Names of modules this one depends on (outgoing).
     pub outgoing: Vec<String>,
-    /// Whether this module's coupling warnings are suppressed via `// qual:allow(coupling)`.
-    pub suppressed: bool,
     /// Whether this module exceeds coupling thresholds (set by pipeline).
     pub warning: bool,
 }
@@ -48,39 +46,23 @@ pub struct CouplingAnalysis {
     pub metrics: Vec<CouplingMetrics>,
     /// Circular dependencies (SCCs with 2+ modules).
     pub cycles: Vec<CycleReport>,
-    /// Stable Dependencies Principle violations. Populated by
-    /// [`populate_sdp_violations`] after coupling suppressions have been
-    /// applied, so each violation can be tagged correctly at creation.
+    /// Stable Dependencies Principle violations; a targeted
+    /// `allow(coupling, sdp)` is marked on them by the pipeline afterwards.
     pub sdp_violations: Vec<sdp::SdpViolation>,
-    /// Module-level dependency graph, retained so SDP can be computed
-    /// after the pipeline has marked coupling suppressions.
-    pub graph: ModuleGraph,
 }
 
-/// Run coupling analysis on parsed files. The resulting
-/// `sdp_violations` vector is empty until [`populate_sdp_violations`]
-/// runs — callers must apply coupling suppressions to `metrics` first
-/// so each SDP violation can inherit the correct suppressed state.
-/// Integration: orchestrates graph building, metrics computation, and cycle detection.
+/// Run coupling analysis on parsed files.
+/// Integration: orchestrates graph building, metrics, cycle and SDP detection.
 pub fn analyze_coupling(parsed: &[(String, String, syn::File)]) -> CouplingAnalysis {
     let graph = graph::build_module_graph(parsed);
     let metrics = metrics::compute_coupling_metrics(&graph);
     let cycles = cycles::detect_cycles(&graph);
+    let sdp_violations = sdp::check_sdp(&graph, &metrics);
     CouplingAnalysis {
         metrics,
         cycles,
-        sdp_violations: Vec::new(),
-        graph,
+        sdp_violations,
     }
-}
-
-/// Fill `sdp_violations` using the coupling analysis's graph and
-/// (already-marked) metrics. Pipeline calls this after
-/// `mark_coupling_suppressions` so violations inherit the correct
-/// suppressed state at creation time.
-/// Trivial: delegates to `sdp::check_sdp`.
-pub fn populate_sdp_violations(analysis: &mut CouplingAnalysis) {
-    analysis.sdp_violations = sdp::check_sdp(&analysis.graph, &analysis.metrics);
 }
 
 #[cfg(test)]

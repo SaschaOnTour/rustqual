@@ -35,23 +35,21 @@ pub struct HtmlIospFunctionRow {
 
 // ── Complexity ────────────────────────────────────────────────────
 
-/// Finding-side complexity data: just the (file, line, kind) keys of
-/// flagged functions. publish uses this as a filter against the
-/// data-side function rows.
+/// Finding-side complexity data: just the (file, line, kind) key of each
+/// finding. publish matches them against the data-side function rows.
 pub struct HtmlComplexityView {
     pub flagged_keys: Vec<HtmlComplexityKey>,
 }
 
 pub struct HtmlComplexityKey {
     pub file: String,
+    /// The function's line, or for a magic number the number's own line.
     pub line: usize,
-    /// True if the finding is a magic-number (which is per-function
-    /// regardless of line), so any function in that file is flagged.
-    pub is_magic_number: bool,
+    pub kind: crate::domain::findings::ComplexityFindingKind,
 }
 
-/// Function-side complexity data: per-function metrics + computed
-/// issue summary. publish filters by flagged_keys.
+/// Function-side complexity data: per-function metrics. publish shows
+/// what of them the flagged_keys report.
 pub struct HtmlComplexityDataView {
     pub functions: Vec<HtmlComplexityFunctionRow>,
 }
@@ -64,10 +62,11 @@ pub struct HtmlComplexityFunctionRow {
     pub cyclomatic: usize,
     pub max_nesting: usize,
     pub function_lines: usize,
-    /// Pre-computed issue string ("magic: 42 (line 5); 1 unsafe; 2unwrap" or "—").
-    pub issue_summary: String,
-    pub suppressed: bool,
-    pub complexity_suppressed: bool,
+    /// Each magic number with its line, whether reported or not.
+    pub magic_numbers: Vec<(String, usize)>,
+    pub unsafe_blocks: usize,
+    /// `unwrap`, `expect`, `panic!`/`unreachable!`, `todo!`/`unimplemented!`.
+    pub error_counts: [usize; 4],
 }
 
 // ── DRY ───────────────────────────────────────────────────────────
@@ -120,7 +119,6 @@ pub struct HtmlCouplingModuleRow {
     pub afferent: usize,
     pub efferent: usize,
     pub instability: f64,
-    pub suppressed: bool,
 }
 
 // ── Structural (cross-dim, shared between SrpView and CouplingView) ─

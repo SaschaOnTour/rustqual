@@ -10,32 +10,69 @@ use syn::spanned::Spanned;
 use syn::visit::Visit;
 use syn::{Expr, ExprCall, ExprMethodCall};
 
+use super::counts::{count_panic, walk_test_only};
+use super::literals::walk_literal;
 use super::{is_delegation_only_body, is_match_dispatch, is_trivial_match_arm, BodyVisitor};
 use crate::adapters::analyzers::iosp::types::CallOccurrence;
+use crate::adapters::shared::cfg_test::has_cfg_test;
+use crate::adapters::shared::item_shape::{expr_attrs, item_attrs, stmt_attrs};
 
 impl<'a, 'ast> Visit<'ast> for BodyVisitor<'a> {
+    /// An expression only a test build has is test code.
     fn visit_expr(&mut self, expr: &'ast Expr) {
-        // Reset boolean alternation tracking for non-boolean expressions.
-        if !matches!(expr, Expr::Binary(b) if matches!(b.op, syn::BinOp::And(_) | syn::BinOp::Or(_)))
-        {
-            self.last_boolean_op = None;
+        match has_cfg_test(expr_attrs(expr)) {
+            true => walk_test_only(self, |v| walk_expr(v, expr)),
+            false => walk_expr(self, expr),
         }
+    }
 
-        // Pure dispatch: each walk step normalizes one related group of variants.
-        match expr {
-            Expr::If(_) | Expr::Match(_) => walk_branch(self, expr),
-            Expr::ForLoop(_) | Expr::While(_) | Expr::Loop(_) => walk_loop(self, expr),
-            Expr::Try(_) => walk_try(self, expr),
-            Expr::Binary(_) => walk_binary(self, expr),
-            Expr::Unsafe(_) | Expr::Closure(_) | Expr::Async(_) | Expr::Await(_) => {
-                walk_scoped(self, expr)
-            }
-            Expr::Index(_) => walk_index(self, expr),
-            Expr::Lit(_) | Expr::Unary(_) => walk_literal(self, expr),
-            Expr::Macro(_) => walk_macro(self, expr),
-            Expr::Call(_) => walk_call(self, expr),
-            Expr::MethodCall(_) => walk_method_call(self, expr),
-            _ => syn::visit::visit_expr(self, expr),
+    /// A `match` arm only a test build has is test code.
+    fn visit_arm(&mut self, arm: &'ast syn::Arm) {
+        match has_cfg_test(&arm.attrs) {
+            true => walk_test_only(self, |v| syn::visit::visit_arm(v, arm)),
+            false => syn::visit::visit_arm(self, arm),
+        }
+    }
+
+    /// A field value only a test build has is test code.
+    fn visit_field_value(&mut self, field: &'ast syn::FieldValue) {
+        match has_cfg_test(&field.attrs) {
+            true => walk_test_only(self, |v| syn::visit::visit_field_value(v, field)),
+            false => syn::visit::visit_field_value(self, field),
+        }
+    }
+
+    /// A macro that runs is an expression, or a statement if a `;` follows. One in
+    /// the place of a type or a pattern runs nothing.
+    fn visit_expr_macro(&mut self, node: &'ast syn::ExprMacro) {
+        count_panic(self, &node.mac);
+        syn::visit::visit_expr_macro(self, node);
+    }
+
+    /// The statement form of `visit_expr_macro`.
+    fn visit_stmt_macro(&mut self, node: &'ast syn::StmtMacro) {
+        count_panic(self, &node.mac);
+        syn::visit::visit_stmt_macro(self, node);
+    }
+
+    /// A statement only a test build has is test code.
+    fn visit_stmt(&mut self, stmt: &'ast syn::Stmt) {
+        let attrs = match stmt {
+            syn::Stmt::Item(item) => item_attrs(item),
+            _ => stmt_attrs(stmt),
+        };
+        match has_cfg_test(attrs) {
+            true => walk_test_only(self, |v| syn::visit::visit_stmt(v, stmt)),
+            false => syn::visit::visit_stmt(self, stmt),
+        }
+    }
+
+    /// The ends of `200..=299 =>` are no magic numbers, as `200 =>` is none. That one
+    /// is no expression and does not get here at all. A macro in the place of a
+    /// pattern runs nothing.
+    fn visit_pat(&mut self, pat: &'ast syn::Pat) {
+        if !matches!(pat, syn::Pat::Range(_) | syn::Pat::Macro(_)) {
+            syn::visit::visit_pat(self, pat);
         }
     }
 
@@ -51,6 +88,31 @@ impl<'a, 'ast> Visit<'ast> for BodyVisitor<'a> {
         self.in_const_context += 1;
         syn::visit::visit_item_static(self, i);
         self.in_const_context -= 1;
+    }
+}
+
+/// One expression: boolean tracking, then the walk step of its category.
+/// Operation: dispatch over the variant.
+fn walk_expr(v: &mut BodyVisitor<'_>, expr: &Expr) {
+    // Reset boolean alternation tracking for non-boolean expressions.
+    if !matches!(expr, Expr::Binary(b) if matches!(b.op, syn::BinOp::And(_) | syn::BinOp::Or(_))) {
+        v.last_boolean_op = None;
+    }
+
+    // Pure dispatch: each walk step normalizes one related group of variants.
+    match expr {
+        Expr::If(_) | Expr::Match(_) => walk_branch(v, expr),
+        Expr::ForLoop(_) | Expr::While(_) | Expr::Loop(_) => walk_loop(v, expr),
+        Expr::Try(_) => walk_try(v, expr),
+        Expr::Binary(_) => walk_binary(v, expr),
+        Expr::Unsafe(_) | Expr::Closure(_) | Expr::Async(_) | Expr::Await(_) => {
+            walk_scoped(v, expr)
+        }
+        Expr::Index(_) => walk_index(v, expr),
+        Expr::Lit(_) | Expr::Unary(_) => walk_literal(v, expr),
+        Expr::Call(_) => walk_call(v, expr),
+        Expr::MethodCall(_) => walk_method_call(v, expr),
+        _ => syn::visit::visit_expr(v, expr),
     }
 }
 
@@ -205,70 +267,6 @@ fn walk_index(v: &mut BodyVisitor<'_>, expr: &Expr) {
         v.visit_expr(&expr_index.index);
         v.in_index_context -= 1;
     }
-}
-
-/// Numeric literals (and negated numeric literals): magic-number detection.
-/// A `-1` is recorded as a unit to avoid double-counting the inner literal.
-/// Operation: literal-shape match + record.
-fn walk_literal(v: &mut BodyVisitor<'_>, expr: &Expr) {
-    match expr {
-        Expr::Lit(expr_lit) => {
-            record_numeric_lit(v, &expr_lit.lit, "");
-            syn::visit::visit_expr(v, expr);
-        }
-        Expr::Unary(expr_unary) => {
-            if matches!(expr_unary.op, syn::UnOp::Neg(_)) {
-                if let Expr::Lit(expr_lit) = &*expr_unary.expr {
-                    if matches!(expr_lit.lit, syn::Lit::Int(_) | syn::Lit::Float(_)) {
-                        record_numeric_lit(v, &expr_lit.lit, "-");
-                        // Skip default recursion — inner literal already handled.
-                        return;
-                    }
-                }
-            }
-            syn::visit::visit_expr(v, expr);
-        }
-        _ => {}
-    }
-}
-
-/// Record an int/float literal as a magic number, with an optional sign prefix.
-/// Operation: literal-kind match + record.
-fn record_numeric_lit(v: &mut BodyVisitor<'_>, lit: &syn::Lit, prefix: &str) {
-    match lit {
-        syn::Lit::Int(lit_int) => {
-            v.record_magic_number(
-                format!("{prefix}{}", lit_int.base10_digits()),
-                lit_int.span(),
-            );
-        }
-        syn::Lit::Float(lit_float) => {
-            v.record_magic_number(
-                format!("{prefix}{}", lit_float.base10_digits()),
-                lit_float.span(),
-            );
-        }
-        _ => {}
-    }
-}
-
-/// `panic!` / `unreachable!` / `todo!` macros: error-handling counts, then recurse.
-/// Operation: macro-name match + count.
-fn walk_macro(v: &mut BodyVisitor<'_>, expr: &Expr) {
-    if let Expr::Macro(expr_macro) = expr {
-        let macro_name = expr_macro
-            .mac
-            .path
-            .segments
-            .last()
-            .map(|s| s.ident.to_string());
-        match macro_name.as_deref() {
-            Some("panic") | Some("unreachable") => v.panic_count += 1,
-            Some("todo") => v.todo_count += 1,
-            _ => {}
-        }
-    }
-    syn::visit::visit_expr(v, expr);
 }
 
 /// Free-function calls: record own-function calls (honouring leniency and

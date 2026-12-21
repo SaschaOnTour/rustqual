@@ -66,10 +66,15 @@ fn push_summary_header(out: &mut String, summary: &Summary) {
 /// A dimension entry: (display name, score, list of (count, label) finding categories).
 type DimensionEntry = (&'static str, f64, Vec<(usize, &'static str)>);
 
-/// Build the dimension data array for score printing.
-/// Operation: array construction logic.
+/// The dimensions with their scores and findings, in the order of the summary.
+/// Integration: the two halves.
 fn build_dimensions(s: &Summary) -> Vec<DimensionEntry> {
-    let [_, cx, dry, srp, cp, tq, arch] = s.dimension_scores;
+    [function_dimensions(s), structure_dimensions(s)].concat()
+}
+
+/// Trivial: array construction.
+fn function_dimensions(s: &Summary) -> Vec<DimensionEntry> {
+    let [_, cx, dry, ..] = s.dimension_scores;
     vec![
         (
             "Complexity",
@@ -97,6 +102,13 @@ fn build_dimensions(s: &Summary) -> Vec<DimensionEntry> {
                 (s.repeated_match_groups, "repeated match"),
             ],
         ),
+    ]
+}
+
+/// Trivial: array construction.
+fn structure_dimensions(s: &Summary) -> Vec<DimensionEntry> {
+    let [_, _, _, srp, cp, tq, arch] = s.dimension_scores;
+    vec![
         (
             "SRP",
             srp,

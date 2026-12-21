@@ -43,8 +43,7 @@ fn project_function(f: &FunctionAnalysis) -> FunctionRecord {
         own_calls: f.own_calls.clone(),
         is_trait_impl: f.is_trait_impl,
         effort_score: f.effort_score,
-        suppressed: f.suppressed,
-        complexity_suppressed: f.complexity_suppressed,
+        iosp_suppressed: f.iosp_suppressed,
     }
 }
 
@@ -104,7 +103,6 @@ fn project_modules(coupling: Option<&CouplingAnalysis>) -> Vec<ModuleCouplingRec
             instability: m.instability,
             incoming: m.incoming.clone(),
             outgoing: m.outgoing.clone(),
-            suppressed: m.suppressed,
             warning: m.warning,
         })
         .collect()

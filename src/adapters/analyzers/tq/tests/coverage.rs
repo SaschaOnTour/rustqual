@@ -148,10 +148,15 @@ fn test_function_excluded_by_is_test_flag() {
 }
 
 #[test]
-fn test_suppressed_function_excluded() {
+fn a_marker_for_iosp_leaves_the_coverage_checks_alone() {
+    // `qual:allow(iosp)` excuses mixing logic and calls, not a function no
+    // test runs: each coverage check has its own marker.
     let mut func = make_func("process", "src/lib.rs", 10);
-    func.suppressed = true;
-    assert!(uncovered_at_zero_hits(func).is_empty());
+    func.iosp_suppressed = true;
+    assert_eq!(uncovered_at_zero_hits(func).len(), 1);
+    let mut func = func_with_logic("process", &[("if", 15)]);
+    func.iosp_suppressed = true;
+    assert_eq!(untested_logic_of(func, &[(15, 0)]).len(), 1);
 }
 
 // ── TQ-005 tests ────────────────────────────────────────

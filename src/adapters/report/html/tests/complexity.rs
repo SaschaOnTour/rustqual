@@ -1,12 +1,14 @@
-//! HTML complexity section: the flagged-key membership filter
-//! (`matches_any_flagged`) and the `!suppressed && !complexity_suppressed`
-//! row filter that decide which function rows are rendered.
-use crate::report::html::complexity::format_complexity_section;
+//! HTML complexity section: a row is shown when a finding concerns it, and its
+//! issues are what is reported, not what is measured.
+use crate::domain::findings::ComplexityFindingKind as Kind;
+use crate::report::html::complexity::{build_complexity_data_view, format_complexity_section};
 use crate::report::html::views::{
     HtmlComplexityDataView, HtmlComplexityFunctionRow, HtmlComplexityKey, HtmlComplexityView,
 };
 
-fn row(name: &str, line: usize, suppressed: bool) -> HtmlComplexityFunctionRow {
+/// A row at `line` of `a.rs` with the number 42 on line 7, an unsafe block and an
+/// `unwrap`.
+fn row(name: &str, line: usize) -> HtmlComplexityFunctionRow {
     HtmlComplexityFunctionRow {
         qualified_name: name.into(),
         file: "a.rs".into(),
@@ -15,132 +17,142 @@ fn row(name: &str, line: usize, suppressed: bool) -> HtmlComplexityFunctionRow {
         cyclomatic: 12,
         max_nesting: 5,
         function_lines: 80,
-        issue_summary: "magic: 42".into(),
-        suppressed,
-        complexity_suppressed: false,
+        magic_numbers: vec![("42".into(), 7)],
+        unsafe_blocks: 1,
+        error_counts: [1, 0, 0, 0],
     }
 }
 
-#[test]
-fn complexity_section_renders_only_flagged_unsuppressed_rows() {
-    let finding_view = HtmlComplexityView {
-        flagged_keys: vec![HtmlComplexityKey {
-            file: "a.rs".into(),
-            line: 5,
-            is_magic_number: false,
-        }],
-    };
-    let data_view = HtmlComplexityDataView {
-        functions: vec![
-            row("shown_fn", 5, false), // flagged (a.rs:5) + not suppressed → shown
-            row("other_line_fn", 99, false), // a.rs:99 not in flagged keys → hidden
-            row("suppressed_fn", 5, true), // flagged but suppressed → hidden
-        ],
-    };
-    let html = format_complexity_section(&finding_view, &data_view);
-    assert!(
-        html.contains("Complexity \u{2014} 1 Warning"),
-        "one warning: {html}"
-    );
-    assert!(
-        html.contains("shown_fn"),
-        "flagged unsuppressed row shown: {html}"
-    );
-    assert!(
-        !html.contains("other_line_fn"),
-        "non-flagged line excluded (matches_any_flagged file&&line): {html}"
-    );
-    assert!(
-        !html.contains("suppressed_fn"),
-        "suppressed row excluded: {html}"
-    );
+fn key(line: usize, kind: Kind) -> HtmlComplexityKey {
+    HtmlComplexityKey {
+        file: "a.rs".into(),
+        line,
+        kind,
+    }
+}
+
+fn rendered(keys: Vec<HtmlComplexityKey>, rows: Vec<HtmlComplexityFunctionRow>) -> String {
+    let findings = HtmlComplexityView { flagged_keys: keys };
+    format_complexity_section(&findings, &HtmlComplexityDataView { functions: rows })
 }
 
 #[test]
-fn complexity_magic_number_key_flags_whole_file_regardless_of_line() {
-    // A magic-number key (is_magic_number = true) matches any line in the file.
-    let finding_view = HtmlComplexityView {
-        flagged_keys: vec![HtmlComplexityKey {
-            file: "a.rs".into(),
-            line: 1,
-            is_magic_number: true,
-        }],
-    };
-    let data_view = HtmlComplexityDataView {
-        functions: vec![row("magic_fn", 42, false)],
-    };
-    let html = format_complexity_section(&finding_view, &data_view);
-    assert!(
-        html.contains("magic_fn"),
-        "magic-number key flags the whole file (line ignored): {html}"
+fn a_row_is_shown_when_a_finding_concerns_it() {
+    let html = rendered(
+        vec![key(5, Kind::Cognitive)],
+        vec![row("shown_fn", 5), row("other_line_fn", 99)],
     );
+    assert!(html.contains("Complexity \u{2014} 1 Warning"), "{html}");
+    assert!(html.contains("shown_fn"), "{html}");
+    assert!(!html.contains("other_line_fn"), "{html}");
 }
 
-fn metrics_with(
-    unsafe_blocks: usize,
-    unwrap_count: usize,
-    magic: bool,
-) -> crate::domain::analysis_data::ComplexityMetricsRecord {
-    crate::domain::analysis_data::ComplexityMetricsRecord {
-        cognitive_complexity: 0,
-        cyclomatic_complexity: 0,
-        max_nesting: 0,
-        function_lines: 0,
-        unsafe_blocks,
-        unwrap_count,
-        expect_count: 0,
-        panic_count: 0,
-        todo_count: 0,
-        logic_count: 0,
-        call_count: 0,
-        hotspots: vec![],
-        magic_numbers: if magic {
-            vec![crate::domain::analysis_data::MagicNumberOccurrence {
+/// A magic number is reported on its own line, which is in the function.
+#[test]
+fn a_magic_number_shows_the_function_it_is_in_and_no_other() {
+    let mut clean = row("clean_fn", 3);
+    clean.magic_numbers.clear();
+    let html = rendered(
+        vec![key(7, Kind::MagicNumber)],
+        vec![row("magic_fn", 1), clean],
+    );
+    assert!(html.contains("magic_fn"), "{html}");
+    assert!(!html.contains("clean_fn"), "{html}");
+    assert!(html.contains("magic: 42 (line 7)"), "{html}");
+}
+
+/// What is measured but excused, switched off or in a test is no issue.
+#[test]
+fn the_issues_are_what_is_reported() {
+    let html = rendered(vec![key(1, Kind::Unsafe)], vec![row("f", 1)]);
+    assert!(html.contains("1 unsafe"), "{html}");
+    assert!(!html.contains("magic"), "{html}");
+    assert!(!html.contains("unwrap"), "{html}");
+    let html = rendered(
+        vec![key(1, Kind::ErrorHandling), key(7, Kind::MagicNumber)],
+        vec![row("f", 1)],
+    );
+    assert!(html.contains("magic: 42 (line 7); 1unwrap"), "{html}");
+    let html = rendered(vec![key(1, Kind::FunctionLength)], vec![row("f", 1)]);
+    assert!(html.contains("<td>\u{2014}</td>"), "{html}");
+}
+
+/// An error-handling finding of another function on the line adds nothing.
+#[test]
+fn a_row_without_errors_lists_none() {
+    let mut other = row("other_fn", 1);
+    other.error_counts = [0; 4];
+    let html = rendered(
+        vec![key(1, Kind::ErrorHandling), key(7, Kind::MagicNumber)],
+        vec![other],
+    );
+    assert!(html.contains("<td>magic: 42 (line 7)</td>"), "{html}");
+}
+
+/// A finding in another file, or of another function, says nothing about the row.
+#[test]
+fn a_finding_elsewhere_is_no_issue_of_the_row() {
+    let mut elsewhere = row("elsewhere_fn", 5);
+    elsewhere.file = "b.rs".into();
+    let html = rendered(vec![key(5, Kind::Cognitive)], vec![elsewhere]);
+    assert!(!html.contains("elsewhere_fn"), "{html}");
+    let mut safe = row("safe_fn", 5);
+    safe.unsafe_blocks = 0;
+    let html = rendered(
+        vec![key(5, Kind::Cognitive), key(9, Kind::Unsafe)],
+        vec![safe],
+    );
+    assert!(html.contains("safe_fn"), "{html}");
+    assert!(!html.contains("unsafe"), "{html}");
+}
+
+/// Each count under its own name.
+#[test]
+fn the_error_counts_are_named() {
+    let mut f = row("f", 1);
+    f.error_counts = [1, 2, 3, 4];
+    let html = rendered(vec![key(1, Kind::ErrorHandling)], vec![f]);
+    let names = "1unwrap, 2expect, 3panic/unreachable, 4todo/unimplemented";
+    assert!(html.contains(names), "{html}");
+}
+
+/// The issue counts come from the record.
+#[test]
+fn a_row_carries_what_the_record_measured() {
+    let record = crate::domain::analysis_data::FunctionRecord {
+        complexity: Some(crate::domain::analysis_data::ComplexityMetricsRecord {
+            cognitive_complexity: 11,
+            cyclomatic_complexity: 12,
+            max_nesting: 13,
+            function_lines: 14,
+            unsafe_blocks: 2,
+            unwrap_count: 3,
+            expect_count: 4,
+            panic_count: 5,
+            todo_count: 6,
+            logic_count: 0,
+            call_count: 0,
+            hotspots: vec![],
+            magic_numbers: vec![crate::domain::analysis_data::MagicNumberOccurrence {
                 line: 7,
                 value: "42".into(),
-            }]
-        } else {
-            vec![]
-        },
-    }
-}
-
-fn frec_with(
-    metrics: crate::domain::analysis_data::ComplexityMetricsRecord,
-) -> crate::domain::analysis_data::FunctionRecord {
-    crate::domain::analysis_data::FunctionRecord {
-        complexity: Some(metrics),
+            }],
+        }),
         ..crate::adapters::report::tests::fixtures::function_record(
             "a.rs",
             1,
             "f",
             crate::domain::analysis_data::FunctionClassification::Operation,
         )
-    }
-}
-
-#[test]
-fn build_issue_summary_lists_magic_unsafe_and_error_handling() {
-    use crate::report::html::complexity::build_complexity_data_view;
-    let view = build_complexity_data_view(&[frec_with(metrics_with(2, 3, true))]);
-    let summary = &view.functions[0].issue_summary;
-    assert!(summary.contains("magic"), "magic numbers: {summary}");
-    assert!(
-        summary.contains("2 unsafe"),
-        "unsafe blocks (`> 0`): {summary}"
+    };
+    let row = &build_complexity_data_view(&[record]).functions[0];
+    assert_eq!(row.magic_numbers, [("42".to_string(), 7)]);
+    assert_eq!((row.unsafe_blocks, row.error_counts), (2, [3, 4, 5, 6]));
+    let columns = (
+        row.cognitive,
+        row.cyclomatic,
+        row.max_nesting,
+        row.function_lines,
     );
-    assert!(
-        summary.contains("3unwrap"),
-        "error-handling count (`> 0` + `!empty`): {summary}"
-    );
-}
-
-#[test]
-fn build_issue_summary_em_dash_when_clean() {
-    use crate::report::html::complexity::build_complexity_data_view;
-    let view = build_complexity_data_view(&[frec_with(metrics_with(0, 0, false))]);
-    assert_eq!(
-        view.functions[0].issue_summary, "\u{2014}",
-        "no issues → em-dash"
-    );
+    assert_eq!(columns, (11, 12, 13, 14));
 }

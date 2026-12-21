@@ -4,15 +4,13 @@ use super::*;
 fn orphan_suppression_window_and_dimension_matching() {
     // An orphan is a marker with no matching in-window finding. The marker
     // (line 5) matches an SRP finding within ANNOTATION_WINDOW=3 lines that
-    // shares its dimension; a wrong dimension still orphans; an empty-dim
-    // marker acts as a wildcard (defensive — the parser no longer emits one).
+    // shares its dimension; a wrong dimension still orphans.
     // (label, dims, finding_line, expected_orphans)
     use crate::findings::Dimension;
     let cases: &[(&str, &[Dimension], Option<usize>, usize)] = &[
         ("unmatched marker, no finding", &[Dimension::Srp], None, 1),
         ("in-window finding matches", &[Dimension::Srp], Some(8), 0),
         ("dimension mismatch orphans", &[Dimension::Dry], Some(7), 1),
-        ("empty-dim acts as wildcard", &[], Some(6), 0),
     ];
     for (label, dims, finding_line, expected) in cases {
         assert_eq!(
@@ -127,15 +125,23 @@ fn suppressed_complexity_metric_over_threshold_is_not_orphan() {
 
 #[test]
 fn suppressed_srp_param_over_threshold_is_not_orphan() {
-    // A `// qual:allow(srp)` marker on a function with >5 parameters:
-    // `apply_parameter_warnings` now records the warning with
-    // suppressed=true (it used to filter them out), so the orphan
-    // checker finds a matching SRP position.
+    // A `// qual:allow(srp, max_parameters=7)` marker on a function with
+    // 7 parameters: the warning is recorded as suppressed rather than
+    // filtered out, so the orphan checker finds a matching SRP position.
     let findings = crate::domain::AnalysisFindings {
         srp: vec![make_srp_param_finding("src/x.rs", 6, true)],
         ..Default::default()
     };
-    let orphans = blanket_marker_orphans("src/x.rs", 5, crate::findings::Dimension::Srp, findings);
+    let orphans = marker_orphans(
+        "src/x.rs",
+        5,
+        crate::findings::Dimension::Srp,
+        crate::domain::SuppressionTarget::Metric {
+            name: "max_parameters".into(),
+            pin: 7.0,
+        },
+        findings,
+    );
     assert!(
         orphans.is_empty(),
         "SRP param marker must match even on suppressed warnings, got: {orphans:?}"
@@ -153,10 +159,11 @@ fn coupling_marker_is_not_orphan_for_structural_coupling_finding() {
         coupling: vec![make_structural_coupling_finding("src/foo.rs", 12)],
         ..Default::default()
     };
-    let orphans = blanket_marker_orphans(
+    let orphans = marker_orphans(
         "src/foo.rs",
         10,
         crate::findings::Dimension::Coupling,
+        crate::domain::SuppressionTarget::Boolean { name: "sit".into() },
         findings,
     );
     assert!(
@@ -166,19 +173,17 @@ fn coupling_marker_is_not_orphan_for_structural_coupling_finding() {
 }
 
 #[test]
-fn coupling_only_marker_with_no_line_anchored_finding_is_skipped() {
-    // When the file has no line-anchored Coupling position, a
-    // coupling-only marker is unverifiable (pure module-level
-    // coupling is global). We skip it rather than emit a
-    // potentially-false orphan.
-    let orphans = blanket_marker_orphans(
+fn a_structural_coupling_marker_whose_finding_is_gone_is_stale() {
+    // `sit` is line-anchored like any function-level target: once the
+    // finding is fixed and no other coupling finding is in the file, the
+    // marker excuses nothing and is reported. Only the module-global
+    // targets (fan-in/out, instability, sdp) have no position to check.
+    let orphans = marker_orphans(
         "src/foo.rs",
         5,
         crate::findings::Dimension::Coupling,
+        crate::domain::SuppressionTarget::Boolean { name: "sit".into() },
         Default::default(),
     );
-    assert!(
-        orphans.is_empty(),
-        "coupling-only marker without a line-anchored Coupling finding must be skipped, got: {orphans:?}"
-    );
+    assert_eq!(orphans.len(), 1, "{orphans:?}");
 }

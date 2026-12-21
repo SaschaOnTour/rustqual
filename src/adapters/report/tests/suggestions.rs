@@ -144,7 +144,7 @@ fn suggestion_messages_pick_branch_by_logic_kind_and_calls() {
 fn collect_suggestions_filters_to_unsuppressed_violations() {
     let mut suppressed = violation("if", true);
     suppressed.qualified_name = "supp_fn".into();
-    suppressed.suppressed = true;
+    suppressed.iosp_suppressed = true;
     let mut live = violation("if", true);
     live.qualified_name = "live_fn".into();
     let results = vec![

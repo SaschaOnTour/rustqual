@@ -1,103 +1,122 @@
 //! HTML Complexity section: per-function complexity metrics + warning
 //! issues. Joins the flagged-keys View (from findings) with the
-//! function rows (from data) — a function is rendered when it both
-//! has metrics over threshold (data) and a matching finding (lookup).
+//! function rows (from data) — a function is rendered when a finding
+//! concerns it, and its issues are what the findings report.
 
 use super::html_escape;
 use super::views::{
     HtmlComplexityDataView, HtmlComplexityFunctionRow, HtmlComplexityKey, HtmlComplexityView,
 };
-use crate::domain::analysis_data::FunctionRecord;
+use crate::domain::analysis_data::{ComplexityMetricsRecord, FunctionRecord};
 use crate::domain::findings::{ComplexityFinding, ComplexityFindingKind};
 
 /// Project ComplexityFindings into a list of (file, line, kind) lookup
-/// keys. Magic-number findings flag the whole file regardless of line.
+/// keys. A magic number's line is its own, not the function's.
 pub(super) fn build_complexity_view(findings: &[ComplexityFinding]) -> HtmlComplexityView {
     let flagged_keys = findings
         .iter()
-        .filter(|f| !f.common.suppressed)
         .map(|f| HtmlComplexityKey {
             file: f.common.file.clone(),
             line: f.common.line,
-            is_magic_number: matches!(f.kind, ComplexityFindingKind::MagicNumber),
+            kind: f.kind,
         })
         .collect();
     HtmlComplexityView { flagged_keys }
 }
 
-/// Project function records into the complexity data view with
-/// pre-computed metrics + issue summary string.
+/// Project function records into the complexity data view.
 pub(super) fn build_complexity_data_view(functions: &[FunctionRecord]) -> HtmlComplexityDataView {
     let functions = functions
         .iter()
         .map(|f| {
             let metrics = f.complexity.as_ref();
-            let issue_summary = build_issue_summary(metrics);
+            let count = |of: fn(&ComplexityMetricsRecord) -> usize| metrics.map(of).unwrap_or(0);
+            let numbers = metrics
+                .map(|m| m.magic_numbers.iter())
+                .into_iter()
+                .flatten();
             HtmlComplexityFunctionRow {
                 qualified_name: f.qualified_name.clone(),
                 file: f.file.clone(),
                 line: f.line,
-                cognitive: metrics.map(|m| m.cognitive_complexity).unwrap_or(0),
-                cyclomatic: metrics.map(|m| m.cyclomatic_complexity).unwrap_or(0),
-                max_nesting: metrics.map(|m| m.max_nesting).unwrap_or(0),
-                function_lines: metrics.map(|m| m.function_lines).unwrap_or(0),
-                issue_summary,
-                suppressed: f.suppressed,
-                complexity_suppressed: f.complexity_suppressed,
+                cognitive: count(|m| m.cognitive_complexity),
+                cyclomatic: count(|m| m.cyclomatic_complexity),
+                max_nesting: count(|m| m.max_nesting),
+                function_lines: count(|m| m.function_lines),
+                magic_numbers: numbers.map(|n| (n.value.clone(), n.line)).collect(),
+                unsafe_blocks: count(|m| m.unsafe_blocks),
+                error_counts: [
+                    count(|m| m.unwrap_count),
+                    count(|m| m.expect_count),
+                    count(|m| m.panic_count),
+                    count(|m| m.todo_count),
+                ],
             }
         })
         .collect();
     HtmlComplexityDataView { functions }
 }
 
-fn build_issue_summary(
-    metrics: Option<&crate::domain::analysis_data::ComplexityMetricsRecord>,
-) -> String {
-    let magic_issue = metrics.filter(|m| !m.magic_numbers.is_empty()).map(|m| {
-        let mn: Vec<String> = m
-            .magic_numbers
-            .iter()
-            .map(|n| format!("{} (line {})", n.value, n.line))
-            .collect();
-        format!("magic: {}", mn.join(", "))
-    });
-    let unsafe_issue =
-        metrics.and_then(|m| (m.unsafe_blocks > 0).then(|| format!("{} unsafe", m.unsafe_blocks)));
-    let err_issue = metrics.and_then(|m| {
-        let parts: Vec<String> = [
-            (m.unwrap_count, "unwrap"),
-            (m.expect_count, "expect"),
-            (m.panic_count, "panic"),
-            (m.todo_count, "todo"),
-        ]
+/// What of `row` the findings report, or `None` if none concerns it: one at
+/// its line, or one of its magic numbers. Measured is not reported: an excused
+/// number, or an `unwrap` in a test, is no issue.
+/// Operation: matching and formatting, no own calls.
+fn issues_of(keys: &[HtmlComplexityKey], row: &HtmlComplexityFunctionRow) -> Option<String> {
+    let in_file = || keys.iter().filter(|k| k.file == row.file);
+    let at_row =
+        |kind: ComplexityFindingKind| in_file().any(|k| k.line == row.line && k.kind == kind);
+    let is_magic = |k: &&HtmlComplexityKey| k.kind == ComplexityFindingKind::MagicNumber;
+    let magic_lines: Vec<usize> = in_file().filter(is_magic).map(|k| k.line).collect();
+    let numbers: Vec<String> = row
+        .magic_numbers
         .iter()
-        .filter(|(c, _)| *c > 0)
-        .map(|(c, l)| format!("{c}{l}"))
+        .filter(|(_, line)| magic_lines.contains(line))
+        .map(|(value, line)| format!("{value} (line {line})"))
         .collect();
-        (!parts.is_empty()).then(|| parts.join(", "))
-    });
-    let issues: Vec<&str> = [&magic_issue, &unsafe_issue, &err_issue]
-        .iter()
-        .filter_map(|o| o.as_ref().map(|s| s.as_str()))
-        .collect();
-    if issues.is_empty() {
-        "\u{2014}".to_string()
-    } else {
-        issues.join("; ")
+    let at_line = in_file().any(|k| k.line == row.line && !is_magic(&k));
+    if numbers.is_empty() && !at_line {
+        return None;
     }
+    let magic = (!numbers.is_empty()).then(|| format!("magic: {}", numbers.join(", ")));
+    let unsafe_blocks =
+        at_row(ComplexityFindingKind::Unsafe).then(|| format!("{} unsafe", row.unsafe_blocks));
+    let labels = [
+        "unwrap",
+        "expect",
+        "panic/unreachable",
+        "todo/unimplemented",
+    ];
+    let errors = at_row(ComplexityFindingKind::ErrorHandling).then(|| {
+        let parts = row.error_counts.iter().zip(labels);
+        let parts: Vec<String> = parts
+            .filter(|(count, _)| **count > 0)
+            .map(|(count, label)| format!("{count}{label}"))
+            .collect();
+        parts.join(", ")
+    });
+    // Another function on the line may have the error-handling finding.
+    let errors = errors.filter(|parts| !parts.is_empty());
+    let issues: Vec<String> = [magic, unsafe_blocks, errors]
+        .into_iter()
+        .flatten()
+        .collect();
+    Some(match issues.is_empty() {
+        true => "\u{2014}".to_string(),
+        false => issues.join("; "),
+    })
 }
 
-/// Format the complexity section. Filters data rows by membership in
-/// the finding-side flagged-keys lookup.
+/// Format the complexity section: the rows a finding concerns, with what is
+/// reported of them.
 pub(super) fn format_complexity_section(
     finding_view: &HtmlComplexityView,
     data_view: &HtmlComplexityDataView,
 ) -> String {
-    let warnings: Vec<&HtmlComplexityFunctionRow> = data_view
+    let reported = |row: &HtmlComplexityFunctionRow| issues_of(&finding_view.flagged_keys, row);
+    let warnings: Vec<(&HtmlComplexityFunctionRow, String)> = data_view
         .functions
         .iter()
-        .filter(|f| !f.suppressed && !f.complexity_suppressed)
-        .filter(|f| matches_any_flagged(&finding_view.flagged_keys, f))
+        .filter_map(|f| reported(f).map(|issues| (f, issues)))
         .collect();
     let mut html = String::new();
     html.push_str(&format!(
@@ -114,7 +133,7 @@ pub(super) fn format_complexity_section(
              <th>Cognitive</th><th>Cyclomatic</th><th>Nesting</th>\
              <th>Lines</th><th>Issues</th></tr></thead>\n<tbody>\n",
         );
-        warnings.iter().for_each(|f| {
+        warnings.iter().for_each(|(f, issues)| {
             html.push_str(&format!(
                 "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td>\
                  <td>{}</td><td>{}</td><td>{}</td></tr>\n",
@@ -125,16 +144,11 @@ pub(super) fn format_complexity_section(
                 f.cyclomatic,
                 f.max_nesting,
                 f.function_lines,
-                html_escape(&f.issue_summary),
+                html_escape(issues),
             ));
         });
         html.push_str("</tbody></table>\n");
     }
     html.push_str("</div>\n</details>\n\n");
     html
-}
-
-fn matches_any_flagged(keys: &[HtmlComplexityKey], row: &HtmlComplexityFunctionRow) -> bool {
-    keys.iter()
-        .any(|k| k.file == row.file && (k.line == row.line || k.is_magic_number))
 }

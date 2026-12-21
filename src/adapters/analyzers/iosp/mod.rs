@@ -1,4 +1,5 @@
 pub(crate) mod classify;
+mod fixed_value;
 pub mod types;
 pub(crate) mod visitor;
 
@@ -6,6 +7,7 @@ pub use classify::classify_function;
 use syn::{File, ImplItem, Item, ItemFn, TraitItem};
 pub use types::*;
 
+use crate::adapters::shared::cfg_test::is_test_scope;
 use crate::adapters::shared::project_scope::ProjectScope;
 use crate::config::Config;
 
@@ -102,7 +104,7 @@ fn build_function_analysis(parts: FunctionParts) -> FunctionAnalysis {
         line,
         classification,
         parent_type,
-        suppressed: false,
+        iosp_suppressed: false,
         complexity,
         qualified_name,
         severity,
@@ -113,7 +115,6 @@ fn build_function_analysis(parts: FunctionParts) -> FunctionAnalysis {
         function_length_warning: false,
         unsafe_warning: false,
         error_handling_warning: false,
-        complexity_suppressed: false,
         own_calls,
         parameter_count: 0,
         is_trait_impl: false,
@@ -154,21 +155,25 @@ impl<'a> Analyzer<'a> {
     /// Trivial: iterator chain with logic in closures (lenient).
     pub fn analyze_file(&self, file: &File, file_path: &str) -> Vec<FunctionAnalysis> {
         let file_in_test = self.cfg_test_files.is_some_and(|s| s.contains(file_path));
-        file.items
+        self.analyze_items(&file.items, file_path, file_in_test)
+    }
+
+    /// Analyze the functions among the items of a file or an inline module.
+    /// Trivial: iterator chain.
+    fn analyze_items(
+        &self,
+        items: &[Item],
+        file_path: &str,
+        in_test: bool,
+    ) -> Vec<FunctionAnalysis> {
+        let is_test = |attrs: &[syn::Attribute]| in_test || is_test_scope(attrs, false);
+        items
             .iter()
             .flat_map(|item| match item {
-                Item::Fn(f) => vec![self.analyze_item_fn(f, file_path, None, file_in_test)],
-                Item::Impl(i) => {
-                    let test =
-                        file_in_test || crate::adapters::shared::cfg_test::has_cfg_test(&i.attrs);
-                    self.analyze_impl(i, file_path, test)
-                }
-                Item::Trait(t) => {
-                    let test =
-                        file_in_test || crate::adapters::shared::cfg_test::has_cfg_test(&t.attrs);
-                    self.analyze_trait(t, file_path, test)
-                }
-                Item::Mod(m) => self.analyze_mod(m, file_path, file_in_test),
+                Item::Fn(f) => vec![self.analyze_item_fn(f, file_path, None, in_test)],
+                Item::Impl(i) => self.analyze_impl(i, file_path, is_test(&i.attrs)),
+                Item::Trait(t) => self.analyze_trait(t, file_path, is_test(&t.attrs)),
+                Item::Mod(m) => self.analyze_mod(m, file_path, is_test(&m.attrs)),
                 _ => vec![],
             })
             .collect()
@@ -212,7 +217,7 @@ impl<'a> Analyzer<'a> {
         let mut fa =
             self.classify_and_build(name, file_path, &item_fn.block, parent_type, &item_fn.sig);
         fa.parameter_count = count_non_self_params(&item_fn.sig);
-        fa.is_test = in_test || crate::adapters::shared::cfg_test::has_test_attr(&item_fn.attrs);
+        fa.is_test = in_test || is_test_scope(&item_fn.attrs, true);
         fa
     }
 
@@ -237,11 +242,11 @@ impl<'a> Analyzer<'a> {
                         file_path,
                         &method.block,
                         type_name.clone(),
-                        &method.sig,
+                        &with_outer_consts(&method.sig, &item_impl.generics),
                     );
                     fa.parameter_count = count_non_self_params(&method.sig);
                     fa.is_trait_impl = trait_impl;
-                    fa.is_test = in_test;
+                    fa.is_test = in_test || is_test_scope(&method.attrs, true);
                     Some(fa)
                 } else {
                     None
@@ -271,11 +276,11 @@ impl<'a> Analyzer<'a> {
                         file_path,
                         block,
                         Some(trait_name.clone()),
-                        &method.sig,
+                        &with_outer_consts(&method.sig, &item_trait.generics),
                     );
                     fa.parameter_count = count_non_self_params(&method.sig);
                     fa.is_trait_impl = true;
-                    fa.is_test = in_test;
+                    fa.is_test = in_test || is_test_scope(&method.attrs, true);
                     Some(fa)
                 } else {
                     None
@@ -292,31 +297,21 @@ impl<'a> Analyzer<'a> {
         file_path: &str,
         in_test: bool,
     ) -> Vec<FunctionAnalysis> {
-        let mod_is_test =
-            in_test || crate::adapters::shared::cfg_test::has_cfg_test(&item_mod.attrs);
-        item_mod
-            .content
-            .as_ref()
-            .map(|(_, items)| {
-                items
-                    .iter()
-                    .flat_map(|item| match item {
-                        Item::Fn(f) => {
-                            vec![self.analyze_item_fn(f, file_path, None, mod_is_test)]
-                        }
-                        Item::Impl(i) => {
-                            let test = mod_is_test
-                                || crate::adapters::shared::cfg_test::has_cfg_test(&i.attrs);
-                            self.analyze_impl(i, file_path, test)
-                        }
-                        Item::Trait(t) => self.analyze_trait(t, file_path, mod_is_test),
-                        Item::Mod(m) => self.analyze_mod(m, file_path, mod_is_test),
-                        _ => vec![],
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
+        let items = item_mod.content.iter();
+        items
+            .flat_map(|(_, items)| self.analyze_items(items, file_path, in_test))
+            .collect()
     }
+}
+
+/// `signature` with the `const` generics of the `impl` or trait around it: a value
+/// that one binds is as little fixed as one of the function's own.
+/// Operation: clone and extend, no own calls.
+fn with_outer_consts(signature: &syn::Signature, outer: &syn::Generics) -> syn::Signature {
+    let mut signature = signature.clone();
+    let consts = outer.const_params().cloned().map(syn::GenericParam::Const);
+    signature.generics.params.extend(consts);
+    signature
 }
 
 #[cfg(test)]

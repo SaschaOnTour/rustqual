@@ -12,7 +12,6 @@ fn module(name: &str, warning: bool) -> ModuleRow {
         afferent: 1,
         efferent: 9,
         instability: 0.9,
-        suppressed: false,
         warning,
         incoming: vec!["up".into()],
         outgoing: vec!["down".into()],

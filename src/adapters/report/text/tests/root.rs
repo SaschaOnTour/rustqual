@@ -179,7 +179,7 @@ fn test_print_report_suppressed_verbose_marks_function() {
             }],
         },
     );
-    func.suppressed = true;
+    func.iosp_suppressed = true;
     let out = render_text(&[func], true);
     assert!(
         out.contains("suppressed_fn"),

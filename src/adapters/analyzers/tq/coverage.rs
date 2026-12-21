@@ -21,7 +21,7 @@ pub(crate) fn detect_uncovered_functions(
         .collect();
     all_results
         .iter()
-        .filter(|fa| !fa.suppressed && !fa.is_test)
+        .filter(|fa| !fa.is_test)
         .filter_map(|fa| {
             let hit_count = by_file.get(&fa.file)?.get(&fa.name)?;
             if *hit_count == 0 {
@@ -47,7 +47,7 @@ pub(crate) fn detect_untested_logic(
 ) -> Vec<TqWarning> {
     all_results
         .iter()
-        .filter(|fa| !fa.suppressed && !fa.is_test)
+        .filter(|fa| !fa.is_test)
         .filter_map(|fa| {
             let file_data = lcov_data.get(&fa.file)?;
             let complexity = fa.complexity.as_ref()?;

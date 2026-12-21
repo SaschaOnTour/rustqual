@@ -15,7 +15,8 @@ pub enum Classification {
         logic_locations: Vec<LogicOccurrence>,
         call_locations: Vec<CallOccurrence>,
     },
-    /// Trivial function (e.g. single return, getter, delegation) — not worth flagging.
+    /// Neither logic nor own calls (getter, delegation to another crate). The complexity
+    /// checks apply all the same.
     Trivial,
 }
 
@@ -58,7 +59,7 @@ pub struct ComplexityMetrics {
     pub expect_count: usize,
     /// Number of `panic!` / `unreachable!` macro invocations.
     pub panic_count: usize,
-    /// Number of `todo!` macro invocations.
+    /// Number of `todo!`/`unimplemented!` macro invocations.
     pub todo_count: usize,
     /// All logic occurrences with their line numbers (for TQ-005 coverage analysis).
     pub logic_occurrences: Vec<LogicOccurrence>,
@@ -118,8 +119,9 @@ pub struct FunctionAnalysis {
     pub classification: Classification,
     /// Optional: the parent impl type (e.g. "MyStruct")
     pub parent_type: Option<String>,
-    /// Whether this function was suppressed via `// iosp:allow`.
-    pub suppressed: bool,
+    /// Whether `// qual:allow(iosp)` excuses this function's IOSP violation.
+    /// It excuses nothing else: no check of another dimension reads it.
+    pub iosp_suppressed: bool,
     /// Complexity metrics (available when function is non-trivial).
     pub complexity: Option<ComplexityMetrics>,
     /// Pre-computed qualified name (e.g. "MyStruct::method" or "free_fn").
@@ -140,8 +142,6 @@ pub struct FunctionAnalysis {
     pub unsafe_warning: bool,
     /// Whether the function contains error-handling issues (set by pipeline).
     pub error_handling_warning: bool,
-    /// Whether complexity warnings are suppressed via `// qual:allow(complexity)`.
-    pub complexity_suppressed: bool,
     /// Deduped own-call target names (for module cohesion SRP analysis).
     pub own_calls: Vec<String>,
     /// Number of non-self parameters (for SRP-004 parameter count check).

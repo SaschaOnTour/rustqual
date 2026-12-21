@@ -37,8 +37,7 @@ pub struct MagicNumberOccurrence {
     pub value: String,
 }
 
-/// Raw complexity metrics for a function (set when the function is
-/// non-trivial; absent for `Trivial` functions).
+/// Raw complexity metrics for a function.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ComplexityMetricsRecord {
     pub cognitive_complexity: usize,
@@ -79,7 +78,7 @@ pub struct FunctionRecord {
     /// per-function lens don't need to cross-reference findings).
     pub severity: Option<Severity>,
 
-    /// Raw complexity metrics. `None` for `Trivial` functions.
+    /// Raw complexity metrics. Every analysed function has them.
     pub complexity: Option<ComplexityMetricsRecord>,
 
     /// Function shape.
@@ -89,8 +88,7 @@ pub struct FunctionRecord {
     /// Refactoring effort estimate, populated for violations only.
     pub effort_score: Option<f64>,
 
-    /// Suppression state — any-dimension `// qual:allow` matched here.
-    pub suppressed: bool,
-    /// Complexity-specific suppression state — `// qual:allow(complexity)`.
-    pub complexity_suppressed: bool,
+    /// Whether `// qual:allow(iosp)` excuses the IOSP violation; it excuses
+    /// nothing else.
+    pub iosp_suppressed: bool,
 }

@@ -22,7 +22,7 @@ pub(super) fn build_functions(
                 parent_type: f.parent_type.clone(),
                 classification: classification_str(f.classification).to_string(),
                 severity: f.severity.clone(),
-                suppressed: if f.suppressed { Some(true) } else { None },
+                suppressed: if f.iosp_suppressed { Some(true) } else { None },
                 logic,
                 calls,
                 complexity: f.complexity.as_ref().map(|c| JsonComplexity {

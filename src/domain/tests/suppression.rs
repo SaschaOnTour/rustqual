@@ -70,19 +70,16 @@ fn boolean_target_silences_by_name_regardless_of_value() {
 }
 
 #[test]
-fn blanket_suppression_silences_every_finding_of_its_dimension() {
+fn a_suppression_naming_no_kind_silences_none() {
+    // Only `allow(iosp)` has no target, and IOSP has no kinds to name.
     let s = Suppression {
         spot: crate::domain::MarkerSpot::at(1),
         dimensions: vec![Dimension::Dry],
         reason: None,
         target: None,
     };
-    assert!(s.suppresses(Dimension::Dry, "duplicate", None));
-    assert!(s.suppresses(Dimension::Dry, "anything", Some(5.0)));
-    assert!(
-        !s.suppresses(Dimension::Srp, "duplicate", None),
-        "wrong dim"
-    );
+    assert!(!s.suppresses(Dimension::Dry, "duplicate", None));
+    assert!(!s.suppresses(Dimension::Dry, "anything", Some(5.0)));
 }
 
 #[test]
@@ -108,19 +105,6 @@ fn target_kind_and_target_names_agree_for_every_dimension() {
         }
         assert!(target_kind(dim, "definitely_not_a_target").is_none());
     }
-}
-
-#[test]
-fn empty_dimensions_list_covers_everything() {
-    let s = Suppression {
-        spot: crate::domain::MarkerSpot::at(1),
-        dimensions: vec![],
-        reason: None,
-        target: None,
-    };
-    assert!(s.covers(Dimension::Iosp));
-    assert!(s.covers(Dimension::Complexity));
-    assert!(s.covers(Dimension::Architecture));
 }
 
 #[test]

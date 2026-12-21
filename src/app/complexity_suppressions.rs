@@ -1,10 +1,8 @@
 //! Per-kind targeted suppression for the complexity dimension.
 //!
-//! A blanket `allow(complexity)` is handled by
-//! `FunctionAnalysis::complexity_suppressed` (set in
-//! `warnings::apply_file_suppressions`, blanket-only). This module decides
-//! whether a *targeted* `allow(complexity, <kind>[=N])` silences one specific
-//! kind: `max_cognitive` / `max_cyclomatic` / `max_nesting_depth` /
+//! Every complexity marker names its kind (a bare `allow(complexity)` is
+//! rejected by the parser). This module decides whether a
+//! `allow(complexity, <kind>[=N])` silences one specific kind: `max_cognitive` / `max_cyclomatic` / `max_nesting_depth` /
 //! `max_function_lines` (metric pins) or `magic_numbers` / `error_handling` /
 //! `unsafe` (boolean). Keeping it separate keeps `warnings.rs` focused.
 
@@ -14,9 +12,7 @@ use crate::adapters::analyzers::iosp::FunctionAnalysis;
 use crate::findings::{Dimension, Suppression};
 
 /// True when a targeted complexity suppression adjacent to `fa` silences the
-/// `target` kind at metric `value` (`None` for boolean kinds). Blanket
-/// suppressions are excluded here — they are handled upstream via
-/// `complexity_suppressed`.
+/// `target` kind at metric `value` (`None` for boolean kinds).
 /// Operation: file lookup + adjacency/pin check via closures.
 pub(crate) fn cx_target_suppressed(
     suppression_lines: &HashMap<String, Vec<Suppression>>,
@@ -28,7 +24,7 @@ pub(crate) fn cx_target_suppressed(
     suppression_lines.get(&fa.file).is_some_and(|sups| {
         sups.iter().any(|s| {
             let adjacent = s.spot.reaches(fa.line, window);
-            adjacent && s.target.is_some() && s.suppresses(Dimension::Complexity, target, value)
+            adjacent && s.suppresses(Dimension::Complexity, target, value)
         })
     })
 }

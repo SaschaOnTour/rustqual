@@ -40,13 +40,13 @@ For dimension intent and refactor patterns, see the use-case guides linked at th
 |---|---|---|
 | `CX-001` | Cognitive complexity exceeds threshold | ≤ 15 |
 | `CX-002` | Cyclomatic complexity exceeds threshold | ≤ 10 |
-| `CX-003` | Magic-number literal in non-const context | (any literal not in `const`/`static`) |
+| `CX-003` | Magic-number literal in non-const context | (any literal not in `const`/`static`, nor in a function that only gives back a fixed value) |
 | `CX-004` | Function length exceeds threshold | ≤ 60 lines |
 | `CX-005` | Nesting depth exceeds threshold | ≤ 4 |
 | `CX-006` | Unsafe block detected | `detect_unsafe = true` |
-| `A20`    | Error-handling issue (`unwrap`/`expect`/`panic!`/`todo!`) | `detect_error_handling = true` |
+| `A20`    | Error-handling issue (`unwrap`/`expect`/`panic!`/`todo!`/`unreachable!`/`unimplemented!`) | `detect_error_handling = true` |
 
-`A20` and `CX-004` skip test functions (`#[test]`, `#[tokio::test]`, `#[rstest]`, `#[test_case]`, `#[proptest]`, `#[wasm_bindgen_test]`, any `…::test`) and files in a package's `tests/**` directory (the analysis-root crate and each `crates/*/tests/**`).
+`A20` and `CX-003` skip test functions (`#[cfg(test)]`, `#[test]`, `#[tokio::test]`, `#[rstest]`, `#[test_case]`, `#[proptest]`, `#[wasm_bindgen_test]`, any `…::test`) and files in a package's `tests/**` directory (the analysis-root crate and each `crates/*/tests/**`), and a `#[cfg(test)]` statement in a production function.
 
 ## DRY
 

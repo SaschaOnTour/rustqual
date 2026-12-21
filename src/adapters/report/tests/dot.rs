@@ -19,8 +19,7 @@ fn make_record(name: &str, classification: FunctionClassification) -> FunctionRe
         own_calls: vec![],
         is_trait_impl: false,
         effort_score: None,
-        suppressed: false,
-        complexity_suppressed: false,
+        iosp_suppressed: false,
     }
 }
 
@@ -71,7 +70,7 @@ fn test_print_dot_violation_node_present() {
 #[test]
 fn test_print_dot_suppressed_skipped() {
     let mut rec = make_record("suppressed", FunctionClassification::Operation);
-    rec.suppressed = true;
+    rec.iosp_suppressed = true;
     let data = data_with(vec![rec]);
     print_dot(&data);
 }

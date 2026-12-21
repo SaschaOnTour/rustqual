@@ -25,10 +25,10 @@ pub fn format_files_section(results: &[FunctionAnalysis], verbose: bool) -> Stri
     }
     let mut out = String::new();
     for (file, functions) in &by_file {
-        let has_violations = functions
-            .iter()
-            .any(|f| !f.suppressed && matches!(f.classification, Classification::Violation { .. }));
-        let has_suppressed = functions.iter().any(|f| f.suppressed);
+        let has_violations = functions.iter().any(|f| {
+            !f.iosp_suppressed && matches!(f.classification, Classification::Violation { .. })
+        });
+        let has_suppressed = functions.iter().any(|f| f.iosp_suppressed);
         if !verbose && !has_violations && !has_suppressed {
             continue;
         }
@@ -46,13 +46,14 @@ fn push_function_entry(out: &mut String, func: &FunctionAnalysis, verbose: bool)
             let _ = writeln!(out, "  {} {} (line {})", tag, name, func.line);
         };
 
-    if func.suppressed {
+    if func.iosp_suppressed {
         if verbose {
             push_entry(
                 out,
                 &"~ SUPPRESSED ".yellow(),
                 &func.qualified_name.dimmed(),
             );
+            push_complexity_details(out, func);
         }
         return;
     }
@@ -128,7 +129,7 @@ fn format_warning_messages(
     func: &FunctionAnalysis,
     m: &crate::adapters::analyzers::iosp::ComplexityMetrics,
 ) -> [Option<String>; 3] {
-    let magic_msg = (!m.magic_numbers.is_empty()).then(|| {
+    let magic_msg = func.magic_number_warning.then(|| {
         let nums: Vec<String> = m.magic_numbers.iter().map(|n| n.to_string()).collect();
         format!("magic numbers: {}", nums.join(", "))
     });
@@ -141,7 +142,7 @@ fn format_warning_messages(
             (m.unwrap_count, "unwrap"),
             (m.expect_count, "expect"),
             (m.panic_count, "panic/unreachable"),
-            (m.todo_count, "todo"),
+            (m.todo_count, "todo/unimplemented"),
         ]
         .iter()
         .filter(|(c, _)| *c > 0)

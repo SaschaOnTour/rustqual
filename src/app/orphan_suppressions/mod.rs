@@ -76,7 +76,7 @@ fn classify_marker(
     positions: &HashMap<String, Vec<FindingPosition>>,
     headroom: f64,
 ) -> Option<OrphanSuppression> {
-    if !is_verifiable(sup, file, positions) {
+    if !is_verifiable(sup) {
         return None;
     }
     if !has_matching_finding(file, sup, positions) {
@@ -179,53 +179,20 @@ fn invalid_marker_orphans(
         .collect()
 }
 
-/// True if the suppression can be verified against line-anchored
-/// findings. Suppressions with at least one non-Coupling dimension
-/// are verifiable on that dimension's positions. Coupling-only
-/// suppressions are verifiable *only* when the file has a
-/// line-anchored Coupling finding (e.g. a Structural OI/SIT/DEH/IET
-/// warning carries `dimension == Coupling`). Pure module-global
-/// coupling / cycle / SDP reports have no line anchor, so an
-/// unverifiable coupling-only marker is skipped rather than reported
-/// as a potentially-false orphan.
-///
-/// **Defensive-only:** the empty-dimensions branch (treat as
-/// wildcard) is unreachable from production since 1.2.3 — the
-/// parser drops bare/empty `qual:allow` upstream. The branch stays
-/// to keep test fixtures and any future internal misuse stable
-/// rather than producing confusing false-orphan reports.
-/// Operation: predicate over dimensions + file position lookup.
-fn is_verifiable(
-    sup: &Suppression,
-    file: &str,
-    positions: &HashMap<String, Vec<FindingPosition>>,
-) -> bool {
+/// True if the suppression can be verified against line-anchored findings:
+/// every marker but one naming a *module-global* coupling target (the
+/// fan-in/out and instability metrics, or the boolean sdp check), which has
+/// no position to match and is skipped rather than reported. The structural
+/// coupling targets (oi/sit/deh/iet) are line-anchored like any other and are
+/// reported once their finding is gone.
+/// Operation: predicate over dimensions and target.
+fn is_verifiable(sup: &Suppression) -> bool {
     use crate::findings::Dimension;
-    if sup.dimensions.is_empty() {
-        return true;
-    }
-    if sup.dimensions.iter().any(|d| *d != Dimension::Coupling) {
-        return true;
-    }
-    // Coupling-only marker for a *module-global* target (the fan-in/out and
-    // instability metrics, or the boolean sdp check) has no line-anchored
-    // position, so it can never match and must not be reported — unverifiable,
-    // not stale. (Were it verifiable, a coexisting structural finding would
-    // satisfy the line-anchor check below and then fail target matching, a
-    // false orphan.) The structural coupling targets (oi/sit/deh/iet) ARE
-    // line-anchored and fall through to normal verification.
-    if sup
+    let module_global = sup
         .target
         .as_ref()
-        .is_some_and(|t| is_module_global_coupling(t.name()))
-    {
-        return false;
-    }
-    // Otherwise verifiable iff the file has a line-anchored Coupling finding
-    // (a blanket marker, or a structural oi/sit/deh/iet target).
-    positions
-        .get(file)
-        .is_some_and(|ps| ps.iter().any(|p| p.dim == Dimension::Coupling))
+        .is_some_and(|t| is_module_global_coupling(t.name()));
+    sup.dimensions.iter().any(|d| *d != Dimension::Coupling) || !module_global
 }
 
 /// True if `target` is a module-global coupling target (the fan-in/out and
@@ -255,8 +222,8 @@ fn has_matching_finding(
 
 /// True if a finding position is what `sup` is allowed to silence: same
 /// dimension and within the match window, and — for a *targeted* marker —
-/// the same finding-kind (`target`). A blanket marker matches any covered
-/// finding-kind of the dimension; a targeted marker matches only its own
+/// the same finding-kind (`target`). `allow(iosp)`, the one marker without a
+/// target, matches any IOSP finding; a targeted marker matches only its own
 /// kind, so a `file_length` pin no longer counts a god-struct finding as a
 /// match. The pin *value* is intentionally not consulted here: presence of
 /// the kind makes the marker non-stale; whether the pin is too loose/tight

@@ -44,7 +44,7 @@ fn build(
                 f.qualified_name
             ),
             severity: f.severity.clone().unwrap_or(Severity::Medium),
-            suppressed: f.suppressed,
+            suppressed: f.iosp_suppressed,
         },
         logic_locations: logic_locations
             .iter()

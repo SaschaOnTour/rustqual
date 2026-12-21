@@ -89,8 +89,7 @@ fn detect_stale_markers(usage: &Usage<'_>) -> Vec<crate::domain::findings::Orpha
 }
 
 /// Mark TQ warnings as suppressed based on `// qual:allow(test_quality[, kind])`
-/// comments. A blanket allow silences every TQ kind; a targeted form silences
-/// one (`no_assertion` / `no_sut` / `untested` / `uncovered` / `untested_logic`).
+/// comments. Each marker silences the kind it names (`no_assertion` / `no_sut` / `untested` / `uncovered` / `untested_logic`).
 /// Operation: iteration + per-kind suppression check via closures.
 pub(super) fn mark_tq_suppressions(
     tq: Option<&mut crate::adapters::analyzers::tq::TqAnalysis>,

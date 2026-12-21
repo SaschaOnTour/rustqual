@@ -232,12 +232,13 @@ pub(crate) fn make_architecture_finding(
     }
 }
 
-/// Run the orphan detector, under the default config, for a single untargeted
-/// marker for `dimension` at `file:line` against an analysis holding `findings`.
-pub(crate) fn blanket_marker_orphans(
+/// Run the orphan detector, under the default config, for a single marker for
+/// `dimension` and `target` at `file:line` against an analysis holding `findings`.
+pub(crate) fn marker_orphans(
     file: &str,
     line: usize,
     dimension: crate::findings::Dimension,
+    target: crate::domain::SuppressionTarget,
     findings: crate::domain::AnalysisFindings,
 ) -> Vec<crate::domain::findings::OrphanSuppression> {
     let sups = HashMap::from([(
@@ -246,7 +247,7 @@ pub(crate) fn blanket_marker_orphans(
             spot: crate::domain::MarkerSpot::at(line),
             dimensions: vec![dimension],
             reason: None,
-            target: None,
+            target: Some(target),
         }],
     )]);
     let mut analysis = empty_analysis();
@@ -272,7 +273,9 @@ pub(crate) fn srp_orphan_count(
             spot: crate::domain::MarkerSpot::at(5),
             dimensions: dims.to_vec(),
             reason: None,
-            target: None,
+            target: Some(crate::domain::SuppressionTarget::Boolean {
+                name: "god_struct".into(),
+            }),
         }],
     );
     let mut analysis = empty_analysis();

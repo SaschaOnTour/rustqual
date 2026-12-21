@@ -56,8 +56,7 @@ fn test_analyze_coupling_no_crate_deps() {
 fn analyze_coupling_surfaces_sdp_violation_from_real_source() {
     // End-to-end CP-002: real `use` statements build a graph where stable `a`
     // (depended on by x,y; depends only on b) imports the unstable `b` (depends
-    // on p,q). The SDP check (via `populate_sdp_violations`, the pipeline's
-    // path) must surface the a→b inversion. The other coupling tests drive the
+    // on p,q). The SDP check must surface the a→b inversion. The other coupling tests drive the
     // SDP algorithm with hand-built `ModuleGraph`s; this pins the full
     // source → graph → metrics → SDP composition.
     let parsed = make_parsed(vec![
@@ -68,12 +67,7 @@ fn analyze_coupling_surfaces_sdp_violation_from_real_source() {
         ("p.rs", "pub struct P;"),
         ("q.rs", "pub struct Q;"),
     ]);
-    let mut analysis = analyze_coupling(&parsed);
-    assert!(
-        analysis.sdp_violations.is_empty(),
-        "sdp_violations is empty until populate_sdp_violations runs"
-    );
-    populate_sdp_violations(&mut analysis);
+    let analysis = analyze_coupling(&parsed);
     let edge = analysis
         .sdp_violations
         .iter()

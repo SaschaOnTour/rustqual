@@ -58,7 +58,7 @@ fn inverse(shape: (&[&str], usize), markers: &[(&str, &str)]) -> bool {
     groups[0].suppressed
 }
 
-/// Whether the finding is suppressed by `qual:allow(dry)` markers on `marked`.
+/// Whether the finding is suppressed by `qual:allow(dry, duplicate)` markers on `marked`.
 fn allow(shape: (&[&str], usize), marked: &[&str]) -> bool {
     let mut groups = finding(shape);
     let sups = marked
@@ -67,7 +67,9 @@ fn allow(shape: (&[&str], usize), marked: &[&str]) -> bool {
             spot: crate::domain::MarkerSpot::at(line_above(shape, name)),
             dimensions: vec![crate::findings::Dimension::Dry],
             reason: None,
-            target: None,
+            target: Some(crate::domain::SuppressionTarget::Boolean {
+                name: "duplicate".into(),
+            }),
         })
         .collect();
     mark_dry_suppressions(&mut groups, &[("codec.rs".to_string(), sups)].into());
@@ -121,7 +123,9 @@ fn marked(mut groups: Vec<DuplicateGroup>, allowed: &[usize], inverses: &[(usize
             spot: crate::domain::MarkerSpot::at(at(i)),
             dimensions: vec![crate::findings::Dimension::Dry],
             reason: None,
-            target: None,
+            target: Some(crate::domain::SuppressionTarget::Boolean {
+                name: "duplicate".into(),
+            }),
         })
         .collect();
     let lines = inverses
@@ -205,7 +209,7 @@ fn an_allow_hides_a_shared_fragment_only_if_it_excuses_every_pair() {
 }
 
 /// Whether a fragment found once per entry of `functions` is suppressed when
-/// the entries at `marked` carry `qual:allow(dry)`.
+/// the entries at `marked` carry `qual:allow(dry, fragment)`.
 fn fragment_in(functions: &[&str], marked: &[usize]) -> bool {
     let mut groups = vec![FragmentGroup {
         entries: functions
@@ -232,7 +236,9 @@ fn fragment_in(functions: &[&str], marked: &[usize]) -> bool {
             spot: crate::domain::MarkerSpot::at(line_of(i) - 1),
             dimensions: vec![crate::findings::Dimension::Dry],
             reason: None,
-            target: None,
+            target: Some(crate::domain::SuppressionTarget::Boolean {
+                name: "fragment".into(),
+            }),
         })
         .collect();
     mark_dry_suppressions(&mut groups, &[("codec.rs".to_string(), sups)].into());

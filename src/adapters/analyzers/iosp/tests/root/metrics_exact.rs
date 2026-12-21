@@ -58,9 +58,11 @@ fn unsafe_block_counted() {
     assert!(metrics_of("fn f(x: bool) { if x { unsafe { let _ = 1; } } }").unsafe_blocks > 0);
 }
 
-// The macros below are written in *expression* position (block tail, no
-// trailing `;`): a `panic!();` statement is a `Stmt::Macro`, but the visitor's
-// macro arm fires on `Expr::Macro`, which is the tail-expression form.
+#[test]
+fn each_panic_is_counted_once() {
+    let m = metrics_of("fn f(x: bool) { panic!(); todo!(); if x { unreachable!() } }");
+    assert_eq!((m.panic_count, m.todo_count), (2, 1));
+}
 
 #[test]
 fn panic_macro_counted() {

@@ -1,7 +1,10 @@
+mod counts;
+mod literals;
 mod visit;
 
 use std::collections::HashMap;
 
+use crate::adapters::shared::cfg_test::has_cfg_test;
 use crate::adapters::shared::project_scope::ProjectScope;
 use crate::config::Config;
 
@@ -50,7 +53,7 @@ pub(crate) struct BodyVisitor<'a> {
     pub expect_count: usize,
     /// Number of `panic!` / `unreachable!` macro invocations (all contexts).
     pub panic_count: usize,
-    /// Number of `todo!` macro invocations (all contexts).
+    /// Number of `todo!`/`unimplemented!` macro invocations (all contexts).
     pub todo_count: usize,
     /// Current impl type (for self.method() resolution).
     pub(super) parent_type: Option<String>,
@@ -330,11 +333,14 @@ pub(super) fn is_delegation_only_body(stmts: &[syn::Stmt]) -> bool {
 
 /// Check if a match expression is pure dispatch (all arms delegation-only, no guards).
 /// A match-dispatch is equivalent to routing/dispatching — it's conceptually an Integration.
+/// An arm only a test build has is left out: production never takes it.
 /// Only IOSP logic recording is affected — complexity metrics are always tracked.
 /// Operation: iterator + boolean logic, no own calls (check_delegation_stack via closure).
 pub(super) fn is_match_dispatch(arms: &[syn::Arm]) -> bool {
     let check = |body: &syn::Expr| check_delegation_stack(vec![body]);
+    let in_production = |arm: &&syn::Arm| !has_cfg_test(&arm.attrs);
     arms.iter()
+        .filter(in_production)
         .all(|arm| arm.guard.is_none() && check(&arm.body))
 }
 
