@@ -146,3 +146,37 @@ fn a_trivial_getter_stays_no_own_call_in_a_generic_impl() {
     assert_eq!(generic, class_of("struct G(u8);", "impl G"));
     assert!(generic.starts_with("Operation"), "{generic}");
 }
+
+/// The own calls `run` makes, before any reclassification.
+fn own_calls_of_run(code: &str) -> Vec<String> {
+    let results = parse_and_analyze_with_config(code, &Config::default());
+    let run = results.iter().find(|f| f.name == "run").unwrap();
+    run.own_calls.clone()
+}
+
+/// `self.process()` in `impl G<String>` cannot reach a `process` only
+/// `impl G<u8>` has (only through a `Deref`, to something else): it is no
+/// own call. One that `impl<T> G<T>` gives every `G` is, and one of
+/// `impl G<String>` itself.
+#[test]
+fn a_method_of_another_specialisation_is_no_own_call() {
+    let run = "impl G<String> { fn run(&self) { self.process(); } }";
+    let with = |head: &str| {
+        own_calls_of_run(&format!(
+            "struct G<T>(T);\n{head} {{ fn process(&self, x: u8) -> u8 {{ if x > 1 {{ x }} else {{ 0 }} }} }}\n{run}"
+        ))
+    };
+    assert!(with("impl G<u8>").is_empty());
+    assert_eq!(with("impl<T> G<T>"), [".process()"]);
+    assert_eq!(with("impl G<String>"), [".process()"]);
+    assert_eq!(with("impl<'a, T: Clone> G<T>"), [".process()"]);
+}
+
+/// `self.process()` reaches no function without `self`: an associated
+/// `process(x)` of the same type is no own call.
+#[test]
+fn a_self_call_does_not_reach_an_associated_function() {
+    let code = "struct G;\nimpl G { fn process(x: u8) -> u8 { if x > 1 { x } else { 0 } } \
+                fn run(&self) { self.process(); } }";
+    assert!(own_calls_of_run(code).is_empty());
+}

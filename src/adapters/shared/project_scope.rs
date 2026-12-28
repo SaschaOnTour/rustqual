@@ -20,8 +20,21 @@ pub struct ProjectScope {
     /// Methods that only appear in trait contexts (trait defs or trait impls), never in inherent impls.
     /// Dot-syntax calls to these are polymorphic dispatch, not own calls.
     pub trait_only_methods: HashSet<String>,
-    /// Methods grouped by parent type name: `"Config" → {"load", "save"}`.
-    pub methods_by_type: HashMap<String, HashSet<String>>,
+    /// The methods taking `self` by bare type name, each with the
+    /// specialisation of the `impl` that gives it: what `self.m()` can reach.
+    pub self_methods: HashMap<String, Vec<(String, Specialisation)>>,
+}
+
+/// Which values of a generic type an `impl` is for, by its type and const
+/// arguments (lifetimes tell no specialisations apart).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Specialisation {
+    /// Every value: no arguments, or only the impl's own parameters
+    /// (`impl<T> G<T>`).
+    Every,
+    /// Only these arguments, spelled as `extract_type_name` spells them
+    /// (`impl G<u8>` → `"u8"`).
+    Only(String),
 }
 
 impl ProjectScope {
@@ -35,7 +48,7 @@ impl ProjectScope {
             non_trivial_methods: HashSet::new(),
             trait_method_names: HashSet::new(),
             concrete_method_names: HashSet::new(),
-            methods_by_type: HashMap::new(),
+            self_methods: HashMap::new(),
         };
         files
             .iter()
@@ -54,7 +67,7 @@ impl ProjectScope {
                 .difference(&collector.concrete_method_names)
                 .cloned()
                 .collect(),
-            methods_by_type: collector.methods_by_type,
+            self_methods: collector.self_methods,
         }
     }
 
@@ -89,17 +102,69 @@ impl ProjectScope {
     }
 
     /// Is `.method()` an own call when called on `self` inside an impl of `parent_type`?
-    /// Layer 1: checks if this specific type defines the method. The methods
-    /// are kept under the type's bare name, so `G<T>` is asked as `G`.
-    /// Operation: lookup logic, no own calls.
+    /// Layer 1: checks if this specific type defines the method, taking
+    /// `self`. The methods are kept under the type's bare name, so `G<T>` is
+    /// asked as `G`, and then only an `impl` for every `G` or for these very
+    /// arguments counts: `self.len()` in `G<String>` does not reach a `len`
+    /// only `impl G<u8>` gives.
+    /// Operation: lookup logic.
     pub fn is_own_self_method(&self, method: &str, parent_type: &str) -> bool {
         let type_name = parent_type.split('<').next().unwrap_or(parent_type).trim();
-        self.methods_by_type
+        let wanted = caller_arguments(parent_type);
+        let reaches = |spec: &Specialisation| match (spec, &wanted) {
+            (Specialisation::Every, _) | (_, None) => true,
+            (Specialisation::Only(given), Some(wanted)) => given == wanted,
+        };
+        self.self_methods
             .get(type_name)
-            .map(|m| m.contains(method))
-            .unwrap_or(false)
+            .is_some_and(|ms| ms.iter().any(|(m, spec)| m == method && reaches(spec)))
             && !self.trivial_methods.contains(method)
             && !self.trait_only_methods.contains(method)
+    }
+}
+
+/// The type and const arguments of a path segment, each spelled by `quote`,
+/// lifetimes left out.
+/// Operation: filtering and spelling.
+fn type_arguments(args: &syn::PathArguments) -> Vec<String> {
+    match args {
+        syn::PathArguments::AngleBracketed(a) => a
+            .args
+            .iter()
+            .filter(|arg| !matches!(arg, syn::GenericArgument::Lifetime(_)))
+            .map(|arg| quote::quote!(#arg).to_string())
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The arguments the type of an `impl` is written with, `None` without any:
+/// `"G<'a,String>"` → `"String"`.
+/// Integration: parse, then spell.
+fn caller_arguments(parent_type: &str) -> Option<String> {
+    let ty: syn::TypePath = syn::parse_str(parent_type).ok()?;
+    let last = ty.path.segments.last()?;
+    let args = type_arguments(&last.arguments);
+    Some(args.join(",")).filter(|_| !args.is_empty())
+}
+
+/// Which values an `impl` with these generics is for, by its type's
+/// arguments: every one if each is one of its own parameters.
+/// Operation: comparing the arguments with the parameters.
+fn specialisation(args: &syn::PathArguments, generics: &syn::Generics) -> Specialisation {
+    let params: HashSet<String> = generics
+        .params
+        .iter()
+        .filter_map(|p| match p {
+            syn::GenericParam::Type(t) => Some(t.ident.to_string()),
+            syn::GenericParam::Const(c) => Some(c.ident.to_string()),
+            syn::GenericParam::Lifetime(_) => None,
+        })
+        .collect();
+    let args = type_arguments(args);
+    match args.iter().all(|a| params.contains(a)) {
+        true => Specialisation::Every,
+        false => Specialisation::Only(args.join(",")),
     }
 }
 
@@ -194,8 +259,39 @@ struct ScopeCollector {
     trait_method_names: HashSet<String>,
     /// Methods from inherent (non-trait) impl blocks only.
     concrete_method_names: HashSet<String>,
-    /// Methods grouped by parent type.
-    methods_by_type: HashMap<String, HashSet<String>>,
+    /// Methods taking `self`, by bare type, with their `impl`'s specialisation.
+    self_methods: HashMap<String, Vec<(String, Specialisation)>>,
+}
+
+impl ScopeCollector {
+    /// Record a method of an `impl` of `owner` (its bare name and the
+    /// `impl`'s specialisation, if the self type is a path).
+    /// Operation: recording into the sets.
+    fn record_impl_method(
+        &mut self,
+        method: &syn::ImplItemFn,
+        owner: Option<&(String, Specialisation)>,
+        is_trait_impl: bool,
+    ) {
+        let name = method.sig.ident.to_string();
+        self.methods.insert(name.clone());
+        if let (Some((type_name, spec)), Some(_)) = (owner, method.sig.receiver()) {
+            self.self_methods
+                .entry(type_name.clone())
+                .or_default()
+                .push((name.clone(), spec.clone()));
+        }
+        if is_trait_impl {
+            self.trait_method_names.insert(name.clone());
+        } else {
+            self.concrete_method_names.insert(name.clone());
+        }
+        if has_trivial_self_signature(&method.sig) && is_trivial_accessor_body(&method.block) {
+            self.trivial_candidates.insert(name);
+        } else {
+            self.non_trivial_methods.insert(name);
+        }
+    }
 }
 
 impl<'ast> Visit<'ast> for ScopeCollector {
@@ -205,37 +301,18 @@ impl<'ast> Visit<'ast> for ScopeCollector {
     }
 
     fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
-        let type_name = if let syn::Type::Path(tp) = &*node.self_ty {
-            tp.path.segments.last().map(|seg| {
+        let owner = match &*node.self_ty {
+            syn::Type::Path(tp) => tp.path.segments.last().map(|seg| {
                 self.types.insert(seg.ident.to_string());
-                seg.ident.to_string()
-            })
-        } else {
-            None
+                let spec = specialisation(&seg.arguments, &node.generics);
+                (seg.ident.to_string(), spec)
+            }),
+            _ => None,
         };
         let is_trait_impl = node.trait_.is_some();
         for item in &node.items {
             if let ImplItem::Fn(method) = item {
-                let name = method.sig.ident.to_string();
-                self.methods.insert(name.clone());
-                if let Some(ref tn) = type_name {
-                    self.methods_by_type
-                        .entry(tn.clone())
-                        .or_default()
-                        .insert(name.clone());
-                }
-                if is_trait_impl {
-                    self.trait_method_names.insert(name.clone());
-                } else {
-                    self.concrete_method_names.insert(name.clone());
-                }
-                if has_trivial_self_signature(&method.sig)
-                    && is_trivial_accessor_body(&method.block)
-                {
-                    self.trivial_candidates.insert(name);
-                } else {
-                    self.non_trivial_methods.insert(name);
-                }
+                self.record_impl_method(method, owner.as_ref(), is_trait_impl);
             }
         }
         syn::visit::visit_item_impl(self, node);
