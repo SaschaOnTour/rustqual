@@ -161,12 +161,17 @@ fn files_newer_than(path: &Path, root: &Path, files: &[PathBuf]) -> Vec<String> 
     let files = files.chain(here).chain(above());
     let newer = files.filter(|f| written(f) > Some(index));
     let full_root = root.canonicalize().unwrap_or_default();
-    // A file analysed alone is the root itself and goes by its own name.
+    // A file analysed alone is the root itself and goes by the name the
+    // analysis gives it, however it arrived (as analysed or from the index).
+    let alone = super::filesystem::display_path(root, root);
     let shown = |file: PathBuf| {
         let below = file.strip_prefix(root);
         let below = below.or_else(|_| file.strip_prefix(&full_root)).ok();
-        let below = below.filter(|rest| !rest.as_os_str().is_empty());
-        below.unwrap_or(&file).to_string_lossy().replace('\\', "/")
+        match below {
+            Some(rest) if rest.as_os_str().is_empty() => alone.clone(),
+            Some(rest) => rest.to_string_lossy().replace('\\', "/"),
+            None => file.to_string_lossy().replace('\\', "/"),
+        }
     };
     newer.map(shown).collect()
 }

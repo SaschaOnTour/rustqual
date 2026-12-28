@@ -202,3 +202,22 @@ fn files_newer_than_the_index_are_named() {
     assert!(outdated(&[&late]).is_empty());
     assert_eq!(outdated(&[&late, &early]), ["new.rs"]);
 }
+
+/// A lone file that changed arrives twice, as analysed and from the index,
+/// and is named once, by the name the analysis gives it. The `./` makes the
+/// two spellings differ, as a relative path given on the command line does.
+#[test]
+fn a_changed_file_analysed_alone_is_named_once() {
+    let (dir, write) = projects();
+    let path = write("here", "src/lib.rs");
+    let file = dir.path().join("here/./src/lib.rs");
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+    let handle = std::fs::File::options()
+        .write(true)
+        .open(&file)
+        .expect("open");
+    handle.set_modified(later).expect("set the time");
+    let found = read(std::slice::from_ref(&path), &file).expect("an index");
+    let name = crate::adapters::source::filesystem::display_path(&file, &file);
+    assert_eq!(found.outdated, [name]);
+}
