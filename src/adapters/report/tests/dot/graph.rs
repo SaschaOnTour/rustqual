@@ -47,6 +47,43 @@ fn a_call_through_self_or_into_a_generic_impl_reaches_its_function() {
     );
 }
 
+/// Generic arguments are left out where a type's name ends, whatever they
+/// hold (`fn() -> u8`, `{ N > 1 }`). Two impls of one generic type are one
+/// type to a call, which names no arguments.
+#[test]
+fn generic_arguments_are_cut_where_the_type_name_ends() {
+    let method = |parent: &str, name: &str, calls: &[&str]| {
+        let mut f = make_record(
+            &format!("{parent}::{name}"),
+            FunctionClassification::Operation,
+        );
+        f.name = name.into();
+        f.parent_type = Some(parent.into());
+        f.own_calls = calls.iter().map(|c| c.to_string()).collect();
+        f
+    };
+    let mut outside = make_record("outside", FunctionClassification::Operation);
+    outside.file = "src/other.rs".into();
+    outside.own_calls = vec!["W::mk".into(), "G::mk".into()];
+    let out = render(vec![
+        outside,
+        method("W<fn () -> u8>", "mk", &[]),
+        method("W<fn () -> u8>", "run", &["Self::mk"]),
+        method("G<u8>", "mk", &[]),
+        method("G<u16>", "mk", &[]),
+    ]);
+    assert_eq!(
+        labelled_edges(&out),
+        [
+            "outside -> W<fn () -> u8>::mk",
+            "outside -> G<u8>::mk",
+            "outside -> G<u16>::mk",
+            "W<fn () -> u8>::run -> W<fn () -> u8>::mk",
+        ],
+        "{out}"
+    );
+}
+
 /// `self.f()` is recorded as `.f()`: it reaches the method `f` of the
 /// caller's type, not a node of its own.
 #[test]

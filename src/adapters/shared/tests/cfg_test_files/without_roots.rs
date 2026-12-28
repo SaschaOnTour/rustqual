@@ -1,10 +1,11 @@
 //! A run over one file has no crate root in its set to ask, so
 //! nothing says whether a `tests/` directory belongs to a package. A file in
-//! one outside of a `src/` is taken for an integration test then, so a run
-//! over `tests/check.rs` measures it against the test limits as the run
-//! over its package does. A path from outside the analysis root may pass
-//! through a `src` above the package (`~/src/proj/tests/check.rs`): there
-//! only a `tests/` directly in a `src/` is a module of the crate.
+//! one is taken for an integration test then, unless it stands directly in
+//! a `src/`, where it is a module of the crate. So a run over
+//! `tests/check.rs` measures it against the test limits as the run over its
+//! package does, however the path is written: through a `src` above the
+//! package (`~/src/proj/tests/check.rs`) too. A deeper `src/db/tests/`,
+//! mostly a `#[cfg(test)] mod tests;`, is taken for test code as well.
 
 use super::{assert_classification, ClassifyCase};
 
@@ -44,6 +45,24 @@ const CASES: &[ClassifyCase] = &[
         &[("/home/me/proj/src/tests/check.rs", "fn helper() {}")],
         &[],
         &["/home/me/proj/src/tests/check.rs"],
+    ),
+    (
+        "a lone integration test named through a `src` above the package",
+        &[("src/proj/tests/check.rs", "fn helper() {}")],
+        &["src/proj/tests/check.rs"],
+        &[],
+    ),
+    (
+        "a deeper `tests` directory, named relatively",
+        &[("src/db/tests/check.rs", "fn helper() {}")],
+        &["src/db/tests/check.rs"],
+        &[],
+    ),
+    (
+        "the same, named absolutely",
+        &[("/home/me/proj/src/db/tests/check.rs", "fn helper() {}")],
+        &["/home/me/proj/src/db/tests/check.rs"],
+        &[],
     ),
     (
         "a lone `tests` module inside `src` is an ordinary module",

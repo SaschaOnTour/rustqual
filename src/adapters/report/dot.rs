@@ -197,7 +197,7 @@ fn graph_of(functions: &[FunctionRecord]) -> DotIospDataView {
 /// and `Self::` names the caller's type, so both are compared that way.
 fn callees(functions: &[FunctionRecord], caller: &FunctionRecord, callee: &str) -> Vec<usize> {
     let callee = callee.trim_end_matches("()");
-    let own_type = caller.parent_type.as_deref().map(without_generics);
+    let own_type = caller.parent_type.as_deref().map(type_name);
     let callee = match (callee.strip_prefix("Self::"), own_type) {
         (Some(rest), Some(own)) => format!("{own}::{rest}"),
         _ => callee.to_string(),
@@ -205,7 +205,10 @@ fn callees(functions: &[FunctionRecord], caller: &FunctionRecord, callee: &str) 
     let method = callee.strip_prefix('.');
     let named = |f: &FunctionRecord| match method {
         Some(name) => f.parent_type.is_some() && f.name == name,
-        None => without_generics(&f.qualified_name) == callee,
+        None => match f.parent_type.as_deref() {
+            Some(parent) => format!("{}::{}", type_name(parent), f.name) == callee,
+            None => f.qualified_name == callee,
+        },
     };
     let all: Vec<usize> = (0..functions.len())
         .filter(|&i| named(&functions[i]))
@@ -216,7 +219,10 @@ fn callees(functions: &[FunctionRecord], caller: &FunctionRecord, callee: &str) 
             .filter(|&i| near(&functions[i]))
             .collect()
     };
-    let same_type = nearest(&|f| method.is_some() && f.parent_type == caller.parent_type);
+    fn type_of(f: &FunctionRecord) -> Option<&str> {
+        f.parent_type.as_deref().map(type_name)
+    }
+    let same_type = nearest(&|f| method.is_some() && type_of(f) == type_of(caller));
     let same_file = nearest(&|f| f.file == caller.file);
     [same_type, same_file, all.clone()]
         .into_iter()
@@ -224,23 +230,11 @@ fn callees(functions: &[FunctionRecord], caller: &FunctionRecord, callee: &str) 
         .unwrap_or_default()
 }
 
-/// `name` without what stands in angle brackets: `G<T>::mk` → `G::mk`.
-/// Operation: character filter.
-fn without_generics(name: &str) -> String {
-    let mut depth = 0usize;
-    name.chars()
-        .filter(|&c| match c {
-            '<' => {
-                depth += 1;
-                false
-            }
-            '>' => {
-                depth = depth.saturating_sub(1);
-                false
-            }
-            _ => depth == 0,
-        })
-        .collect()
+/// The name of a type without its generic arguments, which only ever
+/// follow it: `W<fn () -> u8>` → `W`. Reading the brackets instead would
+/// trip over the `>` of `->` and of `{ N > 1 }`.
+fn type_name(parent: &str) -> &str {
+    parent.split('<').next().unwrap_or(parent).trim()
 }
 
 /// `text` as the inside of a quoted DOT string.

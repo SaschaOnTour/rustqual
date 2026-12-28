@@ -243,12 +243,20 @@ fn nested_src_tests_dir_not_blanket_classified_as_integration() {
     // A plain production file under `src/**/tests/` that is NOT reached
     // via `#[cfg(test)] mod` must not be auto-classified — otherwise real
     // findings get hidden across dimensions.
+    // (In a run over this one file nothing says so; see `without_roots`.)
     let code = "pub fn connect() {}";
-    let parsed = vec![(
-        "src/database/tests/connection.rs".to_string(),
-        code.to_string(),
-        syn::parse_file(code).unwrap(),
-    )];
+    let parsed = vec![
+        (
+            "src/lib.rs".to_string(),
+            String::new(),
+            syn::parse_file("").unwrap(),
+        ),
+        (
+            "src/database/tests/connection.rs".to_string(),
+            code.to_string(),
+            syn::parse_file(code).unwrap(),
+        ),
+    ];
     let result = collect_cfg_test_file_paths(&parsed);
     assert!(
         !result.contains("src/database/tests/connection.rs"),

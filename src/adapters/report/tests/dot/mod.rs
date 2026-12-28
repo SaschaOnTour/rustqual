@@ -56,6 +56,7 @@ pub(super) fn labelled_edges(out: &str) -> Vec<String> {
         .map(|(id, line)| (id, name_of(&line)))
         .collect();
     out.lines()
+        .filter(|l| !l.contains("[label="))
         .filter_map(|l| l.trim().trim_end_matches(';').split_once(" -> "))
         .map(|(from, to)| format!("{} -> {}", names[from], names[to]))
         .collect()

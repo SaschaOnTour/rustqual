@@ -139,13 +139,22 @@ fn wildcard_in_cfg_test_companion_file_skipped() {
 #[test]
 fn wildcard_in_production_file_under_nested_tests_dir_still_flagged() {
     // A `src/**/tests/` file not reached via `#[cfg(test)] mod` is
-    // production code; its wildcard imports must still be flagged.
+    // production code; its wildcard imports must still be flagged. (A run
+    // over this one file has no crate root to say so and takes it for a
+    // test, see `cfg_test_files/without_roots.rs`.)
     let code = "use crate::foo::*;";
-    let parsed = vec![(
-        "src/database/tests/util.rs".to_string(),
-        code.to_string(),
-        syn::parse_file(code).expect("parse failed"),
-    )];
+    let parsed = vec![
+        (
+            "src/lib.rs".to_string(),
+            String::new(),
+            syn::parse_file("").expect("parse failed"),
+        ),
+        (
+            "src/database/tests/util.rs".to_string(),
+            code.to_string(),
+            syn::parse_file(code).expect("parse failed"),
+        ),
+    ];
     let warnings = detect_wildcard_imports(&parsed);
     assert_eq!(
         warnings.len(),

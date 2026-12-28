@@ -100,12 +100,13 @@ pub(crate) fn package_roots(parsed: &ParsedRefs<'_>) -> HashSet<String> {
 /// `#[cfg(test)] mod`).
 ///
 /// In a run over one file (`alone`), whose set holds no crate root to ask,
-/// a `tests/` directory outside of every `src/` counts. A path from outside
-/// the analysis root (absolute, or `../`) may pass through a `src` above
-/// the package, a checkout under `~/src/`, so there only a `tests/` standing
-/// directly in a `src/` is a module of the crate. This errs toward the test
-/// limits, also for `fixtures/tests/x.rs`, which the run over the package
-/// does not count.
+/// a `tests/` directory counts unless it stands directly in a `src/`, where
+/// it is a module of the crate. Only that one directory is asked, so the
+/// answer does not depend on how the path is written: an editor names the
+/// file absolutely, through a checkout under `~/src/` as like as not. This
+/// errs toward the test limits, for a deeper `src/db/tests/` (mostly a
+/// `#[cfg(test)] mod tests;`) and `fixtures/tests/x.rs`, which the run over
+/// the package does not count.
 ///
 /// This is the single source of truth for the integration-test path
 /// rule; it feeds only the cfg-test file set, which every dimension then
@@ -118,12 +119,9 @@ pub(crate) fn is_integration_test_path(
     alone: bool,
 ) -> bool {
     let unknown = alone && package_roots.is_empty();
-    let outside = path.starts_with('/') || path.starts_with("../");
-    let in_src = |owner: &str| match outside {
-        true => owner.rsplit('/').next() == Some("src"),
-        false => owner.split('/').any(|s| s == "src"),
-    };
-    tests_dir_owners(path).any(|owner| package_roots.contains(owner) || (unknown && !in_src(owner)))
+    tests_dir_owners(path).any(|owner| {
+        package_roots.contains(owner) || (unknown && owner.rsplit('/').next() != Some("src"))
+    })
 }
 
 /// Files Cargo automatically treats as integration tests — everything
