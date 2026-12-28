@@ -118,7 +118,10 @@ fn one_file_alone_is_found_in_the_index() {
     let own = write("here", "src/lib.rs");
     let file = dir.path().join("here/src/lib.rs");
     let found = read(&[own], &file).expect("an index");
-    assert!(found.places("").is_some());
+    // By the name the analysis gives it: the path as given.
+    let name = crate::adapters::source::filesystem::display_path(&file, &file);
+    assert!(found.places(&name).is_some(), "{name}");
+    assert!(found.places("").is_none());
     assert!(found.foreign.is_empty());
     // A file in no module is one of this project, too.
     let other = dir.path().join("here/src/loose.rs");

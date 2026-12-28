@@ -2,6 +2,12 @@
 
 use crate::adapters::analyzers::srp::names::topicless_module;
 use crate::config::sections::SrpConfig;
+use std::collections::HashSet;
+
+/// The package roots of the tables: the analysis root and `crates/x`.
+fn roots() -> HashSet<String> {
+    ["", "crates/x"].map(String::from).into()
+}
 
 /// (path, the name reported, or `None`)
 const CASES: &[(&str, Option<&str>)] = &[
@@ -50,10 +56,11 @@ const CASES: &[(&str, Option<&str>)] = &[
     ("benches/part1.rs", None),
     ("tests/part1.rs", None),
     ("crates/x/tests/utils.rs", None),
+    ("tests/common.rs", None),
+    ("crates/x/benches/common/mod.rs", None),
     // ... but not a module of one, nor a `tests` module inside `src`.
     ("src/bin/tool/utils.rs", Some("utils")),
     ("examples/demo/utils.rs", Some("utils")),
-    ("src/tests/part_a.rs", Some("part_a")),
     ("src/tests/common/mod.rs", Some("common")),
     // A letter alone is no number, and `rest` is a topic (REST).
     ("src/_a.rs", None),
@@ -65,7 +72,7 @@ const CASES: &[(&str, Option<&str>)] = &[
 fn a_module_name_without_a_topic_is_named() {
     let config = SrpConfig::default();
     for (path, expected) in CASES {
-        let found = topicless_module(path, &config);
+        let found = topicless_module(path, &roots(), &config);
         assert_eq!(found.as_deref(), *expected, "{path}");
     }
 }
@@ -77,14 +84,44 @@ fn the_lists_are_configurable() {
         split_names: vec!["half".into()],
         ..SrpConfig::default()
     };
+    let named = |path| topicless_module(path, &roots(), &config);
+    assert_eq!(named("src/glue.rs").as_deref(), Some("glue"));
+    assert_eq!(named("src/half_2.rs").as_deref(), Some("half_2"));
+    assert_eq!(named("src/utils.rs"), None);
+    assert_eq!(named("src/part2.rs"), None);
+}
+
+/// A package may itself sit under a directory named `src` (rust-lang/rust
+/// keeps its tools in `src/tools/<name>`): its target files are its own.
+#[test]
+fn a_package_under_a_src_directory_has_target_files_too() {
+    let config = SrpConfig::default();
+    let roots: HashSet<String> = ["src/tools/x".to_string()].into();
+    for path in [
+        "src/tools/x/tests/utils.rs",
+        "src/tools/x/tests/common/mod.rs",
+        "src/tools/x/examples/part1.rs",
+    ] {
+        assert_eq!(topicless_module(path, &roots, &config), None, "{path}");
+    }
+    let module = topicless_module("src/tools/x/src/tests/utils.rs", &roots, &config);
+    assert_eq!(module.as_deref(), Some("utils"));
+}
+
+/// A run over one file has no crate root in its set, so nothing tells a
+/// package's `tests/` from a module: such a file is not judged.
+#[test]
+fn without_known_package_roots_a_target_file_is_not_judged() {
+    let config = SrpConfig::default();
+    let none = HashSet::new();
     assert_eq!(
-        topicless_module("src/glue.rs", &config).as_deref(),
-        Some("glue")
+        topicless_module("src/tools/x/tests/utils.rs", &none, &config),
+        None
     );
     assert_eq!(
-        topicless_module("src/half_2.rs", &config).as_deref(),
-        Some("half_2")
+        topicless_module("/home/me/src/p/tests/common.rs", &none, &config),
+        None
     );
-    assert_eq!(topicless_module("src/utils.rs", &config), None);
-    assert_eq!(topicless_module("src/part2.rs", &config), None);
+    let module = topicless_module("src/utils.rs", &none, &config);
+    assert_eq!(module.as_deref(), Some("utils"));
 }

@@ -151,10 +151,12 @@ pub fn analyze_srp(
         test_file_length,
     );
     let param_warnings = Vec::new();
+    let refs: Vec<(&str, &syn::File)> = parsed.iter().map(|(p, _, f)| (p.as_str(), f)).collect();
+    let package_roots = crate::adapters::shared::cfg_test_files::package_roots(&refs);
     let name_warnings = parsed
         .iter()
         .filter_map(|(path, _, _)| {
-            let module = names::topicless_module(path, config)?;
+            let module = names::topicless_module(path, &package_roots, config)?;
             Some(NameSrpWarning {
                 module,
                 file: path.clone(),

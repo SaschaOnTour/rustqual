@@ -113,3 +113,18 @@ fn collected_files_come_back_in_a_fixed_order() {
     sorted.sort();
     assert_eq!(files, sorted);
 }
+
+/// A file is named relative to the analysis root; a run over the file itself
+/// names it as given, not by an empty path.
+#[test]
+fn display_path_names_a_file_relative_to_the_root_or_as_given() {
+    use std::path::Path;
+    let shown = |file: &str, base: &str| display_path(Path::new(file), Path::new(base));
+    assert_eq!(shown("src/a.rs", "."), "src/a.rs");
+    assert_eq!(shown("./src/a.rs", "."), "src/a.rs");
+    assert_eq!(shown("proj/src/a.rs", "proj"), "src/a.rs");
+    // The root is the file: a run over one file.
+    assert_eq!(shown("src/a.rs", "src/a.rs"), "src/a.rs");
+    assert_eq!(shown("./src/a.rs", "./src/a.rs"), "src/a.rs");
+    assert_eq!(shown("/abs/src/a.rs", "/abs/src/a.rs"), "/abs/src/a.rs");
+}
