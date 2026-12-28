@@ -12,9 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`ridx`).** CI and the release workflow write it with `ridx scip`, from release
   v0.6.1 pinned by its SHA-256, and no longer install rust-analyzer. The book and the
   README name `ridx scip . --output index.scip` first and keep rust-analyzer as the
-  equivalent alternative, with ridx's flags for other targets and features. Thanks to
-  alex09x, who maintains ridx, compared both indexes on rustqual and proposed the
-  documentation (#81). On rustqual itself both indexes give the same report.
+  equivalent alternative, with ridx's flags for other targets and features. On rustqual
+  itself both indexes give the same report. Thanks to alex09x for ridx and for comparing
+  both indexes on rustqual (#81).
 - **`nix develop` sets up the tools for the acceptance gates** (`flake.nix`): Rust
   1.100.0, which `ridx-driver` links to, ridx at the same pinned release as CI,
   cargo-nextest, cargo-llvm-cov and rust-analyzer (x86_64 Linux). ridx looks for its
