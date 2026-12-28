@@ -123,11 +123,12 @@ impl<'a> ReporterImpl for AiReporter<'a> {
     }
 
     fn build_test_quality(&self, findings: &[TqFinding]) -> Vec<AiTqRow> {
+        let owners = Owners::new(&self.data.functions);
         findings
             .iter()
             .filter(|f| !f.common.suppressed)
             .map(|f| AiTqRow {
-                function_name: f.function_name.clone(),
+                function_name: owners.of_tq(f),
                 finding: f.clone(),
             })
             .collect()

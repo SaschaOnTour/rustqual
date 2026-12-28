@@ -203,3 +203,33 @@ fn findings_of_one_method_name_it_alike() {
         "{listed}"
     );
 }
+
+/// An untested method is named as its other findings name it, `B::q`, not
+/// by the bare name the test-quality check keeps.
+#[test]
+fn an_untested_method_is_named_with_its_type() {
+    let dir = tempfile::Builder::new().prefix("test_").tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("src")).unwrap();
+    let lib = "pub struct B;\n\
+               impl B {\n\
+               pub fn q(&self) -> u8 { 2 }\n\
+               }\n\
+               // qual:api\n\
+               pub fn run() -> u8 { B.q() }\n\
+               pub fn other() -> u8 { 1 }\n\
+               #[cfg(test)]\n\
+               mod tests {\n\
+               #[test]\n\
+               fn runs() { assert_eq!(super::other(), 1); }\n\
+               }\n";
+    std::fs::write(dir.path().join("src/lib.rs"), lib).unwrap();
+    let listed = run(dir.path(), &["--findings"]);
+    let untested: Vec<&str> = listed
+        .lines()
+        .filter(|l| l.contains("TQ_UNTESTED"))
+        .collect();
+    assert!(!untested.is_empty(), "{listed}");
+    assert!(untested.iter().all(|l| l.ends_with(" in B::q")), "{listed}");
+    let ai = run(dir.path(), &["--format", "ai-json"]);
+    assert!(ai.contains("\"B::q\""), "{ai}");
+}

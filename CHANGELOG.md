@@ -91,7 +91,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   findings carry their function's name, DRY-002, SRP-003 and the structural checks name
   it already; `--findings` and the AI formats took the first function at the finding's
   line instead (and `--sort-by-effort` changed which one), and `json` and `html` gave a
-  function the logic, calls or complexity issues of the other.
+  function the logic, calls or complexity issues of the other. A finding whose name fits
+  several functions on its line names none rather than guess; a method is named with its
+  type in every finding (`B::q`, also for TQ-003, which said `q`), a dead type, constant
+  or field names no function.
 - **`ai`, `ai-json` and `sarif` say whether a function's IOSP violation is excused**
   (`iosp_allowed`), as `json`'s `suppressed` does. The text summary lists the place of an
   SRP-004 finding, and the baseline counts SRP-003 and SRP-004 findings on their own.

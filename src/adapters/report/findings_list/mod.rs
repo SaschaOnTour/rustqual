@@ -147,13 +147,14 @@ impl<'a> ReporterImpl for FindingsListReporter<'a> {
     }
 
     fn build_test_quality(&self, findings: &[TqFinding]) -> Vec<ListTqRow> {
+        let owners = Owners::new(&self.data.functions);
         findings
             .iter()
             .filter(|f| !f.common.suppressed)
             .map(|f| ListTqRow {
                 file: f.common.file.clone(),
                 line: f.common.line,
-                function_name: f.function_name.clone(),
+                function_name: owners.of_tq(f),
                 kind: f.kind,
             })
             .collect()

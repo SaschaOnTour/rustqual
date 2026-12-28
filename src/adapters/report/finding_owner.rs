@@ -5,7 +5,7 @@
 use crate::domain::analysis_data::FunctionRecord;
 use crate::domain::findings::{
     CouplingFinding, CouplingFindingDetails, DryFinding, DryFindingDetails, SrpFinding,
-    SrpFindingDetails,
+    SrpFindingDetails, TqFinding,
 };
 
 /// The functions a finding's owner is looked up in.
@@ -118,5 +118,12 @@ impl<'a> Owners<'a> {
             _ => None,
         };
         self.at(&f.common.file, f.common.line, item)
+    }
+
+    /// A test-quality finding keeps its function's bare name (`q`); it is
+    /// shown as the analysis names it (`B::q`), as a dead function is.
+    /// Integration: delegates to the spelling.
+    pub(crate) fn of_tq(&self, f: &TqFinding) -> String {
+        self.spelled(&f.common.file, f.common.line, &f.function_name)
     }
 }
