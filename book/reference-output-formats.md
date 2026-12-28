@@ -36,7 +36,27 @@
 4 quality findings. Run with --verbose for details.
 ```
 
-`--verbose` adds every function with metrics. `--findings` collapses to one finding per line for piping.
+`--verbose` adds every function and file with what it measures against its limit:
+
+```
+── src/order.rs 212/300 lines
+  ✓ OPERATION   calculate_discount (line 28)  lines 14/60, cognitive 3/15, cyclomatic 4/10, nesting 2/4, params 2/5
+```
+
+A value without a limit (a trait method's parameters, a switched-off check) stands
+alone. `--findings` collapses to one finding per line for piping, and shows no values.
+
+## Measured values, in every format
+
+Every format but `github` and `--findings` shows, for each function, its length,
+cognitive and cyclomatic complexity, nesting and parameter count, each with the limit
+it is measured against, and for each file its production lines with the file length
+limit. So a function at 58 of 60 lines can be seen before it becomes a finding. The
+limit is the one the check uses: a test function is measured against
+`[tests].max_function_lines`, a trait method has no parameter limit (its signature is
+the trait's). A switched-off check gives none, so its value stands alone; with
+`[srp] enabled = false` no file length is measured at all. `github` and `--findings`
+list findings only.
 
 ## `json`
 
@@ -63,7 +83,15 @@ flat array. Top-level keys:
       "severity": "medium", "suppressed": false,
       "logic": [{ "kind": "if", "line": "50" }],
       "calls": [{ "name": "log", "line": "53" }],
-      "parameter_count": 2, "is_trait_impl": false }
+      "parameter_count": 2, "is_trait_impl": false,
+      "complexity": { "cognitive_complexity": 16, "cyclomatic_complexity": 9,
+                      "max_nesting": 3, "function_lines": 41 /* … */ },
+      "limits": { "function_lines": 60, "cognitive_complexity": 15,
+                  "cyclomatic_complexity": 10, "max_nesting": 4,
+                  "parameter_count": 5 } }
+  ],
+  "files": [
+    { "file": "src/order.rs", "production_lines": 212, "length_limit": 300 }
   ],
   "complexity_findings": [
     { "file": "src/order.rs", "line": 48,
@@ -136,12 +164,17 @@ SARIF v2.1.0. Designed for GitHub Code Scanning, but consumed by Azure DevOps, S
 
 Findings show up in the **Security** tab as Code Scanning alerts. Each rule has a stable rule ID (`CX-001`, `DRY-002`, etc.) so dismissals persist across runs.
 
+The measured values stand in the run's `properties` bag, as `functions` and `files` in the
+rows `ai-json` uses; a consumer that reads only `results` is not affected.
+
 ## `dot`
 
 Per-function IOSP call graph in Graphviz format. Nodes are functions
-(coloured by classification: integrations blue, operations green,
-violations red, trivial grey); edges follow `own_calls` from each
-function's body.
+(coloured by classification: integrations green, operations blue,
+violations red, trivial grey), each labelled with what it measures
+against its limits; the functions of a file stand in a cluster labelled
+with the file's length. Edges follow `own_calls` from each function's
+body.
 
 ```bash
 rustqual --format dot | dot -Tpng -o callgraph.png
@@ -171,6 +204,7 @@ The HTML report includes:
 - Collapsible `<details>` sections per dimension with the full
   finding tables (IOSP, Complexity, DRY, SRP, Coupling, Test Quality,
   Architecture).
+- A "Measured values" section: every function and file with what it measures against its limit.
 - Per-module coupling table (afferent / efferent / instability, and each limit the module exceeds).
 - Orphan-suppression table when stale or too-loose `qual:allow` markers exist (with a Status column).
 
@@ -180,8 +214,11 @@ it as a CI artifact and read top-to-bottom.
 
 ## `ai` / `ai-json`
 
-Compact representations tuned for LLM consumption — fewer tokens than
-full JSON, focused on what an agent needs to act:
+Compact representations tuned for LLM consumption: what `json` shows,
+in fewer tokens. Besides the findings they carry the `summary` as `json`
+writes it, a `functions` table (each function's values with their limits,
+`lines`/`lines_max` and so on), a `files` table and a `modules` table
+(coupling). In `ai` each table is one header line and one line per row.
 
 - `ai` — TOON-encoded version of the same envelope as `ai-json`.
   Token-efficient indented form for prompt embedding.
@@ -224,10 +261,13 @@ Unread fields (`DRY-007`) stand in `dead_types` with `"item": "field"` in `json`
 and have the category `unread_field` in the `ai` formats.
 
 Useful when you're piping rustqual output into a coding agent
-(Claude Code, Cursor, etc.) and want to keep the prompt small.
+(Claude Code, Cursor, etc.). Since the tables hold a row for every function
+and file, the output grows with the project: about 780 KB for rustqual's own
+6,000 functions, a sixth of `json`. To hand over the findings alone, use
+`--findings`:
 
 ```bash
-rustqual --format ai | claude code "Fix these findings"
+rustqual --findings | claude code "Fix these findings"
 ```
 
 ## Choosing a format

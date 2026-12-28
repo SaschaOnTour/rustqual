@@ -110,7 +110,12 @@ fn project_data_emits_one_module_record_per_metric() {
     // Guards `project_modules` against `-> vec![]`.
     use crate::domain::findings::CouplingLimit::FanOut;
     let coupling = coupling_with(vec![metric("m", &[FanOut]), metric("calm", &[])]);
-    let data = project_data(&[], Some(&coupling));
+    let data = project_data(
+        &[],
+        Some(&coupling),
+        None,
+        &crate::config::Config::default(),
+    );
     let warned: Vec<bool> = data
         .modules
         .iter()

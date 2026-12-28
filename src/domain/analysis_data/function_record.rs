@@ -58,6 +58,25 @@ pub struct ComplexityMetricsRecord {
     pub magic_numbers: Vec<MagicNumberOccurrence>,
 }
 
+/// The limits a function is measured against. `None` where no limit applies:
+/// the check is switched off, or does not hold for this function (a trait
+/// impl cannot change its parameters).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FunctionLimits {
+    pub function_lines: Option<usize>,
+    pub cognitive: Option<usize>,
+    pub cyclomatic: Option<usize>,
+    pub nesting: Option<usize>,
+    pub parameters: Option<usize>,
+}
+
+impl FunctionLimits {
+    /// Whether `value` is over `limit`. A value at the limit passes.
+    pub fn over(limit: Option<usize>, value: usize) -> bool {
+        limit.is_some_and(|limit| value > limit)
+    }
+}
+
 /// State record for a single analyzed function.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FunctionRecord {
@@ -80,6 +99,8 @@ pub struct FunctionRecord {
 
     /// Raw complexity metrics. Every analysed function has them.
     pub complexity: Option<ComplexityMetricsRecord>,
+    /// What the metrics and the parameter count are measured against.
+    pub limits: FunctionLimits,
 
     /// Function shape.
     pub parameter_count: usize,

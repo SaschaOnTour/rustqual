@@ -22,6 +22,7 @@ pub(crate) fn function_record(
         classification,
         severity: None,
         complexity: None,
+        limits: Default::default(),
         parameter_count: 0,
         own_calls: vec![],
         is_trait_impl: false,

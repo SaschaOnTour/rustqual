@@ -38,6 +38,7 @@ pub(super) fn build_ai_value(analysis: &AnalysisResult, config: &Config) -> Valu
         coverage_mode: analysis.summary.coverage_mode(),
         index_not_used: analysis.summary.index_not_used,
         data: &analysis.data,
+        summary: &analysis.summary,
         format: AiOutputFormat::Json,
     };
     let json_str = reporter.render(&analysis.findings, &analysis.data);
@@ -67,6 +68,13 @@ pub(super) fn arch_common(file: &str, line: usize, severity: crate::domain::Seve
 
 // ── AiReporter trait methods: per-dimension entry shape ────────────
 
+/// A summary of nothing, for reporters built without an analysis.
+fn no_summary() -> &'static crate::report::Summary {
+    static NONE: std::sync::LazyLock<crate::report::Summary> =
+        std::sync::LazyLock::new(crate::report::Summary::default);
+    &NONE
+}
+
 pub(super) fn make_reporter<'a>(
     config: &'a Config,
     data: &'a crate::domain::AnalysisData,
@@ -76,6 +84,7 @@ pub(super) fn make_reporter<'a>(
         coverage_mode: "call-graph-only",
         index_not_used: false,
         data,
+        summary: no_summary(),
         format: AiOutputFormat::Json,
     }
 }
@@ -140,6 +149,7 @@ pub(super) fn violation_record(file: &str, line: usize) -> FunctionRecord {
         classification: FunctionClassification::Violation,
         severity: Some(crate::domain::Severity::Medium),
         complexity: None,
+        limits: Default::default(),
         parameter_count: 0,
         own_calls: vec![],
         is_trait_impl: false,

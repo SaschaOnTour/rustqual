@@ -62,6 +62,9 @@ pub struct HtmlComplexityFunctionRow {
     pub cyclomatic: usize,
     pub max_nesting: usize,
     pub function_lines: usize,
+    pub parameter_count: usize,
+    /// What the values above are measured against.
+    pub limits: crate::domain::analysis_data::FunctionLimits,
     /// Each magic number with its line, whether reported or not.
     pub magic_numbers: Vec<(String, usize)>,
     pub unsafe_blocks: usize,

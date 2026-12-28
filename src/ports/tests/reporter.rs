@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use crate::domain::analysis_data::{FunctionRecord, ModuleCouplingRecord};
+use crate::domain::analysis_data::{FileRecord, FunctionRecord, ModuleCouplingRecord};
 use crate::domain::findings::{
     ArchitectureFinding, ComplexityFinding, CouplingFinding, DryFinding, IospFinding,
     OrphanSuppression, SrpFinding, TqFinding,
@@ -28,6 +28,7 @@ struct CountingReporter {
     iosp_data: AtomicUsize,
     complexity_data: AtomicUsize,
     coupling_data: AtomicUsize,
+    files_data: AtomicUsize,
     publish_called: AtomicBool,
 }
 
@@ -49,6 +50,7 @@ impl ReporterImpl for CountingReporter {
     type IospDataView = &'static str;
     type ComplexityDataView = &'static str;
     type CouplingDataView = &'static str;
+    type FilesDataView = &'static str;
 
     fn build_iosp(&self, _: &[IospFinding]) -> &'static str {
         bump(&self.iosp);
@@ -94,10 +96,14 @@ impl ReporterImpl for CountingReporter {
         bump(&self.coupling_data);
         "coupling_data"
     }
+    fn build_files_data(&self, _: &[FileRecord]) -> &'static str {
+        bump(&self.files_data);
+        "files_data"
+    }
 
     fn publish(&self, snapshot: Snapshot<Self>) -> String {
         self.publish_called.store(true, Ordering::SeqCst);
-        // Concatenate all 10 view tags in canonical order so a downstream
+        // Concatenate all 12 view tags in canonical order so a downstream
         // test can verify each view reached publish.
         let Snapshot {
             iosp,
@@ -111,6 +117,7 @@ impl ReporterImpl for CountingReporter {
             iosp_data,
             complexity_data,
             coupling_data,
+            files_data,
         } = snapshot;
         [
             iosp,
@@ -124,6 +131,7 @@ impl ReporterImpl for CountingReporter {
             iosp_data,
             complexity_data,
             coupling_data,
+            files_data,
         ]
         .join("|")
     }
@@ -175,6 +183,11 @@ fn render_calls_every_build_method_exactly_once() {
         1,
         "build_coupling_data must run once",
     );
+    assert_eq!(
+        load(&reporter.files_data),
+        1,
+        "build_files_data must run once",
+    );
     assert!(
         reporter.publish_called.load(Ordering::SeqCst),
         "publish must be called",
@@ -188,8 +201,8 @@ fn render_passes_views_to_publish_in_canonical_order() {
     assert_eq!(
         out,
         "iosp|complexity|dry|srp|coupling|test_quality|architecture|orphans|\
-         iosp_data|complexity_data|coupling_data",
-        "publish must receive all 11 views, snapshot fields populated by build_* in canonical order",
+         iosp_data|complexity_data|coupling_data|files_data",
+        "publish must receive all 12 views, snapshot fields populated by build_* in canonical order",
     );
 }
 

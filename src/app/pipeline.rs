@@ -156,7 +156,12 @@ fn build_result(
         test_quality: super::projection::project_tq(secondary.tq.as_ref()),
         orphan_suppressions: Vec::new(),
     };
-    let data = super::projection::project_data(all_results, secondary.coupling.as_ref());
+    let data = super::projection::project_data(
+        all_results,
+        secondary.coupling.as_ref(),
+        secondary.srp.as_ref(),
+        config,
+    );
     AnalysisResult {
         results: std::mem::take(all_results),
         summary,

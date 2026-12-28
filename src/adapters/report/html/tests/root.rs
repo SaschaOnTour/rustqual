@@ -21,7 +21,12 @@ fn make_analysis(results: Vec<FunctionAnalysis>) -> AnalysisResult {
     let mut summary = Summary::from_results(&results);
     summary.compute_quality_score(&crate::config::sections::DEFAULT_QUALITY_WEIGHTS);
     let config = crate::config::Config::default();
-    let data = crate::app::projection::project_data(&results, None);
+    let data = crate::app::projection::project_data(
+        &results,
+        None,
+        None,
+        &crate::config::Config::default(),
+    );
     let findings = crate::domain::AnalysisFindings {
         iosp: crate::app::projection::project_iosp(&results),
         complexity: crate::app::projection::project_complexity(&results, &config),

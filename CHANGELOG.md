@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.13.0] - 2026-12-28
+
+### Added
+- **Every format shows what is measured, below the limit too (#84).** Each function's
+  length, cognitive and cyclomatic complexity, nesting and parameter count stand next to
+  the limit it is measured against, and each file's production lines next to the file
+  length limit, so a function at 58 of 60 lines can be seen before it becomes a finding.
+  - `json` has a `limits` object per function and a `files` section.
+  - `ai` and `ai-json` carry what `json` shows besides the findings (summary, functions,
+    files, coupling modules) as compact tables.
+  - `sarif` puts the function and file rows in the run's `properties`.
+  - `html` has a "Measured values" section.
+  - `dot` labels each node with its values and puts the nodes of a file in a cluster
+    labelled with its length. Functions of one name are now one node each, also two
+    `A::fmt` of one file; a call reaches those in the caller's file, or all of them if
+    it has none.
+  - `text --verbose` adds them to every function and file, as the book already claimed
+    it did, and now lists a file without functions too.
+  - `github` and `--findings` stay findings-only.
+
+  A test renders one project in every format and compares each value and limit with
+  `json`, so a format that leaves one out or shows it under another name fails.
+
+### Changed
+- **One place decides a function's limits** (`app/limits.rs`). The complexity checks,
+  the parameter check, the stale-marker check and the projection into findings each
+  derived the limit themselves, with the test length and the trait-method exception
+  repeated; the values shown are now the very ones the checks compare against.
+
 ## [1.12.1] - 2026-12-21
 
 ### Fixed

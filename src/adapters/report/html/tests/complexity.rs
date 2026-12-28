@@ -17,6 +17,8 @@ fn row(name: &str, line: usize) -> HtmlComplexityFunctionRow {
         cyclomatic: 12,
         max_nesting: 5,
         function_lines: 80,
+        parameter_count: 0,
+        limits: Default::default(),
         magic_numbers: vec![("42".into(), 7)],
         unsafe_blocks: 1,
         error_counts: [1, 0, 0, 0],

@@ -48,6 +48,7 @@ impl<'a> ReporterImpl for GithubReporter<'a> {
     type IospDataView = ();
     type ComplexityDataView = ();
     type CouplingDataView = ();
+    type FilesDataView = ();
 
     fn build_iosp(&self, findings: &[IospFinding]) -> GithubIospView {
         build_iosp_view(findings)
@@ -75,6 +76,8 @@ impl<'a> ReporterImpl for GithubReporter<'a> {
     }
     fn build_iosp_data(&self, _: &[FunctionRecord]) {}
     fn build_complexity_data(&self, _: &[FunctionRecord]) {}
+    fn build_files_data(&self, _: &[crate::domain::analysis_data::FileRecord]) {}
+
     fn build_coupling_data(&self, _: &[ModuleCouplingRecord]) {}
 
     fn publish(&self, snapshot: Snapshot<Self>) -> String {
@@ -90,6 +93,7 @@ impl<'a> ReporterImpl for GithubReporter<'a> {
             iosp_data: (),
             complexity_data: (),
             coupling_data: (),
+            files_data: (),
         } = snapshot;
         let mut out = String::new();
         out.push_str(&format_iosp(&iosp));

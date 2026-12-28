@@ -13,7 +13,7 @@ use std::fmt::Write;
 use architecture::{build_architecture_view, format_architecture_section};
 use coupling::{build_coupling_table_view, build_coupling_view, format_coupling_section};
 use dry::{build_dry_view, format_dry_section};
-use files::format_files_section;
+use files::{format_files_section, Measured};
 use srp::{build_srp_view, format_srp_section};
 use structural::format_structural_section;
 use summary::format_summary_section;
@@ -22,7 +22,8 @@ use tq::{build_tq_view, format_tq_section};
 use colored::Colorize;
 
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
-use crate::domain::analysis_data::{FunctionRecord, ModuleCouplingRecord};
+use crate::adapters::report::measured_rows::{against, measured_line};
+use crate::domain::analysis_data::{FileRecord, FunctionRecord, ModuleCouplingRecord};
 use crate::domain::findings::{
     ArchitectureFinding, ComplexityFinding, CouplingFinding, DryFinding, IospFinding,
     OrphanSuppression, SrpFinding, TqFinding,
@@ -62,8 +63,9 @@ impl<'a> ReporterImpl for TextReporter<'a> {
     type ArchitectureView = ArchitectureView;
     type OrphanView = Vec<FindingEntry>;
     type IospDataView = ();
-    type ComplexityDataView = ();
+    type ComplexityDataView = std::collections::HashMap<(String, usize, String), String>;
     type CouplingDataView = CouplingTableView;
+    type FilesDataView = std::collections::HashMap<String, String>;
 
     fn build_iosp(&self, _: &[IospFinding]) {}
     fn build_complexity(&self, _: &[ComplexityFinding]) {}
@@ -86,7 +88,26 @@ impl<'a> ReporterImpl for TextReporter<'a> {
         suppressions.iter().map(orphan_to_finding_entry).collect()
     }
     fn build_iosp_data(&self, _: &[FunctionRecord]) {}
-    fn build_complexity_data(&self, _: &[FunctionRecord]) {}
+    fn build_complexity_data(
+        &self,
+        functions: &[FunctionRecord],
+    ) -> std::collections::HashMap<(String, usize, String), String> {
+        let line = |f: &FunctionRecord| {
+            let key = (f.file.clone(), f.line, f.qualified_name.clone());
+            (key, measured_line(f))
+        };
+        functions.iter().map(line).collect()
+    }
+    fn build_files_data(&self, files: &[FileRecord]) -> std::collections::HashMap<String, String> {
+        let length = |f: &FileRecord| {
+            (
+                f.file.clone(),
+                against(f.production_lines, Some(f.length_limit)),
+            )
+        };
+        files.iter().map(length).collect()
+    }
+
     fn build_coupling_data(&self, modules: &[ModuleCouplingRecord]) -> CouplingTableView {
         build_coupling_table_view(modules)
     }
@@ -102,9 +123,14 @@ impl<'a> ReporterImpl for TextReporter<'a> {
             architecture,
             orphans,
             iosp_data: (),
-            complexity_data: (),
+            complexity_data,
             coupling_data,
+            files_data,
         } = snapshot;
+        let measured = Measured {
+            functions: complexity_data,
+            files: files_data,
+        };
         // `findings_entries` is `collect_all_findings(...)`, which ALREADY
         // includes the orphan entries (its `publish` appends them). So the
         // compact list and the summary use it as-is — appending `orphans`
@@ -120,7 +146,11 @@ impl<'a> ReporterImpl for TextReporter<'a> {
             self.verbose,
         ));
         if self.verbose {
-            out.push_str(&format_files_section(self.function_analyses, true));
+            out.push_str(&format_files_section(
+                self.function_analyses,
+                true,
+                &measured,
+            ));
             out.push_str(&format_dry_section(&dry));
             out.push_str(&format_srp_section(&srp));
             out.push_str(&format_tq_section(&test_quality));

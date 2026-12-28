@@ -269,7 +269,7 @@ fn test_cohesion_warning_without_length_warning() {
     };
     let call_graph = HashMap::new();
     let cfg_test_files = std::collections::HashSet::new();
-    let warnings = analyze_module_srp(&parsed, &config, &call_graph, &cfg_test_files, 300);
+    let warnings = measure_modules(&parsed, &config, &call_graph, &cfg_test_files, 300).0;
     assert_eq!(warnings.len(), 1);
     assert_eq!(warnings[0].independent_clusters, 3);
     // The warning is cohesion-driven, not length-driven: the short fixture

@@ -72,6 +72,8 @@ pub struct SrpAnalysis {
     pub struct_warnings: Vec<SrpWarning>,
     pub module_warnings: Vec<ModuleSrpWarning>,
     pub param_warnings: Vec<ParamSrpWarning>,
+    /// Every analysed file's production lines and length limit.
+    pub file_lengths: Vec<crate::domain::analysis_data::FileRecord>,
 }
 
 /// Information about a struct collected from the AST.
@@ -130,7 +132,7 @@ pub fn analyze_srp(
     let struct_warnings = cohesion::build_struct_warnings(&structs, &methods, &bridges, config);
     let cfg_test_files =
         crate::adapters::shared::cfg_test_files::collect_cfg_test_file_paths(parsed);
-    let module_warnings = module::analyze_module_srp(
+    let (module_warnings, file_lengths) = module::measure_modules(
         parsed,
         config,
         file_call_graph,
@@ -142,6 +144,7 @@ pub fn analyze_srp(
         struct_warnings,
         module_warnings,
         param_warnings,
+        file_lengths,
     }
 }
 

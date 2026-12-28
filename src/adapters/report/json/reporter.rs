@@ -8,12 +8,12 @@ use super::dry::{
     build_boilerplate, build_dead_code, build_dead_types, build_duplicates, build_fragments,
     build_repeated_matches, build_wildcards,
 };
-use super::functions::{build_complexity_findings, build_functions};
+use super::functions::{build_complexity_findings, build_files, build_functions};
 use super::misc::{build_architecture, build_tq};
 use super::srp_coupling::{
     build_coupling_modules, build_cycles, build_sdp_violations, build_srp_lists, build_structural,
 };
-use crate::domain::analysis_data::{FunctionRecord, ModuleCouplingRecord};
+use crate::domain::analysis_data::{FileRecord, FunctionRecord, ModuleCouplingRecord};
 use crate::domain::findings::{
     ArchitectureFinding, ComplexityFinding, CouplingFinding, DryFinding, IospFinding,
     OrphanSuppression, SrpFinding, TqFinding,
@@ -47,6 +47,7 @@ impl<'a> ReporterImpl for JsonReporter<'a> {
     type IospDataView = JsonChunk;
     type ComplexityDataView = JsonChunk;
     type CouplingDataView = JsonChunk;
+    type FilesDataView = JsonChunk;
 
     fn build_iosp(&self, _: &[IospFinding]) -> JsonChunk {
         // IOSP findings are merged into per-function entries built in
@@ -130,6 +131,13 @@ impl<'a> ReporterImpl for JsonReporter<'a> {
         }
     }
 
+    fn build_files_data(&self, files: &[FileRecord]) -> JsonChunk {
+        JsonChunk {
+            files: build_files(files),
+            ..Default::default()
+        }
+    }
+
     fn build_orphans(
         &self,
         suppressions: &[OrphanSuppression],
@@ -150,6 +158,7 @@ impl<'a> ReporterImpl for JsonReporter<'a> {
             iosp_data,
             complexity_data,
             coupling_data,
+            files_data,
         } = snapshot;
         let mut merged = JsonChunk::default();
         for chunk in [
@@ -163,6 +172,7 @@ impl<'a> ReporterImpl for JsonReporter<'a> {
             iosp_data,
             complexity_data,
             coupling_data,
+            files_data,
         ] {
             merged.extend_from(chunk);
         }

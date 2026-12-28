@@ -7,6 +7,7 @@ mod github;
 mod html;
 mod json;
 mod json_types;
+mod measured_rows;
 mod projections;
 mod sarif;
 mod suggestions;

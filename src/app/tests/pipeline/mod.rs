@@ -18,6 +18,8 @@ mod iosp_marker;
 mod macro_bodies_and_markers;
 mod marker_windows;
 mod markers_in_test_files;
+mod measured_pins;
+mod measured_values;
 mod own_macro_reach;
 mod resolved_names;
 mod ring_markers;

@@ -3,7 +3,9 @@ use std::collections::{HashMap, HashSet};
 use crate::adapters::analyzers::iosp::{Classification, FunctionAnalysis};
 use crate::adapters::shared::marked_declaration::{marker_of, MarkerLines};
 use crate::app::complexity_suppressions::{bool_warns, metric_warns};
+use crate::app::limits::function_limits;
 use crate::config::Config;
+use crate::domain::analysis_data::FunctionLimits;
 use crate::findings::Suppression;
 use crate::report::Summary;
 
@@ -100,6 +102,7 @@ pub(super) fn apply_complexity_warnings(
         return;
     }
     for fa in results.iter_mut() {
+        let limits = function_limits(fa, config);
         // Copy the metrics out so the per-kind suppression check (which borrows
         // `fa`) doesn't overlap the warning-flag writes.
         let Some((cognitive, cyclomatic, magic_count)) = fa.complexity.as_ref().map(|m| {
@@ -111,8 +114,8 @@ pub(super) fn apply_complexity_warnings(
         }) else {
             continue;
         };
-        let cog = cognitive > config.complexity.max_cognitive;
-        let cyc = cyclomatic > config.complexity.max_cyclomatic;
+        let cog = FunctionLimits::over(limits.cognitive, cognitive);
+        let cyc = FunctionLimits::over(limits.cyclomatic, cyclomatic);
         fa.cognitive_warning = metric_warns(
             suppression_lines,
             fa,
@@ -154,20 +157,6 @@ fn has_error_handling_issue(
             > 0)
 }
 
-/// Check if a function exceeds the LONG_FN length threshold. Test fns use the
-/// `[tests].max_function_lines` override (which defaults to the production
-/// limit); production fns use `[complexity].max_function_lines`.
-/// Operation: threshold selection + comparison.
-fn is_length_over(
-    fa: &FunctionAnalysis,
-    m: &crate::adapters::analyzers::iosp::ComplexityMetrics,
-    prod_max: usize,
-    test_max: usize,
-) -> bool {
-    let max = if fa.is_test { test_max } else { prod_max };
-    m.function_lines > max
-}
-
 /// Check if a function has a `// qual:allow(unsafe)` annotation.
 /// Trivial: delegation to `MarkerSpot::reaches`.
 fn is_unsafe_allowed(fa: &FunctionAnalysis, unsafe_allow_lines: &MarkerLines) -> bool {
@@ -177,9 +166,6 @@ fn is_unsafe_allowed(fa: &FunctionAnalysis, unsafe_allow_lines: &MarkerLines) ->
 
 /// Config-derived thresholds/toggles for the extended complexity checks.
 struct ExtendedCx {
-    max_nesting: usize,
-    max_lines: usize,
-    test_max_lines: usize,
     check_unsafe: bool,
     check_errors: bool,
     expect_threshold: usize,
@@ -190,17 +176,18 @@ impl ExtendedCx {
     fn from(config: &Config) -> Self {
         let cx = &config.complexity;
         Self {
-            max_nesting: cx.max_nesting_depth,
-            max_lines: cx.max_function_lines,
-            test_max_lines: config
-                .tests
-                .max_function_lines
-                .unwrap_or(cx.max_function_lines),
             check_unsafe: cx.detect_unsafe,
             check_errors: cx.detect_error_handling,
             expect_threshold: if cx.allow_expect { 0 } else { 1 },
         }
     }
+}
+
+/// The markers the extended checks honour: `qual:allow(unsafe)` and the
+/// targeted `qual:allow(complexity, …)`.
+struct Markers<'a> {
+    unsafe_allowed: &'a MarkerLines,
+    suppressions: &'a HashMap<String, Vec<Suppression>>,
 }
 
 /// Integration: filters active fns and applies the extended checks to each.
@@ -215,8 +202,13 @@ pub(super) fn apply_extended_warnings(
         return;
     }
     let cx = ExtendedCx::from(config);
+    let markers = Markers {
+        unsafe_allowed: unsafe_allow_lines,
+        suppressions: suppression_lines,
+    };
     results.iter_mut().for_each(|fa| {
-        apply_extended_to_fn(fa, &cx, unsafe_allow_lines, suppression_lines, summary)
+        let limits = function_limits(fa, config);
+        apply_extended_to_fn(fa, &limits, &cx, &markers, summary)
     });
 }
 
@@ -226,25 +218,26 @@ pub(super) fn apply_extended_warnings(
 /// Operation: per-kind decisions reaching non-violation helpers.
 fn apply_extended_to_fn(
     fa: &mut FunctionAnalysis,
+    limits: &FunctionLimits,
     cx: &ExtendedCx,
-    unsafe_allow_lines: &MarkerLines,
-    suppression_lines: &HashMap<String, Vec<Suppression>>,
+    markers: &Markers,
     summary: &mut Summary,
 ) {
+    let (unsafe_allow_lines, suppression_lines) = (markers.unsafe_allowed, markers.suppressions);
     let Some(m) = fa.complexity.clone() else {
         return;
     };
     let nesting_over = metric_warns(
         suppression_lines,
         fa,
-        m.max_nesting > cx.max_nesting,
+        FunctionLimits::over(limits.nesting, m.max_nesting),
         m.max_nesting as f64,
         "max_nesting_depth",
     );
     let length_over = metric_warns(
         suppression_lines,
         fa,
-        is_length_over(fa, &m, cx.max_lines, cx.test_max_lines),
+        FunctionLimits::over(limits.function_lines, m.function_lines),
         m.function_lines as f64,
         "max_function_lines",
     );

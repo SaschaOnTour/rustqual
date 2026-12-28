@@ -6,7 +6,7 @@ use super::super::json_types::{
 };
 use crate::domain::findings::{ArchitectureFinding, TqFinding};
 
-pub(super) fn build_summary(s: &super::super::Summary) -> JsonSummary {
+pub(crate) fn build_summary(s: &super::super::Summary) -> JsonSummary {
     JsonSummary {
         total: s.total,
         integrations: s.integrations,

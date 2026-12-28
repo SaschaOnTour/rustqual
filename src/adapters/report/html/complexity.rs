@@ -43,6 +43,8 @@ pub(super) fn build_complexity_data_view(functions: &[FunctionRecord]) -> HtmlCo
                 cyclomatic: count(|m| m.cyclomatic_complexity),
                 max_nesting: count(|m| m.max_nesting),
                 function_lines: count(|m| m.function_lines),
+                parameter_count: f.parameter_count,
+                limits: f.limits,
                 magic_numbers: numbers.map(|n| (n.value.clone(), n.line)).collect(),
                 unsafe_blocks: count(|m| m.unsafe_blocks),
                 error_counts: [

@@ -15,6 +15,7 @@ fn make_record(name: &str, classification: FunctionClassification) -> FunctionRe
         classification,
         severity: None,
         complexity: None,
+        limits: Default::default(),
         parameter_count: 0,
         own_calls: vec![],
         is_trait_impl: false,
@@ -26,6 +27,7 @@ fn make_record(name: &str, classification: FunctionClassification) -> FunctionRe
 fn data_with(functions: Vec<FunctionRecord>) -> AnalysisData {
     AnalysisData {
         functions,
+        files: vec![],
         modules: vec![],
     }
 }
@@ -178,4 +180,91 @@ fn dot_nodes_use_classification_specific_fill_colors() {
     assert!(out.contains("#bbdefb"), "operation fill: {out}");
     assert!(out.contains("#f5f5f5"), "trivial fill: {out}");
     assert!(out.contains("#ffcdd2"), "violation fill: {out}");
+}
+
+#[test]
+fn same_named_functions_of_two_files_are_two_nodes_with_their_own_values() {
+    let mut a = make_record("run", FunctionClassification::Operation);
+    a.file = "src/a.rs".into();
+    a.parameter_count = 2;
+    let mut b = make_record("run", FunctionClassification::Operation);
+    b.file = "src/b.rs".into();
+    b.parameter_count = 3;
+    let mut caller = make_record("main", FunctionClassification::Integration);
+    caller.file = "src/a.rs".into();
+    caller.own_calls = vec!["run".into()];
+    let out = DotReporter.render(&AnalysisFindings::default(), &data_with(vec![a, b, caller]));
+    let nodes: Vec<&str> = out.lines().filter(|l| l.contains("[label=\"run")).collect();
+    assert_eq!(nodes.len(), 2, "{out}");
+    let id = |node: &str| node.split_once(" [label").unwrap().0.trim().to_string();
+    assert_ne!(id(nodes[0]), id(nodes[1]), "two ids: {out}");
+    assert!(
+        nodes[0].contains("params 2") && nodes[1].contains("params 3"),
+        "{out}"
+    );
+    let edges: Vec<&str> = out.lines().filter(|l| l.contains("->")).collect();
+    assert_eq!(edges.len(), 1, "the call in a.rs reaches a.rs's run: {out}");
+    assert!(
+        edges[0].contains("a_rs") && !edges[0].contains("b_rs"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_file_name_is_escaped_in_its_cluster_label() {
+    let mut f = make_record("f", FunctionClassification::Operation);
+    f.file = r#"src/we"ird\n.rs"#.into();
+    let out = DotReporter.render(&AnalysisFindings::default(), &data_with(vec![f]));
+    assert!(out.contains(r#"label="src/we\"ird\\n.rs""#), "{out}");
+}
+
+#[test]
+fn same_named_functions_of_one_file_are_two_nodes_with_their_own_values() {
+    let mut display = make_record("A::fmt", FunctionClassification::Operation);
+    display.parameter_count = 1;
+    let mut debug = make_record("A::fmt", FunctionClassification::Operation);
+    debug.line = 9;
+    debug.parameter_count = 4;
+    let out = DotReporter.render(
+        &AnalysisFindings::default(),
+        &data_with(vec![display, debug]),
+    );
+    let id = |node: &str| node.split_once(" [label").unwrap().0.trim().to_string();
+    let nodes: Vec<&str> = out
+        .lines()
+        .filter(|l| l.contains("[label=\"A::fmt"))
+        .collect();
+    assert_eq!(nodes.len(), 2, "{out}");
+    assert_ne!(id(nodes[0]), id(nodes[1]), "two ids: {out}");
+    assert!(
+        nodes[0].contains("params 1") && nodes[1].contains("params 4"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_node_id_with_a_file_in_it_is_escaped() {
+    let mut a = make_record("f", FunctionClassification::Operation);
+    a.file = r#"src/we"ird.rs"#.into();
+    let b = make_record("f", FunctionClassification::Operation);
+    let out = DotReporter.render(&AnalysisFindings::default(), &data_with(vec![a, b]));
+    assert!(out.contains(r#""src/we\"ird_rs"#), "{out}");
+}
+
+#[test]
+fn a_call_from_a_file_without_its_callee_reaches_every_function_of_that_name() {
+    let mut a = make_record("run", FunctionClassification::Operation);
+    a.file = "src/a.rs".into();
+    let mut b = make_record("run", FunctionClassification::Operation);
+    b.file = "src/b.rs".into();
+    let mut caller = make_record("main", FunctionClassification::Integration);
+    caller.file = "src/main.rs".into();
+    caller.own_calls = vec!["run".into()];
+    let out = DotReporter.render(&AnalysisFindings::default(), &data_with(vec![a, b, caller]));
+    let edges: Vec<&str> = out.lines().filter(|l| l.contains("->")).collect();
+    assert_eq!(edges.len(), 2, "{out}");
+    assert!(
+        edges.iter().any(|e| e.contains("a_rs")) && edges.iter().any(|e| e.contains("b_rs")),
+        "{out}"
+    );
 }

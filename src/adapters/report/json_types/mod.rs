@@ -13,6 +13,8 @@ pub(crate) struct JsonOutput {
     pub(crate) summary: JsonSummary,
     pub(crate) functions: Vec<JsonFunction>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) files: Vec<JsonFile>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) complexity_findings: Vec<JsonComplexityFinding>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) coupling: Option<JsonCoupling>,

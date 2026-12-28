@@ -27,14 +27,14 @@ fn test_file_length_score_zero_threshold_guard() {
 }
 
 #[test]
-fn test_analyze_module_srp_below_threshold() {
+fn test_measure_modules_below_threshold() {
     let source = "fn foo() {}\nfn bar() {}\n";
     let syntax = syn::parse_file(source).unwrap();
     let parsed = vec![("test.rs".to_string(), source.to_string(), syntax)];
     let config = SrpConfig::default(); // file_length=300
     let call_graph = HashMap::new();
     let cfg_test_files = std::collections::HashSet::new();
-    let warnings = analyze_module_srp(&parsed, &config, &call_graph, &cfg_test_files, 300);
+    let warnings = measure_modules(&parsed, &config, &call_graph, &cfg_test_files, 300).0;
     assert!(warnings.is_empty());
 }
 
@@ -80,7 +80,7 @@ const FILE_KIND_CASES: &[FileKindCase] = &[
 ];
 
 #[test]
-fn test_analyze_module_srp_length_and_cohesion_by_file_kind() {
+fn test_measure_modules_length_and_cohesion_by_file_kind() {
     for (label, template, count, path, is_cfg_test, expect_flagged) in FILE_KIND_CASES {
         let mut source = String::new();
         for i in 0..*count {
@@ -92,13 +92,14 @@ fn test_analyze_module_srp_length_and_cohesion_by_file_kind() {
         if *is_cfg_test {
             cfg_test_files.insert(path.to_string());
         }
-        let warnings = analyze_module_srp(
+        let warnings = measure_modules(
             &parsed,
             &SrpConfig::default(),
             &HashMap::new(),
             &cfg_test_files,
             300,
-        );
+        )
+        .0;
         assert_eq!(
             !warnings.is_empty(),
             *expect_flagged,
@@ -108,7 +109,7 @@ fn test_analyze_module_srp_length_and_cohesion_by_file_kind() {
 }
 
 #[test]
-fn test_analyze_module_srp_test_lines_excluded() {
+fn test_measure_modules_test_lines_excluded() {
     // Production lines below baseline, but with large test module
     let mut source = String::from("fn foo() {}\nfn bar() {}\n\n#[cfg(test)]\nmod tests {\n");
     for i in 0..500 {
@@ -120,7 +121,7 @@ fn test_analyze_module_srp_test_lines_excluded() {
     let config = SrpConfig::default();
     let call_graph = HashMap::new();
     let cfg_test_files = std::collections::HashSet::new();
-    let warnings = analyze_module_srp(&parsed, &config, &call_graph, &cfg_test_files, 300);
+    let warnings = measure_modules(&parsed, &config, &call_graph, &cfg_test_files, 300).0;
     assert!(
         warnings.is_empty(),
         "Test code should not count towards production lines"

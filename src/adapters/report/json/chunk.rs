@@ -6,9 +6,9 @@
 
 use super::super::json_types::{
     JsonArchitectureFinding, JsonBoilerplateFind, JsonComplexityFinding, JsonCouplingModule,
-    JsonDeadCodeWarning, JsonDeadTypeWarning, JsonDuplicateGroup, JsonFragmentGroup, JsonFunction,
-    JsonModuleSrpWarning, JsonParamSrpWarning, JsonRepeatedMatchGroup, JsonSdpViolation,
-    JsonSrpWarning, JsonStructuralWarning, JsonTqWarning, JsonWildcardWarning,
+    JsonDeadCodeWarning, JsonDeadTypeWarning, JsonDuplicateGroup, JsonFile, JsonFragmentGroup,
+    JsonFunction, JsonModuleSrpWarning, JsonParamSrpWarning, JsonRepeatedMatchGroup,
+    JsonSdpViolation, JsonSrpWarning, JsonStructuralWarning, JsonTqWarning, JsonWildcardWarning,
 };
 
 /// All sections any per-dimension JsonReporter method might populate.
@@ -16,6 +16,7 @@ use super::super::json_types::{
 #[derive(Default)]
 pub struct JsonChunk {
     pub functions: Vec<JsonFunction>,
+    pub files: Vec<JsonFile>,
     pub complexity: Vec<JsonComplexityFinding>,
     pub coupling_modules: Vec<JsonCouplingModule>,
     pub cycles: Vec<Vec<String>>,
@@ -39,6 +40,7 @@ impl JsonChunk {
     /// Merge another chunk's section contributions into self.
     pub fn extend_from(&mut self, other: JsonChunk) {
         self.functions.extend(other.functions);
+        self.files.extend(other.files);
         self.complexity.extend(other.complexity);
         self.coupling_modules.extend(other.coupling_modules);
         self.cycles.extend(other.cycles);

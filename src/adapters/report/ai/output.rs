@@ -55,3 +55,36 @@ pub(super) fn orphan_suppression_entries(
         })
         .collect()
 }
+
+/// Add what `json` shows besides the findings: the summary as `json` writes
+/// it, and each non-empty data section.
+pub(super) fn add_data_sections(
+    value: &mut Value,
+    summary: &crate::report::Summary,
+    sections: [(&str, Vec<Value>); 3],
+) {
+    let summary = crate::adapters::report::json::build_summary(summary);
+    value["summary"] = serde_json::to_value(summary).unwrap_or_default();
+    for (key, rows) in sections.into_iter().filter(|(_, rows)| !rows.is_empty()) {
+        value[key] = Value::Array(rows);
+    }
+}
+
+/// What every run reports first: the version, the number of findings,
+/// how `untested` was answered, and whether an index was left unused.
+pub(super) fn header(coverage_mode: &str, index_not_used: bool, total: usize) -> Value {
+    let mut value = json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "findings": total,
+        // How `untested` was answered. "measured" means a coverage report
+        // said a test ran the function; "call-graph-only" means it was
+        // inferred, and inference cannot follow a macro rustqual does not
+        // expand, a trait object, or generated code. A consumer deciding
+        // whether to delete something needs to know which it is holding.
+        "coverage": coverage_mode,
+    });
+    if index_not_used {
+        value["index_not_used"] = json!(true);
+    }
+    value
+}

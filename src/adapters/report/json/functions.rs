@@ -4,9 +4,10 @@
 use std::collections::BTreeMap;
 
 use super::super::json_types::{
-    JsonComplexity, JsonComplexityFinding, JsonFunction, JsonHotspot, JsonMagicNumber,
+    JsonComplexity, JsonComplexityFinding, JsonFile, JsonFunction, JsonHotspot, JsonLimits,
+    JsonMagicNumber,
 };
-use crate::domain::analysis_data::{FunctionClassification, FunctionRecord};
+use crate::domain::analysis_data::{FileRecord, FunctionClassification, FunctionRecord};
 use crate::domain::findings::{ComplexityFinding, IospFinding};
 
 /// One entry per open complexity finding: the measures of a function are in
@@ -23,6 +24,17 @@ pub(super) fn build_complexity_findings(
             kind: f.kind.meta().ai_category,
             value: f.metric_value,
             max: f.threshold,
+        })
+        .collect()
+}
+
+pub(super) fn build_files(files: &[FileRecord]) -> Vec<JsonFile> {
+    files
+        .iter()
+        .map(|f| JsonFile {
+            file: f.file.clone(),
+            production_lines: f.production_lines,
+            length_limit: f.length_limit,
         })
         .collect()
 }
@@ -76,6 +88,13 @@ pub(super) fn build_functions(
                         .collect(),
                 }),
                 parameter_count: f.parameter_count,
+                limits: JsonLimits {
+                    function_lines: f.limits.function_lines,
+                    cognitive_complexity: f.limits.cognitive,
+                    cyclomatic_complexity: f.limits.cyclomatic,
+                    max_nesting: f.limits.nesting,
+                    parameter_count: f.limits.parameters,
+                },
                 is_trait_impl: f.is_trait_impl,
                 effort_score: f.effort_score,
             }
@@ -83,7 +102,7 @@ pub(super) fn build_functions(
         .collect()
 }
 
-fn classification_str(c: FunctionClassification) -> &'static str {
+pub(crate) fn classification_str(c: FunctionClassification) -> &'static str {
     match c {
         FunctionClassification::Integration => "integration",
         FunctionClassification::Operation => "operation",

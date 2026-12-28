@@ -12,10 +12,10 @@ pub(crate) use format::{
     format_iosp_entry, format_srp_entry, format_tq_entry,
 };
 
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use crate::config::Config;
-use crate::domain::analysis_data::{FunctionRecord, ModuleCouplingRecord};
+use crate::domain::analysis_data::{FileRecord, FunctionRecord, ModuleCouplingRecord};
 use crate::domain::findings::{
     ArchitectureFinding, ComplexityFinding, CouplingFinding, DryFinding, IospFinding,
     OrphanSuppression, SrpFinding, TqFinding,
@@ -23,7 +23,7 @@ use crate::domain::findings::{
 use crate::domain::AnalysisData;
 use crate::ports::reporter::{ReporterImpl, Snapshot};
 use crate::ports::Reporter;
-use crate::report::AnalysisResult;
+use crate::report::{AnalysisResult, Summary};
 
 /// Output format for `AiReporter`. TOON is the default human/LLM-friendly
 /// compact encoding; JSON is the same envelope as a single-line compact
@@ -45,6 +45,8 @@ pub struct AiReporter<'a> {
     /// See `Summary::index_not_used`.
     pub(crate) index_not_used: bool,
     pub(crate) data: &'a AnalysisData,
+    /// The run's summary, shown as `json` shows it.
+    pub(crate) summary: &'a Summary,
     pub(crate) format: AiOutputFormat,
 }
 
@@ -80,8 +82,9 @@ impl<'a> ReporterImpl for AiReporter<'a> {
     type ArchitectureView = Vec<AiArchRow>;
     type OrphanView = Vec<Value>;
     type IospDataView = ();
-    type ComplexityDataView = ();
-    type CouplingDataView = ();
+    type ComplexityDataView = Vec<Value>;
+    type CouplingDataView = Vec<Value>;
+    type FilesDataView = Vec<Value>;
 
     fn build_iosp(&self, findings: &[IospFinding]) -> Vec<AiIospRow> {
         findings
@@ -161,8 +164,17 @@ impl<'a> ReporterImpl for AiReporter<'a> {
         output::orphan_suppression_entries(suppressions)
     }
     fn build_iosp_data(&self, _: &[FunctionRecord]) {}
-    fn build_complexity_data(&self, _: &[FunctionRecord]) {}
-    fn build_coupling_data(&self, _: &[ModuleCouplingRecord]) {}
+    fn build_complexity_data(&self, functions: &[FunctionRecord]) -> Vec<Value> {
+        crate::adapters::report::measured_rows::function_rows(functions)
+    }
+
+    fn build_files_data(&self, files: &[FileRecord]) -> Vec<Value> {
+        crate::adapters::report::measured_rows::file_rows(files)
+    }
+
+    fn build_coupling_data(&self, modules: &[ModuleCouplingRecord]) -> Vec<Value> {
+        crate::adapters::report::measured_rows::module_rows(modules)
+    }
 
     fn publish(&self, snapshot: Snapshot<Self>) -> String {
         let Snapshot {
@@ -175,8 +187,9 @@ impl<'a> ReporterImpl for AiReporter<'a> {
             architecture,
             orphans,
             iosp_data: (),
-            complexity_data: (),
-            coupling_data: (),
+            complexity_data,
+            coupling_data,
+            files_data,
         } = snapshot;
         let cap = iosp.len()
             + complexity.len()
@@ -197,22 +210,19 @@ impl<'a> ReporterImpl for AiReporter<'a> {
         all_entries.extend(orphans);
 
         let total = all_entries.len();
-        let mut value = json!({
-            "version": env!("CARGO_PKG_VERSION"),
-            "findings": total,
-            // How `untested` was answered. "measured" means a coverage report
-            // said a test ran the function; "call-graph-only" means it was
-            // inferred, and inference cannot follow a macro rustqual does not
-            // expand, a trait object, or generated code. A consumer deciding
-            // whether to delete something needs to know which it is holding.
-            "coverage": self.coverage_mode,
-        });
-        if self.index_not_used {
-            value["index_not_used"] = json!(true);
-        }
+        let mut value = output::header(self.coverage_mode, self.index_not_used, total);
         if total > 0 {
             value["findings_by_file"] = output::group_by_file(all_entries);
         }
+        output::add_data_sections(
+            &mut value,
+            self.summary,
+            [
+                ("functions", complexity_data),
+                ("files", files_data),
+                ("modules", coupling_data),
+            ],
+        );
         match self.format {
             AiOutputFormat::Toon => toon_encode::encode_toon(&value, 0),
             AiOutputFormat::Json => {
@@ -228,6 +238,7 @@ pub fn print_ai(analysis: &AnalysisResult, config: &Config) {
         coverage_mode: analysis.summary.coverage_mode(),
         index_not_used: analysis.summary.index_not_used,
         data: &analysis.data,
+        summary: &analysis.summary,
         format: AiOutputFormat::Toon,
     };
     println!("{}", reporter.render(&analysis.findings, &analysis.data));
@@ -239,6 +250,7 @@ pub fn print_ai_json(analysis: &AnalysisResult, config: &Config) {
         coverage_mode: analysis.summary.coverage_mode(),
         index_not_used: analysis.summary.index_not_used,
         data: &analysis.data,
+        summary: &analysis.summary,
         format: AiOutputFormat::Json,
     };
     println!("{}", reporter.render(&analysis.findings, &analysis.data));

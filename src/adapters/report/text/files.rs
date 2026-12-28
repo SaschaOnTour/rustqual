@@ -11,18 +11,28 @@ use colored::Colorize;
 
 use crate::adapters::analyzers::iosp::{Classification, FunctionAnalysis, Severity};
 
-/// Format per-file function listings.
-pub fn format_files_section(results: &[FunctionAnalysis], verbose: bool) -> String {
-    if results.is_empty() {
+/// What each function and file measures against its limits, as the text
+/// shows it: by (file, line, qualified name) for a function, since two
+/// functions can share a line, and by path for a file.
+#[derive(Default)]
+pub struct Measured {
+    pub functions: std::collections::HashMap<(String, usize, String), String>,
+    pub files: std::collections::HashMap<String, String>,
+}
+
+/// Format per-file function listings, each function and file with what it
+/// measures against its limits.
+pub fn format_files_section(
+    results: &[FunctionAnalysis],
+    verbose: bool,
+    measured: &Measured,
+) -> String {
+    if results.is_empty() && measured.files.is_empty() {
         let mut out = String::new();
         let _ = writeln!(out, "{}", "No functions found to analyze.".yellow());
         return out;
     }
-    let mut by_file: std::collections::BTreeMap<&str, Vec<&FunctionAnalysis>> =
-        std::collections::BTreeMap::new();
-    for r in results {
-        by_file.entry(&r.file).or_default().push(r);
-    }
+    let by_file = functions_by_file(results, verbose.then_some(measured));
     let mut out = String::new();
     for (file, functions) in &by_file {
         let has_violations = functions.iter().any(|f| {
@@ -32,18 +42,48 @@ pub fn format_files_section(results: &[FunctionAnalysis], verbose: bool) -> Stri
         if !verbose && !has_violations && !has_suppressed {
             continue;
         }
-        let _ = writeln!(out, "\n{}", format!("── {} ", file).bold());
-        functions
-            .iter()
-            .for_each(|func| push_function_entry(&mut out, func, verbose));
+        let length = measured
+            .files
+            .get(*file)
+            .map_or(String::new(), |l| format!(" {l} lines"));
+        let _ = writeln!(out, "\n{}", format!("── {file}{length} ").bold());
+        functions.iter().for_each(|func| {
+            let key = (func.file.clone(), func.line, func.qualified_name.clone());
+            let values = measured.functions.get(&key);
+            push_function_entry(&mut out, func, verbose, values.map_or("", String::as_str))
+        });
     }
     out
 }
 
-fn push_function_entry(out: &mut String, func: &FunctionAnalysis, verbose: bool) {
+/// The functions of each file, and with `measured` every measured file, a
+/// file without functions too.
+fn functions_by_file<'a>(
+    results: &'a [FunctionAnalysis],
+    measured: Option<&'a Measured>,
+) -> std::collections::BTreeMap<&'a str, Vec<&'a FunctionAnalysis>> {
+    let mut by_file: std::collections::BTreeMap<&str, Vec<&FunctionAnalysis>> = measured
+        .into_iter()
+        .flat_map(|m| m.files.keys())
+        .map(|file| (file.as_str(), Vec::new()))
+        .collect();
+    for r in results {
+        by_file.entry(&r.file).or_default().push(r);
+    }
+    by_file
+}
+
+fn push_function_entry(out: &mut String, func: &FunctionAnalysis, verbose: bool, values: &str) {
     let push_entry =
         |out: &mut String, tag: &dyn std::fmt::Display, name: &dyn std::fmt::Display| {
-            let _ = writeln!(out, "  {} {} (line {})", tag, name, func.line);
+            let _ = writeln!(
+                out,
+                "  {} {} (line {})  {}",
+                tag,
+                name,
+                func.line,
+                values.dimmed()
+            );
         };
 
     if func.iosp_suppressed {
@@ -76,14 +116,14 @@ fn push_function_entry(out: &mut String, func: &FunctionAnalysis, verbose: bool)
             push_complexity_details(out, func);
         }
         Classification::Violation { .. } => {
-            push_violation_detail(out, func);
+            push_violation_detail(out, func, values);
             push_complexity_details(out, func);
         }
         _ => {}
     }
 }
 
-fn push_violation_detail(out: &mut String, func: &FunctionAnalysis) {
+fn push_violation_detail(out: &mut String, func: &FunctionAnalysis, values: &str) {
     let Classification::Violation {
         logic_locations,
         call_locations,
@@ -101,11 +141,12 @@ fn push_violation_detail(out: &mut String, func: &FunctionAnalysis) {
     };
     let _ = writeln!(
         out,
-        "  {} {} (line {}){}",
+        "  {} {} (line {}){}  {}",
         "✗ VIOLATION  ".red().bold(),
         func.qualified_name.bold(),
         func.line,
         severity_tag,
+        values.dimmed(),
     );
     if !logic_locations.is_empty() {
         let logic_summary: Vec<String> = logic_locations.iter().map(|l| l.to_string()).collect();

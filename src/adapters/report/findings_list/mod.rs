@@ -99,6 +99,7 @@ impl<'a> ReporterImpl for FindingsListReporter<'a> {
     type IospDataView = ();
     type ComplexityDataView = ();
     type CouplingDataView = ();
+    type FilesDataView = ();
 
     fn build_iosp(&self, findings: &[IospFinding]) -> Vec<ListIospRow> {
         findings
@@ -194,6 +195,8 @@ impl<'a> ReporterImpl for FindingsListReporter<'a> {
     }
     fn build_iosp_data(&self, _: &[FunctionRecord]) {}
     fn build_complexity_data(&self, _: &[FunctionRecord]) {}
+    fn build_files_data(&self, _: &[crate::domain::analysis_data::FileRecord]) {}
+
     fn build_coupling_data(&self, _: &[ModuleCouplingRecord]) {}
 
     fn publish(&self, snapshot: Snapshot<Self>) -> Vec<FindingEntry> {
@@ -209,6 +212,7 @@ impl<'a> ReporterImpl for FindingsListReporter<'a> {
             iosp_data: (),
             complexity_data: (),
             coupling_data: (),
+            files_data: (),
         } = snapshot;
         let cap = iosp.len()
             + complexity.len()

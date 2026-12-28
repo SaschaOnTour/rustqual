@@ -14,7 +14,9 @@
 mod chunk;
 mod dry;
 mod functions;
+pub(crate) use functions::classification_str;
 mod misc;
+pub(crate) use misc::build_summary;
 mod reporter;
 mod srp_coupling;
 
@@ -42,6 +44,7 @@ impl<'a> JsonOutputComposer<'a> {
         let output = JsonOutput {
             summary: misc::build_summary(self.summary),
             functions: merged.functions,
+            files: merged.files,
             complexity_findings: merged.complexity,
             coupling: if merged.coupling_modules.is_empty() && merged.cycles.is_empty() {
                 None
