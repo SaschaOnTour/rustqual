@@ -70,14 +70,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A run over one integration test measures it as a test.** `tests/check.rs` alone
   has no crate root beside it to say that `tests/` is a package's, so it was measured
   against the production limits. In a run over one file, a `tests/` directory outside
-  of every `src/` now counts. A module made test-only by its parent file
+  of every `src/` now counts; for a path from outside the analysis root (absolute or
+  `../`), which may pass through a `src` above the package, every `tests/` but one
+  directly in a `src/`. A module made test-only by its parent file
   (`#[cfg(test)] mod checks;`) is still not seen alone; the book says so.
 - **`dot` draws every function once and with its values.** Two functions whose names
   read alike once made safe for an id (`A::f`, `A_f`), or that share a name and a line
   (`A::f` of two traits), were one node; a function whose IOSP violation is excused was
   left out; a method call (`self.f()`) drew a node of its own instead of reaching `A::f`;
   a file without functions, and its length with it, was not drawn. Nodes have ids of
-  their own now, and a call to nothing the graph knows draws no edge.
+  their own now, `Self::f` and calls into a generic `impl` reach their function, and a
+  call to nothing the graph knows draws no edge.
 - **`text --verbose` shows two functions of one name and line with their own values**,
   not both with the second one's.
 - **A finding about a whole file names no function** (SRP-002, SRP-004): it stands at

@@ -186,8 +186,10 @@ with the file's length; a file without functions gets a "no functions"
 node, since Graphviz draws no empty cluster. A function whose IOSP
 violation is excused is drawn too, marked "iosp allowed". Edges follow
 `own_calls` from each function's body: a call reaches the functions of
-that name in the caller's file, or all of them; a method call the methods
-of that name of the caller's type first. A call to nothing the graph
+that name in the caller's file, or all of them; `Self::f` and a call into
+a generic `impl` (`G::mk`) reach the function of that type. A method call
+(`x.f()`) records only the name, so it reaches the methods `f` of the
+caller's type first, whatever type `x` has. A call to nothing the graph
 knows draws no edge.
 
 ```bash

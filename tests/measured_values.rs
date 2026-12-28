@@ -7,6 +7,8 @@
 mod notes;
 #[path = "measured_values/records.rs"]
 mod records;
+#[path = "measured_values/sorted.rs"]
+mod sorted;
 
 use std::collections::BTreeMap;
 

@@ -22,6 +22,31 @@ fn names_alike_after_sanitizing_are_two_nodes() {
     assert_eq!(ids.len(), 4, "{out}");
 }
 
+/// `Self::new()` names the caller's own type, and a call into a generic
+/// `impl` is recorded without its arguments (`G::mk`, for `G<T>::mk`): both
+/// reach their function.
+#[test]
+fn a_call_through_self_or_into_a_generic_impl_reaches_its_function() {
+    let method = |qualified: &str, parent: &str, calls: &[&str]| {
+        let mut f = make_record(qualified, FunctionClassification::Operation);
+        f.name = qualified.rsplit("::").next().unwrap_or("").into();
+        f.parent_type = Some(parent.into());
+        f.own_calls = calls.iter().map(|c| c.to_string()).collect();
+        f
+    };
+    let out = render(vec![
+        method("A::make", "A", &["Self::new"]),
+        method("A::new", "A", &[]),
+        method("G<T>::twice", "G<T>", &["G::mk", "Self::mk"]),
+        method("G<T>::mk", "G<T>", &[]),
+    ]);
+    assert_eq!(
+        labelled_edges(&out),
+        ["A::make -> A::new", "G<T>::twice -> G<T>::mk"],
+        "{out}"
+    );
+}
+
 /// `self.f()` is recorded as `.f()`: it reaches the method `f` of the
 /// caller's type, not a node of its own.
 #[test]

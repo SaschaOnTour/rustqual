@@ -169,6 +169,8 @@ fn graph_of(functions: &[FunctionRecord]) -> DotIospDataView {
             iosp_allowed: f.iosp_suppressed,
         })
         .collect();
+    // Two spellings of one call (`G::mk`, `Self::mk`) draw one edge.
+    let mut drawn = std::collections::HashSet::new();
     let edges = functions
         .iter()
         .enumerate()
@@ -176,11 +178,13 @@ fn graph_of(functions: &[FunctionRecord]) -> DotIospDataView {
             caller.own_calls.iter().flat_map(move |callee| {
                 callees(functions, caller, callee)
                     .into_iter()
-                    .map(move |to| DotEdge {
-                        from: id(i),
-                        to: id(to),
-                    })
+                    .map(move |to| (i, to))
             })
+        })
+        .filter(|&pair| drawn.insert(pair))
+        .map(|(from, to)| DotEdge {
+            from: id(from),
+            to: id(to),
         })
         .collect();
     DotIospDataView { nodes, edges }
@@ -189,12 +193,19 @@ fn graph_of(functions: &[FunctionRecord]) -> DotIospDataView {
 /// The places of the functions `callee` may name, nearest first: of the
 /// caller's type (for a method call), else of its file, else all.
 /// Operation: candidate filtering.
+/// A call is recorded without generic arguments (`G::mk` for `G<T>::mk`),
+/// and `Self::` names the caller's type, so both are compared that way.
 fn callees(functions: &[FunctionRecord], caller: &FunctionRecord, callee: &str) -> Vec<usize> {
     let callee = callee.trim_end_matches("()");
+    let own_type = caller.parent_type.as_deref().map(without_generics);
+    let callee = match (callee.strip_prefix("Self::"), own_type) {
+        (Some(rest), Some(own)) => format!("{own}::{rest}"),
+        _ => callee.to_string(),
+    };
     let method = callee.strip_prefix('.');
     let named = |f: &FunctionRecord| match method {
         Some(name) => f.parent_type.is_some() && f.name == name,
-        None => f.qualified_name == callee,
+        None => without_generics(&f.qualified_name) == callee,
     };
     let all: Vec<usize> = (0..functions.len())
         .filter(|&i| named(&functions[i]))
@@ -211,6 +222,25 @@ fn callees(functions: &[FunctionRecord], caller: &FunctionRecord, callee: &str) 
         .into_iter()
         .find(|found| !found.is_empty())
         .unwrap_or_default()
+}
+
+/// `name` without what stands in angle brackets: `G<T>::mk` → `G::mk`.
+/// Operation: character filter.
+fn without_generics(name: &str) -> String {
+    let mut depth = 0usize;
+    name.chars()
+        .filter(|&c| match c {
+            '<' => {
+                depth += 1;
+                false
+            }
+            '>' => {
+                depth = depth.saturating_sub(1);
+                false
+            }
+            _ => depth == 0,
+        })
+        .collect()
 }
 
 /// `text` as the inside of a quoted DOT string.
