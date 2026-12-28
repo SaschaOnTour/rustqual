@@ -5,6 +5,7 @@ use crate::domain::analysis_data::{FunctionClassification, FunctionRecord};
 
 fn record(name: &str, iosp_suppressed: bool) -> FunctionRecord {
     FunctionRecord {
+        has_receiver: false,
         name: name.into(),
         file: "src/lib.rs".into(),
         line: 1,

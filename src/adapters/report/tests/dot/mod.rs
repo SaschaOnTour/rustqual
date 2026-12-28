@@ -9,6 +9,7 @@ use crate::report::dot::*;
 
 pub(super) fn make_record(name: &str, classification: FunctionClassification) -> FunctionRecord {
     FunctionRecord {
+        has_receiver: false,
         name: name.to_string(),
         file: "test.rs".to_string(),
         line: 1,

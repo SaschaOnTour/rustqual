@@ -46,6 +46,48 @@ fn test_self_method_call_is_own_call() {
     );
 }
 
+/// The same in a generic impl: the methods are kept under the type's name,
+/// `self` is of `Engine<T>`. Without its arguments the call went unseen, and
+/// two methods mixing logic with calls to each other were no violations.
+#[test]
+fn test_self_method_call_in_a_generic_impl_is_own_call() {
+    let code = r#"
+        struct Engine<T>(T);
+        impl<T> Engine<T> {
+            fn process(&self) -> i32 { 42 }
+            fn run(&self) {
+                self.process();
+            }
+            fn first(&self, x: u8) -> u8 { if x > 1 { self.second(x - 1) } else { x } }
+            fn second(&self, x: u8) -> u8 { if x > 2 { self.first(x - 1) } else { x } }
+        }
+    "#;
+    let results = parse_and_analyze(code);
+    let class = |name: &str| {
+        results
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap()
+            .classification
+            .clone()
+    };
+    assert!(
+        matches!(class("run"), Classification::Integration),
+        "{:?}",
+        class("run")
+    );
+    assert!(
+        matches!(class("first"), Classification::Violation { .. }),
+        "{:?}",
+        class("first")
+    );
+    assert!(
+        matches!(class("second"), Classification::Violation { .. }),
+        "{:?}",
+        class("second")
+    );
+}
+
 #[test]
 fn test_method_on_param_project_type_is_own_call() {
     // db.query() where db is a project type parameter — IS an own call

@@ -99,6 +99,7 @@ fn build_function_analysis(parts: FunctionParts) -> FunctionAnalysis {
         None
     };
     FunctionAnalysis {
+        has_receiver: false,
         name,
         file,
         line,
@@ -217,6 +218,7 @@ impl<'a> Analyzer<'a> {
         let mut fa =
             self.classify_and_build(name, file_path, &item_fn.block, parent_type, &item_fn.sig);
         fa.parameter_count = count_non_self_params(&item_fn.sig);
+        fa.has_receiver = item_fn.sig.receiver().is_some();
         fa.is_test = in_test || is_test_scope(&item_fn.attrs, true);
         fa
     }
@@ -245,6 +247,7 @@ impl<'a> Analyzer<'a> {
                         &with_outer_consts(&method.sig, &item_impl.generics),
                     );
                     fa.parameter_count = count_non_self_params(&method.sig);
+                    fa.has_receiver = method.sig.receiver().is_some();
                     fa.is_trait_impl = trait_impl;
                     fa.is_test = in_test || is_test_scope(&method.attrs, true);
                     Some(fa)
@@ -279,6 +282,7 @@ impl<'a> Analyzer<'a> {
                         &with_outer_consts(&method.sig, &item_trait.generics),
                     );
                     fa.parameter_count = count_non_self_params(&method.sig);
+                    fa.has_receiver = method.sig.receiver().is_some();
                     fa.is_trait_impl = true;
                     fa.is_test = in_test || is_test_scope(&method.attrs, true);
                     Some(fa)

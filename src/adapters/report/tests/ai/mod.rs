@@ -144,6 +144,7 @@ pub(super) fn resolved_iosp_fn(finding_line: usize) -> Value {
 pub(super) fn violation_record(file: &str, line: usize) -> FunctionRecord {
     use crate::domain::analysis_data::FunctionClassification;
     FunctionRecord {
+        has_receiver: false,
         name: "bad_fn".into(),
         file: file.into(),
         line,

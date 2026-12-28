@@ -185,12 +185,14 @@ against its limits; the functions of a file stand in a cluster labelled
 with the file's length; a file without functions gets a "no functions"
 node, since Graphviz draws no empty cluster. A function whose IOSP
 violation is excused is drawn too, marked "iosp allowed". Edges follow
-`own_calls` from each function's body: a call reaches the functions of
-that name in the caller's file, or all of them; `Self::f` and a call into
-a generic `impl` (`G::mk`) reach the function of that type. A method call
-(`x.f()`) records only the name, so it reaches the methods `f` of the
-caller's type first, whatever type `x` has. A call to nothing the graph
-knows draws no edge.
+`own_calls` from each function's body, by name: a call reaches the
+functions of that name in the caller's file, or all of them; `Self::f`,
+a call through the caller's type and one into a generic `impl` (`G::mk`)
+reach that type's function, the caller's own `impl` first. A method call
+(`x.f()`) reaches only functions that take `self`, those of the caller's
+type first, whatever type `x` has, since the call records only the
+name; of two types of one name in two files, the one in the caller's
+file. A call to nothing the graph knows draws no edge.
 
 ```bash
 rustqual --format dot | dot -Tpng -o callgraph.png

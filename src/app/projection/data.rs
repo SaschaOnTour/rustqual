@@ -50,6 +50,7 @@ fn project_function(f: &FunctionAnalysis, config: &Config) -> FunctionRecord {
         complexity: f.complexity.as_ref().map(project_metrics),
         limits: crate::app::limits::function_limits(f, config),
         parameter_count: f.parameter_count,
+        has_receiver: f.has_receiver,
         own_calls: f.own_calls.clone(),
         is_trait_impl: f.is_trait_impl,
         effort_score: f.effort_score,

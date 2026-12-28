@@ -104,6 +104,9 @@ pub struct FunctionRecord {
 
     /// Function shape.
     pub parameter_count: usize,
+    /// Whether the function takes `self`: only such a one can be called as
+    /// a method (`x.f()`).
+    pub has_receiver: bool,
     pub own_calls: Vec<String>,
     pub is_trait_impl: bool,
     /// Refactoring effort estimate, populated for violations only.

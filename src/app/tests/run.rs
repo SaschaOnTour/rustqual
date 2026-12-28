@@ -195,6 +195,7 @@ fn test_extract_init_metrics_empty() {
 #[test]
 fn test_extract_init_metrics_with_complexity() {
     let fa = crate::adapters::analyzers::iosp::FunctionAnalysis {
+        has_receiver: false,
         name: "f".into(),
         file: "test.rs".into(),
         line: 1,

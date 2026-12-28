@@ -11,6 +11,7 @@ rustqual [OPTIONS] [PATH]
 - Whether the file is test code: a file Cargo builds as an integration test (`tests/check.rs`) and a module made test-only by its parent (`#[cfg(test)] mod checks;` in another file) are measured as production code. Their `#[test]` functions are still tests, but helpers and the file length get the production limits, so such a run can report more than the run over the package, never less. The path alone cannot tell: a package may sit under a `tests/` directory, a module may be called `tests`. A `#![cfg(test)]` in the file itself is seen. To measure a test file as the package run does, run rustqual on the package.
 - Calls into other files are not seen, so the dead-code checks report what only other files use, unless a `--scip` index says otherwise.
 - A file named on the command line is analysed even when `exclude_files` covers it.
+- Name the file from the project root, as above. Named by an absolute path or from elsewhere, its path is as typed: layer globs relative to the project do not match it, and the module a coupling row names is counted from the path's last `src/` (a file in a nested `src/` directory or under `tests/` may get another one than in the run over the project).
 
 ## Output and verbosity
 

@@ -89,11 +89,13 @@ impl ProjectScope {
     }
 
     /// Is `.method()` an own call when called on `self` inside an impl of `parent_type`?
-    /// Layer 1: checks if this specific type defines the method.
+    /// Layer 1: checks if this specific type defines the method. The methods
+    /// are kept under the type's bare name, so `G<T>` is asked as `G`.
     /// Operation: lookup logic, no own calls.
     pub fn is_own_self_method(&self, method: &str, parent_type: &str) -> bool {
+        let type_name = parent_type.split('<').next().unwrap_or(parent_type).trim();
         self.methods_by_type
-            .get(parent_type)
+            .get(type_name)
             .map(|m| m.contains(method))
             .unwrap_or(false)
             && !self.trivial_methods.contains(method)

@@ -273,6 +273,7 @@ fn test_total_findings() {
 #[test]
 fn test_complexity_in_function_analysis() {
     let func = FunctionAnalysis {
+        has_receiver: false,
         name: "f".to_string(),
         file: "test.rs".to_string(),
         line: 1,

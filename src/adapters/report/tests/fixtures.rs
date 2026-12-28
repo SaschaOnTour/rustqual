@@ -14,6 +14,7 @@ pub(crate) fn function_record(
     classification: FunctionClassification,
 ) -> FunctionRecord {
     FunctionRecord {
+        has_receiver: false,
         name: qualified_name.into(),
         file: file.into(),
         line,

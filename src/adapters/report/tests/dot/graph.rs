@@ -6,7 +6,7 @@ use crate::domain::AnalysisFindings;
 use crate::ports::Reporter;
 use crate::report::dot::DotReporter;
 
-/// The method `name` of `parent`, calling `calls`.
+/// The method `name` of `parent` (it takes `self`), calling `calls`.
 fn method(parent: &str, name: &str, calls: &[&str]) -> FunctionRecord {
     let mut f = make_record(
         &format!("{parent}::{name}"),
@@ -14,8 +14,68 @@ fn method(parent: &str, name: &str, calls: &[&str]) -> FunctionRecord {
     );
     f.name = name.into();
     f.parent_type = Some(parent.into());
+    f.has_receiver = true;
     f.own_calls = calls.iter().map(|c| c.to_string()).collect();
     f
+}
+
+/// `f` placed in `file`.
+fn in_file(mut f: FunctionRecord, file: &str) -> FunctionRecord {
+    f.file = file.into();
+    f
+}
+
+/// `Self::f` means the caller's own impl first, wherever it stands: not
+/// the `f` of another impl of the type that happens to share the file.
+#[test]
+fn self_reaches_the_callers_own_impl_first() {
+    let out = render(vec![
+        in_file(method("G<u8>", "run", &["Self::f"]), "src/a.rs"),
+        in_file(method("G<u16>", "f", &[]), "src/a.rs"),
+        in_file(method("G<u8>", "f", &[]), "src/b.rs"),
+    ]);
+    assert_eq!(labelled_edges(&out), ["G<u8>::run -> G<u8>::f"], "{out}");
+}
+
+/// Two types of one name in two modules: a method call keeps to the
+/// caller's file among them. One type whose impls are split over two files
+/// is still reached across them.
+#[test]
+fn types_of_one_name_in_two_files_are_told_apart_by_the_file() {
+    let out = render(vec![
+        in_file(method("A", "run", &[".f()"]), "src/a.rs"),
+        in_file(method("A", "f", &[]), "src/a.rs"),
+        in_file(method("A", "f", &[]), "src/b.rs"),
+    ]);
+    assert_eq!(labelled_edges(&out).len(), 1, "{out}");
+    assert!(out.contains("\"n0\" -> \"n1\""), "{out}");
+    let split = render(vec![
+        in_file(method("G", "run", &[".f()"]), "src/a.rs"),
+        in_file(method("H", "f", &[]), "src/a.rs"),
+        in_file(method("G", "f", &[]), "src/b.rs"),
+    ]);
+    assert_eq!(labelled_edges(&split), ["G::run -> G::f"], "{split}");
+}
+
+/// A method call reaches only what takes `self`: an associated function of
+/// the caller's type is no candidate for `b.f()`.
+#[test]
+fn a_method_call_reaches_only_what_takes_self() {
+    let mut assoc = method("A", "f", &[]);
+    assoc.has_receiver = false;
+    let mut free = make_record("run", FunctionClassification::Operation);
+    free.own_calls = vec![".f()".into()];
+    let out = render(vec![
+        method("A", "run", &[".f()"]),
+        assoc,
+        method("B", "f", &[]),
+        free,
+    ]);
+    assert_eq!(
+        labelled_edges(&out),
+        ["A::run -> B::f", "run -> B::f"],
+        "{out}"
+    );
 }
 
 /// Names that read alike once made safe for an id (`A::f`, `A_f`), and files

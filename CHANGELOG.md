@@ -72,8 +72,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`A::f` of two traits), were one node; a function whose IOSP violation is excused was
   left out; a method call (`self.f()`) drew a node of its own instead of reaching `A::f`;
   a file without functions, and its length with it, was not drawn. Nodes have ids of
-  their own now, `Self::f` and calls into a generic `impl` reach their function, and a
-  call to nothing the graph knows draws no edge.
+  their own now; `Self::f` and calls into a generic `impl` reach their function, the
+  caller's own `impl` first; a method call reaches only what takes `self`, and of two
+  types of one name in two files the one in the caller's file; a call to nothing the
+  graph knows draws no edge. Each call looks only at the functions of its name, so a
+  large graph is built in about the time `json` takes.
+- **IOSP sees `self` calls in a generic `impl`.** In `impl<T> G<T>` a call `self.f()`
+  was looked up under `G<T>`, while the methods are kept under `G`: it counted as no own
+  call, so two methods mixing logic with calls to each other were operations, not
+  violations, and `dot` drew no edge.
 - **`text --verbose` shows two functions of one name and line with their own values**,
   not both with the second one's.
 - **A finding about a whole file names no function** (SRP-002, SRP-004): it stands at
