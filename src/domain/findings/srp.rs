@@ -21,6 +21,14 @@ pub enum SrpFindingKind {
     Structural,
 }
 
+impl SrpFindingKind {
+    /// About a file as a whole: reported at its line 1, it names no function
+    /// there.
+    pub fn names_a_file(self) -> bool {
+        matches!(self, Self::ModuleLength | Self::TopiclessName)
+    }
+}
+
 /// One responsibility cluster identified by LCOM4 — a connected
 /// component of methods sharing field accesses.
 #[derive(Debug, Clone, PartialEq, Eq)]

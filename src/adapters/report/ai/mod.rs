@@ -51,6 +51,15 @@ pub struct AiReporter<'a> {
 }
 
 impl<'a> AiReporter<'a> {
+    /// The function an SRP finding is reported at; none for a finding about
+    /// a whole file, which stands at its line 1.
+    fn srp_function_name(&self, f: &SrpFinding) -> String {
+        Some(f)
+            .filter(|f| !f.kind.names_a_file())
+            .map(|f| self.function_name_at(&f.common.file, f.common.line))
+            .unwrap_or_default()
+    }
+
     fn function_name_at(&self, file: &str, line: usize) -> String {
         self.data
             .functions
@@ -124,7 +133,7 @@ impl<'a> ReporterImpl for AiReporter<'a> {
             .iter()
             .filter(|f| !f.common.suppressed)
             .map(|f| AiSrpRow {
-                function_name: self.function_name_at(&f.common.file, f.common.line),
+                function_name: self.srp_function_name(f),
                 finding: f.clone(),
             })
             .collect()

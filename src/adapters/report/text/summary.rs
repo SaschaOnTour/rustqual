@@ -226,7 +226,13 @@ const DIMENSION_CATEGORIES: &[(&str, &[&str])] = &[
     ),
     (
         "SRP",
-        &["SRP_STRUCT", "SRP_MODULE", "SRP_PARAMS", "SRP_STRUCTURAL"],
+        &[
+            "SRP_STRUCT",
+            "SRP_MODULE",
+            "SRP_PARAMS",
+            "SRP_NAME",
+            "SRP_STRUCTURAL",
+        ],
     ),
     (
         "Coupling",

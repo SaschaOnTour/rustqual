@@ -99,13 +99,24 @@ pub(crate) fn package_roots(parsed: &ParsedRefs<'_>) -> HashSet<String> {
 /// (`src/foo/tests/bar.rs`, a unit-test submodule reached via
 /// `#[cfg(test)] mod`).
 ///
+/// In a run over one file (`alone`), whose set holds no crate root to ask,
+/// a `tests/` directory outside of every `src/` counts: nothing says it is
+/// not a package's, and the run over that package would count it.
+///
 /// This is the single source of truth for the integration-test path
 /// rule; it feeds only the cfg-test file set, which every dimension then
 /// consults — so the rule cannot drift. Callers pass forward-slash
 /// normalised paths.
 /// Operation: owner lookup + set membership, no own calls.
-pub(crate) fn is_integration_test_path(path: &str, package_roots: &HashSet<String>) -> bool {
-    tests_dir_owners(path).any(|owner| package_roots.contains(owner))
+pub(crate) fn is_integration_test_path(
+    path: &str,
+    package_roots: &HashSet<String>,
+    alone: bool,
+) -> bool {
+    let unknown = alone && package_roots.is_empty();
+    tests_dir_owners(path).any(|owner| {
+        package_roots.contains(owner) || (unknown && !owner.split('/').any(|s| s == "src"))
+    })
 }
 
 /// Files Cargo automatically treats as integration tests — everything
@@ -114,10 +125,11 @@ pub(crate) fn is_integration_test_path(path: &str, package_roots: &HashSet<Strin
 /// Operation: derive package roots, then filter, no logic.
 fn integration_test_files(parsed: &ParsedRefs<'_>) -> HashSet<String> {
     let roots = package_roots(parsed);
+    let alone = parsed.len() == 1;
     parsed
         .iter()
         .map(|(path, _)| *path)
-        .filter(|p| is_integration_test_path(p, &roots))
+        .filter(|p| is_integration_test_path(p, &roots, alone))
         .map(String::from)
         .collect()
 }

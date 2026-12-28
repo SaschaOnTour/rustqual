@@ -30,3 +30,13 @@ fn test_file_to_module_backslash() {
     assert_eq!(file_to_module("src\\config\\mod.rs"), "config");
     assert_eq!(file_to_module("analyzer\\types.rs"), "analyzer");
 }
+
+/// A file named by an absolute path or from outside the analysis root, as a
+/// run over one file may name it, is a module of its own, not `""` or `..`.
+#[test]
+fn test_file_to_module_path_from_outside_the_root() {
+    assert_eq!(file_to_module("/home/me/proj/src/checks.rs"), "checks");
+    assert_eq!(file_to_module("../control/src/checks.rs"), "checks");
+    assert_eq!(file_to_module("/home/me/proj/src/report/text.rs"), "report");
+    assert_eq!(file_to_module("/tmp/loose.rs"), "loose");
+}

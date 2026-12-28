@@ -6,6 +6,12 @@ rustqual [OPTIONS] [PATH]
 
 `PATH` defaults to `.`. Run from the project root so architecture globs (`src/**`) match.
 
+`PATH` may also be one file, as an editor hook passes it: `rustqual src/parser.rs` from the project root names the file as the run over the project does, and measures it against the same limits. What only other files can say is not known to such a run:
+
+- A file Cargo builds as an integration test (`tests/check.rs`, `crates/x/tests/check.rs`) is taken for one, but a module made test-only by its parent (`#[cfg(test)] mod checks;` in another file) is not: it is measured against the production limits. A `#![cfg(test)]` in the file itself is seen.
+- Calls into other files are not seen, so the dead-code checks report what only other files use, unless a `--scip` index says otherwise.
+- A file named on the command line is analysed even when `exclude_files` covers it.
+
 ## Output and verbosity
 
 | Flag | Description |

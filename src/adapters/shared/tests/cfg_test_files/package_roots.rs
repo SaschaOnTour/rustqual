@@ -198,30 +198,42 @@ fn is_integration_test_path_matches_package_root_tests_only() {
         .map(|s| s.to_string())
         .collect();
     // `tests/` directly under a package root → integration test.
-    assert!(is_integration_test_path("tests/it.rs", &roots));
-    assert!(is_integration_test_path("crates/x/tests/it.rs", &roots));
+    assert!(is_integration_test_path("tests/it.rs", &roots, false));
+    assert!(is_integration_test_path(
+        "crates/x/tests/it.rs",
+        &roots,
+        false
+    ));
     // A member whose name contains "src" is matched by its real root.
     assert!(is_integration_test_path(
         "crates/my-src-tool/tests/it.rs",
-        &roots
+        &roots,
+        false
     ));
     // `tests/` whose owning directory is not a package root → not an
     // integration test (fixtures, tooling, nested unit-test submodules).
     assert!(!is_integration_test_path(
         "fixtures/tests/support.rs",
-        &roots
+        &roots,
+        false
     ));
     assert!(!is_integration_test_path(
         "tools/shared/tests/helpers.rs",
-        &roots
+        &roots,
+        false
     ));
-    assert!(!is_integration_test_path("src/foo/tests/bar.rs", &roots));
+    assert!(!is_integration_test_path(
+        "src/foo/tests/bar.rs",
+        &roots,
+        false
+    ));
     assert!(!is_integration_test_path(
         "crates/x/src/foo/tests/bar.rs",
-        &roots
+        &roots,
+        false
     ));
     // No `tests/` segment at all.
-    assert!(!is_integration_test_path("src/lib.rs", &roots));
+    assert!(!is_integration_test_path("src/lib.rs", &roots, false));
 }
 
 #[test]

@@ -30,14 +30,17 @@ pub struct DotReporter;
 
 /// One graph-node, structured (no DOT syntax yet).
 pub struct DotNode {
-    /// The node's id: the qualified name if no other function has it, else
-    /// with its file, else with its file and line.
+    /// The node's id, `n` and its place among the functions: names may
+    /// repeat (`impl Display` and `impl Debug` both give `A::fmt`, even on
+    /// one line) and read alike once made safe for an id (`A::f`, `A_f`).
     pub id: String,
     pub qualified_name: String,
     pub classification: FunctionClassification,
     pub file: String,
     /// `lines 7/47, cognitive 1/13, …`: the values against their limits.
     pub measured: String,
+    /// `qual:allow(iosp)` excuses the violation, and nothing else.
+    pub iosp_allowed: bool,
 }
 
 /// One graph-edge, between node ids.
@@ -79,9 +82,7 @@ impl ReporterImpl for DotReporter {
 
     /// IOSP data view: project function records into nodes + edges.
     fn build_iosp_data(&self, functions: &[FunctionRecord]) -> DotIospDataView {
-        let visible: Vec<&FunctionRecord> =
-            functions.iter().filter(|f| !f.iosp_suppressed).collect();
-        graph_of(&visible)
+        graph_of(functions)
     }
 
     fn build_complexity_data(&self, _fns: &[FunctionRecord]) {}
@@ -132,6 +133,12 @@ impl ReporterImpl for DotReporter {
                 "  subgraph \"cluster_{i}\" {{\n    label=\"{label}\";\n"
             ));
             nodes.iter().for_each(|n| out.push_str(&format_node(n)));
+            // Graphviz draws no empty cluster, nor the length in its label.
+            if nodes.is_empty() {
+                out.push_str(&format!(
+                    "    \"file_{i}\" [label=\"no functions\", shape=note, style=solid];\n"
+                ));
+            }
             out.push_str("  }\n");
         });
         iosp_data
@@ -145,67 +152,70 @@ impl ReporterImpl for DotReporter {
 
 /// Nodes and edges of `functions`. A call names its callee only, so where
 /// several functions have that name it reaches those in the caller's file,
-/// or every one of them if the caller's file has none.
-fn graph_of(functions: &[&FunctionRecord]) -> DotIospDataView {
-    let mut by_name: BTreeMap<&str, Vec<&FunctionRecord>> = BTreeMap::new();
-    functions
-        .iter()
-        .for_each(|f| by_name.entry(&f.qualified_name).or_default().push(f));
-    // Unique as it is, else with its file, else with its line too
-    // (`impl Display` and `impl Debug` both give `A::fmt`).
-    let id = |f: &FunctionRecord| {
-        let named = &by_name[f.qualified_name.as_str()];
-        match named.iter().filter(|g| g.file == f.file).count() {
-            _ if named.len() == 1 => f.qualified_name.clone(),
-            1 => format!("{}::{}", f.file, f.qualified_name),
-            _ => format!("{}:{}::{}", f.file, f.line, f.qualified_name),
-        }
-    };
+/// or every one of them if the caller's file has none. A method call
+/// (`.f()`) reaches the methods `f` of the caller's type first. A call to
+/// nothing the graph knows draws no edge.
+fn graph_of(functions: &[FunctionRecord]) -> DotIospDataView {
+    let id = |i: usize| format!("n{i}");
     let nodes = functions
         .iter()
-        .map(|f| DotNode {
-            id: id(f),
+        .enumerate()
+        .map(|(i, f)| DotNode {
+            id: id(i),
             qualified_name: f.qualified_name.clone(),
             classification: f.classification,
             file: f.file.clone(),
             measured: measured_line(f),
+            iosp_allowed: f.iosp_suppressed,
         })
         .collect();
-    let callees = |caller: &FunctionRecord, callee: &str| -> Vec<String> {
-        let Some(named) = by_name.get(callee) else {
-            return vec![callee.to_string()];
-        };
-        let local: Vec<&&FunctionRecord> = named.iter().filter(|f| f.file == caller.file).collect();
-        match local.as_slice() {
-            [] => named.iter().map(|f| id(f)).collect(),
-            local => local.iter().map(|f| id(f)).collect(),
-        }
-    };
     let edges = functions
         .iter()
-        .flat_map(|f| {
-            let from = id(f);
-            f.own_calls
-                .iter()
-                .flat_map(move |callee| callees(f, callee))
-                .map(move |to| DotEdge {
-                    from: from.clone(),
-                    to,
-                })
+        .enumerate()
+        .flat_map(|(i, caller)| {
+            caller.own_calls.iter().flat_map(move |callee| {
+                callees(functions, caller, callee)
+                    .into_iter()
+                    .map(move |to| DotEdge {
+                        from: id(i),
+                        to: id(to),
+                    })
+            })
         })
         .collect();
     DotIospDataView { nodes, edges }
 }
 
+/// The places of the functions `callee` may name, nearest first: of the
+/// caller's type (for a method call), else of its file, else all.
+/// Operation: candidate filtering.
+fn callees(functions: &[FunctionRecord], caller: &FunctionRecord, callee: &str) -> Vec<usize> {
+    let callee = callee.trim_end_matches("()");
+    let method = callee.strip_prefix('.');
+    let named = |f: &FunctionRecord| match method {
+        Some(name) => f.parent_type.is_some() && f.name == name,
+        None => f.qualified_name == callee,
+    };
+    let all: Vec<usize> = (0..functions.len())
+        .filter(|&i| named(&functions[i]))
+        .collect();
+    let nearest = |near: &dyn Fn(&FunctionRecord) -> bool| -> Vec<usize> {
+        all.iter()
+            .copied()
+            .filter(|&i| near(&functions[i]))
+            .collect()
+    };
+    let same_type = nearest(&|f| method.is_some() && f.parent_type == caller.parent_type);
+    let same_file = nearest(&|f| f.file == caller.file);
+    [same_type, same_file, all.clone()]
+        .into_iter()
+        .find(|found| !found.is_empty())
+        .unwrap_or_default()
+}
+
 /// `text` as the inside of a quoted DOT string.
 fn escape(text: &str) -> String {
     text.replace('\\', "\\\\").replace('"', "\\\"")
-}
-
-fn sanitize(name: &str) -> String {
-    name.replace("::", "_")
-        .replace(['.', '<', '>', ','], "_")
-        .replace(['(', ')'], "")
 }
 
 fn classification_colours(c: FunctionClassification) -> (&'static str, &'static str) {
@@ -217,15 +227,20 @@ fn classification_colours(c: FunctionClassification) -> (&'static str, &'static 
     }
 }
 
-fn node_id(name: &str) -> String {
-    format!("\"{}\"", escape(&sanitize(name)))
+fn node_id(id: &str) -> String {
+    format!("\"{}\"", escape(id))
 }
 
 fn format_node(n: &DotNode) -> String {
     let id = node_id(&n.id);
     let (color, fontcolor) = classification_colours(n.classification);
+    let allowed = if n.iosp_allowed {
+        "\\n(iosp allowed)"
+    } else {
+        ""
+    };
     format!(
-        "    {id} [label=\"{}\\n{}\", fillcolor=\"{color}\", fontcolor=\"{fontcolor}\"];\n",
+        "    {id} [label=\"{}\\n{}{allowed}\", fillcolor=\"{color}\", fontcolor=\"{fontcolor}\"];\n",
         escape(&n.qualified_name),
         n.measured,
     )

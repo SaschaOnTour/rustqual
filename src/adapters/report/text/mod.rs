@@ -63,7 +63,7 @@ impl<'a> ReporterImpl for TextReporter<'a> {
     type ArchitectureView = ArchitectureView;
     type OrphanView = Vec<FindingEntry>;
     type IospDataView = ();
-    type ComplexityDataView = std::collections::HashMap<(String, usize, String), String>;
+    type ComplexityDataView = std::collections::HashMap<(String, usize, String), Vec<String>>;
     type CouplingDataView = CouplingTableView;
     type FilesDataView = FileLengths;
 
@@ -91,12 +91,13 @@ impl<'a> ReporterImpl for TextReporter<'a> {
     fn build_complexity_data(
         &self,
         functions: &[FunctionRecord],
-    ) -> std::collections::HashMap<(String, usize, String), String> {
-        let line = |f: &FunctionRecord| {
+    ) -> std::collections::HashMap<(String, usize, String), Vec<String>> {
+        let mut by_key: std::collections::HashMap<_, Vec<String>> = Default::default();
+        functions.iter().for_each(|f| {
             let key = (f.file.clone(), f.line, f.qualified_name.clone());
-            (key, measured_line(f))
-        };
-        functions.iter().map(line).collect()
+            by_key.entry(key).or_default().push(measured_line(f));
+        });
+        by_key
     }
     fn build_files_data(&self, files: &[FileRecord]) -> FileLengths {
         let length = |f: &FileRecord| {

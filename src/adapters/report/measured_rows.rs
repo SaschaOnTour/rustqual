@@ -23,6 +23,7 @@ pub(crate) fn function_rows(functions: &[FunctionRecord]) -> Vec<Value> {
                 "file": f.file,
                 "line": f.line,
                 "class": crate::adapters::report::json::classification_str(f.classification),
+                "iosp_allowed": f.iosp_suppressed,
                 "lines": value(|m| m.function_lines),
                 "lines_max": l.function_lines,
                 "cognitive": value(|m| m.cognitive_complexity),

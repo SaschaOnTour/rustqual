@@ -7,6 +7,7 @@ mod findings_list_coupling;
 pub(crate) mod fixtures;
 mod github;
 mod json;
+mod measured_rows;
 mod projections_dry;
 mod projections_extra;
 mod root;

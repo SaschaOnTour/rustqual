@@ -224,3 +224,25 @@ fn error_handling_lists_only_nonzero_counts() {
     assert!(out.contains("2 unwrap"), "unwrap listed: {out}");
     assert!(!out.contains("0 expect"), "zero counts not listed: {out}");
 }
+
+/// Two functions with one key (`A::f` of two traits on one line) each show
+/// their own values, in the order they were analysed.
+#[test]
+fn functions_sharing_a_line_and_a_name_show_their_own_values() {
+    let mut first = make_result("f", Classification::Trivial);
+    first.qualified_name = "A::f".into();
+    let mut second = first.clone();
+    second.classification = Classification::Operation;
+    let key = (first.file.clone(), first.line, first.qualified_name.clone());
+    let measured = Measured {
+        functions: [(key, vec!["params 0".to_string(), "params 1".to_string()])].into(),
+        files: Default::default(),
+    };
+    let out = format_files_section(&[first, second], true, &measured);
+    let lines: Vec<&str> = out.lines().filter(|l| l.contains("A::f")).collect();
+    assert_eq!(lines.len(), 2, "{out}");
+    assert!(
+        lines[0].contains("params 0") && lines[1].contains("params 1"),
+        "{out}"
+    );
+}

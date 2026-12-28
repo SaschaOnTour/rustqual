@@ -55,7 +55,9 @@ limit. So a function at 58 of 60 lines can be seen before it becomes a finding. 
 limit is the one the check uses: a test function is measured against
 `[tests].max_function_lines`, a trait method has no parameter limit (its signature is
 the trait's). A switched-off check gives none, so its value stands alone; with
-`[srp] enabled = false` no file length is measured at all. `github` shows only the
+`[srp] enabled = false` no file length is measured at all. The `ai` and `sarif`
+function rows carry `iosp_allowed`, as `json` carries `suppressed`: a violation
+`qual:allow(iosp)` excuses keeps its class. `github` shows only the
 findings and the nearly-full notes below, `--findings` only the findings.
 
 A file at `[srp].nearly_full` of its length limit or more (0.9 by default), but not over
@@ -180,8 +182,13 @@ Per-function IOSP call graph in Graphviz format. Nodes are functions
 (coloured by classification: integrations green, operations blue,
 violations red, trivial grey), each labelled with what it measures
 against its limits; the functions of a file stand in a cluster labelled
-with the file's length. Edges follow `own_calls` from each function's
-body.
+with the file's length; a file without functions gets a "no functions"
+node, since Graphviz draws no empty cluster. A function whose IOSP
+violation is excused is drawn too, marked "iosp allowed". Edges follow
+`own_calls` from each function's body: a call reaches the functions of
+that name in the caller's file, or all of them; a method call the methods
+of that name of the caller's type first. A call to nothing the graph
+knows draws no edge.
 
 ```bash
 rustqual --format dot | dot -Tpng -o callgraph.png

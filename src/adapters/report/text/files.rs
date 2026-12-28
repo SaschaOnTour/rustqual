@@ -32,11 +32,12 @@ pub fn format_notes(notes: &[String]) -> String {
 }
 
 /// What each function and file measures against its limits, as the text
-/// shows it: by (file, line, qualified name) for a function, since two
-/// functions can share a line, and by path for a file.
+/// shows it: by (file, line, qualified name) for a function, one entry per
+/// function of that key in the order they were analysed (`A::f` of two
+/// traits can share a line), and by path for a file.
 #[derive(Default)]
 pub struct Measured {
-    pub functions: std::collections::HashMap<(String, usize, String), String>,
+    pub functions: std::collections::HashMap<(String, usize, String), Vec<String>>,
     pub files: std::collections::HashMap<String, String>,
 }
 
@@ -54,6 +55,7 @@ pub fn format_files_section(
     }
     let by_file = functions_by_file(results, verbose.then_some(measured));
     let mut out = String::new();
+    let mut seen: std::collections::HashMap<(String, usize, String), usize> = Default::default();
     for (file, functions) in &by_file {
         let has_violations = functions.iter().any(|f| {
             !f.iosp_suppressed && matches!(f.classification, Classification::Violation { .. })
@@ -70,7 +72,10 @@ pub fn format_files_section(
         functions.iter().for_each(|func| {
             let key = (func.file.clone(), func.line, func.qualified_name.clone());
             let values = measured.functions.get(&key);
-            push_function_entry(&mut out, func, verbose, values.map_or("", String::as_str))
+            let nth = seen.entry(key).or_default();
+            let value = values.and_then(|v| v.get(*nth)).map_or("", String::as_str);
+            *nth += 1;
+            push_function_entry(&mut out, func, verbose, value)
         });
     }
     out
