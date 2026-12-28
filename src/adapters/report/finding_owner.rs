@@ -33,23 +33,46 @@ impl<'a> Owners<'a> {
     }
 
     /// A dead function names itself, a duplicate the participant it stands
-    /// at; the others are looked up at their line. A named one is still
-    /// looked up there, by its bare name, so it reads as its other findings
-    /// do: the dead-code check spells `Foo<T>::alpha` as `Foo::alpha`. Its
-    /// own spelling only where no function of that name stands at the line.
+    /// at; the others are looked up at their line.
     /// Operation: dispatch on the details.
     pub(crate) fn of_dry(&self, f: &DryFinding) -> String {
         let named = match &f.details {
             DryFindingDetails::DeadCode { qualified_name, .. } => Some(qualified_name.as_str()),
             _ => f.participant_name(),
         };
-        let Some(named) = named else {
-            return self.at(&f.common.file, f.common.line, None);
-        };
+        match named {
+            Some(named) => self.spelled(&f.common.file, f.common.line, named),
+            None => self.at(&f.common.file, f.common.line, None),
+        }
+    }
+
+    /// `named` as the analysis names that function, so it reads as its other
+    /// findings do: the dead-code check spells `Foo<T>::alpha` as
+    /// `Foo::alpha`, a trait's default method as a bare `f`. Of the functions
+    /// at the line with its bare name, the one it names without generic
+    /// arguments, else the only one, else none: then its own spelling.
+    /// Operation: filtering and choosing.
+    fn spelled(&self, file: &str, line: usize, named: &str) -> String {
         let bare = named.rsplit("::").next().unwrap_or(named);
-        Some(self.at(&f.common.file, f.common.line, Some(bare)))
-            .filter(|found| !found.is_empty())
-            .unwrap_or_else(|| named.to_string())
+        let candidates: Vec<&FunctionRecord> = self
+            .functions
+            .iter()
+            .filter(|f| f.file == file && f.line == line && f.name == bare)
+            .collect();
+        let unqualified = |f: &FunctionRecord| match f.parent_type.as_deref() {
+            Some(parent) => format!(
+                "{}::{}",
+                parent.split('<').next().unwrap_or(parent).trim(),
+                f.name
+            ),
+            None => f.qualified_name.clone(),
+        };
+        let exact = candidates.iter().find(|f| unqualified(f) == named);
+        let only = (candidates.len() == 1).then(|| candidates[0]);
+        exact
+            .copied()
+            .or(only)
+            .map_or_else(|| named.to_string(), |f| f.qualified_name.clone())
     }
 
     /// The function an SRP finding names; none for a finding about a whole

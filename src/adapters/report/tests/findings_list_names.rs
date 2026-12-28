@@ -1,7 +1,8 @@
 //! Which function a findings-list entry names: its finding's own where the
 //! finding knows it, else the one at its line, the same in every order.
 use crate::domain::findings::{
-    ComplexityFinding, ComplexityFindingKind, SrpFinding, SrpFindingDetails, SrpFindingKind,
+    ComplexityFinding, ComplexityFindingKind, DryFinding, DryFindingDetails, DryFindingKind,
+    SrpFinding, SrpFindingDetails, SrpFindingKind,
 };
 use crate::domain::{AnalysisData, AnalysisFindings, Dimension, Finding, Severity};
 use crate::report::findings_list::{collect_all_findings, FindingEntry};
@@ -147,4 +148,64 @@ fn a_structural_finding_names_its_item() {
     assert_eq!(entry_of(structural("z"), methods()).function_name, "A::z");
     assert_eq!(entry_of(structural("a"), methods()).function_name, "A::a");
     assert_eq!(entry_of(structural("Type"), methods()).function_name, "");
+}
+
+/// The name a dead-code finding for `named` shows among `methods`
+/// (`(parent, name)` pairs, all at lib.rs:3).
+fn dead_code_owner(named: &str, methods: &[(Option<&str>, &str)]) -> String {
+    let functions = methods
+        .iter()
+        .map(|(parent, name)| {
+            let qualified = parent.map_or(name.to_string(), |p| format!("{p}::{name}"));
+            let mut f = frec("lib.rs", 3, &qualified);
+            f.name = name.to_string();
+            f.parent_type = parent.map(str::to_string);
+            f
+        })
+        .collect();
+    let f = DryFinding {
+        common: common(Dimension::Dry),
+        kind: DryFindingKind::DeadCodeUncalled,
+        details: DryFindingDetails::DeadCode {
+            qualified_name: named.into(),
+            suggestion: None,
+            hint: "",
+        },
+    };
+    collect_all_findings(&AnalysisResult {
+        results: vec![],
+        summary: Summary::default(),
+        findings: AnalysisFindings {
+            dry: vec![f],
+            ..Default::default()
+        },
+        data: AnalysisData {
+            functions,
+            ..Default::default()
+        },
+    })
+    .into_iter()
+    .next()
+    .expect("one entry")
+    .function_name
+}
+
+/// A finding the dead-code check names is shown as the analysis names the
+/// function (`Foo<T>::alpha` for its `Foo::alpha`), and among two of one
+/// name on the line it is the one it names; a bare name (a trait's default
+/// method) only where it is the only one of that name there.
+#[test]
+fn a_named_finding_is_shown_as_the_analysis_names_its_function() {
+    let generic = [(Some("Foo<T>"), "alpha"), (Some("Bar"), "alpha")];
+    assert_eq!(dead_code_owner("Foo::alpha", &generic), "Foo<T>::alpha");
+    assert_eq!(dead_code_owner("Bar::alpha", &generic), "Bar::alpha");
+    let two = [(Some("A"), "h"), (Some("B"), "h")];
+    assert_eq!(dead_code_owner("B::h", &two), "B::h");
+    assert_eq!(dead_code_owner("A::h", &two), "A::h");
+    assert_eq!(dead_code_owner("f", &[(Some("T"), "f")]), "T::f");
+    assert_eq!(
+        dead_code_owner("f", &[(Some("T"), "f"), (Some("S"), "f")]),
+        "f"
+    );
+    assert_eq!(dead_code_owner("gone", &[(None, "other")]), "gone");
 }
