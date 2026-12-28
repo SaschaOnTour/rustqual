@@ -47,6 +47,7 @@ fn iosp_section_join_requires_exact_file_and_line() {
     let data = build_iosp_data_view(&[record(FunctionClassification::Violation, false)]);
     let findings = HtmlIospView {
         findings: vec![HtmlIospFindingRow {
+            function: String::new(),
             file: "a.rs".into(),
             line: 99,
             logic_summary: "LOGIC_MARKER".into(),

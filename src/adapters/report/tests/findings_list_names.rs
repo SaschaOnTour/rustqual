@@ -1,0 +1,115 @@
+//! Which function a findings-list entry names: its finding's own where the
+//! finding knows it, else the one at its line, the same in every order.
+use crate::domain::findings::{
+    ComplexityFinding, ComplexityFindingKind, SrpFinding, SrpFindingDetails, SrpFindingKind,
+};
+use crate::domain::{AnalysisData, AnalysisFindings, Dimension, Finding, Severity};
+use crate::report::findings_list::{collect_all_findings, FindingEntry};
+use crate::report::{AnalysisResult, Summary};
+
+fn common(_dim: Dimension) -> Finding {
+    Finding {
+        file: "lib.rs".into(),
+        line: 3,
+        column: 0,
+        rule_id: "r".into(),
+        message: "the magic number here".into(),
+        severity: Severity::Medium,
+        suppressed: false,
+    }
+}
+
+fn frec(
+    file: &str,
+    line: usize,
+    qualified_name: &str,
+) -> crate::domain::analysis_data::FunctionRecord {
+    super::fixtures::function_record(
+        file,
+        line,
+        qualified_name,
+        crate::domain::analysis_data::FunctionClassification::Operation,
+    )
+}
+
+fn cog_entry_with_functions(
+    functions: Vec<crate::domain::analysis_data::FunctionRecord>,
+) -> FindingEntry {
+    // A structural SRP finding has no function of its own: it is looked up
+    // at its line.
+    let f = SrpFinding {
+        common: common(Dimension::Srp),
+        kind: SrpFindingKind::Structural,
+        details: SrpFindingDetails::Structural {
+            item_name: "item".into(),
+            code: "SLM".into(),
+            detail: String::new(),
+        },
+    };
+    collect_all_findings(&AnalysisResult {
+        results: vec![],
+        summary: Summary::default(),
+        findings: AnalysisFindings {
+            srp: vec![f],
+            ..Default::default()
+        },
+        data: AnalysisData {
+            functions,
+            ..Default::default()
+        },
+    })
+    .into_iter()
+    .next()
+    .expect("one entry")
+}
+
+/// A complexity finding names its own function, whatever stands at its line.
+#[test]
+fn a_complexity_finding_names_its_own_function() {
+    let f = ComplexityFinding {
+        function: "own_fn".into(),
+        common: common(Dimension::Complexity),
+        kind: ComplexityFindingKind::Cognitive,
+        metric_value: 10,
+        threshold: 0,
+    };
+    let entry = collect_all_findings(&AnalysisResult {
+        results: vec![],
+        summary: Summary::default(),
+        findings: AnalysisFindings {
+            complexity: vec![f],
+            ..Default::default()
+        },
+        data: AnalysisData {
+            functions: vec![frec("lib.rs", 3, "other_fn")],
+            ..Default::default()
+        },
+    });
+    assert_eq!(entry[0].function_name, "own_fn");
+}
+
+/// Two functions on the line: the same one in every order.
+#[test]
+fn the_lookup_takes_the_same_function_in_every_order() {
+    let ab = cog_entry_with_functions(vec![frec("lib.rs", 3, "a"), frec("lib.rs", 3, "b")]);
+    let ba = cog_entry_with_functions(vec![frec("lib.rs", 3, "b"), frec("lib.rs", 3, "a")]);
+    assert_eq!(ab.function_name, ba.function_name);
+}
+
+#[test]
+fn function_name_at_requires_exact_file_and_line_match() {
+    // The finding sits at lib.rs:3. An exact-match record supplies its name;
+    // records that differ in file OR line must not match (pins the
+    // `fr.file == file && fr.line == line` lookup against `&&`→`||` / `==`→`!=`).
+    let exact = cog_entry_with_functions(vec![frec("lib.rs", 3, "right_fn")]);
+    assert_eq!(exact.function_name, "right_fn", "exact match supplies name");
+
+    let mismatched = cog_entry_with_functions(vec![
+        frec("lib.rs", 99, "wrong_line"),
+        frec("other.rs", 3, "wrong_file"),
+    ]);
+    assert_eq!(
+        mismatched.function_name, "",
+        "no record matches both file and line → empty name"
+    );
+}

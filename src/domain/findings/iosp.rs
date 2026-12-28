@@ -30,6 +30,9 @@ pub struct CallLocation {
 pub struct IospFinding {
     /// Common file/line/rule_id/severity/suppressed metadata.
     pub common: Finding,
+    /// The function's qualified name. File and line do not say which
+    /// function it is: two can share a line.
+    pub function: String,
     /// Logic statements found inside the function body.
     pub logic_locations: Vec<LogicLocation>,
     /// Own-function calls found inside the function body.

@@ -117,9 +117,11 @@ fn violation_locations(
     f: &FunctionRecord,
     iosp_findings: &[IospFinding],
 ) -> (Vec<BTreeMap<String, String>>, Vec<BTreeMap<String, String>>) {
-    let matching = iosp_findings
-        .iter()
-        .find(|finding| finding.common.file == f.file && finding.common.line == f.line);
+    let matching = iosp_findings.iter().find(|finding| {
+        finding.common.file == f.file
+            && finding.common.line == f.line
+            && finding.function == f.qualified_name
+    });
     let Some(m) = matching else {
         return (vec![], vec![]);
     };

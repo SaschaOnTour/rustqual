@@ -132,7 +132,10 @@ pub(super) fn entries<R>(
 pub(super) fn resolved_iosp_fn(finding_line: usize) -> Value {
     let mut data = crate::domain::AnalysisData::default();
     data.functions.push(violation_record("src/lib.rs", 40));
-    let f = iosp_finding("src/lib.rs", finding_line);
+    let f = IospFinding {
+        function: "Own::f".into(),
+        ..iosp_finding("src/lib.rs", finding_line)
+    };
     let entries = entries_with_data(&data, |r| r.build_iosp(&[f]), format_iosp_entry);
     entries[0]["fn"].clone()
 }
@@ -161,6 +164,7 @@ pub(super) fn violation_record(file: &str, line: usize) -> FunctionRecord {
 /// An IOSP violation `Finding` at `file:line` with no logic/call locations.
 pub(super) fn iosp_finding(file: &str, line: usize) -> IospFinding {
     IospFinding {
+        function: String::new(),
         common: finding_at(
             crate::findings::Dimension::Iosp,
             "iosp/violation",

@@ -22,7 +22,7 @@ use views::{
 use crate::domain::analysis_data::{FunctionRecord, ModuleCouplingRecord};
 use crate::domain::findings::{
     ArchitectureFinding, ComplexityFinding, CouplingFinding, DryFinding, IospFinding,
-    OrphanSuppression, SrpFinding, TqFinding,
+    OrphanSuppression, SrpFinding, SrpFindingDetails, TqFinding,
 };
 use crate::domain::AnalysisData;
 use crate::ports::reporter::{ReporterImpl, Snapshot};
@@ -66,21 +66,25 @@ pub struct FindingsListReporter<'a> {
 }
 
 impl<'a> FindingsListReporter<'a> {
-    /// The function an SRP finding is reported at; none for a finding about
-    /// a whole file, which stands at its line 1.
+    /// The function an SRP finding is reported at: the one it names, none
+    /// for a finding about a whole file (it stands at its line 1), else the
+    /// one at its line.
     fn srp_function_name(&self, f: &SrpFinding) -> String {
-        Some(f)
-            .filter(|f| !f.kind.names_a_file())
-            .map(|f| self.function_name_at(&f.common.file, f.common.line))
-            .unwrap_or_default()
+        match &f.details {
+            SrpFindingDetails::ParameterCount { function_name, .. } => function_name.clone(),
+            _ if f.kind.names_a_file() => String::new(),
+            _ => self.function_name_at(&f.common.file, f.common.line),
+        }
     }
 
     fn function_name_at(&self, file: &str, line: usize) -> String {
         self.data
             .functions
             .iter()
-            .find(|fr: &&FunctionRecord| fr.file == file && fr.line == line)
+            .filter(|fr: &&FunctionRecord| fr.file == file && fr.line == line)
             .map(|fr| fr.qualified_name.clone())
+            // Where two share the line, the same one in every order.
+            .min()
             .unwrap_or_default()
     }
 
@@ -117,7 +121,7 @@ impl<'a> ReporterImpl for FindingsListReporter<'a> {
             .map(|f| ListIospRow {
                 file: f.common.file.clone(),
                 line: f.common.line,
-                function_name: self.function_name_at(&f.common.file, f.common.line),
+                function_name: f.function.clone(),
             })
             .collect()
     }
@@ -129,7 +133,7 @@ impl<'a> ReporterImpl for FindingsListReporter<'a> {
             .map(|f| ListComplexityRow {
                 file: f.common.file.clone(),
                 line: f.common.line,
-                function_name: self.function_name_at(&f.common.file, f.common.line),
+                function_name: f.function.clone(),
                 finding: f.clone(),
             })
             .collect()

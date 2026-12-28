@@ -7,7 +7,7 @@
 // ── IOSP ───────────────────────────────────────────────────────────
 
 /// Finding-side IOSP data: for each violation, the joined detail rows.
-/// Indexed by (file, line) so publish can match against function data.
+/// Keyed by file, line and function, since two functions can share a line.
 pub struct HtmlIospView {
     pub findings: Vec<HtmlIospFindingRow>,
 }
@@ -15,6 +15,8 @@ pub struct HtmlIospView {
 pub struct HtmlIospFindingRow {
     pub file: String,
     pub line: usize,
+    /// The function's qualified name.
+    pub function: String,
     pub logic_summary: String, // pre-joined "if (line N), for (line M)"
     pub call_summary: String,  // pre-joined "helper (line N)"
 }
@@ -45,6 +47,8 @@ pub struct HtmlComplexityKey {
     pub file: String,
     /// The function's line, or for a magic number the number's own line.
     pub line: usize,
+    /// The function's qualified name: two functions can share a line.
+    pub function: String,
     pub kind: crate::domain::findings::ComplexityFindingKind,
 }
 

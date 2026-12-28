@@ -10,6 +10,7 @@ fn build_iosp_emits_violation_with_logic_and_call_lines() {
     };
     let base = iosp_finding("src/lib.rs", 40);
     let f = IospFinding {
+        function: String::new(),
         common: Finding {
             message: "ignored".into(),
             ..base.common
@@ -29,14 +30,18 @@ fn build_iosp_emits_violation_with_logic_and_call_lines() {
     assert_eq!(entries[0]["category"], "violation");
 }
 
+/// The finding names its function; the record at its line may be another
+/// function's, since two can share a line.
 #[test]
-fn build_iosp_resolves_function_name_via_data() {
-    assert_eq!(resolved_iosp_fn(40), "MyType::bad_fn");
+fn build_iosp_names_the_findings_own_function() {
+    assert_eq!(resolved_iosp_fn(40), "Own::f");
+    assert_eq!(resolved_iosp_fn(99), "Own::f");
 }
 
 #[test]
 fn report_complexity_threshold_findings_include_max() {
     let f = ComplexityFinding {
+        function: String::new(),
         common: finding_at(
             Dimension::Complexity,
             "complexity/cognitive",

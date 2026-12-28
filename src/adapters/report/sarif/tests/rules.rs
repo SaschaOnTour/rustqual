@@ -106,6 +106,7 @@ fn registry_coverage_analysis() -> AnalysisResult {
         common: finding_with_rule_id("architecture/pattern/forbid_path_prefix"),
     }];
     let iosp = vec![IospFinding {
+        function: String::new(),
         common: finding_with_rule_id("iosp/violation"),
         logic_locations: vec![],
         call_locations: vec![],
@@ -163,6 +164,7 @@ fn cxf(kind: ComplexityFindingKind, suppressed: bool) -> ComplexityFinding {
     let mut common = finding_with_rule_id("cx");
     common.suppressed = suppressed;
     ComplexityFinding {
+        function: String::new(),
         common,
         kind,
         metric_value: 0,

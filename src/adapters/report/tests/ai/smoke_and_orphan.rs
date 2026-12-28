@@ -54,6 +54,7 @@ fn ai_json_render_on_empty_analysis_emits_zero_findings() {
 fn ai_value_includes_complexity_finding_metric_and_location() {
     let mut analysis = empty_analysis();
     analysis.findings.complexity = vec![ComplexityFinding {
+        function: String::new(),
         common: Finding {
             file: "test.rs".into(),
             line: 4,

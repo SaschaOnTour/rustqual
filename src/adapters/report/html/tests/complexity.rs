@@ -25,8 +25,9 @@ fn row(name: &str, line: usize) -> HtmlComplexityFunctionRow {
     }
 }
 
-fn key(line: usize, kind: Kind) -> HtmlComplexityKey {
+fn key(function: &str, line: usize, kind: Kind) -> HtmlComplexityKey {
     HtmlComplexityKey {
+        function: function.into(),
         file: "a.rs".into(),
         line,
         kind,
@@ -41,7 +42,7 @@ fn rendered(keys: Vec<HtmlComplexityKey>, rows: Vec<HtmlComplexityFunctionRow>) 
 #[test]
 fn a_row_is_shown_when_a_finding_concerns_it() {
     let html = rendered(
-        vec![key(5, Kind::Cognitive)],
+        vec![key("shown_fn", 5, Kind::Cognitive)],
         vec![row("shown_fn", 5), row("other_line_fn", 99)],
     );
     assert!(html.contains("Complexity \u{2014} 1 Finding<"), "{html}");
@@ -55,7 +56,7 @@ fn a_magic_number_shows_the_function_it_is_in_and_no_other() {
     let mut clean = row("clean_fn", 3);
     clean.magic_numbers.clear();
     let html = rendered(
-        vec![key(7, Kind::MagicNumber)],
+        vec![key("magic_fn", 7, Kind::MagicNumber)],
         vec![row("magic_fn", 1), clean],
     );
     assert!(html.contains("magic_fn"), "{html}");
@@ -66,28 +67,31 @@ fn a_magic_number_shows_the_function_it_is_in_and_no_other() {
 /// What is measured but excused, switched off or in a test is no issue.
 #[test]
 fn the_issues_are_what_is_reported() {
-    let html = rendered(vec![key(1, Kind::Unsafe)], vec![row("f", 1)]);
+    let html = rendered(vec![key("f", 1, Kind::Unsafe)], vec![row("f", 1)]);
     assert!(html.contains("1 unsafe"), "{html}");
     assert!(!html.contains("magic"), "{html}");
     assert!(!html.contains("unwrap"), "{html}");
     let html = rendered(
-        vec![key(1, Kind::ErrorHandling), key(7, Kind::MagicNumber)],
+        vec![
+            key("f", 1, Kind::ErrorHandling),
+            key("f", 7, Kind::MagicNumber),
+        ],
         vec![row("f", 1)],
     );
     assert!(html.contains("magic: 42 (line 7); 1unwrap"), "{html}");
-    let html = rendered(vec![key(1, Kind::FunctionLength)], vec![row("f", 1)]);
+    let html = rendered(vec![key("f", 1, Kind::FunctionLength)], vec![row("f", 1)]);
     assert!(html.contains("<td>function length</td>"), "{html}");
 }
 
 /// Two limits one function exceeds are two findings, each named in its row.
 #[test]
 fn each_limit_a_function_exceeds_is_counted_and_named() {
-    let keys = vec![key(1, Kind::Cognitive), key(1, Kind::Cyclomatic)];
+    let keys = vec![key("f", 1, Kind::Cognitive), key("f", 1, Kind::Cyclomatic)];
     let html = rendered(keys, vec![row("f", 1)]);
     assert!(html.contains("Complexity \u{2014} 2 Findings"), "{html}");
     let named = "<td>cognitive complexity; cyclomatic complexity</td>";
     assert!(html.contains(named), "{html}");
-    let html = rendered(vec![key(1, Kind::NestingDepth)], vec![row("f", 1)]);
+    let html = rendered(vec![key("f", 1, Kind::NestingDepth)], vec![row("f", 1)]);
     assert!(html.contains("<td>nesting depth</td>"), "{html}");
 }
 
@@ -97,10 +101,24 @@ fn a_row_without_errors_lists_none() {
     let mut other = row("other_fn", 1);
     other.error_counts = [0; 4];
     let html = rendered(
-        vec![key(1, Kind::ErrorHandling), key(7, Kind::MagicNumber)],
+        vec![
+            key("f", 1, Kind::ErrorHandling),
+            key("other_fn", 7, Kind::MagicNumber),
+        ],
         vec![other],
     );
     assert!(html.contains("<td>magic: 42 (line 7)</td>"), "{html}");
+}
+
+/// Two functions on one line: each row shows its own findings only.
+#[test]
+fn a_finding_of_another_function_on_the_line_is_no_issue_of_the_row() {
+    let html = rendered(
+        vec![key("long_fn", 1, Kind::FunctionLength)],
+        vec![row("long_fn", 1), row("short_fn", 1)],
+    );
+    assert!(html.contains("long_fn"), "{html}");
+    assert!(!html.contains("short_fn"), "{html}");
 }
 
 /// A finding in another file, or of another function, says nothing about the row.
@@ -108,12 +126,18 @@ fn a_row_without_errors_lists_none() {
 fn a_finding_elsewhere_is_no_issue_of_the_row() {
     let mut elsewhere = row("elsewhere_fn", 5);
     elsewhere.file = "b.rs".into();
-    let html = rendered(vec![key(5, Kind::Cognitive)], vec![elsewhere]);
+    let html = rendered(
+        vec![key("elsewhere_fn", 5, Kind::Cognitive)],
+        vec![elsewhere],
+    );
     assert!(!html.contains("elsewhere_fn"), "{html}");
     let mut safe = row("safe_fn", 5);
     safe.unsafe_blocks = 0;
     let html = rendered(
-        vec![key(5, Kind::Cognitive), key(9, Kind::Unsafe)],
+        vec![
+            key("safe_fn", 5, Kind::Cognitive),
+            key("safe_fn", 9, Kind::Unsafe),
+        ],
         vec![safe],
     );
     assert!(html.contains("safe_fn"), "{html}");
@@ -125,7 +149,7 @@ fn a_finding_elsewhere_is_no_issue_of_the_row() {
 fn the_error_counts_are_named() {
     let mut f = row("f", 1);
     f.error_counts = [1, 2, 3, 4];
-    let html = rendered(vec![key(1, Kind::ErrorHandling)], vec![f]);
+    let html = rendered(vec![key("f", 1, Kind::ErrorHandling)], vec![f]);
     let names = "1unwrap, 2expect, 3panic/unreachable, 4todo/unimplemented";
     assert!(html.contains(names), "{html}");
 }

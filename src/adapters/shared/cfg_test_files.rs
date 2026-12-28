@@ -99,32 +99,13 @@ pub(crate) fn package_roots(parsed: &ParsedRefs<'_>) -> HashSet<String> {
 /// (`src/foo/tests/bar.rs`, a unit-test submodule reached via
 /// `#[cfg(test)] mod`).
 ///
-/// In a run over one file (`alone`), whose set holds no crate root to ask,
-/// a `tests/` directory counts unless it stands directly in a `src/`, where
-/// it is a module of the crate (unless the package's own directory is named
-/// `src`, a known limit; a deeper one may be a package's: `crates/x/tests/`
-/// is named `src/x/tests/` from a checkout under `~/src/`). Only that one
-/// directory is asked, so the
-/// answer does not depend on how the path is written: an editor names the
-/// file absolutely, through a checkout under `~/src/` as like as not. This
-/// errs toward the test limits, for a deeper `src/db/tests/` (mostly a
-/// `#[cfg(test)] mod tests;`) and `fixtures/tests/x.rs`, which the run over
-/// the package does not count.
-///
 /// This is the single source of truth for the integration-test path
 /// rule; it feeds only the cfg-test file set, which every dimension then
 /// consults — so the rule cannot drift. Callers pass forward-slash
 /// normalised paths.
 /// Operation: owner lookup + set membership, no own calls.
-pub(crate) fn is_integration_test_path(
-    path: &str,
-    package_roots: &HashSet<String>,
-    alone: bool,
-) -> bool {
-    let unknown = alone && package_roots.is_empty();
-    tests_dir_owners(path).any(|owner| {
-        package_roots.contains(owner) || (unknown && owner.rsplit('/').next() != Some("src"))
-    })
+pub(crate) fn is_integration_test_path(path: &str, package_roots: &HashSet<String>) -> bool {
+    tests_dir_owners(path).any(|owner| package_roots.contains(owner))
 }
 
 /// Files Cargo automatically treats as integration tests — everything
@@ -133,11 +114,10 @@ pub(crate) fn is_integration_test_path(
 /// Operation: derive package roots, then filter, no logic.
 fn integration_test_files(parsed: &ParsedRefs<'_>) -> HashSet<String> {
     let roots = package_roots(parsed);
-    let alone = parsed.len() == 1;
     parsed
         .iter()
         .map(|(path, _)| *path)
-        .filter(|p| is_integration_test_path(p, &roots, alone))
+        .filter(|p| is_integration_test_path(p, &roots))
         .map(String::from)
         .collect()
 }

@@ -5,6 +5,8 @@
 
 #[path = "measured_values/notes.rs"]
 mod notes;
+#[path = "measured_values/owners.rs"]
+mod owners;
 #[path = "measured_values/records.rs"]
 mod records;
 #[path = "measured_values/sorted.rs"]

@@ -180,6 +180,7 @@ fn coupling_messages_and_cycle_has_no_file_location() {
 fn complexity_level_maps_kind_to_annotation_level() {
     // Threshold breaches → ::notice, smells → ::warning (pins complexity_level).
     let cx = |kind| ComplexityFinding {
+        function: String::new(),
         common: common(Dimension::Complexity, "c.rs", false),
         kind,
         metric_value: 10,

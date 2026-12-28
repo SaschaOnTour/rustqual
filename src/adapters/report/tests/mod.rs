@@ -4,6 +4,7 @@ mod dot;
 mod findings_list;
 mod findings_list_categories;
 mod findings_list_coupling;
+mod findings_list_names;
 pub(crate) mod fixtures;
 mod github;
 mod json;

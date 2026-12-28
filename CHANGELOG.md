@@ -67,12 +67,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   do not match it; the module a coupling row names is then counted from the file's last
   `src/`. A file named on the command line is still analysed when `exclude_files`
   covers it.
-- **A run over one integration test measures it as a test.** `tests/check.rs` alone
-  has no crate root beside it to say that `tests/` is a package's, so it was measured
-  against the production limits. In a run over one file, a `tests/` directory now
-  counts unless it stands directly in a `src/`, however the path is written. A module
-  made test-only by its parent file (`#[cfg(test)] mod checks;`) is still not seen
-  alone; the book says so.
 - **`dot` draws every function once and with its values.** Two functions whose names
   read alike once made safe for an id (`A::f`, `A_f`), or that share a name and a line
   (`A::f` of two traits), were one node; a function whose IOSP violation is excused was
@@ -84,6 +78,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not both with the second one's.
 - **A finding about a whole file names no function** (SRP-002, SRP-004): it stands at
   line 1, and `--findings` and the AI formats named the function found there.
+- **A finding names its own function where two share a line.** IOSP, complexity and
+  SRP-003 findings carry their function's name; `--findings` and the AI formats took the
+  first function at the finding's line (and `--sort-by-effort` changed which one), and
+  `json` and `html` gave a function the logic, calls or complexity issues of the other.
 - **`ai`, `ai-json` and `sarif` say whether a function's IOSP violation is excused**
   (`iosp_allowed`), as `json`'s `suppressed` does. The text summary lists the place of an
   SRP-004 finding, and the baseline counts SRP-003 and SRP-004 findings on their own.

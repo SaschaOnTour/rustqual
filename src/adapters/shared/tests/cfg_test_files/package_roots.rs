@@ -198,42 +198,30 @@ fn is_integration_test_path_matches_package_root_tests_only() {
         .map(|s| s.to_string())
         .collect();
     // `tests/` directly under a package root → integration test.
-    assert!(is_integration_test_path("tests/it.rs", &roots, false));
-    assert!(is_integration_test_path(
-        "crates/x/tests/it.rs",
-        &roots,
-        false
-    ));
+    assert!(is_integration_test_path("tests/it.rs", &roots));
+    assert!(is_integration_test_path("crates/x/tests/it.rs", &roots));
     // A member whose name contains "src" is matched by its real root.
     assert!(is_integration_test_path(
         "crates/my-src-tool/tests/it.rs",
-        &roots,
-        false
+        &roots
     ));
     // `tests/` whose owning directory is not a package root → not an
     // integration test (fixtures, tooling, nested unit-test submodules).
     assert!(!is_integration_test_path(
         "fixtures/tests/support.rs",
-        &roots,
-        false
+        &roots
     ));
     assert!(!is_integration_test_path(
         "tools/shared/tests/helpers.rs",
-        &roots,
-        false
+        &roots
     ));
-    assert!(!is_integration_test_path(
-        "src/foo/tests/bar.rs",
-        &roots,
-        false
-    ));
+    assert!(!is_integration_test_path("src/foo/tests/bar.rs", &roots));
     assert!(!is_integration_test_path(
         "crates/x/src/foo/tests/bar.rs",
-        &roots,
-        false
+        &roots
     ));
     // No `tests/` segment at all.
-    assert!(!is_integration_test_path("src/lib.rs", &roots, false));
+    assert!(!is_integration_test_path("src/lib.rs", &roots));
 }
 
 #[test]
@@ -243,20 +231,12 @@ fn nested_src_tests_dir_not_blanket_classified_as_integration() {
     // A plain production file under `src/**/tests/` that is NOT reached
     // via `#[cfg(test)] mod` must not be auto-classified — otherwise real
     // findings get hidden across dimensions.
-    // (In a run over this one file nothing says so; see `without_roots`.)
     let code = "pub fn connect() {}";
-    let parsed = vec![
-        (
-            "src/lib.rs".to_string(),
-            String::new(),
-            syn::parse_file("").unwrap(),
-        ),
-        (
-            "src/database/tests/connection.rs".to_string(),
-            code.to_string(),
-            syn::parse_file(code).unwrap(),
-        ),
-    ];
+    let parsed = vec![(
+        "src/database/tests/connection.rs".to_string(),
+        code.to_string(),
+        syn::parse_file(code).unwrap(),
+    )];
     let result = collect_cfg_test_file_paths(&parsed);
     assert!(
         !result.contains("src/database/tests/connection.rs"),

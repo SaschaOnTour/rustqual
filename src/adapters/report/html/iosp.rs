@@ -18,6 +18,7 @@ pub(super) fn build_iosp_view(findings: &[IospFinding]) -> HtmlIospView {
         .map(|f| HtmlIospFindingRow {
             file: f.common.file.clone(),
             line: f.common.line,
+            function: f.function.clone(),
             logic_summary: f
                 .logic_locations
                 .iter()
@@ -89,10 +90,9 @@ pub(super) fn format_iosp_section(
              <th>Severity</th><th>Effort</th><th>Logic</th><th>Calls</th></tr></thead>\n<tbody>\n",
         );
         data_view.violations.iter().for_each(|fr| {
-            let finding = finding_view
-                .findings
-                .iter()
-                .find(|f| f.file == fr.file && f.line == fr.line);
+            let finding = finding_view.findings.iter().find(|f| {
+                f.file == fr.file && f.line == fr.line && f.function == fr.qualified_name
+            });
             let (logic, calls) = finding
                 .map(|f| (f.logic_summary.as_str(), f.call_summary.as_str()))
                 .unwrap_or(("", ""));
