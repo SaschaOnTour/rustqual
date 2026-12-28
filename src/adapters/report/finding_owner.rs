@@ -40,11 +40,13 @@ impl<'a> Owners<'a> {
     }
 
     /// A dead function names itself, a duplicate the participant it stands
-    /// at; the others are looked up at their line.
+    /// at, a dead type, constant or field no function; the others are looked
+    /// up at their line.
     /// Operation: dispatch on the details.
     pub(crate) fn of_dry(&self, f: &DryFinding) -> String {
         let named = match &f.details {
             DryFindingDetails::DeadCode { qualified_name, .. } => Some(qualified_name.as_str()),
+            DryFindingDetails::DeadType { .. } => return String::new(),
             _ => f.participant_name(),
         };
         match named {

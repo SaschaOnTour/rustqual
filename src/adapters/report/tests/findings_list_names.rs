@@ -223,3 +223,32 @@ fn a_named_finding_is_shown_as_the_analysis_names_its_function() {
     let twins = [(Some("Foo<T>"), "z"), (Some("Foo<T>"), "z")];
     assert_eq!(dead_code_owner("Foo::z", &twins), "Foo<T>::z");
 }
+
+/// A dead type, constant or field is no function's: it names none, also
+/// where a function stands at its line.
+#[test]
+fn a_dead_declaration_names_no_function() {
+    let f = DryFinding {
+        common: common(Dimension::Dry),
+        kind: DryFindingKind::DeadTypeUnused,
+        details: DryFindingDetails::DeadType {
+            name: "B".into(),
+            item: "struct",
+            suggestion: String::new(),
+            hint: "",
+        },
+    };
+    let entries = collect_all_findings(&AnalysisResult {
+        results: vec![],
+        summary: Summary::default(),
+        findings: AnalysisFindings {
+            dry: vec![f],
+            ..Default::default()
+        },
+        data: AnalysisData {
+            functions: vec![frec("lib.rs", 3, "A::h")],
+            ..Default::default()
+        },
+    });
+    assert_eq!(entries[0].function_name, "");
+}
