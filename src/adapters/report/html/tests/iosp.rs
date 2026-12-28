@@ -40,16 +40,15 @@ fn build_iosp_data_view_keeps_only_unsuppressed_violations() {
     );
 }
 
-#[test]
-fn iosp_section_join_requires_exact_file_and_line() {
-    // The violation row is at a.rs:5; a finding at a.rs:99 must NOT join (pins
-    // the `file == … && line == …` match), leaving the logic/calls cells empty.
+/// The IOSP section with one violation row (`viol_fn` at a.rs:5) and one
+/// finding of `function` at `file:line`.
+fn joined(function: &str, file: &str, line: usize) -> String {
     let data = build_iosp_data_view(&[record(FunctionClassification::Violation, false)]);
     let findings = HtmlIospView {
         findings: vec![HtmlIospFindingRow {
-            function: String::new(),
-            file: "a.rs".into(),
-            line: 99,
+            function: function.into(),
+            file: file.into(),
+            line,
             logic_summary: "LOGIC_MARKER".into(),
             call_summary: "CALL_MARKER".into(),
         }],
@@ -58,10 +57,28 @@ fn iosp_section_join_requires_exact_file_and_line() {
         violations: 1,
         ..Default::default()
     };
-    let html = format_iosp_section(&findings, &data, &summary);
-    assert!(html.contains("viol_fn"), "violation row rendered: {html}");
+    format_iosp_section(&findings, &data, &summary)
+}
+
+#[test]
+fn iosp_section_join_requires_exact_file_line_and_function() {
+    // The violation row is `viol_fn` at a.rs:5: its own finding joins; one
+    // that differs in line, file or function does not, leaving the cells empty.
+    let html = joined("viol_fn", "a.rs", 5);
     assert!(
-        !html.contains("LOGIC_MARKER"),
-        "line mismatch → finding does not join: {html}"
+        html.contains("LOGIC_MARKER"),
+        "its own finding joins: {html}"
     );
+    for (function, file, line) in [
+        ("viol_fn", "a.rs", 99),
+        ("viol_fn", "b.rs", 5),
+        ("other", "a.rs", 5),
+    ] {
+        let html = joined(function, file, line);
+        assert!(html.contains("viol_fn"), "violation row rendered: {html}");
+        assert!(
+            !html.contains("LOGIC_MARKER"),
+            "{function} {file}:{line} must not join: {html}"
+        );
+    }
 }

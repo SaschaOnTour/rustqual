@@ -13,7 +13,7 @@ fn common(_dim: Dimension) -> Finding {
         line: 3,
         column: 0,
         rule_id: "r".into(),
-        message: "the magic number here".into(),
+        message: "m".into(),
         severity: Severity::Medium,
         suppressed: false,
     }
@@ -32,20 +32,31 @@ fn frec(
     )
 }
 
-fn cog_entry_with_functions(
+fn line_entry_with_functions(
     functions: Vec<crate::domain::analysis_data::FunctionRecord>,
 ) -> FindingEntry {
-    // A structural SRP finding has no function of its own: it is looked up
-    // at its line.
+    // A struct finding names no function: it is looked up at its line.
     let f = SrpFinding {
         common: common(Dimension::Srp),
-        kind: SrpFindingKind::Structural,
-        details: SrpFindingDetails::Structural {
-            item_name: "item".into(),
-            code: "SLM".into(),
-            detail: String::new(),
+        kind: SrpFindingKind::StructCohesion,
+        details: SrpFindingDetails::StructCohesion {
+            struct_name: "S".into(),
+            lcom4: 1,
+            field_count: 0,
+            method_count: 0,
+            fan_out: 0,
+            composite_score: 0.0,
+            clusters: vec![],
         },
     };
+    entry_of(f, functions)
+}
+
+/// The entry of the SRP finding `f` among `functions`.
+fn entry_of(
+    f: SrpFinding,
+    functions: Vec<crate::domain::analysis_data::FunctionRecord>,
+) -> FindingEntry {
     collect_all_findings(&AnalysisResult {
         results: vec![],
         summary: Summary::default(),
@@ -91,8 +102,8 @@ fn a_complexity_finding_names_its_own_function() {
 /// Two functions on the line: the same one in every order.
 #[test]
 fn the_lookup_takes_the_same_function_in_every_order() {
-    let ab = cog_entry_with_functions(vec![frec("lib.rs", 3, "a"), frec("lib.rs", 3, "b")]);
-    let ba = cog_entry_with_functions(vec![frec("lib.rs", 3, "b"), frec("lib.rs", 3, "a")]);
+    let ab = line_entry_with_functions(vec![frec("lib.rs", 3, "a"), frec("lib.rs", 3, "b")]);
+    let ba = line_entry_with_functions(vec![frec("lib.rs", 3, "b"), frec("lib.rs", 3, "a")]);
     assert_eq!(ab.function_name, ba.function_name);
 }
 
@@ -101,10 +112,10 @@ fn function_name_at_requires_exact_file_and_line_match() {
     // The finding sits at lib.rs:3. An exact-match record supplies its name;
     // records that differ in file OR line must not match (pins the
     // `fr.file == file && fr.line == line` lookup against `&&`→`||` / `==`→`!=`).
-    let exact = cog_entry_with_functions(vec![frec("lib.rs", 3, "right_fn")]);
+    let exact = line_entry_with_functions(vec![frec("lib.rs", 3, "right_fn")]);
     assert_eq!(exact.function_name, "right_fn", "exact match supplies name");
 
-    let mismatched = cog_entry_with_functions(vec![
+    let mismatched = line_entry_with_functions(vec![
         frec("lib.rs", 99, "wrong_line"),
         frec("other.rs", 3, "wrong_file"),
     ]);
@@ -112,4 +123,28 @@ fn function_name_at_requires_exact_file_and_line_match() {
         mismatched.function_name, "",
         "no record matches both file and line → empty name"
     );
+}
+
+/// A structural finding names its item: of two methods on the line, the
+/// one it is about; none if the item is no function there.
+#[test]
+fn a_structural_finding_names_its_item() {
+    let structural = |item: &str| SrpFinding {
+        common: common(Dimension::Srp),
+        kind: SrpFindingKind::Structural,
+        details: SrpFindingDetails::Structural {
+            item_name: item.into(),
+            code: "SLM".into(),
+            detail: String::new(),
+        },
+    };
+    let method = |name: &str| {
+        let mut f = frec("lib.rs", 3, &format!("A::{name}"));
+        f.name = name.into();
+        f
+    };
+    let methods = || vec![method("a"), method("z")];
+    assert_eq!(entry_of(structural("z"), methods()).function_name, "A::z");
+    assert_eq!(entry_of(structural("a"), methods()).function_name, "A::a");
+    assert_eq!(entry_of(structural("Type"), methods()).function_name, "");
 }

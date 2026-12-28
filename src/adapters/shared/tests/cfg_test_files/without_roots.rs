@@ -2,7 +2,8 @@
 //! whether a `tests/` directory belongs to a package. The path alone cannot
 //! tell (a package may sit under a `tests/` directory, a module may be
 //! called `tests`), so such a file is measured as production code: more
-//! findings, never fewer. A `#![cfg(test)]` in the file itself is seen.
+//! findings, fewer only where `[tests]` is stricter than production. A
+//! `#![cfg(test)]` in the file itself is seen.
 
 use super::{assert_classification, ClassifyCase};
 

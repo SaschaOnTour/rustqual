@@ -109,7 +109,7 @@ fn issues_of(keys: &[HtmlComplexityKey], row: &HtmlComplexityFunctionRow) -> Opt
             .collect();
         parts.join(", ")
     });
-    // Another function on the line may have the error-handling finding.
+    // A finding with no count left to name says nothing.
     let errors = errors.filter(|parts| !parts.is_empty());
     let issues: Vec<String> = [over, magic, unsafe_blocks, errors]
         .into_iter()

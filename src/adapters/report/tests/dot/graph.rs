@@ -271,3 +271,56 @@ fn same_named_functions_of_two_files_are_two_nodes_with_their_own_values() {
     assert_eq!(edges.len(), 1, "the call in a.rs reaches a.rs's run: {out}");
     assert!(edges[0].contains(&format!("-> {};", a_run.0)), "{out}");
 }
+
+/// A call through the caller's own type (`G::f`, not `Self::f`) means its
+/// own impl first too, even with another impl's `f` in the same file.
+#[test]
+fn a_call_through_the_own_type_reaches_the_own_impl_first() {
+    let out = render(vec![
+        in_file(method("G<u8>", "run", &["G::f"]), "src/a.rs"),
+        in_file(method("G<u16>", "f", &[]), "src/a.rs"),
+        in_file(method("G<u8>", "f", &[]), "src/b.rs"),
+    ]);
+    assert_eq!(labelled_edges(&out), ["G<u8>::run -> G<u8>::f"], "{out}");
+}
+
+/// A free function of one name in two files, called from a third: the
+/// call cannot say which, so it reaches both; from one of the two files,
+/// that file's.
+#[test]
+fn a_free_function_in_two_files_is_reached_by_its_file_or_both() {
+    let helper = |file: &str| {
+        in_file(
+            make_record("helper", FunctionClassification::Operation),
+            file,
+        )
+    };
+    let caller = |file: &str| {
+        let mut f = in_file(make_record("run", FunctionClassification::Operation), file);
+        f.own_calls = vec!["helper".into()];
+        f
+    };
+    let from_third = render(vec![
+        caller("src/c.rs"),
+        helper("src/a.rs"),
+        helper("src/b.rs"),
+    ]);
+    assert_eq!(labelled_edges(&from_third).len(), 2, "{from_third}");
+    let from_one = render(vec![
+        caller("src/a.rs"),
+        helper("src/a.rs"),
+        helper("src/b.rs"),
+    ]);
+    assert!(from_one.contains("\"n0\" -> \"n1\""), "{from_one}");
+    assert_eq!(labelled_edges(&from_one).len(), 1, "{from_one}");
+}
+
+/// A trait's default method taking `self` is reached by a method call.
+#[test]
+fn a_method_call_reaches_a_default_method_of_a_trait() {
+    let out = render(vec![
+        method("A", "run", &[".describe()"]),
+        method("Show", "describe", &[]),
+    ]);
+    assert_eq!(labelled_edges(&out), ["A::run -> Show::describe"], "{out}");
+}

@@ -4,12 +4,18 @@
 
 use super::run;
 
-/// `a` has too many parameters and `b` mixes logic and calls, on one line;
-/// `c` calls `g` and `d` calls `h`, on another.
-const LIB: &str = "pub fn a(x: u8, y: u8) {} pub fn b(x: u8) { if x > 1 { g(x); } }\n\
+/// `z` has too many parameters and `b` mixes logic and calls, on one line
+/// (`z` sorts after `b`, so the first function at the line is not it);
+/// `c` calls `g` and `d` calls `h`, on another. On the last, methods, whose
+/// qualified names are not their names: `S::m` mixes logic and calls, `S::k`
+/// holds a magic number, `S::n` calls `S::k` through `self`.
+const LIB: &str = "pub fn z(x: u8, y: u8) {} pub fn b(x: u8) { if x > 1 { g(x); } }\n\
 fn g(x: u8) -> u8 { if x > 1 { h(x - 1) } else { x } }\n\
 fn h(x: u8) -> u8 { if x > 2 { g(x - 1) } else { x } }\n\
-pub fn c(x: u8) { if x > 1 { g(x); } } pub fn d(x: u8) { if x > 2 { h(x); } }\n";
+pub fn c(x: u8) { if x > 1 { g(x); } } pub fn d(x: u8) { if x > 2 { h(x); } }\n\
+pub struct S(u8);\n\
+impl S { pub fn m(&self, x: u8) { if x > self.0 { g(x); } } \
+pub fn k(&self, x: u8) -> u8 { x * 42 + self.0 } pub fn n(&self) -> u8 { self.k(1) } }\n";
 
 fn project() -> tempfile::TempDir {
     let dir = tempfile::Builder::new().prefix("test_").tempdir().unwrap();
@@ -33,7 +39,9 @@ fn a_finding_names_its_own_function() {
                 .map(|l| l.rsplit(" in ").next().unwrap_or("").trim().to_string())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(owner("SRP_PARAMS", "1"), ["a"], "{sort:?}:\n{listed}");
+        assert_eq!(owner("SRP_PARAMS", "1"), ["z"], "{sort:?}:\n{listed}");
+        assert_eq!(owner("VIOLATION", "6"), ["S::m"], "{sort:?}:\n{listed}");
+        assert_eq!(owner("MAGIC_NUMBER", "6"), ["S::k"], "{sort:?}:\n{listed}");
         assert_eq!(owner("VIOLATION", "1"), ["b"], "{sort:?}:\n{listed}");
         let mut both = owner("VIOLATION", "4");
         both.sort();
@@ -50,14 +58,16 @@ fn a_finding_names_its_own_function() {
             fns.sort();
             fns
         };
-        assert_eq!(fns("srp_params", 1), ["a"], "{sort:?}: {ai}");
+        assert_eq!(fns("srp_params", 1), ["z"], "{sort:?}: {ai}");
+        assert_eq!(fns("violation", 6), ["S::m"], "{sort:?}: {ai}");
+        assert_eq!(fns("magic_number", 6), ["S::k"], "{sort:?}: {ai}");
         assert_eq!(fns("violation", 1), ["b"], "{sort:?}: {ai}");
         assert_eq!(fns("violation", 4), ["c", "d"], "{sort:?}: {ai}");
     }
 }
 
 /// The details of a violation are its own function's: `json` gave `d` the
-/// call of `c`, and `a`, no violation at all, the call of `b`.
+/// call of `c`, and `z`, no violation at all, the call of `b`.
 #[test]
 fn a_violation_carries_its_own_calls() {
     let dir = project();
@@ -76,7 +86,8 @@ fn a_violation_carries_its_own_calls() {
             .map(|c| c["name"].as_str().unwrap_or("").to_string())
             .collect::<Vec<_>>()
     };
-    assert!(calls("a").is_empty(), "{json}");
+    assert!(calls("z").is_empty(), "{json}");
+    assert_eq!(calls("m"), ["g"], "{json}");
     assert_eq!(calls("b"), ["g"], "{json}");
     assert_eq!(calls("c"), ["g"], "{json}");
     assert_eq!(calls("d"), ["h"], "{json}");
@@ -94,5 +105,71 @@ fn the_html_rows_carry_their_own_details() {
             .to_string()
     };
     assert!(row("d").contains("h (line 4)"), "{}", row("d"));
+    assert!(row("S::m").contains("g (line 6)"), "{}", row("S::m"));
+    let magic = html
+        .lines()
+        .find(|l| l.starts_with("<tr><td>S::k</td>") && l.contains("magic"));
+    assert!(
+        magic.is_some(),
+        "the complexity row of S::k names its number:\n{html}"
+    );
     assert!(row("c").contains("g (line 4)"), "{}", row("c"));
+}
+
+/// The same for findings that name their item: a dead function, and a
+/// method that does not use `self`, each sharing its line with another.
+#[test]
+fn a_finding_naming_its_item_names_that_function() {
+    let dir = tempfile::Builder::new().prefix("test_").tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("src")).unwrap();
+    let lib = "fn b() -> u8 { 2 } fn a() -> u8 { 1 }\n\
+               pub struct A(u8);\n\
+               impl A { pub fn a(&self) -> u8 { self.0 } pub fn z(&self) -> u8 { 1 } }\n\
+               // qual:api\n\
+               pub fn api() -> u8 { a() + A(1).a() + A(2).z() }\n";
+    std::fs::write(dir.path().join("src/lib.rs"), lib).unwrap();
+    std::fs::write(
+        dir.path().join("rustqual.toml"),
+        "[test_quality]\nenabled = false\n",
+    )
+    .unwrap();
+    let listed = run(dir.path(), &["--findings"]);
+    let line_of = |category: &str| {
+        listed
+            .lines()
+            .find(|l| l.contains(category))
+            .unwrap_or_else(|| panic!("no {category}:\n{listed}"))
+            .to_string()
+    };
+    assert!(line_of("DEAD_CODE").ends_with(" in b"), "{listed}");
+    assert!(line_of("SLM").ends_with(" in A::z"), "{listed}");
+    let ai: serde_json::Value =
+        serde_json::from_str(&run(dir.path(), &["--format", "ai-json"])).unwrap();
+    let entries = ai["findings_by_file"]["src/lib.rs"].as_array().unwrap();
+    let fn_of = |line: u64| {
+        entries
+            .iter()
+            .filter(|e| e["line"] == line)
+            .map(|e| e["fn"].as_str().unwrap_or("").to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(fn_of(1), ["b"], "{ai}");
+    assert_eq!(fn_of(3), ["A::z"], "{ai}");
+}
+
+/// `dot` draws a method call through `self` to the method: the analysis
+/// says which functions take `self`, and only those are reached by one.
+#[test]
+fn dot_draws_a_self_call_to_its_method() {
+    let dir = project();
+    let dot = run(dir.path(), &["--format", "dot"]);
+    let id_of = |name: &str| {
+        dot.lines()
+            .find(|l| l.contains(&format!("[label=\"{name}\\n")))
+            .and_then(|l| l.trim().split_once(' '))
+            .map(|(id, _)| id.to_string())
+            .unwrap_or_else(|| panic!("no node {name}:\n{dot}"))
+    };
+    let edge = format!("{} -> {};", id_of("S::n"), id_of("S::k"));
+    assert!(dot.lines().any(|l| l.trim() == edge), "{edge}:\n{dot}");
 }

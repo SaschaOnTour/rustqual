@@ -14,11 +14,12 @@ pub(crate) use format::{
 
 use serde_json::Value;
 
+use crate::adapters::report::finding_owner::Owners;
 use crate::config::Config;
 use crate::domain::analysis_data::{FileRecord, FunctionRecord, ModuleCouplingRecord};
 use crate::domain::findings::{
     ArchitectureFinding, ComplexityFinding, CouplingFinding, DryFinding, IospFinding,
-    OrphanSuppression, SrpFinding, SrpFindingDetails, TqFinding,
+    OrphanSuppression, SrpFinding, TqFinding,
 };
 use crate::domain::AnalysisData;
 use crate::ports::reporter::{ReporterImpl, Snapshot};
@@ -48,39 +49,6 @@ pub struct AiReporter<'a> {
     /// The run's summary, shown as `json` shows it.
     pub(crate) summary: &'a Summary,
     pub(crate) format: AiOutputFormat,
-}
-
-impl<'a> AiReporter<'a> {
-    /// The function an SRP finding is reported at: the one it names, none
-    /// for a finding about a whole file (it stands at its line 1), else the
-    /// one at its line.
-    fn srp_function_name(&self, f: &SrpFinding) -> String {
-        match &f.details {
-            SrpFindingDetails::ParameterCount { function_name, .. } => function_name.clone(),
-            _ if f.kind.names_a_file() => String::new(),
-            _ => self.function_name_at(&f.common.file, f.common.line),
-        }
-    }
-
-    fn function_name_at(&self, file: &str, line: usize) -> String {
-        self.data
-            .functions
-            .iter()
-            .filter(|fr| fr.file == file && fr.line == line)
-            .map(|fr| fr.qualified_name.clone())
-            // Where two share the line, the same one in every order.
-            .min()
-            .unwrap_or_default()
-    }
-
-    /// The function a DRY finding is reported at: by line, else by the
-    /// participant the finding sits on.
-    fn dry_function_name(&self, f: &DryFinding) -> String {
-        Some(self.function_name_at(&f.common.file, f.common.line))
-            .filter(|name| !name.is_empty())
-            .or_else(|| f.participant_name().map(str::to_string))
-            .unwrap_or_default()
-    }
 }
 
 impl<'a> ReporterImpl for AiReporter<'a> {
@@ -126,7 +94,7 @@ impl<'a> ReporterImpl for AiReporter<'a> {
             .iter()
             .filter(|f| !f.common.suppressed)
             .map(|f| AiDryRow {
-                function_name: self.dry_function_name(f),
+                function_name: Owners::new(&self.data.functions).of_dry(f),
                 finding: f.clone(),
             })
             .collect()
@@ -137,7 +105,7 @@ impl<'a> ReporterImpl for AiReporter<'a> {
             .iter()
             .filter(|f| !f.common.suppressed)
             .map(|f| AiSrpRow {
-                function_name: self.srp_function_name(f),
+                function_name: Owners::new(&self.data.functions).of_srp(f),
                 finding: f.clone(),
             })
             .collect()
@@ -148,7 +116,7 @@ impl<'a> ReporterImpl for AiReporter<'a> {
             .iter()
             .filter(|f| !f.common.suppressed)
             .map(|f| AiCouplingRow {
-                function_name: self.function_name_at(&f.common.file, f.common.line),
+                function_name: Owners::new(&self.data.functions).of_coupling(f),
                 finding: f.clone(),
             })
             .collect()

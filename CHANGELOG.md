@@ -77,18 +77,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   types of one name in two files the one in the caller's file; a call to nothing the
   graph knows draws no edge. Each call looks only at the functions of its name, so a
   large graph is built in about the time `json` takes.
-- **IOSP sees `self` calls in a generic `impl`.** In `impl<T> G<T>` a call `self.f()`
-  was looked up under `G<T>`, while the methods are kept under `G`: it counted as no own
-  call, so two methods mixing logic with calls to each other were operations, not
-  violations, and `dot` drew no edge.
+- **IOSP sees `self` calls in an `impl` of a type with arguments.** In `impl<T> G<T>`,
+  `impl<'a> Parser<'a>`, `impl G<u8>` or `impl<T> Trait for G<T>` a call `self.f()` was
+  looked up under `G<T>`, while the methods are kept under `G`: it counted as no own
+  call, so a method mixing logic with such a call was an operation, not a violation, and
+  `dot` drew no edge. Expect new IOSP violations there, lifetime-parameterised visitors
+  and parsers most of all; each is one the same code without arguments already had.
 - **`text --verbose` shows two functions of one name and line with their own values**,
   not both with the second one's.
 - **A finding about a whole file names no function** (SRP-002, SRP-004): it stands at
   line 1, and `--findings` and the AI formats named the function found there.
-- **A finding names its own function where two share a line.** IOSP, complexity and
-  SRP-003 findings carry their function's name; `--findings` and the AI formats took the
-  first function at the finding's line (and `--sort-by-effort` changed which one), and
-  `json` and `html` gave a function the logic, calls or complexity issues of the other.
+- **A finding names its own function where two share a line.** IOSP and complexity
+  findings carry their function's name, DRY-002, SRP-003 and the structural checks name
+  it already; `--findings` and the AI formats took the first function at the finding's
+  line instead (and `--sort-by-effort` changed which one), and `json` and `html` gave a
+  function the logic, calls or complexity issues of the other.
 - **`ai`, `ai-json` and `sarif` say whether a function's IOSP violation is excused**
   (`iosp_allowed`), as `json`'s `suppressed` does. The text summary lists the place of an
   SRP-004 finding, and the baseline counts SRP-003 and SRP-004 findings on their own.
