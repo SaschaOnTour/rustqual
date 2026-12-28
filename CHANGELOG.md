@@ -17,8 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   documentation (#81). On rustqual itself both indexes give the same report.
 - **`nix develop` sets up the tools for the acceptance gates** (`flake.nix`): Rust
   1.100.0, which `ridx-driver` links to, ridx at the same pinned release as CI,
-  cargo-nextest, cargo-llvm-cov and rust-analyzer. ridx looks for its compiler where
-  rustup keeps toolchains; the shell points such a directory at the Nix toolchain.
+  cargo-nextest, cargo-llvm-cov and rust-analyzer (x86_64 Linux). ridx looks for its
+  compiler where rustup keeps toolchains; ridx alone is pointed at such a directory
+  that holds the Nix toolchain.
 
 ### Removed
 - **The unused dependency `thiserror`** (Cargo 1.100 reports it), and the `homepage`

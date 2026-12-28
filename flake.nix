@@ -28,6 +28,14 @@
       # The same release and checksum as in .github/workflows/ci.yml and
       # release.yml.
       ridxVersion = "0.6.1";
+
+      # ridx looks for its compiler where rustup keeps toolchains. Without
+      # rustup, a toolchains directory of our own points at the Nix one; only
+      # ridx is told about it, so a rustup in the shell keeps its own home.
+      ridxRustup = pkgs.linkFarm "ridx-rustup-home" [
+        { name = "toolchains/${rustVersion}-x86_64-unknown-linux-gnu"; path = rust; }
+      ];
+
       ridx = pkgs.stdenv.mkDerivation {
         pname = "ridx";
         version = ridxVersion;
@@ -35,10 +43,11 @@
           url = "https://github.com/alex09x/rust-intelligence/releases/download/v${ridxVersion}/ridx-x86_64-unknown-linux-gnu.tar.gz";
           sha256 = "abf29c41d2276a294f8791c12615526f4f873cdb800306869adc9c66b3153f17";
         };
-        nativeBuildInputs = [ pkgs.autoPatchelfHook ];
+        nativeBuildInputs = [ pkgs.autoPatchelfHook pkgs.makeWrapper ];
         buildInputs = [ rust pkgs.stdenv.cc.cc.lib ];
         installPhase = ''
           install -Dm755 ridx ridx-driver -t $out/bin
+          wrapProgram $out/bin/ridx --set RUSTUP_HOME ${ridxRustup}
         '';
       };
     in
@@ -52,13 +61,7 @@
           pkgs.rust-analyzer
         ];
 
-        # ridx looks for its compiler where rustup keeps toolchains. Without
-        # rustup, a toolchains directory of our own points at the Nix one.
         shellHook = ''
-          ridx_rustup="''${XDG_CACHE_HOME:-$HOME/.cache}/rustqual/rustup"
-          mkdir -p "$ridx_rustup/toolchains"
-          ln -sfn ${rust} "$ridx_rustup/toolchains/${rustVersion}-x86_64-unknown-linux-gnu"
-          export RUSTUP_HOME="$ridx_rustup"
           export LLVM_COV=${rust}/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov
           export LLVM_PROFDATA=${rust}/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-profdata
         '';

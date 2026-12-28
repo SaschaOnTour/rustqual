@@ -46,6 +46,7 @@ With a SCIP index, rustqual finds dead code that shares its name with something 
 
 ```yaml
 - run: curl -fsSL https://rust-intelligence.com/install.sh | sh
+- run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"   # where the installer puts ridx
 - run: ridx scip . --output index.scip
 - run: rustqual --scip index.scip --format github
 ```
