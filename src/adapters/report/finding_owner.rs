@@ -18,18 +18,25 @@ impl<'a> Owners<'a> {
         Self { functions }
     }
 
-    /// The function at `file:line`, called `name` if the finding names its
-    /// item (none if no function of that name stands there: the item is a
-    /// type), else the first by name, the same in every order.
+    /// The function at `file:line`: if the finding names its item, the one
+    /// of that name, none if no function or several have it (the item is a
+    /// type, or the name does not say which); else the first by name, the
+    /// same in every order.
     /// Operation: filtering and choosing.
     fn at(&self, file: &str, line: usize, name: Option<&str>) -> String {
-        self.functions
+        let mut found: Vec<&str> = self
+            .functions
             .iter()
             .filter(|f| f.file == file && f.line == line)
             .filter(|f| name.is_none_or(|n| f.name == n || f.qualified_name == n))
-            .map(|f| f.qualified_name.clone())
-            .min()
-            .unwrap_or_default()
+            .map(|f| f.qualified_name.as_str())
+            .collect();
+        found.sort_unstable();
+        found.dedup();
+        match (name, found.as_slice()) {
+            (Some(_), [one]) | (None, [one, ..]) => one.to_string(),
+            _ => String::new(),
+        }
     }
 
     /// A dead function names itself, a duplicate the participant it stands
@@ -50,7 +57,8 @@ impl<'a> Owners<'a> {
     /// findings do: the dead-code check spells `Foo<T>::alpha` as
     /// `Foo::alpha`, a trait's default method as a bare `f`. Of the functions
     /// at the line with its bare name, the one it names without generic
-    /// arguments, else the only one, else none: then its own spelling.
+    /// arguments if only one does, else the only one, else none: then its
+    /// own spelling.
     /// Operation: filtering and choosing.
     fn spelled(&self, file: &str, line: usize, named: &str) -> String {
         let bare = named.rsplit("::").next().unwrap_or(named);
@@ -67,12 +75,16 @@ impl<'a> Owners<'a> {
             ),
             None => f.qualified_name.clone(),
         };
-        let exact = candidates.iter().find(|f| unqualified(f) == named);
-        let only = (candidates.len() == 1).then(|| candidates[0]);
-        exact
-            .copied()
-            .or(only)
-            .map_or_else(|| named.to_string(), |f| f.qualified_name.clone())
+        let exact: Vec<&&FunctionRecord> = candidates
+            .iter()
+            .filter(|f| unqualified(f) == named)
+            .collect();
+        let chosen = match (exact.as_slice(), candidates.as_slice()) {
+            ([one], _) => Some(**one),
+            ([], [only]) => Some(*only),
+            _ => None,
+        };
+        chosen.map_or_else(|| named.to_string(), |f| f.qualified_name.clone())
     }
 
     /// The function an SRP finding names; none for a finding about a whole

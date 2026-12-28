@@ -148,6 +148,14 @@ fn a_structural_finding_names_its_item() {
     assert_eq!(entry_of(structural("z"), methods()).function_name, "A::z");
     assert_eq!(entry_of(structural("a"), methods()).function_name, "A::a");
     assert_eq!(entry_of(structural("Type"), methods()).function_name, "");
+    // Two methods of that name at the line: the finding does not say which.
+    let in_b = |name: &str| {
+        let mut f = frec("lib.rs", 3, &format!("B::{name}"));
+        f.name = name.into();
+        f
+    };
+    let twins = vec![method("h"), in_b("h")];
+    assert_eq!(entry_of(structural("h"), twins).function_name, "");
 }
 
 /// The name a dead-code finding for `named` shows among `methods`
@@ -208,4 +216,7 @@ fn a_named_finding_is_shown_as_the_analysis_names_its_function() {
         "f"
     );
     assert_eq!(dead_code_owner("gone", &[(None, "other")]), "gone");
+    // Two impls of one type that read alike without their arguments.
+    let tied = [(Some("Foo<'a, T>"), "z"), (Some("Foo<'a, u8>"), "z")];
+    assert_eq!(dead_code_owner("Foo::z", &tied), "Foo::z");
 }
