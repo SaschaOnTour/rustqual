@@ -89,10 +89,10 @@ By default, the dead-code analysis treats a package's `tests/**` files as call-s
 
 ### Items of the same name
 
-A dead `fn len` goes unnoticed as long as anything calls a `len`. rust-analyzer knows which one is meant, and can write that down:
+A dead `fn len` goes unnoticed as long as anything calls a `len`. The compiler knows which one is meant, and a SCIP index writes that down. [Rust Intelligence](https://github.com/alex09x/rust-intelligence) (`ridx`) records it during `cargo check`; [rust-analyzer](https://rust-analyzer.github.io/) writes an equivalent index:
 
 ```bash
-rust-analyzer scip . --output index.scip
+ridx scip . --output index.scip            # or: rust-analyzer scip . --output index.scip
 rustqual --scip index.scip
 ```
 
@@ -112,9 +112,19 @@ The index does not cover macro bodies, names in format strings, or code behind a
 
 A link in a doc comment uses nothing. Where such a place is in test code or in an example, only a test can use the item there.
 
-An index describes one build. If your code has several, for other targets or other features, write one for each and pass them all. An item is then unused if none of them shows a use:
+An index describes one build. If your code has several, for other targets or other features, write one for each and pass them all. An item is then unused if none of them shows a use. Write all of them with the same tool: ridx and rust-analyzer need not name an item alike, and where two indexes name it in two ways rustqual cannot tell that they mean one item; it then decides by names, which can miss dead code. With ridx, `--target <triple>`, `--features …` or `--all-features` choose the build. ridx checks the code with the Rust version its driver runs inside (1.100.0 for ridx 0.6.1), so another target has to be installed for that version:
 
 ```bash
+rustup target add wasm32-unknown-unknown --toolchain 1.100.0
+ridx scip . --output index.scip
+ridx scip . --target wasm32-unknown-unknown --output wasm.scip
+rustqual --scip index.scip --scip wasm.scip
+```
+
+With rust-analyzer, a configuration file chooses the build:
+
+```bash
+rust-analyzer scip . --output index.scip
 echo '{"cargo": {"target": "wasm32-unknown-unknown"}}' > wasm.json
 rust-analyzer scip . --output wasm.scip --config-path wasm.json
 rustqual --scip index.scip --scip wasm.scip
@@ -124,7 +134,7 @@ For features it is `{"cargo": {"features": "all"}}`. With one index only, a meth
 
 Write the index after the last change, in CI in the same job: one that is cached or committed has a new date and old contents. If a build script writes into `src/`, write the index after the builds, right before rustqual. If a Rust file, a `Cargo.toml` or a `.cargo/config.toml` is newer than the index, rustqual warns and does not use it, nor any other index you passed. That counts for the whole indexed project, also if you analyse only a part of it. The same goes for an index made from another project, as long as that is still there: an index whose directory is gone counts as moved, so that one from another machine works. With `--fail-on-warnings` the run then fails. Index and analyse the same directory, too. What lies outside of it, what `exclude_files` leaves out, what a build script generates and what `include!` brings in from a file that does not end in `.rs` is not looked at. A use from there counts only if the index shows it. The same holds for what a derive or another crate's macro calls without being given the name, as templates do.
 
-Writing the index takes time and memory: about 10 seconds and 1.5 GB for rustqual itself, one to two minutes and 8 GB for a workspace of 85 crates. If that is too much, leave out the dependencies. That needs about a quarter of the memory and finds less, since a name that cannot be resolved stays open:
+With rust-analyzer, writing the index takes time and memory: about 10 seconds and 1.5 GB for rustqual itself, one to two minutes and 8 GB for a workspace of 85 crates. ridx records the index while `cargo check` runs, and `--low-memory` runs one compiler at a time. With rust-analyzer, if that is too much, leave out the dependencies. That needs about a quarter of the memory and finds less, since a name that cannot be resolved stays open:
 
 ```bash
 echo '{"cargo": {"noDeps": true}}' > ra.json

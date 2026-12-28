@@ -230,10 +230,12 @@ Verified by the integration test suite and CI on every push.
 
 ```bash
 cargo nextest run                                  # full test suite
-rust-analyzer scip . --output index.scip           # what each name means
+ridx scip . --output index.scip                    # what each name means
 cargo run -- . --fail-on-warnings --coverage coverage.lcov --scip index.scip   # self-analysis
 RUSTFLAGS="-Dwarnings" cargo clippy --all-targets  # lints (0 warnings)
 ```
+
+The index comes from [Rust Intelligence](https://github.com/alex09x/rust-intelligence) (`ridx`), which CI pins; [rust-analyzer](https://rust-analyzer.github.io/) writes an equivalent one with `rust-analyzer scip . --output index.scip`. With Nix on x86_64 Linux, `nix develop` gives a shell with all of these tools, ridx and the Rust version its driver needs included (`flake.nix`).
 
 ## In use at
 
@@ -242,7 +244,7 @@ RUSTFLAGS="-Dwarnings" cargo clippy --all-targets  # lints (0 warnings)
 
 ## Known limitations
 
-1. **Syntactic analysis only.** Uses `syn` for AST parsing. Names are told apart by a SCIP index from rust-analyzer if you pass one (`--scip`), for the dead-code and unread-field checks (DRY-002, DRY-006, DRY-007) only. The receiver-type-inference engine (v1.2+) resolves most method-call receivers; what it can't resolve stays unresolved rather than being fabricated.
+1. **Syntactic analysis only.** Uses `syn` for AST parsing. Names are told apart by a SCIP index from ridx or rust-analyzer if you pass one (`--scip`), for the dead-code and unread-field checks (DRY-002, DRY-006, DRY-007) only. The receiver-type-inference engine (v1.2+) resolves most method-call receivers; what it can't resolve stays unresolved rather than being fabricated.
 2. **Macros.** Macro invocations are not expanded. `println!` etc. are special-cased; custom macros producing logic or calls may be misclassified. An `unwrap` or an `unsafe` block passed to a macro, as in `println!("{}", x.unwrap())`, is not seen by the complexity checks yet ([#76](https://github.com/SaschaOnTour/rustqual/issues/76)). Attribute macros that generate a public dispatch surface around a syntactically-private user fn (rmcp `#[tool_router]` / `#[tool]`, axum `#[handler]`, poem `#[handler]`) leave the user fn invisible to call-parity's handler enumeration — opt in via `[architecture.call_parity].promoted_attributes` to lift the user fn onto the surface.
 3. **Sequential analysis pass.** `proc_macro2::Span` (with `span-locations` enabled for line numbers) is not `Sync`. File I/O is parallelised via `rayon`.
 

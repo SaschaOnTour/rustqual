@@ -42,12 +42,29 @@ This enables TQ-005 (uncovered logic detection) on top of the static checks (ass
 
 ## GitHub Actions — with a SCIP index
 
-With an index from rust-analyzer, rustqual finds dead code that shares its name with something in use ([details](./code-reuse.md#items-of-the-same-name)):
+With a SCIP index, rustqual finds dead code that shares its name with something in use ([details](./code-reuse.md#items-of-the-same-name)). [Rust Intelligence](https://github.com/alex09x/rust-intelligence) (`ridx`) writes one. Download a release archive, check it against the SHA-256 the release lists, and install the Rust version its driver runs inside (named in the archive's `rust-version`), as rustqual's own `ci.yml` does:
+
+```yaml
+- name: Install ridx
+  env:
+    RIDX_VERSION: v0.6.1
+    RIDX_SHA256: abf29c41d2276a294f8791c12615526f4f873cdb800306869adc9c66b3153f17
+  run: |
+    cd "$RUNNER_TEMP"
+    curl -fsSL -o ridx.tar.gz "https://github.com/alex09x/rust-intelligence/releases/download/$RIDX_VERSION/ridx-x86_64-unknown-linux-gnu.tar.gz"
+    echo "$RIDX_SHA256  ridx.tar.gz" | sha256sum -c -
+    tar xzf ridx.tar.gz
+    rustup toolchain install "$(cat ridx-x86_64-unknown-linux-gnu/rust-version)" --profile minimal --component rust-src --no-self-update
+    echo "$RUNNER_TEMP/ridx-x86_64-unknown-linux-gnu" >> "$GITHUB_PATH"
+- run: ridx scip . --output index.scip
+- run: rustqual --scip index.scip --format github
+```
+
+ridx also has an installer script (`https://rust-intelligence.com/install.sh`, `RIDX_VERSION` picks the release). It checks the archive, but nothing checks the script itself, and it runs with the job's rights, so the steps above are the safer choice in CI. [rust-analyzer](https://rust-analyzer.github.io/) writes an equivalent index:
 
 ```yaml
 - run: rustup component add rust-analyzer rust-src
 - run: rust-analyzer scip . --output index.scip
-- run: rustqual --scip index.scip --format github
 ```
 
 ## GitHub Actions — baseline comparison
