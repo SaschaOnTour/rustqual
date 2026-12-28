@@ -89,7 +89,7 @@ By default, the dead-code analysis treats a package's `tests/**` files as call-s
 
 ### Items of the same name
 
-A dead `fn len` goes unnoticed as long as anything calls a `len`. The compiler knows which one is meant, and a SCIP index writes that down. [Rust Intelligence](https://github.com/alex09x/rust-intelligence) (`ridx`) records it during `cargo check`; rust-analyzer writes an equivalent index:
+A dead `fn len` goes unnoticed as long as anything calls a `len`. The compiler knows which one is meant, and a SCIP index writes that down. [Rust Intelligence](https://github.com/alex09x/rust-intelligence) (`ridx`) records it during `cargo check`; [rust-analyzer](https://rust-analyzer.github.io/) writes an equivalent index:
 
 ```bash
 ridx scip . --output index.scip            # or: rust-analyzer scip . --output index.scip

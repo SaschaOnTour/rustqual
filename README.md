@@ -235,7 +235,7 @@ cargo run -- . --fail-on-warnings --coverage coverage.lcov --scip index.scip   #
 RUSTFLAGS="-Dwarnings" cargo clippy --all-targets  # lints (0 warnings)
 ```
 
-The index comes from [Rust Intelligence](https://github.com/alex09x/rust-intelligence) (`ridx`), which CI pins; `rust-analyzer scip . --output index.scip` writes an equivalent one. With Nix on x86_64 Linux, `nix develop` gives a shell with all of these tools, ridx and the Rust version its driver needs included (`flake.nix`).
+The index comes from [Rust Intelligence](https://github.com/alex09x/rust-intelligence) (`ridx`), which CI pins; [rust-analyzer](https://rust-analyzer.github.io/) writes an equivalent one with `rust-analyzer scip . --output index.scip`. With Nix on x86_64 Linux, `nix develop` gives a shell with all of these tools, ridx and the Rust version its driver needs included (`flake.nix`).
 
 ## In use at
 

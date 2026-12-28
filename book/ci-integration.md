@@ -51,7 +51,7 @@ With a SCIP index, rustqual finds dead code that shares its name with something 
 - run: rustqual --scip index.scip --format github
 ```
 
-To pin a release, set `RIDX_VERSION` for the installer, or download the archive and check its SHA-256 as rustqual's own `ci.yml` does. rust-analyzer writes an equivalent index:
+To pin a release, set `RIDX_VERSION` for the installer, or download the archive and check its SHA-256 as rustqual's own `ci.yml` does. [rust-analyzer](https://rust-analyzer.github.io/) writes an equivalent index:
 
 ```yaml
 - run: rustup component add rust-analyzer rust-src
