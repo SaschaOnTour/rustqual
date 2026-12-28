@@ -72,7 +72,7 @@ pub fn target_kind(dim: Dimension, name: &str) -> Option<TargetKind> {
             "file_length" | "max_independent_clusters" | "max_parameters" => Some(Metric),
             // god_struct + the structural binary checks (BTC/SLM/NMS) — the
             // latter so an orphan-rule-forced or API-stable case can be named.
-            "god_struct" | "btc" | "slm" | "nms" => Some(Boolean),
+            "god_struct" | "topicless_name" | "btc" | "slm" | "nms" => Some(Boolean),
             _ => None,
         },
         D::Coupling => match name {
@@ -129,6 +129,7 @@ pub fn target_names(dim: Dimension) -> &'static [&'static str] {
             "max_independent_clusters",
             "max_parameters",
             "god_struct",
+            "topicless_name",
             "btc",
             "slm",
             "nms",

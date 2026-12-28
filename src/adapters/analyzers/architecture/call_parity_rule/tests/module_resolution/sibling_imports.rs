@@ -1,6 +1,6 @@
 use super::*;
 
-const MODULE_EDGE_CASES_A: &[EdgeCase] = &[
+const SIBLING_IMPORT_CASES: &[EdgeCase] = &[
     (
         "concrete UFCS via sibling-submodule import",
         &[
@@ -181,6 +181,6 @@ const MODULE_EDGE_CASES_A: &[EdgeCase] = &[
 ];
 
 #[test]
-fn module_path_resolution_edges_part_a() {
-    run_edge_cases(MODULE_EDGE_CASES_A);
+fn sibling_imports_resolve_to_the_sibling() {
+    run_edge_cases(SIBLING_IMPORT_CASES);
 }

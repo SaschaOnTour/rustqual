@@ -92,9 +92,14 @@ weights = [0.4, 0.25, 0.15, 0.2]
 file_length = 300
 # From this share of file_length on, a file gets a "nearly full" note (no finding).
 nearly_full = 0.9
+# A module named only by one of these words, alone or numbered (utils2),
+# says nothing about its content (SRP-004).
+topicless_names = ["misc", "helpers", "helper", "utils", "util", "common", "stuff", "other", "others", "extra", "extras"]
+# These words only with a number or letter (part2, phase_1, part_a).
+split_names = ["part", "phase", "step", "half", "piece", "chunk"]
 max_independent_clusters = 2
 min_cluster_statements = 5
-# Maximum number of parameters before a function triggers SRP-004.
+# Maximum number of parameters before a function triggers SRP-003.
 max_parameters = 5
 
 # ── Coupling Analysis ───────────────────────────────────────────────────

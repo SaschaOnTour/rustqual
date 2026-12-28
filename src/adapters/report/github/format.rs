@@ -126,6 +126,9 @@ fn format_srp_message(r: &GithubSrpRow) -> String {
         } => {
             format!("SRP params: '{function_name}' has {parameter_count} parameters — reduce parameter count")
         }
+        SrpFindingDetails::TopiclessName { module } => {
+            format!("SRP name: module `{module}` says nothing about its content — name it after what it does")
+        }
         _ => r.fallback_message.clone(),
     }
 }

@@ -2,7 +2,8 @@
 //!
 //! `allow(srp, <target>[=N])` silences exactly one finding-kind: `god_struct`
 //! (struct), `file_length` / `max_independent_clusters` (module), or
-//! `max_parameters` (param). Metric targets honour their pin value, so a
+//! `max_parameters` (param), `topicless_name` (module name, anywhere in
+//! the file). Metric targets honour their pin value, so a
 //! `file_length` pin can never hide a co-occurring cohesion finding.
 
 use crate::findings::Suppression;
@@ -35,6 +36,14 @@ pub(crate) fn mark_srp_suppressions(
     srp.module_warnings.iter_mut().for_each(|w| {
         if let Some(sups) = suppression_lines.get(&w.file) {
             w.suppressed = module_warning_suppressed(w, sups, srp_dim, max_clusters);
+        }
+    });
+
+    srp.name_warnings.iter_mut().for_each(|w| {
+        if let Some(sups) = suppression_lines.get(&w.file) {
+            w.suppressed = sups
+                .iter()
+                .any(|sup| sup.suppresses(srp_dim, "topicless_name", None));
         }
     });
 

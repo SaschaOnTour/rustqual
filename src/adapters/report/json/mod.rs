@@ -15,8 +15,10 @@ mod chunk;
 mod dry;
 mod functions;
 pub(crate) use functions::classification_str;
-mod misc;
-pub(crate) use misc::build_summary;
+mod orphans;
+mod summary;
+mod tq_architecture;
+pub(crate) use summary::build_summary;
 mod reporter;
 mod srp_coupling;
 
@@ -42,7 +44,7 @@ impl<'a> JsonOutputComposer<'a> {
         orphan_suppressions: Vec<crate::adapters::report::json_types::JsonOrphanSuppression>,
     ) -> String {
         let output = JsonOutput {
-            summary: misc::build_summary(self.summary),
+            summary: summary::build_summary(self.summary),
             functions: merged.functions,
             files: merged.files,
             complexity_findings: merged.complexity,
@@ -67,6 +69,7 @@ impl<'a> JsonOutputComposer<'a> {
             srp: if merged.srp_struct.is_empty()
                 && merged.srp_module.is_empty()
                 && merged.srp_param.is_empty()
+                && merged.srp_name.is_empty()
             {
                 None
             } else {
@@ -74,6 +77,7 @@ impl<'a> JsonOutputComposer<'a> {
                     struct_warnings: merged.srp_struct,
                     module_warnings: merged.srp_module,
                     param_warnings: merged.srp_param,
+                    name_warnings: merged.srp_name,
                 })
             },
             orphan_suppressions,

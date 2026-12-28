@@ -204,6 +204,15 @@ pub(crate) struct JsonSrp {
     pub(crate) module_warnings: Vec<JsonModuleSrpWarning>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) param_warnings: Vec<JsonParamSrpWarning>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) name_warnings: Vec<JsonNameSrpWarning>,
+}
+
+/// A module whose name says nothing about its content (SRP-004).
+#[derive(serde::Serialize)]
+pub(crate) struct JsonNameSrpWarning {
+    pub(crate) module: String,
+    pub(crate) file: String,
 }
 
 #[derive(serde::Serialize)]

@@ -94,12 +94,13 @@ pub struct HtmlSrpView {
     pub struct_warnings: Vec<SrpStructRow>,
     pub module_warnings: Vec<SrpModuleRow>,
     pub param_warnings: Vec<SrpParamRow>,
+    pub name_warnings: Vec<SrpNameRow>,
     pub structural_rows: Vec<HtmlStructuralRow>,
 }
 
 // SRP row types live in `report::projections::srp` and are re-exported below.
 pub(crate) use crate::adapters::report::projections::srp::{
-    SrpModuleRow, SrpParamRow, SrpStructRow,
+    SrpModuleRow, SrpNameRow, SrpParamRow, SrpStructRow,
 };
 
 // ── Coupling ─────────────────────────────────────────────────────

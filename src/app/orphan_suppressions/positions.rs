@@ -189,6 +189,7 @@ fn srp_finding_targets(
         (SrpFindingKind::StructCohesion, _) => {
             vec![(f.common.line, line_mode, "god_struct", None)]
         }
+        (SrpFindingKind::TopiclessName, _) => vec![(1, scope, "topicless_name", None)],
         (
             SrpFindingKind::ParameterCount,
             SrpFindingDetails::ParameterCount {

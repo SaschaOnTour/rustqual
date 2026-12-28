@@ -38,6 +38,7 @@ pub(super) fn srp_rule(f: &SrpFinding) -> &'static str {
         (SrpFindingKind::StructCohesion, _) => "SRP-001",
         (SrpFindingKind::ModuleLength, _) => "SRP-002",
         (SrpFindingKind::ParameterCount, _) => "SRP-003",
+        (SrpFindingKind::TopiclessName, _) => "SRP-004",
         (SrpFindingKind::Structural, SrpFindingDetails::Structural { code, .. }) => {
             structural_rule(code)
         }

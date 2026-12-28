@@ -257,6 +257,7 @@ pub(super) fn count_srp_warnings(
     summary.srp_struct_warnings = srp.struct_warnings.iter().filter(|w| !w.suppressed).count();
     summary.srp_module_warnings = srp.module_warnings.iter().filter(|w| !w.suppressed).count();
     summary.srp_param_warnings = srp.param_warnings.iter().filter(|w| !w.suppressed).count();
+    summary.srp_name_warnings = srp.name_warnings.iter().filter(|w| !w.suppressed).count();
 }
 
 /// Populate SRP parameter count warnings from analysis results.

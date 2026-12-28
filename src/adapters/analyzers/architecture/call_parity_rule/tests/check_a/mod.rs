@@ -21,7 +21,7 @@ pub(super) type WsFiles = &'static [(&'static str, &'static str)];
 /// Delegation case: `(label, files, depth, fn_name, flagged)`.
 pub(super) type DelegationCase = (&'static str, WsFiles, usize, &'static str, bool);
 
-mod misc;
+mod scope_and_position;
 mod table;
 
 /// Run Check A with the three-layer layout, a `cli_mcp_config(depth)` config,

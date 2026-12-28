@@ -18,6 +18,7 @@ rustqual checks this mechanically through SRP — Single Responsibility Principl
 | `SRP-001` | Struct may violate SRP — too many fields/methods or low cohesion (LCOM4 > 2) | composite score, `max_fields = 12`, `max_methods = 20` |
 | `SRP-002` | Module file too long | fires above 300 production lines |
 | `SRP-003` | Function has too many parameters | `max_parameters = 5` |
+| `SRP-004` | Module name says nothing about its content | `topicless_names`, `split_names` |
 
 `SRP-001` is a composite score: it weighs field count, method count, fan-out, and LCOM4 cohesion together. A struct that's slightly over on fields but cohesive elsewhere doesn't fire; one with disjoint clusters does.
 
@@ -47,6 +48,16 @@ Production-line counting excludes blank lines, comments (`//` and `/* … */`, b
 
 Tests don't push you over the limit. Comments don't either. The number tracks production code only, which is what actually carries the maintenance cost.
 
+## Module names
+
+`SRP-004` reports a module named only `misc`, `helpers`, `helper`, `utils`, `util`, `common`, `stuff`, `other`, `others`, `extra` or `extras` (also numbered: `utils2`, `misc_b`), one named `part2`, `phase_1` or `part_a`, and one named by a number alone. Such a name says nothing about what the module holds, and it is usually where a too-long file was cut in two: by size, not by topic. It also gives the next piece of code no reason to go anywhere else.
+
+- A file is named by its stem, a `mod.rs` by its directory; a trailing `_tests` is cut off first (`utils_tests` is reported, `parser_tests` is not).
+- Crate roots are not judged, since Cargo names them after the binary, example, bench or test: `lib.rs`, `main.rs`, `build.rs`, `src/bin/<name>.rs`, and every file directly in a package's `tests/`, `examples/` or `benches/`. Neither is the `common/mod.rs` beside them, the Rust book's place for their shared code. A `tests` module inside `src/` is judged like any other.
+- `topicless_names` lists the words reported alone or numbered, `split_names` those reported only with a number or a letter (`part` alone may be a topic). `rest` is not in the list, since it usually means REST. A number alone (`2.rs`, `_1.rs`) is reported whatever the lists say; `[srp] enabled = false` turns the whole dimension off.
+
+The fix is a name for what the code does. If none fits, the module serves several topics: split it by topic, not by size. Where the name is right after all, `// qual:allow(srp, topicless_name) reason: "…"` anywhere in the file excuses it.
+
 ## Configure thresholds
 
 ```toml
@@ -58,6 +69,8 @@ enabled = true
 # max_parameters = 5
 # lcom4_threshold = 2
 # file_length = 300
+# topicless_names = ["misc", "helpers", "helper", "utils", "util", "common", "stuff", "other", "others", "extra", "extras"]
+# split_names = ["part", "phase", "step", "half", "piece", "chunk"]
 # max_independent_clusters = 2
 # min_cluster_statements = 5
 # smell_threshold = 0.6  # composite score for SRP-001

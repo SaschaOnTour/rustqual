@@ -19,8 +19,8 @@ pub(super) type EdgeCase = (
     &'static [(&'static str, &'static str)],
 );
 
-mod part_a;
-mod part_b;
+mod bound_receivers;
+mod call_positions;
 
 /// Build a workspace and its call graph under the three-layer layout.
 pub(super) fn graph_3l_of(

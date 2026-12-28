@@ -1,7 +1,9 @@
 //! SRP-dimension projection: struct cohesion + module length + parameter
 //! count → typed `Vec<SrpFinding>`.
 
-use crate::adapters::analyzers::srp::{ModuleSrpWarning, ParamSrpWarning, SrpAnalysis, SrpWarning};
+use crate::adapters::analyzers::srp::{
+    ModuleSrpWarning, NameSrpWarning, ParamSrpWarning, SrpAnalysis, SrpWarning,
+};
 use crate::adapters::analyzers::structural::{StructuralAnalysis, StructuralWarning};
 use crate::domain::findings::{SrpFinding, SrpFindingDetails, SrpFindingKind};
 use crate::domain::{Dimension, Finding, Severity};
@@ -23,6 +25,7 @@ pub(crate) fn project_srp(
         out.extend(srp.struct_warnings.iter().map(project_struct));
         out.extend(srp.module_warnings.iter().map(project_module));
         out.extend(srp.param_warnings.iter().map(project_param));
+        out.extend(srp.name_warnings.iter().map(project_name));
     }
     if let Some(s) = structural {
         s.warnings
@@ -108,6 +111,24 @@ fn project_param(w: &ParamSrpWarning) -> SrpFinding {
         details: SrpFindingDetails::ParameterCount {
             function_name: w.function_name.clone(),
             parameter_count: w.parameter_count,
+        },
+    }
+}
+
+fn project_name(w: &NameSrpWarning) -> SrpFinding {
+    SrpFinding {
+        common: Finding {
+            file: w.file.clone(),
+            line: 1,
+            column: 0,
+            rule_id: "srp/topicless_name".into(),
+            message: format!("module name `{}` says nothing about its content", w.module),
+            severity: Severity::Low,
+            suppressed: w.suppressed,
+        },
+        kind: SrpFindingKind::TopiclessName,
+        details: SrpFindingDetails::TopiclessName {
+            module: w.module.clone(),
         },
     }
 }

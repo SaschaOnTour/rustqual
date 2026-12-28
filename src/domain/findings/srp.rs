@@ -13,6 +13,8 @@ pub enum SrpFindingKind {
     StructCohesion,
     ModuleLength,
     ParameterCount,
+    /// A module named only `utils`, `misc`, `part2` (SRP-004).
+    TopiclessName,
     /// Structural binary check on the SRP side: BTC (broken trait
     /// contract), SLM (selfless method), NMS (needless mut self).
     /// The exact rule lives in `common.rule_id` and `details::Structural`.
@@ -52,6 +54,10 @@ pub enum SrpFindingDetails {
     ParameterCount {
         function_name: String,
         parameter_count: usize,
+    },
+    TopiclessName {
+        /// The module's name, as its file or directory gives it.
+        module: String,
     },
     /// Structural binary check (BTC/SLM/NMS). `code` is the short
     /// identifier emitted in reports (e.g. `BTC`); `detail` is the

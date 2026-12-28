@@ -7,8 +7,9 @@
 use super::super::json_types::{
     JsonArchitectureFinding, JsonBoilerplateFind, JsonComplexityFinding, JsonCouplingModule,
     JsonDeadCodeWarning, JsonDeadTypeWarning, JsonDuplicateGroup, JsonFile, JsonFragmentGroup,
-    JsonFunction, JsonModuleSrpWarning, JsonParamSrpWarning, JsonRepeatedMatchGroup,
-    JsonSdpViolation, JsonSrpWarning, JsonStructuralWarning, JsonTqWarning, JsonWildcardWarning,
+    JsonFunction, JsonModuleSrpWarning, JsonNameSrpWarning, JsonParamSrpWarning,
+    JsonRepeatedMatchGroup, JsonSdpViolation, JsonSrpWarning, JsonStructuralWarning, JsonTqWarning,
+    JsonWildcardWarning,
 };
 
 /// All sections any per-dimension JsonReporter method might populate.
@@ -31,6 +32,7 @@ pub struct JsonChunk {
     pub srp_struct: Vec<JsonSrpWarning>,
     pub srp_module: Vec<JsonModuleSrpWarning>,
     pub srp_param: Vec<JsonParamSrpWarning>,
+    pub srp_name: Vec<JsonNameSrpWarning>,
     pub structural: Vec<JsonStructuralWarning>,
     pub tq_warnings: Vec<JsonTqWarning>,
     pub architecture: Vec<JsonArchitectureFinding>,
@@ -55,6 +57,7 @@ impl JsonChunk {
         self.srp_struct.extend(other.srp_struct);
         self.srp_module.extend(other.srp_module);
         self.srp_param.extend(other.srp_param);
+        self.srp_name.extend(other.srp_name);
         self.structural.extend(other.structural);
         self.tq_warnings.extend(other.tq_warnings);
         self.architecture.extend(other.architecture);

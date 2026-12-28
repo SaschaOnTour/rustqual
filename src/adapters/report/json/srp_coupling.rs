@@ -3,8 +3,8 @@
 //! Findings/Data so the JsonReporter trait methods can compose them.
 
 use super::super::json_types::{
-    JsonCouplingBreach, JsonCouplingModule, JsonModuleSrpWarning, JsonParamSrpWarning,
-    JsonSdpViolation, JsonSrpCluster, JsonSrpWarning, JsonStructuralWarning,
+    JsonCouplingBreach, JsonCouplingModule, JsonModuleSrpWarning, JsonNameSrpWarning,
+    JsonParamSrpWarning, JsonSdpViolation, JsonSrpCluster, JsonSrpWarning, JsonStructuralWarning,
 };
 use crate::domain::analysis_data::ModuleCouplingRecord;
 use crate::domain::findings::{
@@ -69,29 +69,22 @@ pub(super) fn build_sdp_violations(findings: &[CouplingFinding]) -> Vec<JsonSdpV
         .collect()
 }
 
-#[allow(clippy::type_complexity)]
-pub(super) fn build_srp_lists(
-    findings: &[SrpFinding],
-) -> (
-    Vec<JsonSrpWarning>,
-    Vec<JsonModuleSrpWarning>,
-    Vec<JsonParamSrpWarning>,
-) {
-    let mut struct_warnings = Vec::new();
-    let mut module_warnings = Vec::new();
-    let mut param_warnings = Vec::new();
+/// The SRP findings of the json output, one list per kind.
+#[derive(Default)]
+pub(super) struct SrpLists {
+    pub(super) structs: Vec<JsonSrpWarning>,
+    pub(super) modules: Vec<JsonModuleSrpWarning>,
+    pub(super) params: Vec<JsonParamSrpWarning>,
+    pub(super) names: Vec<JsonNameSrpWarning>,
+}
+
+pub(super) fn build_srp_lists(findings: &[SrpFinding]) -> SrpLists {
+    let mut lists = SrpLists::default();
     findings
         .iter()
         .filter(|f| !f.common.suppressed)
-        .for_each(|f| {
-            collect_srp_into(
-                f,
-                &mut struct_warnings,
-                &mut module_warnings,
-                &mut param_warnings,
-            );
-        });
-    (struct_warnings, module_warnings, param_warnings)
+        .for_each(|f| collect_srp_into(f, &mut lists));
+    lists
 }
 
 /// Trivial: one field each.
@@ -102,12 +95,7 @@ fn json_cluster(c: &ResponsibilityCluster) -> JsonSrpCluster {
     }
 }
 
-fn collect_srp_into(
-    f: &SrpFinding,
-    structs: &mut Vec<JsonSrpWarning>,
-    modules: &mut Vec<JsonModuleSrpWarning>,
-    params: &mut Vec<JsonParamSrpWarning>,
-) {
+fn collect_srp_into(f: &SrpFinding, lists: &mut SrpLists) {
     match (&f.kind, &f.details) {
         (
             SrpFindingKind::StructCohesion,
@@ -120,7 +108,7 @@ fn collect_srp_into(
                 composite_score,
                 clusters,
             },
-        ) => structs.push(JsonSrpWarning {
+        ) => lists.structs.push(JsonSrpWarning {
             struct_name: struct_name.clone(),
             file: f.common.file.clone(),
             line: f.common.line,
@@ -141,7 +129,7 @@ fn collect_srp_into(
                 cluster_names,
                 length_score,
             },
-        ) => modules.push(JsonModuleSrpWarning {
+        ) => lists.modules.push(JsonModuleSrpWarning {
             module: module.clone(),
             file: f.common.file.clone(),
             production_lines: *production_lines,
@@ -149,18 +137,33 @@ fn collect_srp_into(
             independent_clusters: *independent_clusters,
             cluster_names: cluster_names.clone(),
         }),
+        _ => collect_param_and_name_into(f, lists),
+    }
+}
+
+/// The parameter-count and module-name arms, split out so
+/// `collect_srp_into` stays within the function-length cap.
+/// Operation: match dispatch into the matching list.
+fn collect_param_and_name_into(f: &SrpFinding, lists: &mut SrpLists) {
+    match (&f.kind, &f.details) {
         (
             SrpFindingKind::ParameterCount,
             SrpFindingDetails::ParameterCount {
                 function_name,
                 parameter_count,
             },
-        ) => params.push(JsonParamSrpWarning {
+        ) => lists.params.push(JsonParamSrpWarning {
             function_name: function_name.clone(),
             file: f.common.file.clone(),
             line: f.common.line,
             parameter_count: *parameter_count,
         }),
+        (SrpFindingKind::TopiclessName, SrpFindingDetails::TopiclessName { module }) => {
+            lists.names.push(JsonNameSrpWarning {
+                module: module.clone(),
+                file: f.common.file.clone(),
+            })
+        }
         _ => {}
     }
 }

@@ -29,6 +29,7 @@ mod suppression_collection;
 mod suppression_counting;
 mod test_reach;
 mod tests_without_sut;
+mod topicless_names;
 mod unread_fields;
 mod value_uses;
 mod value_uses_and_markers;

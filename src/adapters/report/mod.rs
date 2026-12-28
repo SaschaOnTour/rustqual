@@ -109,6 +109,8 @@ pub struct Summary {
     pub srp_module_warnings: usize,
     /// Number of functions with `#[allow(clippy::too_many_arguments)]`.
     pub srp_param_warnings: usize,
+    /// Number of modules whose name says nothing about their content (SRP-004).
+    pub srp_name_warnings: usize,
     /// Number of wildcard import warnings.
     pub wildcard_import_warnings: usize,
     /// Number of individual entries across all repeated match pattern groups (DRY-005).
@@ -225,6 +227,7 @@ impl Summary {
             1.0 - ((self.srp_struct_warnings
                 + self.srp_module_warnings
                 + self.srp_param_warnings
+                + self.srp_name_warnings
                 + self.structural_srp_warnings) as f64
                 / n)
                 .min(1.0),
@@ -271,6 +274,7 @@ impl Summary {
             + self.srp_struct_warnings
             + self.srp_module_warnings
             + self.srp_param_warnings
+            + self.srp_name_warnings
             + self.wildcard_import_warnings
             + self.repeated_match_groups
             + self.coupling_warnings

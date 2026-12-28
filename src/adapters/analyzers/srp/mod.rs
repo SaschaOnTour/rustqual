@@ -1,6 +1,7 @@
 pub mod cohesion;
 mod collect;
 pub mod module;
+pub(crate) mod names;
 pub(crate) mod production_lines;
 mod union_find;
 
@@ -57,7 +58,7 @@ pub struct ModuleSrpWarning {
     pub suppressed: bool,
 }
 
-/// Warning about a function with too many parameters (SRP-004).
+/// Warning about a function with too many parameters (SRP-003).
 #[derive(Debug, Clone)]
 pub struct ParamSrpWarning {
     pub function_name: String,
@@ -67,11 +68,21 @@ pub struct ParamSrpWarning {
     pub suppressed: bool,
 }
 
+/// Warning about a module whose name says nothing about its content
+/// (SRP-004).
+#[derive(Debug, Clone)]
+pub struct NameSrpWarning {
+    pub module: String,
+    pub file: String,
+    pub suppressed: bool,
+}
+
 /// Complete SRP analysis results.
 pub struct SrpAnalysis {
     pub struct_warnings: Vec<SrpWarning>,
     pub module_warnings: Vec<ModuleSrpWarning>,
     pub param_warnings: Vec<ParamSrpWarning>,
+    pub name_warnings: Vec<NameSrpWarning>,
     /// Every analysed file's production lines and length limit.
     pub file_lengths: Vec<crate::domain::analysis_data::FileRecord>,
 }
@@ -140,10 +151,22 @@ pub fn analyze_srp(
         test_file_length,
     );
     let param_warnings = Vec::new();
+    let name_warnings = parsed
+        .iter()
+        .filter_map(|(path, _, _)| {
+            let module = names::topicless_module(path, config)?;
+            Some(NameSrpWarning {
+                module,
+                file: path.clone(),
+                suppressed: false,
+            })
+        })
+        .collect();
     SrpAnalysis {
         struct_warnings,
         module_warnings,
         param_warnings,
+        name_warnings,
         file_lengths,
     }
 }

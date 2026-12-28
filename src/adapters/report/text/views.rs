@@ -11,7 +11,7 @@
 
 pub(crate) use crate::adapters::report::projections::coupling::SdpViolationRow;
 pub(crate) use crate::adapters::report::projections::srp::{
-    SrpModuleRow, SrpParamRow, SrpStructRow, StructuralRow,
+    SrpModuleRow, SrpNameRow, SrpParamRow, SrpStructRow, StructuralRow,
 };
 
 // ── Coupling ────────────────────────────────────────────────────────
@@ -65,6 +65,7 @@ pub struct SrpView {
     pub struct_warnings: Vec<SrpStructRow>,
     pub module_warnings: Vec<SrpModuleRow>,
     pub param_warnings: Vec<SrpParamRow>,
+    pub name_warnings: Vec<SrpNameRow>,
     pub structural_rows: Vec<StructuralRow>,
 }
 

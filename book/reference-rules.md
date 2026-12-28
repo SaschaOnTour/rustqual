@@ -82,6 +82,7 @@ For dimension intent and refactor patterns, see the use-case guides linked at th
 | `SRP-001` | Struct may violate Single Responsibility Principle (composite: fields + methods + cohesion) |
 | `SRP-002` | Module file too long (default: more than 300 production lines) |
 | `SRP-003` | Function has too many parameters (default > 5) |
+| `SRP-004` | Module name says nothing about its content (`utils`, `misc`, `part2`, a number) |
 
 ## Coupling
 

@@ -118,6 +118,7 @@ pub(crate) struct JsonSummary {
     pub(crate) srp_struct_warnings: usize,
     pub(crate) srp_module_warnings: usize,
     pub(crate) srp_param_warnings: usize,
+    pub(crate) srp_name_warnings: usize,
     pub(crate) nesting_depth_warnings: usize,
     pub(crate) function_length_warnings: usize,
     pub(crate) unsafe_warnings: usize,

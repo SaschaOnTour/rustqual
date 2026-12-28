@@ -36,6 +36,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `html` and `dot` beside its length, `text` under "Notes", `github` as a `::notice`.
   Only `--findings` leaves it out.
 
+- **A module name that says nothing about its content is reported (SRP-004, #84).**
+  `misc`, `helpers`, `helper`, `utils`, `util`, `common`, `stuff`, `other`, `others`,
+  `extra`, `extras`, alone or numbered (`utils2`, `misc_b`), `part2`, `phase_1`,
+  `part_a`, or a number alone. Such a name is usually where a too-long file was cut in
+  two. A file is named by its stem, a `mod.rs` by its directory, and a trailing `_tests`
+  is cut off first. Crate roots (also `src/bin/<name>.rs` and the files directly in
+  `tests/`, `examples/`, `benches/`) and the `common/mod.rs` beside them are not
+  judged. The words are configurable
+  (`[srp].topicless_names`, `[srp].split_names`); `// qual:allow(srp, topicless_name)`
+  excuses a file. rustqual's own split files were renamed by topic.
+
 ### Changed
 - **One place decides a function's limits** (`app/limits.rs`). The complexity checks,
   the parameter check, the stale-marker check and the projection into findings each

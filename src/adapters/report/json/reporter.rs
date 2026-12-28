@@ -9,10 +9,10 @@ use super::dry::{
     build_repeated_matches, build_wildcards,
 };
 use super::functions::{build_complexity_findings, build_files, build_functions};
-use super::misc::{build_architecture, build_tq};
 use super::srp_coupling::{
     build_coupling_modules, build_cycles, build_sdp_violations, build_srp_lists, build_structural,
 };
+use super::tq_architecture::{build_architecture, build_tq};
 use crate::domain::analysis_data::{FileRecord, FunctionRecord, ModuleCouplingRecord};
 use crate::domain::findings::{
     ArchitectureFinding, ComplexityFinding, CouplingFinding, DryFinding, IospFinding,
@@ -76,11 +76,12 @@ impl<'a> ReporterImpl for JsonReporter<'a> {
     }
 
     fn build_srp(&self, findings: &[SrpFinding]) -> JsonChunk {
-        let (struct_warnings, module_warnings, param_warnings) = build_srp_lists(findings);
+        let lists = build_srp_lists(findings);
         JsonChunk {
-            srp_struct: struct_warnings,
-            srp_module: module_warnings,
-            srp_param: param_warnings,
+            srp_struct: lists.structs,
+            srp_module: lists.modules,
+            srp_param: lists.params,
+            srp_name: lists.names,
             structural: build_structural(findings, &[]),
             ..Default::default()
         }
@@ -142,7 +143,7 @@ impl<'a> ReporterImpl for JsonReporter<'a> {
         &self,
         suppressions: &[OrphanSuppression],
     ) -> Vec<crate::adapters::report::json_types::JsonOrphanSuppression> {
-        crate::adapters::report::json::misc::build_orphans(suppressions)
+        super::orphans::build_orphans(suppressions)
     }
 
     fn publish(&self, snapshot: Snapshot<Self>) -> String {

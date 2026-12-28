@@ -108,6 +108,8 @@ no-op):
 | `lcom4_threshold` | `2` | Number of disjoint clusters before LCOM4 contributes |
 | `file_length` | `300` | Production-line limit for `SRP-002` (strict `>`) |
 | `nearly_full` | `0.9` | Share of a file's length limit from which it is nearly full: a note, not a finding (above 0, at most 1) |
+| `topicless_names` | `["misc", "helpers", "helper", "utils", "util", "common", "stuff", "other", "others", "extra", "extras"]` | Module names `SRP-004` reports, alone or numbered (`utils2`, `misc_b`) |
+| `split_names` | `["part", "phase", "step", "half", "piece", "chunk"]` | Module names `SRP-004` reports only with a number or letter (`part2`, `phase_1`, `part_a`) |
 | `max_independent_clusters` | `2` | Max disjoint cluster count |
 | `min_cluster_statements` | `5` | Minimum statements for a cluster to count |
 

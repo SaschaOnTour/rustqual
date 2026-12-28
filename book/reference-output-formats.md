@@ -122,7 +122,7 @@ flat array. Top-level keys:
   "structural_warnings": [/* … */],
   "repeated_matches": [/* … */],
   "srp": { "struct_warnings": [/* … */], "module_warnings": [/* … */],
-           "param_warnings": [/* … */] },
+           "param_warnings": [/* … */], "name_warnings": [/* … */] },
   "architecture_findings": [
     { "rule_id": "architecture/call_parity/no_delegation",
       "severity": "medium", "file": "src/cli/handlers.rs", "line": 17,

@@ -58,4 +58,24 @@ pub(super) const CARDS: &[RuleCard] = &[
             re-fires above N.",
         config: "[srp] max_parameters (default 5).",
     },
+    RuleCard {
+        id: "SRP-004",
+        title: "Module name says nothing about its content",
+        detects: "A module named only by a word of topicless_names (misc, \
+            helpers, utils, common, other, extra, …), alone or numbered (utils2, misc_b), \
+            by a word of split_names with a number or letter (part2, phase_1, \
+            part_a), or by a number alone. A file is named by its stem, a \
+            mod.rs by its directory; a trailing _tests is cut off first. \
+            Crate roots (also src/bin/<name>.rs and the files directly in \
+            tests/, examples/, benches/) and the common/mod.rs beside them are \
+            not judged.",
+        why: "Such a name is usually where a too-long file was cut in two. It \
+            tells a reader nothing about what is inside, and it gives the \
+            next piece of code no reason to go anywhere else.",
+        fix: "Name the module after what its code does. If no such name fits, \
+            the code serves several topics: split it by topic, not by size.",
+        suppress: "// qual:allow(srp, topicless_name) reason: \"…\" anywhere \
+            in the file.",
+        config: "[srp] topicless_names, split_names.",
+    },
 ];

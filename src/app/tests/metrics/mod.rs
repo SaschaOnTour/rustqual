@@ -42,6 +42,7 @@ pub(super) fn make_srp() -> crate::adapters::analyzers::srp::SrpAnalysis {
         struct_warnings: vec![],
         module_warnings: vec![],
         param_warnings: vec![],
+        name_warnings: vec![],
         file_lengths: vec![],
     }
 }

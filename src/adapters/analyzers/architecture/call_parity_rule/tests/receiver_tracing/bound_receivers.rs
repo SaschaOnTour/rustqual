@@ -1,6 +1,6 @@
 use super::*;
 
-const RECEIVER_EDGE_CASES_A: &[EdgeCase] = &[
+const BOUND_RECEIVER_CASES: &[EdgeCase] = &[
     (
         // self.ensure_session()? then Session::open inside it — two hops
         "self-method chain through a helper to an associated fn",
@@ -190,6 +190,6 @@ const RECEIVER_EDGE_CASES_A: &[EdgeCase] = &[
 ];
 
 #[test]
-fn receiver_tracing_emits_expected_edges_part_a() {
-    run_edge_cases(RECEIVER_EDGE_CASES_A);
+fn bound_receivers_are_traced() {
+    run_edge_cases(BOUND_RECEIVER_CASES);
 }

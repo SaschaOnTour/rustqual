@@ -71,3 +71,12 @@ fn a_nearly_full_share_outside_zero_to_one_is_rejected() {
         assert_eq!(validated(&toml), Ok(()), "{value}");
     }
 }
+
+/// The two word lists of SRP-004 come from the config file.
+#[test]
+fn the_topicless_name_lists_are_read_from_the_config() {
+    let toml = "[srp]\ntopicless_names = [\"glue\"]\nsplit_names = []\n";
+    let config: crate::config::Config = toml::from_str(toml).expect("valid config");
+    assert_eq!(config.srp.topicless_names, ["glue"]);
+    assert!(config.srp.split_names.is_empty());
+}

@@ -1,5 +1,6 @@
 //! Shared SRP projection: split `&[SrpFinding]` into typed buckets
-//! (struct cohesion, module length, parameter count, structural).
+//! (struct cohesion, module length, parameter count, module name,
+//! structural).
 //!
 //! Reporter Views bundle these row types into per-reporter aggregator
 //! structs (`text::views::SrpView`, `html::views::HtmlSrpView`).
@@ -34,6 +35,12 @@ pub(crate) struct SrpParamRow {
     pub parameter_count: usize,
 }
 
+/// A module whose name says nothing about its content (SRP-004).
+pub(crate) struct SrpNameRow {
+    pub module: String,
+    pub file: String,
+}
+
 /// Atomic structural-binary-check row (BTC/SLM/NMS for SRP, OI/SIT/
 /// DEH/IET for Coupling — same shape).
 pub(crate) struct StructuralRow {
@@ -44,21 +51,23 @@ pub(crate) struct StructuralRow {
     pub line: usize,
 }
 
-/// All four SRP buckets, reporter-agnostic.
+/// All SRP buckets, reporter-agnostic.
 pub(crate) struct SrpBuckets {
     pub struct_warnings: Vec<SrpStructRow>,
     pub module_warnings: Vec<SrpModuleRow>,
     pub param_warnings: Vec<SrpParamRow>,
+    pub name_warnings: Vec<SrpNameRow>,
     pub structural_rows: Vec<StructuralRow>,
 }
 
-/// Project SRP findings into the four typed buckets. Filters out
+/// Project SRP findings into the typed buckets. Filters out
 /// suppressed findings.
 pub(crate) fn split_srp_findings(findings: &[SrpFinding]) -> SrpBuckets {
     let mut buckets = SrpBuckets {
         struct_warnings: Vec::new(),
         module_warnings: Vec::new(),
         param_warnings: Vec::new(),
+        name_warnings: Vec::new(),
         structural_rows: Vec::new(),
     };
     findings
@@ -116,7 +125,7 @@ fn split_one(f: &SrpFinding, buckets: &mut SrpBuckets) {
     }
 }
 
-/// The parameter-count and structural arms, split out so `split_one` stays
+/// The parameter-count, module-name and structural arms, split out so `split_one` stays
 /// within the function-length cap.
 /// Operation: match dispatch into the matching bucket.
 fn split_param_and_structural(f: &SrpFinding, buckets: &mut SrpBuckets) {
@@ -133,6 +142,12 @@ fn split_param_and_structural(f: &SrpFinding, buckets: &mut SrpBuckets) {
             line: f.common.line,
             parameter_count: *parameter_count,
         }),
+        (SrpFindingKind::TopiclessName, SrpFindingDetails::TopiclessName { module }) => {
+            buckets.name_warnings.push(SrpNameRow {
+                module: module.clone(),
+                file: f.common.file.clone(),
+            })
+        }
         (
             SrpFindingKind::Structural,
             SrpFindingDetails::Structural {

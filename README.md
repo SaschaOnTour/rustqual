@@ -62,7 +62,7 @@ rustqual addresses each of these patterns through a separate quality dimension. 
 | **IOSP** | Function separation: every function is either Integration (orchestrates) or Operation (logic), never both. From Ralf Westphal's Flow Design. |
 | **Complexity** | Cognitive/cyclomatic complexity, magic numbers, nesting depth, function length, `unsafe`, error-handling style. |
 | **DRY** | Duplicate functions, fragments, dead code, unread fields, boilerplate (10 BP-* rules), repeated match patterns. |
-| **SRP** | Struct cohesion (LCOM4), module length, function clusters, structural method-checks (BTC, SLM, NMS). |
+| **SRP** | Struct cohesion (LCOM4), module length, function clusters, module names without a topic, structural method-checks (BTC, SLM, NMS). |
 | **Coupling** | Module instability, fan-in and fan-out, circular deps, Stable Dependencies Principle, structural checks (OI, SIT, DEH, IET). |
 | **Test Quality** | Assertion density, no-SUT tests, untested functions, optional LCOV-based coverage gaps. |
 | **Architecture** | Layer rules, forbidden edges, symbol patterns, trait contracts, **call parity** across adapters. |
