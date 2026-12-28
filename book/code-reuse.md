@@ -112,9 +112,19 @@ The index does not cover macro bodies, names in format strings, or code behind a
 
 A link in a doc comment uses nothing. Where such a place is in test code or in an example, only a test can use the item there.
 
-An index describes one build. If your code has several, for other targets or other features, write one for each and pass them all. An item is then unused if none of them shows a use. With ridx, `--target <triple>`, `--features …` or `--all-features` choose the build (`ridx scip . --target wasm32-unknown-unknown --output wasm.scip`); with rust-analyzer, a configuration file does:
+An index describes one build. If your code has several, for other targets or other features, write one for each and pass them all. An item is then unused if none of them shows a use. Write all of them with the same tool: ridx and rust-analyzer need not name an item alike, and where two indexes name it in two ways rustqual cannot tell that they mean one item; it then decides by names, which can miss dead code. With ridx, `--target <triple>`, `--features …` or `--all-features` choose the build. ridx checks the code with the Rust version its driver runs inside (1.100.0 for ridx 0.6.1), so another target has to be installed for that version:
 
 ```bash
+rustup target add wasm32-unknown-unknown --toolchain 1.100.0
+ridx scip . --output index.scip
+ridx scip . --target wasm32-unknown-unknown --output wasm.scip
+rustqual --scip index.scip --scip wasm.scip
+```
+
+With rust-analyzer, a configuration file chooses the build:
+
+```bash
+rust-analyzer scip . --output index.scip
 echo '{"cargo": {"target": "wasm32-unknown-unknown"}}' > wasm.json
 rust-analyzer scip . --output wasm.scip --config-path wasm.json
 rustqual --scip index.scip --scip wasm.scip
