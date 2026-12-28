@@ -33,16 +33,23 @@ impl<'a> Owners<'a> {
     }
 
     /// A dead function names itself, a duplicate the participant it stands
-    /// at; the others are looked up at their line.
+    /// at; the others are looked up at their line. A named one is still
+    /// looked up there, by its bare name, so it reads as its other findings
+    /// do: the dead-code check spells `Foo<T>::alpha` as `Foo::alpha`. Its
+    /// own spelling only where no function of that name stands at the line.
     /// Operation: dispatch on the details.
     pub(crate) fn of_dry(&self, f: &DryFinding) -> String {
-        match &f.details {
-            DryFindingDetails::DeadCode { qualified_name, .. } => qualified_name.clone(),
-            _ => f
-                .participant_name()
-                .map(str::to_string)
-                .unwrap_or_else(|| self.at(&f.common.file, f.common.line, None)),
-        }
+        let named = match &f.details {
+            DryFindingDetails::DeadCode { qualified_name, .. } => Some(qualified_name.as_str()),
+            _ => f.participant_name(),
+        };
+        let Some(named) = named else {
+            return self.at(&f.common.file, f.common.line, None);
+        };
+        let bare = named.rsplit("::").next().unwrap_or(named);
+        Some(self.at(&f.common.file, f.common.line, Some(bare)))
+            .filter(|found| !found.is_empty())
+            .unwrap_or_else(|| named.to_string())
     }
 
     /// The function an SRP finding names; none for a finding about a whole

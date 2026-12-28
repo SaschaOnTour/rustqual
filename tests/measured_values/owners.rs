@@ -173,3 +173,33 @@ fn dot_draws_a_self_call_to_its_method() {
     let edge = format!("{} -> {};", id_of("S::n"), id_of("S::k"));
     assert!(dot.lines().any(|l| l.trim() == edge), "{edge}:\n{dot}");
 }
+
+/// A method of a generic impl is named alike by all its findings: the
+/// dead-code check spells it `Foo::alpha`, the analysis `Foo<T>::alpha`.
+#[test]
+fn findings_of_one_method_name_it_alike() {
+    let dir = tempfile::Builder::new().prefix("test_").tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("src")).unwrap();
+    let lib = "pub struct Foo<T>(T);\n\
+               impl<T> Foo<T> {\n\
+               fn alpha(&self, x: u8) -> u8 { x * 3 }\n\
+               }\n";
+    std::fs::write(dir.path().join("src/lib.rs"), lib).unwrap();
+    std::fs::write(
+        dir.path().join("rustqual.toml"),
+        "[test_quality]\nenabled = false\n",
+    )
+    .unwrap();
+    let listed = run(dir.path(), &["--findings"]);
+    let owners: std::collections::BTreeSet<&str> = listed
+        .lines()
+        .filter(|l| l.contains("lib.rs:3 "))
+        .filter_map(|l| l.rsplit_once(" in ").map(|(_, name)| name.trim()))
+        .collect();
+    assert!(listed.contains("DEAD_CODE"), "{listed}");
+    assert_eq!(
+        owners.into_iter().collect::<Vec<_>>(),
+        ["Foo<T>::alpha"],
+        "{listed}"
+    );
+}
