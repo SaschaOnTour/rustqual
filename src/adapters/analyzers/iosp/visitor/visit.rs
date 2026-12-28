@@ -280,8 +280,9 @@ fn walk_call(v: &mut BodyVisitor<'_>, expr: &Expr) {
         }
         let name = BodyVisitor::extract_call_name(func)?;
         let recursive = s.config.allow_recursion && s.is_recursive_call(&name);
+        let spelled = super::call_names::spelled_call_name(func)?;
         (!recursive && s.scope.is_own_function(&name)).then(|| CallOccurrence {
-            name,
+            name: spelled,
             line: func.span().start().line,
         })
     };

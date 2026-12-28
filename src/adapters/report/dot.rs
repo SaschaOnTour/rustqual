@@ -236,7 +236,9 @@ fn callees(
     let reached = |f: &FunctionRecord| match method {
         Some(name) => f.has_receiver && f.name == name,
         None => match f.parent_type.as_deref() {
-            Some(parent) => format!("{}::{}", type_name(parent), f.name) == callee,
+            Some(parent) => {
+                format!("{}::{}", type_name(parent), f.name) == callee || f.qualified_name == callee
+            }
             None => f.qualified_name == callee,
         },
     };

@@ -324,3 +324,15 @@ fn a_method_call_reaches_a_default_method_of_a_trait() {
     ]);
     assert_eq!(labelled_edges(&out), ["A::run -> Show::describe"], "{out}");
 }
+
+/// A call naming the type's arguments reaches the function of those
+/// arguments, not the caller's own impl.
+#[test]
+fn a_call_with_type_arguments_reaches_that_specialisation() {
+    let out = render(vec![
+        in_file(method("G<u8>", "f", &[]), "src/a.rs"),
+        in_file(method("G<u8>", "run", &["G<u16>::f"]), "src/b.rs"),
+        in_file(method("G<u16>", "f", &[]), "src/b.rs"),
+    ]);
+    assert_eq!(labelled_edges(&out), ["G<u8>::run -> G<u16>::f"], "{out}");
+}

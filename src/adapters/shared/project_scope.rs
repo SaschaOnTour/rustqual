@@ -145,7 +145,7 @@ fn caller_arguments(parent_type: &str) -> Option<String> {
     let ty: syn::TypePath = syn::parse_str(parent_type).ok()?;
     let last = ty.path.segments.last()?;
     let args = type_arguments(&last.arguments);
-    Some(args.join(",")).filter(|_| !args.is_empty())
+    (!args.is_empty()).then(|| args.join(","))
 }
 
 /// Which values an `impl` with these generics is for, by its type's
