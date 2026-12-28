@@ -48,6 +48,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   excuses a file. rustqual's own split files were renamed by topic.
 
 ### Changed
+- **A run over one file is pinned to the run over its package (#84).** A test runs both
+  on a long function whose only calls go to another file and compares what LONG_FN
+  reports. 1.11.0 found it only in the package run; 1.12.0 fixed that (#74), when a
+  function without logic got its metrics.
 - **One place decides a function's limits** (`app/limits.rs`). The complexity checks,
   the parameter check, the stale-marker check and the projection into findings each
   derived the limit themselves, with the test length and the trait-method exception
