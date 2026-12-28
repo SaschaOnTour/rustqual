@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use crate::adapters::analyzers::iosp::visitor::call_names::without_type_arguments;
 use crate::adapters::analyzers::iosp::{Classification, FunctionAnalysis};
 use crate::adapters::shared::marked_declaration::{marker_of, MarkerLines};
 use crate::app::complexity_suppressions::{bool_warns, metric_warns};
@@ -47,7 +48,9 @@ pub(crate) fn apply_leaf_reclassification(results: &mut [FunctionAnalysis]) {
         let mut changed = false;
         results.iter_mut().for_each(|fa| {
             if matches!(fa.classification, Classification::Violation { .. })
-                && fa.own_calls.iter().all(|call| safe_names.contains(call))
+                && fa.own_calls.iter().all(|call| {
+                    safe_names.contains(call) || safe_names.contains(&without_type_arguments(call))
+                })
             {
                 fa.classification = Classification::Operation;
                 fa.own_calls.clear();

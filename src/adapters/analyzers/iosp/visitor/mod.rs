@@ -1,4 +1,4 @@
-mod call_names;
+pub(crate) mod call_names;
 mod counts;
 mod literals;
 mod visit;

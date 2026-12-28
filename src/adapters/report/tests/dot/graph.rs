@@ -336,3 +336,14 @@ fn a_call_with_type_arguments_reaches_that_specialisation() {
     ]);
     assert_eq!(labelled_edges(&out), ["G<u8>::run -> G<u16>::f"], "{out}");
 }
+
+/// A call naming the type's arguments still reaches a generic impl it is
+/// one of (`G::<u8>::make` → `G<T>::make`), where no impl of those very
+/// arguments has the function.
+#[test]
+fn a_call_with_type_arguments_reaches_a_generic_impl() {
+    let mut run = make_record("run", FunctionClassification::Operation);
+    run.own_calls = vec!["G<u8>::make".into()];
+    let out = render(vec![run, method("G<T>", "make", &[])]);
+    assert_eq!(labelled_edges(&out), ["run -> G<T>::make"], "{out}");
+}

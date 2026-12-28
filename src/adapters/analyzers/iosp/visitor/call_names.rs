@@ -27,3 +27,23 @@ pub(super) fn spelled_call_name(expr: &syn::Expr) -> Option<String> {
         });
     Some(spelled.collect::<Vec<_>>().join("::"))
 }
+
+/// A recorded call without the arguments its type segments name
+/// (`G<u16>::f` → `G::f`), as calls were recorded before they kept them:
+/// what a call reaches where no function of those very arguments has it
+/// (`G::<u8>::make` reaches `impl<T> G<T>`).
+/// Operation: skipping what stands between angle brackets.
+pub(crate) fn without_type_arguments(call: &str) -> String {
+    let mut depth = 0usize;
+    call.chars()
+        .filter(|c| {
+            let keep = depth == 0 && *c != '<';
+            match c {
+                '<' => depth += 1,
+                '>' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            keep
+        })
+        .collect()
+}

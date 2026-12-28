@@ -1,6 +1,7 @@
 mod ai;
 mod baseline;
 mod dot;
+mod dot_calls;
 mod dry_dedup;
 mod finding_owner;
 pub(crate) mod findings_list;
