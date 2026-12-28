@@ -219,4 +219,7 @@ fn a_named_finding_is_shown_as_the_analysis_names_its_function() {
     // Two impls of one type that read alike without their arguments.
     let tied = [(Some("Foo<'a, T>"), "z"), (Some("Foo<'a, u8>"), "z")];
     assert_eq!(dead_code_owner("Foo::z", &tied), "Foo::z");
+    // One method twice on its line, under two `cfg`s, is still one.
+    let twins = [(Some("Foo<T>"), "z"), (Some("Foo<T>"), "z")];
+    assert_eq!(dead_code_owner("Foo::z", &twins), "Foo<T>::z");
 }

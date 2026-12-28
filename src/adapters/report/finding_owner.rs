@@ -75,16 +75,23 @@ impl<'a> Owners<'a> {
             ),
             None => f.qualified_name.clone(),
         };
-        let exact: Vec<&&FunctionRecord> = candidates
-            .iter()
-            .filter(|f| unqualified(f) == named)
-            .collect();
-        let chosen = match (exact.as_slice(), candidates.as_slice()) {
-            ([one], _) => Some(**one),
-            ([], [only]) => Some(*only),
-            _ => None,
+        // One method twice on its line, under two `cfg`s, is one name.
+        let names = |keep: &dyn Fn(&FunctionRecord) -> bool| {
+            let mut found: Vec<&str> = candidates
+                .iter()
+                .filter(|f| keep(f))
+                .map(|f| f.qualified_name.as_str())
+                .collect();
+            found.sort_unstable();
+            found.dedup();
+            found
         };
-        chosen.map_or_else(|| named.to_string(), |f| f.qualified_name.clone())
+        let exact = names(&|f| unqualified(f) == named);
+        let all = names(&|_| true);
+        match (exact.as_slice(), all.as_slice()) {
+            ([one], _) | ([], [one]) => one.to_string(),
+            _ => named.to_string(),
+        }
     }
 
     /// The function an SRP finding names; none for a finding about a whole
