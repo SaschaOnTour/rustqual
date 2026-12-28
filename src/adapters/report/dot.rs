@@ -114,10 +114,9 @@ impl ReporterImpl for DotReporter {
         let labels: BTreeMap<&str, String> = files_data
             .iter()
             .map(|f| {
-                (
-                    f.file.as_str(),
-                    against(f.production_lines, Some(f.length_limit)),
-                )
+                let full = if f.nearly_full { ", nearly full" } else { "" };
+                let length = against(f.production_lines, Some(f.length_limit));
+                (f.file.as_str(), format!("{length}{full}"))
             })
             .collect();
         let mut by_file: BTreeMap<&str, Vec<&DotNode>> =

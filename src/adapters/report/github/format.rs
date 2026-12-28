@@ -234,6 +234,16 @@ fn located(level: &str, file: &str, line: usize, msg: &str) -> String {
     }
 }
 
+/// A `::notice` for each nearly full file: information, not a finding.
+pub(crate) fn format_nearly_full(files: &[crate::domain::analysis_data::FileRecord]) -> String {
+    let note = crate::adapters::report::measured_rows::nearly_full_note;
+    files
+        .iter()
+        .filter(|f| f.nearly_full)
+        .map(|f| located("notice", &f.file, 1, &note(f)))
+        .collect()
+}
+
 /// Escape a message body so GitHub Actions does not parse it as a
 /// further workflow-command boundary. `%`, CR, LF must be encoded.
 /// Reference: https://docs.github.com/en/actions/learn-github-actions/workflow-commands-for-github-actions

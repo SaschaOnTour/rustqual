@@ -125,10 +125,12 @@ pub fn measure_modules(
             };
             let production_lines = count_production_lines(source);
             let score = compute_file_length_score(production_lines, threshold);
+            let share = production_lines as f64 / threshold as f64;
             lengths.push(FileRecord {
                 file: path.clone(),
                 production_lines,
                 length_limit: threshold,
+                nearly_full: share >= config.nearly_full && production_lines <= threshold,
             });
 
             let (cluster_count, cluster_names) =

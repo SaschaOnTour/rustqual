@@ -332,6 +332,7 @@ pub fn validate_suppression(config: &Config) -> Result<(), String> {
 pub fn validate_thresholds(config: &Config) -> Result<(), String> {
     let similarity = config.duplicates.similarity_threshold;
     let instability = config.coupling.max_instability;
+    let nearly_full = config.srp.nearly_full;
     let checks = [
         (
             (0.0..=1.0).contains(&similarity),
@@ -344,6 +345,10 @@ pub fn validate_thresholds(config: &Config) -> Result<(), String> {
         (
             config.duplicates.min_statements > 0,
             "[duplicates].min_statements must be at least 1.".to_string(),
+        ),
+        (
+            nearly_full > 0.0 && nearly_full <= 1.0,
+            format!("[srp].nearly_full must be above 0.0 and at most 1.0, but is {nearly_full}."),
         ),
         (
             config.srp.file_length > 0,

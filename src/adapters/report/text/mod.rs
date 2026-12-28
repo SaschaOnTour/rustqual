@@ -13,7 +13,7 @@ use std::fmt::Write;
 use architecture::{build_architecture_view, format_architecture_section};
 use coupling::{build_coupling_table_view, build_coupling_view, format_coupling_section};
 use dry::{build_dry_view, format_dry_section};
-use files::{format_files_section, Measured};
+use files::{format_files_section, format_notes, FileLengths, Measured};
 use srp::{build_srp_view, format_srp_section};
 use structural::format_structural_section;
 use summary::format_summary_section;
@@ -22,7 +22,7 @@ use tq::{build_tq_view, format_tq_section};
 use colored::Colorize;
 
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
-use crate::adapters::report::measured_rows::{against, measured_line};
+use crate::adapters::report::measured_rows::{against, measured_line, nearly_full_note};
 use crate::domain::analysis_data::{FileRecord, FunctionRecord, ModuleCouplingRecord};
 use crate::domain::findings::{
     ArchitectureFinding, ComplexityFinding, CouplingFinding, DryFinding, IospFinding,
@@ -65,7 +65,7 @@ impl<'a> ReporterImpl for TextReporter<'a> {
     type IospDataView = ();
     type ComplexityDataView = std::collections::HashMap<(String, usize, String), String>;
     type CouplingDataView = CouplingTableView;
-    type FilesDataView = std::collections::HashMap<String, String>;
+    type FilesDataView = FileLengths;
 
     fn build_iosp(&self, _: &[IospFinding]) {}
     fn build_complexity(&self, _: &[ComplexityFinding]) {}
@@ -98,14 +98,20 @@ impl<'a> ReporterImpl for TextReporter<'a> {
         };
         functions.iter().map(line).collect()
     }
-    fn build_files_data(&self, files: &[FileRecord]) -> std::collections::HashMap<String, String> {
+    fn build_files_data(&self, files: &[FileRecord]) -> FileLengths {
         let length = |f: &FileRecord| {
-            (
-                f.file.clone(),
-                against(f.production_lines, Some(f.length_limit)),
-            )
+            let full = if f.nearly_full { ", nearly full" } else { "" };
+            let lines = against(f.production_lines, Some(f.length_limit));
+            (f.file.clone(), format!("{lines} lines{full}"))
         };
-        files.iter().map(length).collect()
+        FileLengths {
+            by_path: files.iter().map(length).collect(),
+            notes: files
+                .iter()
+                .filter(|f| f.nearly_full)
+                .map(nearly_full_note)
+                .collect(),
+        }
     }
 
     fn build_coupling_data(&self, modules: &[ModuleCouplingRecord]) -> CouplingTableView {
@@ -127,10 +133,6 @@ impl<'a> ReporterImpl for TextReporter<'a> {
             coupling_data,
             files_data,
         } = snapshot;
-        let measured = Measured {
-            functions: complexity_data,
-            files: files_data,
-        };
         // `findings_entries` is `collect_all_findings(...)`, which ALREADY
         // includes the orphan entries (its `publish` appends them). So the
         // compact list and the summary use it as-is — appending `orphans`
@@ -149,7 +151,10 @@ impl<'a> ReporterImpl for TextReporter<'a> {
             out.push_str(&format_files_section(
                 self.function_analyses,
                 true,
-                &measured,
+                &Measured {
+                    functions: complexity_data,
+                    files: files_data.by_path,
+                },
             ));
             out.push_str(&format_dry_section(&dry));
             out.push_str(&format_srp_section(&srp));
@@ -163,6 +168,7 @@ impl<'a> ReporterImpl for TextReporter<'a> {
         } else {
             out.push_str(&format_findings_list(&all_entries));
         }
+        out.push_str(&format_notes(&files_data.notes));
         if !all_entries.is_empty() {
             out.push_str(&coverage_hint(self.summary.tq_untested_call_graph_only));
             out.push_str(&suppression_footer());

@@ -48,7 +48,7 @@ impl<'a> ReporterImpl for GithubReporter<'a> {
     type IospDataView = ();
     type ComplexityDataView = ();
     type CouplingDataView = ();
-    type FilesDataView = ();
+    type FilesDataView = String;
 
     fn build_iosp(&self, findings: &[IospFinding]) -> GithubIospView {
         build_iosp_view(findings)
@@ -76,7 +76,9 @@ impl<'a> ReporterImpl for GithubReporter<'a> {
     }
     fn build_iosp_data(&self, _: &[FunctionRecord]) {}
     fn build_complexity_data(&self, _: &[FunctionRecord]) {}
-    fn build_files_data(&self, _: &[crate::domain::analysis_data::FileRecord]) {}
+    fn build_files_data(&self, files: &[crate::domain::analysis_data::FileRecord]) -> String {
+        format::format_nearly_full(files)
+    }
 
     fn build_coupling_data(&self, _: &[ModuleCouplingRecord]) {}
 
@@ -93,7 +95,7 @@ impl<'a> ReporterImpl for GithubReporter<'a> {
             iosp_data: (),
             complexity_data: (),
             coupling_data: (),
-            files_data: (),
+            files_data,
         } = snapshot;
         let mut out = String::new();
         out.push_str(&format_iosp(&iosp));
@@ -104,7 +106,10 @@ impl<'a> ReporterImpl for GithubReporter<'a> {
         out.push_str(&format_tq(&test_quality));
         out.push_str(&format_architecture(&architecture));
         out.push_str(&orphans);
+        // After the summary: GitHub shows only so many annotations of a step,
+        // and the summary must not be the one left out.
         out.push_str(&render_summary_annotation(self.summary));
+        out.push_str(&files_data);
         out
     }
 }

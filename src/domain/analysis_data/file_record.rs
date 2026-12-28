@@ -9,4 +9,7 @@ pub struct FileRecord {
     pub production_lines: usize,
     /// The `file_length` the file is measured against: `[srp]` or `[tests]`.
     pub length_limit: usize,
+    /// At `[srp].nearly_full` of its limit or more, but not over it: a note
+    /// that new code belongs in a file of its own, not a finding.
+    pub nearly_full: bool,
 }

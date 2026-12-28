@@ -3,6 +3,8 @@
 //! reference: whatever it says about them, every other format says too, field
 //! by field, so the formats cannot drift apart again.
 
+#[path = "measured_values/notes.rs"]
+mod notes;
 #[path = "measured_values/records.rs"]
 mod records;
 
@@ -24,6 +26,7 @@ max_nesting_depth = 7
 [srp]
 max_parameters = 8
 file_length = 293
+nearly_full = 0.05
 ";
 
 /// `measured_fn` measures 13 lines, cognitive 5, cyclomatic 4, nesting 2 and
@@ -53,11 +56,13 @@ pub fn measured_fn(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8) -> u8 {
 ";
 
 const FUNCTIONS: [&str; 2] = ["measured_fn", "clone"];
-const FILE: &str = "src/lib.rs";
+/// `src/lib.rs` has 19 of 293 lines, at least `nearly_full`; `src/roomy.rs`
+/// has 1 and is not nearly full.
+const FILES: [&str; 2] = ["src/lib.rs", "src/roomy.rs"];
 const KEYS: [&str; 5] = ["lines", "cognitive", "cyclomatic", "nesting", "params"];
 
 /// The formats that show only findings, one per entry, and so have no place
-/// for a value without a finding.
+/// for a function's values; `github` adds the nearly-full notes.
 const FINDINGS_ONLY: [(&str, &[&str]); 2] = [
     ("github", &["--format", "github"]),
     ("findings", &["--findings"]),
@@ -78,7 +83,7 @@ type Measure = (u64, Option<u64>);
 /// One function's or one file's measures, by name (`lines`, `cognitive`, …).
 type Measures = BTreeMap<String, Measure>;
 
-fn run(dir: &Path, args: &[&str]) -> String {
+pub(crate) fn run(dir: &Path, args: &[&str]) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_rustqual"))
         .arg(".")
         .arg("--no-fail")
@@ -90,16 +95,20 @@ fn run(dir: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).expect("utf-8 output")
 }
 
-fn project() -> tempfile::TempDir {
+pub(crate) fn project() -> tempfile::TempDir {
     let dir = tempfile::Builder::new().prefix("test_").tempdir().unwrap();
     std::fs::create_dir(dir.path().join("src")).unwrap();
     std::fs::write(dir.path().join("src/lib.rs"), LIB).unwrap();
+    std::fs::write(dir.path().join("src/roomy.rs"), "pub struct Roomy;\n").unwrap();
     std::fs::write(dir.path().join("rustqual.toml"), CONFIG).unwrap();
     dir
 }
 
-/// What `json` says about each function and the file.
-fn reference(dir: &Path) -> (BTreeMap<String, Measures>, Measure) {
+/// A file's lines with their limit, and whether it is nearly full.
+type FileMeasure = (Measure, bool);
+
+/// What `json` says about each function and each file.
+fn reference(dir: &Path) -> (BTreeMap<String, Measures>, BTreeMap<String, FileMeasure>) {
     let json: serde_json::Value = serde_json::from_str(&run(dir, &["--format", "json"])).unwrap();
     let number = |v: &serde_json::Value| v.as_u64();
     let functions = FUNCTIONS.map(|name| {
@@ -131,23 +140,29 @@ fn reference(dir: &Path) -> (BTreeMap<String, Measures>, Measure) {
             .collect();
         (name.to_string(), measures)
     });
-    let file = json["files"]
-        .as_array()
-        .expect("json has a files section")
-        .iter()
-        .find(|f| f["file"] == FILE)
-        .expect("json names the file");
-    let file = (
-        number(&file["production_lines"]).unwrap(),
-        number(&file["length_limit"]),
-    );
-    (functions.into_iter().collect(), file)
+    let files = FILES.map(|path| {
+        let file = json["files"]
+            .as_array()
+            .expect("json has a files section")
+            .iter()
+            .find(|f| f["file"] == path)
+            .unwrap_or_else(|| panic!("json names {path}"));
+        let lines = (
+            number(&file["production_lines"]).unwrap(),
+            number(&file["length_limit"]),
+        );
+        (
+            path.to_string(),
+            (lines, file["nearly_full"].as_bool().unwrap()),
+        )
+    });
+    (functions.into_iter().collect(), files.into_iter().collect())
 }
 
 #[test]
 fn json_has_the_reference_values_with_their_limits() {
     let dir = project();
-    let (functions, file) = reference(dir.path());
+    let (functions, files) = reference(dir.path());
     let measured: Measures = [
         ("lines", (13, Some(47))),
         ("cognitive", (5, Some(17))),
@@ -160,13 +175,14 @@ fn json_has_the_reference_values_with_their_limits() {
     .collect();
     assert_eq!(functions["measured_fn"], measured);
     assert_eq!(functions["clone"]["params"], (0, None));
-    assert_eq!(file, (19, Some(293)));
+    assert_eq!(files["src/lib.rs"], ((19, Some(293)), true));
+    assert_eq!(files["src/roomy.rs"], ((1, Some(293)), false));
 }
 
 #[test]
 fn every_format_shows_what_json_shows() {
     let dir = project();
-    let (functions, file) = reference(dir.path());
+    let (functions, files) = reference(dir.path());
     for (format, args) in SHOWING {
         let output = run(dir.path(), args);
         let records = records_of(format, &output);
@@ -175,8 +191,11 @@ fn every_format_shows_what_json_shows() {
                 .unwrap_or_else(|e| panic!("{format}: {name}: {e}\n{output}"));
             assert_eq!(&shown, expected, "{format} shows {name} wrongly:\n{output}");
         }
-        let shown = shown_file(&records).unwrap_or_else(|e| panic!("{format}: {e}\n{output}"));
-        assert_eq!(shown, file, "{format} shows {FILE} wrongly:\n{output}");
+        for (path, expected) in &files {
+            let shown = shown_file(&records, path)
+                .unwrap_or_else(|e| panic!("{format}: {path}: {e}\n{output}"));
+            assert_eq!(&shown, expected, "{format} shows {path} wrongly:\n{output}");
+        }
     }
 }
 
@@ -186,7 +205,9 @@ fn the_findings_only_formats_show_no_values() {
     for (format, args) in FINDINGS_ONLY {
         let output = run(dir.path(), args);
         assert!(!output.trim().is_empty(), "{format} printed nothing");
-        for limit in ["47", "293"] {
+        // `github` writes the nearly-full notes, and with them a file's length.
+        let file_length = (format == "findings").then_some("293");
+        for limit in ["47", "17", "/11"].into_iter().chain(file_length) {
             assert!(
                 !output.contains(limit),
                 "{format} is findings-only: {output}"
@@ -237,9 +258,9 @@ fn shown_function(records: &[Record], name: &str) -> Result<Measures, String> {
         .collect()
 }
 
-fn shown_file(records: &[Record]) -> Result<Measure, String> {
+fn shown_file(records: &[Record], path: &str) -> Result<FileMeasure, String> {
     let of_file = |r: &&Record| {
-        r.get("file").is_some_and(|f| f == FILE)
+        r.get("file").is_some_and(|f| f == path)
             && r.contains_key("lines")
             && !r.contains_key("cognitive")
     };
@@ -247,7 +268,15 @@ fn shown_file(records: &[Record]) -> Result<Measure, String> {
     let [record] = found.as_slice() else {
         return Err(format!("{} records of the file", found.len()));
     };
-    measure(record, "lines")
+    let flag = record
+        .get("nearly_full")
+        .ok_or(format!("no nearly_full in {record:?}"))?;
+    let nearly_full = match flag.as_str() {
+        "true" | "yes" => true,
+        "false" | "" => false,
+        other => return Err(format!("nearly_full: {other:?}")),
+    };
+    Ok((measure(record, "lines")?, nearly_full))
 }
 
 /// `key` with its limit: two columns `key` and `key_max`, or one `value/limit`.

@@ -41,9 +41,14 @@ pub(crate) fn function_rows(functions: &[FunctionRecord]) -> Vec<Value> {
 pub(crate) fn file_rows(files: &[FileRecord]) -> Vec<Value> {
     files
         .iter()
-        .map(
-            |f| json!({ "file": f.file, "lines": f.production_lines, "lines_max": f.length_limit }),
-        )
+        .map(|f| {
+            json!({
+                "file": f.file,
+                "lines": f.production_lines,
+                "lines_max": f.length_limit,
+                "nearly_full": f.nearly_full,
+            })
+        })
         .collect()
 }
 
@@ -85,5 +90,15 @@ pub(crate) fn measured_line(f: &FunctionRecord) -> String {
         against(value(|m| m.cyclomatic_complexity), l.cyclomatic),
         against(value(|m| m.max_nesting), l.nesting),
         against(f.parameter_count, l.parameters),
+    )
+}
+
+/// The note for a nearly full file, the same words in every format that
+/// writes it as a sentence.
+pub(crate) fn nearly_full_note(f: &FileRecord) -> String {
+    format!(
+        "{} is nearly full: {} lines; new code belongs in a file of its own",
+        f.file,
+        against(f.production_lines, Some(f.length_limit)),
     )
 }

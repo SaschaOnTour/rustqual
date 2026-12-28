@@ -20,6 +20,7 @@ mod marker_windows;
 mod markers_in_test_files;
 mod measured_pins;
 mod measured_values;
+mod nearly_full;
 mod own_macro_reach;
 mod resolved_names;
 mod ring_markers;

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{FILE, KEYS};
+use super::{FILES, KEYS};
 
 /// One row of a format: a table row, a JSON object, a node, by column.
 pub type Record = BTreeMap<String, String>;
@@ -81,6 +81,7 @@ fn html_records(output: &str) -> Vec<Record> {
     let column = |header: String| match header.to_lowercase().as_str() {
         "parameters" => "params".to_string(),
         "production lines" => "lines".to_string(),
+        "nearly full" => "nearly_full".to_string(),
         other => other.to_string(),
     };
     output
@@ -102,7 +103,8 @@ fn html_records(output: &str) -> Vec<Record> {
 }
 
 /// A line that writes `key value/limit` pairs is a function; one that writes
-/// `src/lib.rs` before a `lines/limit` pair is the file.
+/// a file path before a `lines/limit` pair is that file, nearly full if the
+/// line says so.
 fn line_records(output: &str) -> Vec<Record> {
     let token = |rest: &str| -> String {
         rest.chars()
@@ -124,11 +126,18 @@ fn line_records(output: &str) -> Vec<Record> {
                 record.insert("fn".into(), line.to_string());
                 return Some(record);
             }
-            let (_, rest) = line.split_once(FILE)?;
+            let (file, rest) = FILES
+                .iter()
+                .find_map(|f| Some((f, line.split_once(f)?.1)))?;
             let lines = token(rest.trim_start());
-            lines
-                .contains('/')
-                .then(|| Record::from([("file".into(), FILE.into()), ("lines".into(), lines)]))
+            let nearly_full = line.contains("nearly full").to_string();
+            lines.contains('/').then(|| {
+                Record::from([
+                    ("file".into(), file.to_string()),
+                    ("lines".into(), lines),
+                    ("nearly_full".into(), nearly_full),
+                ])
+            })
         })
         .collect()
 }

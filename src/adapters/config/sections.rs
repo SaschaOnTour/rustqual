@@ -46,6 +46,8 @@ pub const DEFAULT_SRP_LCOM4_THRESHOLD: usize = 2;
 /// A single threshold (no baseline/ceiling ramp): a file is flagged when
 /// its production lines strictly exceed this value.
 pub const DEFAULT_SRP_FILE_LENGTH: usize = 300;
+/// The share of `file_length` from which a file is nearly full.
+pub const DEFAULT_SRP_NEARLY_FULL: f64 = 0.9;
 // Highest cluster count that still passes. A file with more than
 // this many independent function clusters is flagged as having
 // multiple responsibilities. Default `2` means 3+ clusters trigger
@@ -196,6 +198,9 @@ pub struct SrpConfig {
     pub lcom4_threshold: usize,
     pub weights: [f64; 4],
     pub file_length: usize,
+    /// The share of its length limit from which a file is nearly full: a
+    /// note, not a finding, that new code belongs in a file of its own.
+    pub nearly_full: f64,
     pub max_independent_clusters: usize,
     pub min_cluster_statements: usize,
     pub max_parameters: usize,
@@ -212,6 +217,7 @@ impl Default for SrpConfig {
             lcom4_threshold: DEFAULT_SRP_LCOM4_THRESHOLD,
             weights: [0.4, 0.25, 0.15, 0.2],
             file_length: DEFAULT_SRP_FILE_LENGTH,
+            nearly_full: DEFAULT_SRP_NEARLY_FULL,
             max_independent_clusters: DEFAULT_SRP_MAX_INDEPENDENT_CLUSTERS,
             min_cluster_statements: DEFAULT_SRP_MIN_CLUSTER_STATEMENTS,
             max_parameters: DEFAULT_SRP_MAX_PARAMETERS,

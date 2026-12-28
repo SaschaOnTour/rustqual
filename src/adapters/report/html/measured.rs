@@ -34,13 +34,14 @@ pub(super) fn format_measured_section(
         ));
     });
     html.push_str(
-        "</tbody></table>\n<table>\n<thead><tr><th>File</th><th>Production lines</th></tr></thead>\n<tbody>\n",
+        "</tbody></table>\n<table>\n<thead><tr><th>File</th><th>Production lines</th><th>Nearly full</th></tr></thead>\n<tbody>\n",
     );
     files.iter().for_each(|f| {
         html.push_str(&format!(
-            "<tr><td>{}</td><td>{}</td></tr>\n",
+            "<tr><td>{}</td><td>{}</td><td>{}</td></tr>\n",
             html_escape(&f.file),
             against(f.production_lines, Some(f.length_limit)),
+            if f.nearly_full { "yes" } else { "" },
         ));
     });
     html.push_str("</tbody></table>\n</div>\n</details>\n\n");

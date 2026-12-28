@@ -35,6 +35,7 @@ pub(super) fn build_files(files: &[FileRecord]) -> Vec<JsonFile> {
             file: f.file.clone(),
             production_lines: f.production_lines,
             length_limit: f.length_limit,
+            nearly_full: f.nearly_full,
         })
         .collect()
 }

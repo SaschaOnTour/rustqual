@@ -11,6 +11,26 @@ use colored::Colorize;
 
 use crate::adapters::analyzers::iosp::{Classification, FunctionAnalysis, Severity};
 
+/// Each file's length line by path (`19/293 lines, nearly full`), and the
+/// note for each nearly full file.
+#[derive(Default)]
+pub struct FileLengths {
+    pub by_path: std::collections::HashMap<String, String>,
+    pub notes: Vec<String>,
+}
+
+/// The notes on nearly full files, for the plain output.
+pub fn format_notes(notes: &[String]) -> String {
+    let mut out = String::new();
+    if !notes.is_empty() {
+        let _ = writeln!(out, "\n{}", "═══ Notes ═══".bold());
+    }
+    notes.iter().for_each(|note| {
+        let _ = writeln!(out, "  {} {note}", "ℹ".blue());
+    });
+    out
+}
+
 /// What each function and file measures against its limits, as the text
 /// shows it: by (file, line, qualified name) for a function, since two
 /// functions can share a line, and by path for a file.
@@ -45,7 +65,7 @@ pub fn format_files_section(
         let length = measured
             .files
             .get(*file)
-            .map_or(String::new(), |l| format!(" {l} lines"));
+            .map_or(String::new(), |l| format!(" {l}"));
         let _ = writeln!(out, "\n{}", format!("── {file}{length} ").bold());
         functions.iter().for_each(|func| {
             let key = (func.file.clone(), func.line, func.qualified_name.clone());

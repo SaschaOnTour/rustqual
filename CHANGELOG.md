@@ -23,10 +23,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     it has none.
   - `text --verbose` adds them to every function and file, as the book already claimed
     it did, and now lists a file without functions too.
-  - `github` and `--findings` stay findings-only.
+  - `github` shows no values (it gets the nearly-full notes below), `--findings`
+    findings only.
 
   A test renders one project in every format and compares each value and limit with
   `json`, so a format that leaves one out or shows it under another name fails.
+
+- **A file close to its length limit gets a note (#84).** From `[srp].nearly_full` of
+  its length limit on (0.9 by default), but not over it, a file is nearly full: new code
+  belongs in a file of its own. The note is no finding and does not fail a run. Every
+  format shows it: `json`, `ai`, `ai-json` and `sarif` as `nearly_full` on the file,
+  `html` and `dot` beside its length, `text` under "Notes", `github` as a `::notice`.
+  Only `--findings` leaves it out.
 
 ### Changed
 - **One place decides a function's limits** (`app/limits.rs`). The complexity checks,

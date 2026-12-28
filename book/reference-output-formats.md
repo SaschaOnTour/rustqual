@@ -55,8 +55,15 @@ limit. So a function at 58 of 60 lines can be seen before it becomes a finding. 
 limit is the one the check uses: a test function is measured against
 `[tests].max_function_lines`, a trait method has no parameter limit (its signature is
 the trait's). A switched-off check gives none, so its value stands alone; with
-`[srp] enabled = false` no file length is measured at all. `github` and `--findings`
-list findings only.
+`[srp] enabled = false` no file length is measured at all. `github` shows only the
+findings and the nearly-full notes below, `--findings` only the findings.
+
+A file at `[srp].nearly_full` of its length limit or more (0.9 by default), but not over
+it, is **nearly full**: a note that new code belongs in a file of its own. It is no
+finding and does not fail a run. `json` and the `ai` and `sarif` file rows carry
+`nearly_full`, `html` and `dot` mark the file, the text lists it under "Notes" (and on the
+file's line with `--verbose`), and `github` writes a `::notice`. `--findings` leaves it
+out.
 
 ## `json`
 

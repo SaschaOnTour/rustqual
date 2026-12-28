@@ -95,6 +95,8 @@ pub(crate) struct JsonFile {
     pub(crate) file: String,
     pub(crate) production_lines: usize,
     pub(crate) length_limit: usize,
+    /// At `[srp].nearly_full` of its limit or more, but not over it.
+    pub(crate) nearly_full: bool,
 }
 
 #[derive(serde::Serialize)]

@@ -90,6 +90,8 @@ max_fan_out = 10
 lcom4_threshold = 2
 weights = [0.4, 0.25, 0.15, 0.2]
 file_length = 300
+# From this share of file_length on, a file gets a "nearly full" note (no finding).
+nearly_full = 0.9
 max_independent_clusters = 2
 min_cluster_statements = 5
 # Maximum number of parameters before a function triggers SRP-004.

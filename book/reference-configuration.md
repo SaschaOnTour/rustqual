@@ -65,7 +65,7 @@ enabled = true
 
 Test code can have its own `min_tokens`, see [`[tests]`](#tests).
 
-`similarity_threshold` must lie between 0.0 and 1.0 and `min_statements` must be at least 1; other values are a config error. So is a `file_length` of 0, in `[srp]` or `[tests]`.
+`similarity_threshold` must lie between 0.0 and 1.0 and `min_statements` must be at least 1; other values are a config error. So is a `file_length` of 0, in `[srp]` or `[tests]`, and a `nearly_full` that is not above 0 and at most 1.
 
 ## `[boilerplate]`
 
@@ -107,6 +107,7 @@ no-op):
 | `max_parameters` | `5` | `SRP-003` threshold |
 | `lcom4_threshold` | `2` | Number of disjoint clusters before LCOM4 contributes |
 | `file_length` | `300` | Production-line limit for `SRP-002` (strict `>`) |
+| `nearly_full` | `0.9` | Share of a file's length limit from which it is nearly full: a note, not a finding (above 0, at most 1) |
 | `max_independent_clusters` | `2` | Max disjoint cluster count |
 | `min_cluster_statements` | `5` | Minimum statements for a cluster to count |
 
