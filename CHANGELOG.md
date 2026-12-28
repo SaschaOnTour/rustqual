@@ -73,8 +73,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   left out; a method call (`self.f()`) drew a node of its own instead of reaching `A::f`;
   a file without functions, and its length with it, was not drawn. Nodes have ids of
   their own now; `Self::f` and calls into a generic `impl` reach their function, the
-  caller's own `impl` first, a call naming the type's arguments (`G::<u16>::f()`) that
-  very `impl`; a method call reaches only what takes `self`, and of two
+  caller's own `impl` first (not for `G::f`, which may name other arguments, as in
+  `G::<u16>::f()`); a method call reaches only what takes `self`, and of two
   types of one name in two files the one in the caller's file; a call to nothing the
   graph knows draws no edge. Each call looks only at the functions of its name, so a
   large graph is built in about the time `json` takes.

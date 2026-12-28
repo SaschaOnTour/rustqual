@@ -180,27 +180,3 @@ fn a_self_call_does_not_reach_an_associated_function() {
                 fn run(&self) { self.process(); } }";
     assert!(own_calls_of_run(code).is_empty());
 }
-
-/// A call naming the type's arguments (`G::<u16>::f()`) keeps them: it is
-/// spelled as the function's qualified name, so the graph and the safe-target
-/// reclassification find that very `f`, not the caller's own.
-#[test]
-fn a_call_with_type_arguments_keeps_them() {
-    let code = "struct G<T>(T);\n\
-                impl G<u16> { fn f() -> u8 { 1 } }\n\
-                impl G<u8> { fn run(&self) { G::<u16>::f(); Self::g(); } fn g() {} }";
-    assert_eq!(own_calls_of_run(code), ["G<u16>::f", "Self::g"]);
-}
-
-/// A call naming the type's arguments is a call of a safe target where the
-/// same call without them is: `D::<u8>::mk()` of an `impl D` (its default
-/// argument) as `D::mk()`.
-#[test]
-fn a_call_with_type_arguments_is_safe_where_it_is_without() {
-    let code = "struct D<T = u8>(T);\nimpl D { fn mk() -> u8 { 1 } }\n\
-                fn run(b: bool) -> u8 { if b { D::<u8>::mk() } else { 0 } }";
-    let results = parse_and_analyze(code);
-    let run = results.iter().find(|f| f.name == "run").unwrap();
-    let class = format!("{:?}", run.classification);
-    assert!(class.starts_with("Operation"), "{class}");
-}

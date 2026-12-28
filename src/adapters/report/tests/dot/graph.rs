@@ -272,16 +272,30 @@ fn same_named_functions_of_two_files_are_two_nodes_with_their_own_values() {
     assert!(edges[0].contains(&format!("-> {};", a_run.0)), "{out}");
 }
 
-/// A call through the caller's own type (`G::f`, not `Self::f`) means its
-/// own impl first too, even with another impl's `f` in the same file.
+/// A call through the type's name (`G::f`) is no call of the caller's own
+/// impl: it is recorded without the arguments it may name, and
+/// `G::<u16>::f()` from `impl G<u8>` means `G<u16>::f`. It is resolved by
+/// the file, as any other call.
 #[test]
-fn a_call_through_the_own_type_reaches_the_own_impl_first() {
+fn a_call_through_the_type_name_does_not_prefer_the_own_impl() {
     let out = render(vec![
-        in_file(method("G<u8>", "run", &["G::f"]), "src/a.rs"),
-        in_file(method("G<u16>", "f", &[]), "src/a.rs"),
-        in_file(method("G<u8>", "f", &[]), "src/b.rs"),
+        in_file(method("G<u8>", "f", &[]), "src/a.rs"),
+        in_file(method("G<u8>", "run", &["G::f"]), "src/b.rs"),
+        in_file(method("G<u16>", "f", &[]), "src/b.rs"),
     ]);
-    assert_eq!(labelled_edges(&out), ["G<u8>::run -> G<u8>::f"], "{out}");
+    assert_eq!(labelled_edges(&out), ["G<u8>::run -> G<u16>::f"], "{out}");
+}
+
+/// `Self::f` stays with the own impl, also where another impl of the type
+/// is written without arguments (a defaulted `struct G<T = u8>`).
+#[test]
+fn self_reaches_the_own_impl_beside_an_impl_without_arguments() {
+    let out = render(vec![
+        method("G", "f", &[]),
+        method("G<u16>", "run", &["Self::f"]),
+        method("G<u16>", "f", &[]),
+    ]);
+    assert_eq!(labelled_edges(&out), ["G<u16>::run -> G<u16>::f"], "{out}");
 }
 
 /// A free function of one name in two files, called from a third: the
@@ -323,27 +337,4 @@ fn a_method_call_reaches_a_default_method_of_a_trait() {
         method("Show", "describe", &[]),
     ]);
     assert_eq!(labelled_edges(&out), ["A::run -> Show::describe"], "{out}");
-}
-
-/// A call naming the type's arguments reaches the function of those
-/// arguments, not the caller's own impl.
-#[test]
-fn a_call_with_type_arguments_reaches_that_specialisation() {
-    let out = render(vec![
-        in_file(method("G<u8>", "f", &[]), "src/a.rs"),
-        in_file(method("G<u8>", "run", &["G<u16>::f"]), "src/b.rs"),
-        in_file(method("G<u16>", "f", &[]), "src/b.rs"),
-    ]);
-    assert_eq!(labelled_edges(&out), ["G<u8>::run -> G<u16>::f"], "{out}");
-}
-
-/// A call naming the type's arguments still reaches a generic impl it is
-/// one of (`G::<u8>::make` → `G<T>::make`), where no impl of those very
-/// arguments has the function.
-#[test]
-fn a_call_with_type_arguments_reaches_a_generic_impl() {
-    let mut run = make_record("run", FunctionClassification::Operation);
-    run.own_calls = vec!["G<u8>::make".into()];
-    let out = render(vec![run, method("G<T>", "make", &[])]);
-    assert_eq!(labelled_edges(&out), ["run -> G<T>::make"], "{out}");
 }

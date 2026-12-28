@@ -186,9 +186,10 @@ with the file's length; a file without functions gets a "no functions"
 node, since Graphviz draws no empty cluster. A function whose IOSP
 violation is excused is drawn too, marked "iosp allowed". Edges follow
 `own_calls` from each function's body, by name: a call reaches the
-functions of that name in the caller's file, or all of them; `Self::f`,
-a call through the caller's type and one into a generic `impl` (`G::mk`)
-reach that type's function, the caller's own `impl` first. A method call
+functions of that name in the caller's file, or all of them; `Self::f`
+and a call into a generic `impl` (`G::mk`) reach that type's function,
+`Self::f` the caller's own `impl` first (`G::f` not: it is recorded
+without the arguments it may name, as in `G::<u16>::f()`). A method call
 (`x.f()`) reaches only functions that take `self`, those of the caller's
 type first, whatever type `x` has, since the call records only the
 name; of two types of one name in two files, the one in the caller's
