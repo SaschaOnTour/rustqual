@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy, llvm-tools-preview, rust-analyzer, rust-src
+          components: rustfmt, clippy, llvm-tools-preview
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with:
@@ -38,8 +38,23 @@ jobs:
       - name: Coverage
         run: cargo llvm-cov --lcov --output-path coverage.lcov nextest
 
+      - name: Install ridx
+        # The index for the self-analysis. ridx-driver runs inside the Rust
+        # version the release names (rust-version in the archive); the
+        # archive is pinned by its SHA-256.
+        env:
+          RIDX_VERSION: v0.6.1
+          RIDX_SHA256: abf29c41d2276a294f8791c12615526f4f873cdb800306869adc9c66b3153f17
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o ridx.tar.gz "https://github.com/alex09x/rust-intelligence/releases/download/$RIDX_VERSION/ridx-x86_64-unknown-linux-gnu.tar.gz"
+          echo "$RIDX_SHA256  ridx.tar.gz" | sha256sum -c -
+          tar xzf ridx.tar.gz
+          rustup toolchain install "$(cat ridx-x86_64-unknown-linux-gnu/rust-version)" --profile minimal --component rust-src --no-self-update
+          echo "$RUNNER_TEMP/ridx-x86_64-unknown-linux-gnu" >> "$GITHUB_PATH"
+
       - name: SCIP index
-        run: rust-analyzer scip . --output index.scip
+        run: ridx scip . --output index.scip
 
       - name: Self-analysis
         run: cargo run -- . --fail-on-warnings --coverage coverage.lcov --scip index.scip

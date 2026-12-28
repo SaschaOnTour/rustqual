@@ -42,12 +42,19 @@ This enables TQ-005 (uncovered logic detection) on top of the static checks (ass
 
 ## GitHub Actions — with a SCIP index
 
-With an index from rust-analyzer, rustqual finds dead code that shares its name with something in use ([details](./code-reuse.md#items-of-the-same-name)):
+With a SCIP index, rustqual finds dead code that shares its name with something in use ([details](./code-reuse.md#items-of-the-same-name)). [Rust Intelligence](https://github.com/alex09x/rust-intelligence) (`ridx`) writes one; its installer needs rustup and adds the Rust version its driver runs inside:
+
+```yaml
+- run: curl -fsSL https://rust-intelligence.com/install.sh | sh
+- run: ridx scip . --output index.scip
+- run: rustqual --scip index.scip --format github
+```
+
+To pin a release, set `RIDX_VERSION` for the installer, or download the archive and check its SHA-256 as rustqual's own `ci.yml` does. rust-analyzer writes an equivalent index:
 
 ```yaml
 - run: rustup component add rust-analyzer rust-src
 - run: rust-analyzer scip . --output index.scip
-- run: rustqual --scip index.scip --format github
 ```
 
 ## GitHub Actions — baseline comparison
