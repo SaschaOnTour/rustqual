@@ -14,6 +14,7 @@
 //! together so every reporter is forced to address them.
 
 use super::coupling_record::ModuleCouplingRecord;
+use super::file_record::FileRecord;
 use super::function_record::FunctionRecord;
 
 /// All state-of-codebase data of an analysis run.
@@ -29,4 +30,6 @@ pub struct AnalysisData {
     /// Per-module coupling records — every analyzed module, also those
     /// without coupling findings, for the full coupling table.
     pub modules: Vec<ModuleCouplingRecord>,
+    /// Per-file lengths — every analysed file, empty when SRP is off.
+    pub files: Vec<FileRecord>,
 }

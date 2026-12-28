@@ -11,7 +11,8 @@ mod rules;
 use rules::{complexity_rule, coupling_rule, dry_rule, sarif_rules, srp_rule, tq_rule};
 use serde_json::{json, Value};
 
-use crate::domain::analysis_data::{FunctionRecord, ModuleCouplingRecord};
+use crate::adapters::report::measured_rows::{file_rows, function_rows};
+use crate::domain::analysis_data::{FileRecord, FunctionRecord, ModuleCouplingRecord};
 use crate::domain::findings::{
     ArchitectureFinding, ComplexityFinding, CouplingFinding, DryFinding, IospFinding, OrphanKind,
     OrphanSuppression, SrpFinding, TqFinding,
@@ -47,8 +48,9 @@ impl<'a> ReporterImpl for SarifReporter<'a> {
     type ArchitectureView = Vec<SarifResultRow>;
     type OrphanView = Vec<Value>;
     type IospDataView = ();
-    type ComplexityDataView = ();
+    type ComplexityDataView = Vec<Value>;
     type CouplingDataView = ();
+    type FilesDataView = Vec<Value>;
 
     fn build_iosp(&self, findings: &[IospFinding]) -> Vec<SarifResultRow> {
         findings
@@ -110,7 +112,14 @@ impl<'a> ReporterImpl for SarifReporter<'a> {
         orphan_suppression_results(suppressions)
     }
     fn build_iosp_data(&self, _: &[FunctionRecord]) {}
-    fn build_complexity_data(&self, _: &[FunctionRecord]) {}
+    fn build_complexity_data(&self, functions: &[FunctionRecord]) -> Vec<Value> {
+        function_rows(functions)
+    }
+
+    fn build_files_data(&self, files: &[FileRecord]) -> Vec<Value> {
+        file_rows(files)
+    }
+
     fn build_coupling_data(&self, _: &[ModuleCouplingRecord]) {}
 
     fn publish(&self, snapshot: Snapshot<Self>) -> String {
@@ -124,8 +133,9 @@ impl<'a> ReporterImpl for SarifReporter<'a> {
             architecture,
             orphans,
             iosp_data: (),
-            complexity_data: (),
+            complexity_data,
             coupling_data: (),
+            files_data,
         } = snapshot;
         let chunks = [
             iosp,
@@ -160,6 +170,13 @@ impl<'a> ReporterImpl for SarifReporter<'a> {
                 },
                 "invocations": [invocation(self.summary)],
                 "results": sarif_results,
+                // What every function and file measures against its limit,
+                // also below it, as `json` shows it: a SARIF consumer that
+                // only reads results ignores this bag.
+                "properties": {
+                    "functions": complexity_data,
+                    "files": files_data,
+                },
             }]
         });
         serde_json::to_string_pretty(&envelope)

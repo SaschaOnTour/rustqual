@@ -18,22 +18,28 @@ pub(crate) enum OutputFormat {
     AiJson,
 }
 
+/// Every format by the name `--format` takes: the one list the parser and
+/// its error message read, so no format can be missing from either.
+const FORMATS: [(&str, OutputFormat); 8] = [
+    ("text", OutputFormat::Text),
+    ("json", OutputFormat::Json),
+    ("github", OutputFormat::Github),
+    ("dot", OutputFormat::Dot),
+    ("sarif", OutputFormat::Sarif),
+    ("html", OutputFormat::Html),
+    ("ai", OutputFormat::Ai),
+    ("ai-json", OutputFormat::AiJson),
+];
+
 impl std::str::FromStr for OutputFormat {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s.to_lowercase().as_str() {
-            "text" => Ok(Self::Text),
-            "json" => Ok(Self::Json),
-            "github" => Ok(Self::Github),
-            "dot" => Ok(Self::Dot),
-            "sarif" => Ok(Self::Sarif),
-            "html" => Ok(Self::Html),
-            "ai" => Ok(Self::Ai),
-            "ai-json" => Ok(Self::AiJson),
-            _ => Err(format!(
-                "Unknown format: {s}. Expected: text, json, github, dot, sarif, html, ai, ai-json"
-            )),
-        }
+        let wanted = s.to_lowercase();
+        let found = FORMATS.iter().find(|(name, _)| *name == wanted);
+        found.map(|(_, format)| format.clone()).ok_or_else(|| {
+            let names: Vec<&str> = FORMATS.iter().map(|(name, _)| *name).collect();
+            format!("Unknown format: {s}. Expected: {}", names.join(", "))
+        })
     }
 }
 

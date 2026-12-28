@@ -39,15 +39,25 @@ pub(crate) fn collect_rust_files(path: &Path) -> Vec<PathBuf> {
 pub(crate) fn collect_filtered_files(path: &Path, config: &Config) -> Vec<PathBuf> {
     collect_rust_files(path)
         .into_iter()
-        .filter(|f| {
-            let rel = f
-                .strip_prefix(path)
-                .unwrap_or(f)
-                .to_string_lossy()
-                .replace('\\', "/");
-            !config.is_excluded_file(&rel)
-        })
+        // A file named on the command line is analysed even if a pattern of
+        // `exclude_files` covers it: it was asked for by name.
+        .filter(|f| f == path || !config.is_excluded_file(&display_path(f, path)))
         .collect()
+}
+
+/// The path findings name `file` by: relative to the analysis root, or as
+/// given (without a leading `./`) when the root is the file itself, which a
+/// run over one file makes it. Stripping a file from itself left `""`, so
+/// such a run named no file.
+/// Operation: path arithmetic.
+pub(crate) fn display_path(file: &Path, base: &Path) -> String {
+    let relative = file
+        .strip_prefix(base)
+        .ok()
+        .filter(|rest| !rest.as_os_str().is_empty())
+        .unwrap_or(file);
+    let relative = relative.strip_prefix(".").unwrap_or(relative);
+    relative.to_string_lossy().replace('\\', "/")
 }
 
 /// Read and parse all Rust files, returning parsed syntax trees with source.
@@ -68,12 +78,7 @@ pub(crate) fn read_and_parse_files(
                         return None;
                     }
                 };
-                let display_path = file_path
-                    .strip_prefix(base_path)
-                    .unwrap_or(file_path)
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                Some((display_path, source))
+                Some((display_path(file_path, base_path), source))
             })
             .collect()
     };

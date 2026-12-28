@@ -11,8 +11,8 @@ pub(super) use crate::adapters::analyzers::architecture::call_parity_rule::type_
 pub(super) use crate::adapters::shared::use_tree::{AliasTarget, ScopedAliasMap};
 pub(super) use std::collections::{HashMap, HashSet};
 
-mod part_a;
-mod part_b;
+mod bounds_and_shadowing;
+mod wrappers;
 
 pub(super) fn parse_type(src: &str) -> syn::Type {
     syn::parse_str(src).expect("parse type")

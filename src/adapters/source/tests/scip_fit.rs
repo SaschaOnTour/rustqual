@@ -118,7 +118,10 @@ fn one_file_alone_is_found_in_the_index() {
     let own = write("here", "src/lib.rs");
     let file = dir.path().join("here/src/lib.rs");
     let found = read(&[own], &file).expect("an index");
-    assert!(found.places("").is_some());
+    // By the name the analysis gives it: the path as given.
+    let name = crate::adapters::source::filesystem::display_path(&file, &file);
+    assert!(found.places(&name).is_some(), "{name}");
+    assert!(found.places("").is_none());
     assert!(found.foreign.is_empty());
     // A file in no module is one of this project, too.
     let other = dir.path().join("here/src/loose.rs");
@@ -198,4 +201,23 @@ fn files_newer_than_the_index_are_named() {
     let late = write("late.scip", 5, &index("", &[]));
     assert!(outdated(&[&late]).is_empty());
     assert_eq!(outdated(&[&late, &early]), ["new.rs"]);
+}
+
+/// A lone file that changed arrives twice, as analysed and from the index,
+/// and is named once, by the name the analysis gives it. The `./` makes the
+/// two spellings differ, as a relative path given on the command line does.
+#[test]
+fn a_changed_file_analysed_alone_is_named_once() {
+    let (dir, write) = projects();
+    let path = write("here", "src/lib.rs");
+    let file = dir.path().join("here/./src/lib.rs");
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+    let handle = std::fs::File::options()
+        .write(true)
+        .open(&file)
+        .expect("open");
+    handle.set_modified(later).expect("set the time");
+    let found = read(std::slice::from_ref(&path), &file).expect("an index");
+    let name = crate::adapters::source::filesystem::display_path(&file, &file);
+    assert_eq!(found.outdated, [name]);
 }

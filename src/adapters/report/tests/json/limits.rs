@@ -22,6 +22,7 @@ fn finding(
         suppressed: false,
     };
     ComplexityFinding {
+        function: String::new(),
         common,
         kind,
         metric_value,

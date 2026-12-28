@@ -11,6 +11,7 @@ fn empty_view() -> SrpView {
         struct_warnings: vec![],
         module_warnings: vec![],
         param_warnings: vec![],
+        name_warnings: vec![],
         structural_rows: vec![],
     }
 }

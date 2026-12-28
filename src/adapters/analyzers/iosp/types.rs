@@ -146,6 +146,9 @@ pub struct FunctionAnalysis {
     pub own_calls: Vec<String>,
     /// Number of non-self parameters (for SRP-004 parameter count check).
     pub parameter_count: usize,
+    /// Whether the function takes `self`: only such a one can be called as
+    /// a method (`x.f()`).
+    pub has_receiver: bool,
     /// Whether this function is inside a trait impl (trait impls can't change their signature).
     pub is_trait_impl: bool,
     /// Whether this function is a test (`#[test]` or inside `#[cfg(test)]`).

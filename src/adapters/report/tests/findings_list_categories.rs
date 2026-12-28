@@ -63,6 +63,7 @@ fn one_srp(kind: SrpFindingKind, details: SrpFindingDetails) -> FindingEntry {
 
 fn one_complexity(kind: ComplexityFindingKind, metric_value: usize) -> FindingEntry {
     let f = ComplexityFinding {
+        function: String::new(),
         common: common(Dimension::Complexity),
         kind,
         metric_value,
@@ -260,62 +261,5 @@ fn srp_build_drops_suppressed() {
     assert!(
         !entries.iter().any(|e| e.category.starts_with("SRP")),
         "suppressed SRP finding excluded: {entries:?}"
-    );
-}
-
-fn frec(
-    file: &str,
-    line: usize,
-    qualified_name: &str,
-) -> crate::domain::analysis_data::FunctionRecord {
-    super::fixtures::function_record(
-        file,
-        line,
-        qualified_name,
-        crate::domain::analysis_data::FunctionClassification::Operation,
-    )
-}
-
-fn cog_entry_with_functions(
-    functions: Vec<crate::domain::analysis_data::FunctionRecord>,
-) -> FindingEntry {
-    let f = ComplexityFinding {
-        common: common(Dimension::Complexity),
-        kind: ComplexityFindingKind::Cognitive,
-        metric_value: 10,
-        threshold: 0,
-    };
-    collect_all_findings(&AnalysisResult {
-        results: vec![],
-        summary: Summary::default(),
-        findings: AnalysisFindings {
-            complexity: vec![f],
-            ..Default::default()
-        },
-        data: AnalysisData {
-            functions,
-            ..Default::default()
-        },
-    })
-    .into_iter()
-    .next()
-    .expect("one entry")
-}
-
-#[test]
-fn function_name_at_requires_exact_file_and_line_match() {
-    // The finding sits at lib.rs:3. An exact-match record supplies its name;
-    // records that differ in file OR line must not match (pins the
-    // `fr.file == file && fr.line == line` lookup against `&&`→`||` / `==`→`!=`).
-    let exact = cog_entry_with_functions(vec![frec("lib.rs", 3, "right_fn")]);
-    assert_eq!(exact.function_name, "right_fn", "exact match supplies name");
-
-    let mismatched = cog_entry_with_functions(vec![
-        frec("lib.rs", 99, "wrong_line"),
-        frec("other.rs", 3, "wrong_file"),
-    ]);
-    assert_eq!(
-        mismatched.function_name, "",
-        "no record matches both file and line → empty name"
     );
 }

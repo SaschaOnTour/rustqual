@@ -3,6 +3,7 @@ mod complexity;
 mod coupling;
 mod dry;
 mod iosp;
+mod measured;
 mod orphan_suppressions;
 mod srp_tables;
 mod structural_table;
@@ -14,6 +15,7 @@ use complexity::{build_complexity_data_view, build_complexity_view, format_compl
 use coupling::{build_coupling_data_view, build_coupling_view, format_coupling_section};
 use dry::{build_dry_view, format_dry_section};
 use iosp::{build_iosp_data_view, build_iosp_view, format_iosp_section};
+use measured::format_measured_section;
 use orphan_suppressions::format_orphan_suppressions_section;
 use srp_tables::{build_srp_view, format_srp_section};
 use structural_table::format_structural_section;
@@ -25,7 +27,7 @@ use views::{
 };
 
 use super::{AnalysisResult, Summary};
-use crate::domain::analysis_data::{FunctionRecord, ModuleCouplingRecord};
+use crate::domain::analysis_data::{FileRecord, FunctionRecord, ModuleCouplingRecord};
 use crate::domain::findings::{
     ArchitectureFinding, ComplexityFinding, CouplingFinding, DryFinding, IospFinding,
     OrphanSuppression, SrpFinding, TqFinding,
@@ -66,6 +68,7 @@ impl<'a> ReporterImpl for HtmlReporter<'a> {
     type IospDataView = HtmlIospDataView;
     type ComplexityDataView = HtmlComplexityDataView;
     type CouplingDataView = HtmlCouplingDataView;
+    type FilesDataView = Vec<FileRecord>;
 
     fn build_iosp(&self, findings: &[IospFinding]) -> HtmlIospView {
         build_iosp_view(findings)
@@ -94,6 +97,10 @@ impl<'a> ReporterImpl for HtmlReporter<'a> {
     fn build_complexity_data(&self, fns: &[FunctionRecord]) -> HtmlComplexityDataView {
         build_complexity_data_view(fns)
     }
+    fn build_files_data(&self, files: &[FileRecord]) -> Vec<FileRecord> {
+        files.to_vec()
+    }
+
     fn build_coupling_data(&self, modules: &[ModuleCouplingRecord]) -> HtmlCouplingDataView {
         build_coupling_data_view(modules)
     }
@@ -114,6 +121,7 @@ impl<'a> ReporterImpl for HtmlReporter<'a> {
             iosp_data,
             complexity_data,
             coupling_data,
+            files_data,
         } = snapshot;
         let mut html = String::with_capacity(HTML_INITIAL_CAPACITY);
         html.push_str(&html_header());
@@ -121,6 +129,10 @@ impl<'a> ReporterImpl for HtmlReporter<'a> {
         html.push_str(&html_stats(self.summary));
         html.push_str(&format_iosp_section(&iosp, &iosp_data, self.summary));
         html.push_str(&format_complexity_section(&complexity, &complexity_data));
+        html.push_str(&format_measured_section(
+            &complexity_data.functions,
+            &files_data,
+        ));
         html.push_str(&format_dry_section(&dry));
         html.push_str(&format_srp_section(&srp));
         html.push_str(&format_tq_section(&test_quality));

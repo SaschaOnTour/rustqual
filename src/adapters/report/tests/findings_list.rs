@@ -45,6 +45,7 @@ fn test_collect_empty_analysis() {
 fn test_collect_iosp_violation() {
     let mut analysis = empty_analysis();
     analysis.findings.iosp = vec![IospFinding {
+        function: String::new(),
         common: common("src/lib.rs", 5, crate::findings::Dimension::Iosp),
         logic_locations: vec![],
         call_locations: vec![],
@@ -60,12 +61,14 @@ fn test_collect_magic_number_per_occurrence() {
     let mut analysis = empty_analysis();
     analysis.findings.complexity = vec![
         ComplexityFinding {
+            function: String::new(),
             common: common("src/lib.rs", 12, crate::findings::Dimension::Complexity),
             kind: ComplexityFindingKind::MagicNumber,
             metric_value: 1,
             threshold: 0,
         },
         ComplexityFinding {
+            function: String::new(),
             common: common("src/lib.rs", 15, crate::findings::Dimension::Complexity),
             kind: ComplexityFindingKind::MagicNumber,
             metric_value: 1,
@@ -84,12 +87,14 @@ fn test_sorted_by_file_and_line() {
     let mut analysis = empty_analysis();
     analysis.findings.complexity = vec![
         ComplexityFinding {
+            function: String::new(),
             common: common("src/b.rs", 20, crate::findings::Dimension::Complexity),
             kind: ComplexityFindingKind::ErrorHandling,
             metric_value: 1,
             threshold: 0,
         },
         ComplexityFinding {
+            function: String::new(),
             common: common("src/a.rs", 10, crate::findings::Dimension::Complexity),
             kind: ComplexityFindingKind::ErrorHandling,
             metric_value: 1,
@@ -107,6 +112,7 @@ fn test_suppressed_not_collected() {
     let mut c = common("src/lib.rs", 5, crate::findings::Dimension::Iosp);
     c.suppressed = true;
     analysis.findings.iosp = vec![IospFinding {
+        function: String::new(),
         common: c,
         logic_locations: vec![],
         call_locations: vec![],

@@ -19,6 +19,7 @@ use views::{
     ListArchRow, ListComplexityRow, ListCouplingRow, ListDryRow, ListIospRow, ListSrpRow, ListTqRow,
 };
 
+use crate::adapters::report::finding_owner::Owners;
 use crate::domain::analysis_data::{FunctionRecord, ModuleCouplingRecord};
 use crate::domain::findings::{
     ArchitectureFinding, ComplexityFinding, CouplingFinding, DryFinding, IospFinding,
@@ -57,32 +58,12 @@ impl FindingEntry {
     }
 }
 
-/// Findings-list reporter. Function-name lookup is via the per-file:line
-/// match against `AnalysisData.functions`. Orphan-suppression entries
+/// Findings-list reporter. Which function an entry names is decided by
+/// `finding_owner::Owners`. Orphan-suppression entries
 /// flow through the trait via `build_orphans` → `Snapshot::orphans` →
 /// `publish` — no struct-field bypass.
 pub struct FindingsListReporter<'a> {
     pub(crate) data: &'a AnalysisData,
-}
-
-impl<'a> FindingsListReporter<'a> {
-    fn function_name_at(&self, file: &str, line: usize) -> String {
-        self.data
-            .functions
-            .iter()
-            .find(|fr: &&FunctionRecord| fr.file == file && fr.line == line)
-            .map(|fr| fr.qualified_name.clone())
-            .unwrap_or_default()
-    }
-
-    /// The function a DRY finding is reported at: by line, else by the
-    /// participant the finding sits on.
-    fn dry_function_name(&self, f: &DryFinding) -> String {
-        Some(self.function_name_at(&f.common.file, f.common.line))
-            .filter(|name| !name.is_empty())
-            .or_else(|| f.participant_name().map(str::to_string))
-            .unwrap_or_default()
-    }
 }
 
 impl<'a> ReporterImpl for FindingsListReporter<'a> {
@@ -99,6 +80,7 @@ impl<'a> ReporterImpl for FindingsListReporter<'a> {
     type IospDataView = ();
     type ComplexityDataView = ();
     type CouplingDataView = ();
+    type FilesDataView = ();
 
     fn build_iosp(&self, findings: &[IospFinding]) -> Vec<ListIospRow> {
         findings
@@ -107,7 +89,7 @@ impl<'a> ReporterImpl for FindingsListReporter<'a> {
             .map(|f| ListIospRow {
                 file: f.common.file.clone(),
                 line: f.common.line,
-                function_name: self.function_name_at(&f.common.file, f.common.line),
+                function_name: f.function.clone(),
             })
             .collect()
     }
@@ -119,7 +101,7 @@ impl<'a> ReporterImpl for FindingsListReporter<'a> {
             .map(|f| ListComplexityRow {
                 file: f.common.file.clone(),
                 line: f.common.line,
-                function_name: self.function_name_at(&f.common.file, f.common.line),
+                function_name: f.function.clone(),
                 finding: f.clone(),
             })
             .collect()
@@ -132,7 +114,7 @@ impl<'a> ReporterImpl for FindingsListReporter<'a> {
             .map(|f| ListDryRow {
                 file: f.common.file.clone(),
                 line: f.common.line,
-                function_name: self.dry_function_name(f),
+                function_name: Owners::new(&self.data.functions).of_dry(f),
                 finding: f.clone(),
             })
             .collect()
@@ -145,7 +127,7 @@ impl<'a> ReporterImpl for FindingsListReporter<'a> {
             .map(|f| ListSrpRow {
                 file: f.common.file.clone(),
                 line: f.common.line,
-                function_name: self.function_name_at(&f.common.file, f.common.line),
+                function_name: Owners::new(&self.data.functions).of_srp(f),
                 finding: f.clone(),
             })
             .collect()
@@ -158,20 +140,21 @@ impl<'a> ReporterImpl for FindingsListReporter<'a> {
             .map(|f| ListCouplingRow {
                 file: f.common.file.clone(),
                 line: f.common.line,
-                function_name: self.function_name_at(&f.common.file, f.common.line),
+                function_name: Owners::new(&self.data.functions).of_coupling(f),
                 finding: f.clone(),
             })
             .collect()
     }
 
     fn build_test_quality(&self, findings: &[TqFinding]) -> Vec<ListTqRow> {
+        let owners = Owners::new(&self.data.functions);
         findings
             .iter()
             .filter(|f| !f.common.suppressed)
             .map(|f| ListTqRow {
                 file: f.common.file.clone(),
                 line: f.common.line,
-                function_name: f.function_name.clone(),
+                function_name: owners.of_tq(f),
                 kind: f.kind,
             })
             .collect()
@@ -194,6 +177,8 @@ impl<'a> ReporterImpl for FindingsListReporter<'a> {
     }
     fn build_iosp_data(&self, _: &[FunctionRecord]) {}
     fn build_complexity_data(&self, _: &[FunctionRecord]) {}
+    fn build_files_data(&self, _: &[crate::domain::analysis_data::FileRecord]) {}
+
     fn build_coupling_data(&self, _: &[ModuleCouplingRecord]) {}
 
     fn publish(&self, snapshot: Snapshot<Self>) -> Vec<FindingEntry> {
@@ -209,6 +194,7 @@ impl<'a> ReporterImpl for FindingsListReporter<'a> {
             iosp_data: (),
             complexity_data: (),
             coupling_data: (),
+            files_data: (),
         } = snapshot;
         let cap = iosp.len()
             + complexity.len()

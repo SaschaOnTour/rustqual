@@ -46,6 +46,21 @@ pub const DEFAULT_SRP_LCOM4_THRESHOLD: usize = 2;
 /// A single threshold (no baseline/ceiling ramp): a file is flagged when
 /// its production lines strictly exceed this value.
 pub const DEFAULT_SRP_FILE_LENGTH: usize = 300;
+/// The share of `file_length` from which a file is nearly full.
+pub const DEFAULT_SRP_NEARLY_FULL: f64 = 0.9;
+/// Weights of the SRP-001 smell score: fields, methods, fan-out, LCOM4.
+pub const DEFAULT_SRP_WEIGHTS: [f64; 4] = [0.4, 0.25, 0.15, 0.2];
+/// Module names without a topic, alone or numbered.
+pub const DEFAULT_SRP_TOPICLESS_NAMES: &[&str] = &[
+    "misc", "helpers", "helper", "utils", "util", "common", "stuff", "other", "others", "extra",
+    "extras",
+];
+/// Words without a topic only when numbered.
+pub const DEFAULT_SRP_SPLIT_NAMES: &[&str] = &["part", "phase", "step", "half", "piece", "chunk"];
+
+fn words(list: &[&str]) -> Vec<String> {
+    list.iter().map(|w| w.to_string()).collect()
+}
 // Highest cluster count that still passes. A file with more than
 // this many independent function clusters is flagged as having
 // multiple responsibilities. Default `2` means 3+ clusters trigger
@@ -196,6 +211,15 @@ pub struct SrpConfig {
     pub lcom4_threshold: usize,
     pub weights: [f64; 4],
     pub file_length: usize,
+    /// The share of its length limit from which a file is nearly full: a
+    /// note, not a finding, that new code belongs in a file of its own.
+    pub nearly_full: f64,
+    /// Module names that say nothing about their content, alone or
+    /// numbered (`utils`, `utils2`, `misc_b`): SRP-004.
+    pub topicless_names: Vec<String>,
+    /// Words that say nothing only with a number or a letter (`part2`,
+    /// `phase_1`, `part_a`), since alone they may name a topic.
+    pub split_names: Vec<String>,
     pub max_independent_clusters: usize,
     pub min_cluster_statements: usize,
     pub max_parameters: usize,
@@ -210,8 +234,11 @@ impl Default for SrpConfig {
             max_methods: DEFAULT_SRP_MAX_METHODS,
             max_fan_out: DEFAULT_SRP_MAX_FAN_OUT,
             lcom4_threshold: DEFAULT_SRP_LCOM4_THRESHOLD,
-            weights: [0.4, 0.25, 0.15, 0.2],
+            weights: DEFAULT_SRP_WEIGHTS,
             file_length: DEFAULT_SRP_FILE_LENGTH,
+            nearly_full: DEFAULT_SRP_NEARLY_FULL,
+            topicless_names: words(DEFAULT_SRP_TOPICLESS_NAMES),
+            split_names: words(DEFAULT_SRP_SPLIT_NAMES),
             max_independent_clusters: DEFAULT_SRP_MAX_INDEPENDENT_CLUSTERS,
             min_cluster_statements: DEFAULT_SRP_MIN_CLUSTER_STATEMENTS,
             max_parameters: DEFAULT_SRP_MAX_PARAMETERS,

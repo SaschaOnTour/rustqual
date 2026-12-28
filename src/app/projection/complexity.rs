@@ -32,35 +32,33 @@ fn push_threshold_findings(
 ) {
     let metrics = f.complexity.as_ref();
     let cx = &config.complexity;
-    let max_lines = match f.is_test {
-        true => config.tests.max_function_lines,
-        false => None,
-    };
+    let limits = crate::app::limits::function_limits(f, config);
+    let limit = |l: Option<usize>| l.unwrap_or_default();
     let errors = |m: &ComplexityMetrics| error_handling_count(m, cx.allow_expect);
     let specs = [
         (
             f.cognitive_warning,
             ComplexityFindingKind::Cognitive,
             metrics.map_or(0, |m| m.cognitive_complexity),
-            cx.max_cognitive,
+            limit(limits.cognitive),
         ),
         (
             f.cyclomatic_warning,
             ComplexityFindingKind::Cyclomatic,
             metrics.map_or(0, |m| m.cyclomatic_complexity),
-            cx.max_cyclomatic,
+            limit(limits.cyclomatic),
         ),
         (
             f.nesting_depth_warning,
             ComplexityFindingKind::NestingDepth,
             metrics.map_or(0, |m| m.max_nesting),
-            cx.max_nesting_depth,
+            limit(limits.nesting),
         ),
         (
             f.function_length_warning,
             ComplexityFindingKind::FunctionLength,
             metrics.map_or(0, |m| m.function_lines),
-            max_lines.unwrap_or(cx.max_function_lines),
+            limit(limits.function_lines),
         ),
         (
             f.unsafe_warning,
@@ -121,6 +119,7 @@ fn push_magic_number_findings(out: &mut Vec<ComplexityFinding>, f: &FunctionAnal
                 severity: SEV,
                 suppressed: false,
             },
+            function: f.qualified_name.clone(),
             kind: ComplexityFindingKind::MagicNumber,
             metric_value: 1,
             threshold: 0,
@@ -148,6 +147,7 @@ fn threshold(
             severity: SEV,
             suppressed: false,
         },
+        function: f.qualified_name.clone(),
         kind,
         metric_value,
         threshold,

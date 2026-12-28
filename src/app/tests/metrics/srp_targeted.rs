@@ -51,6 +51,8 @@ fn suppressed(w: ModuleSrpWarning, s: &HashMap<String, Vec<Suppression>>) -> boo
         struct_warnings: vec![],
         module_warnings: vec![w],
         param_warnings: vec![],
+        name_warnings: vec![],
+        file_lengths: vec![],
     };
     mark_srp_suppressions(Some(&mut srp), s, &SrpConfig::default());
     srp.module_warnings[0].suppressed

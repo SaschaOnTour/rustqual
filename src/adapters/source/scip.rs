@@ -161,10 +161,17 @@ fn files_newer_than(path: &Path, root: &Path, files: &[PathBuf]) -> Vec<String> 
     let files = files.chain(here).chain(above());
     let newer = files.filter(|f| written(f) > Some(index));
     let full_root = root.canonicalize().unwrap_or_default();
+    // A file analysed alone is the root itself and goes by the name the
+    // analysis gives it, however it arrived (as analysed or from the index).
+    let alone = super::filesystem::display_path(root, root);
     let shown = |file: PathBuf| {
         let below = file.strip_prefix(root);
-        let below = below.or_else(|_| file.strip_prefix(&full_root));
-        below.unwrap_or(&file).to_string_lossy().replace('\\', "/")
+        let below = below.or_else(|_| file.strip_prefix(&full_root)).ok();
+        match below {
+            Some(rest) if rest.as_os_str().is_empty() => alone.clone(),
+            Some(rest) => rest.to_string_lossy().replace('\\', "/"),
+            None => file.to_string_lossy().replace('\\', "/"),
+        }
     };
     newer.map(shown).collect()
 }
@@ -340,8 +347,12 @@ impl Reader {
 
 /// Where the directory under analysis lies, seen from the one that was indexed.
 enum Placement {
-    /// Below it, at this path.
-    Below(String),
+    /// Below it, at this path; `alone` is the name a file analysed on its
+    /// own goes by (`filesystem::display_path`), the analysis's name for it.
+    Below {
+        at: String,
+        alone: String,
+    },
     /// Above it, and this is the way back down.
     Above(String),
     Same,
@@ -354,12 +365,16 @@ impl Placement {
     /// paths are taken as they are.
     /// Operation: two prefix tests, no own calls.
     fn of(project: Option<&Path>, root: &Path) -> Self {
+        let alone = super::filesystem::display_path(root, root);
         let (Some(project), Ok(root)) = (project, root.canonicalize()) else {
             return Self::Same;
         };
         let slashed = |path: &Path| path.to_string_lossy().replace('\\', "/");
         match (root.strip_prefix(project), project.strip_prefix(&root)) {
-            (Ok(below), Err(_)) => Self::Below(slashed(below)),
+            (Ok(below), Err(_)) => Self::Below {
+                at: slashed(below),
+                alone,
+            },
             (Err(_), Ok(above)) => Self::Above(format!("{}/", slashed(above))),
             (Ok(_), Ok(_)) => Self::Same,
             (Err(_), Err(_)) => Self::Elsewhere,
@@ -367,13 +382,14 @@ impl Placement {
     }
 
     /// A file outside the directory under analysis keeps its path, behind `../`,
-    /// because what it uses is in use. One file analysed alone has no name.
+    /// because what it uses is in use. One file analysed alone goes by the
+    /// name the analysis gives it.
     /// Operation: one match, no own calls.
     fn seen_from_root(&self, path: &str) -> String {
         match self {
-            Self::Below(root) if path == root => String::new(),
-            Self::Below(root) => path
-                .strip_prefix(root.as_str())
+            Self::Below { at, alone } if path == at => alone.clone(),
+            Self::Below { at, .. } => path
+                .strip_prefix(at.as_str())
                 .and_then(|path| path.strip_prefix('/'))
                 .map_or_else(|| format!("../{path}"), str::to_string),
             Self::Above(way) => format!("{way}{path}"),

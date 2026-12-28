@@ -4,7 +4,7 @@ use colored::Colorize;
 
 use super::views::SrpView;
 use crate::adapters::report::projections::srp::{
-    split_srp_findings, SrpModuleRow, SrpParamRow, SrpStructRow,
+    split_srp_findings, SrpModuleRow, SrpNameRow, SrpParamRow, SrpStructRow,
 };
 use crate::domain::findings::SrpFinding;
 
@@ -17,6 +17,7 @@ pub(super) fn build_srp_view(findings: &[SrpFinding]) -> SrpView {
         struct_warnings: buckets.struct_warnings,
         module_warnings: buckets.module_warnings,
         param_warnings: buckets.param_warnings,
+        name_warnings: buckets.name_warnings,
         structural_rows: buckets.structural_rows,
     }
 }
@@ -27,6 +28,7 @@ pub(super) fn format_srp_section(view: &SrpView) -> String {
     if view.struct_warnings.is_empty()
         && view.module_warnings.is_empty()
         && view.param_warnings.is_empty()
+        && view.name_warnings.is_empty()
     {
         return String::new();
     }
@@ -35,7 +37,20 @@ pub(super) fn format_srp_section(view: &SrpView) -> String {
     push_struct_warnings(&mut out, &view.struct_warnings);
     push_module_warnings(&mut out, &view.module_warnings);
     push_param_warnings(&mut out, &view.param_warnings);
+    push_name_warnings(&mut out, &view.name_warnings);
     out
+}
+
+fn push_name_warnings(out: &mut String, rows: &[SrpNameRow]) {
+    rows.iter().for_each(|r| {
+        let _ = writeln!(
+            out,
+            "  {} {} ({}) — the name says nothing about its content",
+            "⚠".yellow(),
+            r.module,
+            r.file,
+        );
+    });
 }
 
 fn push_struct_warnings(out: &mut String, rows: &[SrpStructRow]) {

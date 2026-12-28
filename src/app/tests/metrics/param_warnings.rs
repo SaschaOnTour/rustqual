@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn test_param_warning_exceeds_threshold() {
-    let config = SrpConfig::default();
+    let config = crate::config::Config::default();
     let results = vec![make_func("many_params", 7, false)];
     let mut srp = make_srp();
     apply_parameter_warnings(&results, Some(&mut srp), &config);
@@ -13,7 +13,7 @@ fn test_param_warning_exceeds_threshold() {
 
 #[test]
 fn test_param_warning_at_threshold_no_warning() {
-    let config = SrpConfig::default();
+    let config = crate::config::Config::default();
     let results = vec![make_func("ok_params", 5, false)];
     let mut srp = make_srp();
     apply_parameter_warnings(&results, Some(&mut srp), &config);
@@ -22,7 +22,7 @@ fn test_param_warning_at_threshold_no_warning() {
 
 #[test]
 fn test_param_warning_trait_impl_excluded() {
-    let config = SrpConfig::default();
+    let config = crate::config::Config::default();
     let results = vec![make_func("trait_fn", 10, true)];
     let mut srp = make_srp();
     apply_parameter_warnings(&results, Some(&mut srp), &config);
@@ -37,7 +37,7 @@ fn a_marker_for_iosp_leaves_the_parameter_count_alone() {
     // `iosp_suppressed` is what `qual:allow(iosp)` sets. Too many parameters
     // is excused by `qual:allow(srp, max_parameters=N)` alone, which
     // `mark_srp_suppressions` applies afterwards.
-    let config = SrpConfig::default();
+    let config = crate::config::Config::default();
     let mut func = make_func("marked_for_iosp", 10, false);
     func.iosp_suppressed = true;
     let results = vec![func];
@@ -50,8 +50,8 @@ fn a_marker_for_iosp_leaves_the_parameter_count_alone() {
 #[test]
 #[allow(clippy::field_reassign_with_default)]
 fn test_param_warning_custom_threshold() {
-    let mut config = SrpConfig::default();
-    config.max_parameters = 3;
+    let mut config = crate::config::Config::default();
+    config.srp.max_parameters = 3;
     let results = vec![make_func("four_params", 4, false)];
     let mut srp = make_srp();
     apply_parameter_warnings(&results, Some(&mut srp), &config);
@@ -60,7 +60,7 @@ fn test_param_warning_custom_threshold() {
 
 #[test]
 fn test_param_warning_srp_none() {
-    let config = SrpConfig::default();
+    let config = crate::config::Config::default();
     let results = vec![make_func("fn", 10, false)];
     apply_parameter_warnings(&results, None, &config);
     // No panic, no-op when SRP is None

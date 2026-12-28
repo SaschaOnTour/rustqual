@@ -1,5 +1,6 @@
 mod mod_chains;
 mod package_roots;
+mod without_roots;
 
 use crate::adapters::shared::cfg_test_files::collect_cfg_test_file_paths;
 

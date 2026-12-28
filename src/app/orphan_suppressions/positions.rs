@@ -103,10 +103,6 @@ fn collect_iosp_complexity_positions<F>(
         value,
     };
     let complexity_enabled = config.complexity.enabled;
-    let test_max_lines = config
-        .tests
-        .max_function_lines
-        .unwrap_or(config.complexity.max_function_lines);
     analysis.results.iter().for_each(|f| {
         if matches!(f.classification, Classification::Violation { .. }) {
             push(&f.file, mk(f.line, Dimension::Iosp, None, None));
@@ -115,8 +111,9 @@ fn collect_iosp_complexity_positions<F>(
             return;
         }
         if let Some(c) = &f.complexity {
+            let limits = crate::app::limits::function_limits(f, config);
             for (target, value) in
-                complexity_predicates::triggered_targets(f, c, &config.complexity, test_max_lines)
+                complexity_predicates::triggered_targets(f, c, &config.complexity, &limits)
             {
                 push(
                     &f.file,
@@ -192,6 +189,7 @@ fn srp_finding_targets(
         (SrpFindingKind::StructCohesion, _) => {
             vec![(f.common.line, line_mode, "god_struct", None)]
         }
+        (SrpFindingKind::TopiclessName, _) => vec![(1, scope, "topicless_name", None)],
         (
             SrpFindingKind::ParameterCount,
             SrpFindingDetails::ParameterCount {

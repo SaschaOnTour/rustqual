@@ -6,9 +6,10 @@
 
 use super::super::json_types::{
     JsonArchitectureFinding, JsonBoilerplateFind, JsonComplexityFinding, JsonCouplingModule,
-    JsonDeadCodeWarning, JsonDeadTypeWarning, JsonDuplicateGroup, JsonFragmentGroup, JsonFunction,
-    JsonModuleSrpWarning, JsonParamSrpWarning, JsonRepeatedMatchGroup, JsonSdpViolation,
-    JsonSrpWarning, JsonStructuralWarning, JsonTqWarning, JsonWildcardWarning,
+    JsonDeadCodeWarning, JsonDeadTypeWarning, JsonDuplicateGroup, JsonFile, JsonFragmentGroup,
+    JsonFunction, JsonModuleSrpWarning, JsonNameSrpWarning, JsonParamSrpWarning,
+    JsonRepeatedMatchGroup, JsonSdpViolation, JsonSrpWarning, JsonStructuralWarning, JsonTqWarning,
+    JsonWildcardWarning,
 };
 
 /// All sections any per-dimension JsonReporter method might populate.
@@ -16,6 +17,7 @@ use super::super::json_types::{
 #[derive(Default)]
 pub struct JsonChunk {
     pub functions: Vec<JsonFunction>,
+    pub files: Vec<JsonFile>,
     pub complexity: Vec<JsonComplexityFinding>,
     pub coupling_modules: Vec<JsonCouplingModule>,
     pub cycles: Vec<Vec<String>>,
@@ -30,6 +32,7 @@ pub struct JsonChunk {
     pub srp_struct: Vec<JsonSrpWarning>,
     pub srp_module: Vec<JsonModuleSrpWarning>,
     pub srp_param: Vec<JsonParamSrpWarning>,
+    pub srp_name: Vec<JsonNameSrpWarning>,
     pub structural: Vec<JsonStructuralWarning>,
     pub tq_warnings: Vec<JsonTqWarning>,
     pub architecture: Vec<JsonArchitectureFinding>,
@@ -39,6 +42,7 @@ impl JsonChunk {
     /// Merge another chunk's section contributions into self.
     pub fn extend_from(&mut self, other: JsonChunk) {
         self.functions.extend(other.functions);
+        self.files.extend(other.files);
         self.complexity.extend(other.complexity);
         self.coupling_modules.extend(other.coupling_modules);
         self.cycles.extend(other.cycles);
@@ -53,6 +57,7 @@ impl JsonChunk {
         self.srp_struct.extend(other.srp_struct);
         self.srp_module.extend(other.srp_module);
         self.srp_param.extend(other.srp_param);
+        self.srp_name.extend(other.srp_name);
         self.structural.extend(other.structural);
         self.tq_warnings.extend(other.tq_warnings);
         self.architecture.extend(other.architecture);

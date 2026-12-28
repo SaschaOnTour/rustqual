@@ -13,8 +13,8 @@ pub(super) type WsFiles = &'static [(&'static str, &'static str)];
 /// where `present` = the edge must exist.
 pub(super) type EdgeCase = (&'static str, WsFiles, &'static str, &'static str, bool);
 
-mod part_a;
-mod part_b;
+mod module_declarations;
+mod sibling_imports;
 
 /// Build a workspace and its call graph under the three-layer layout.
 pub(super) fn graph_3l_of(

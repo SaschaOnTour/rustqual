@@ -188,7 +188,7 @@ fn run_srp_pass(
 ) -> Option<crate::adapters::analyzers::srp::SrpAnalysis> {
     let file_call_graph = build_file_call_graph(ctx.all_results);
     let mut srp = compute_srp(ctx.parsed, ctx.config, &file_call_graph);
-    apply_parameter_warnings(ctx.all_results, srp.as_mut(), &ctx.config.srp);
+    apply_parameter_warnings(ctx.all_results, srp.as_mut(), ctx.config);
     mark_srp_suppressions(srp.as_mut(), ctx.suppression_lines, &ctx.config.srp);
     count_srp_warnings(srp.as_ref(), summary);
     srp

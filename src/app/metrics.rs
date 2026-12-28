@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use crate::adapters::analyzers::dry::usage::Usage;
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
 use crate::config::Config;
+use crate::domain::analysis_data::FunctionLimits;
 use crate::findings::Suppression;
 use crate::report::Summary;
 
@@ -256,6 +257,7 @@ pub(super) fn count_srp_warnings(
     summary.srp_struct_warnings = srp.struct_warnings.iter().filter(|w| !w.suppressed).count();
     summary.srp_module_warnings = srp.module_warnings.iter().filter(|w| !w.suppressed).count();
     summary.srp_param_warnings = srp.param_warnings.iter().filter(|w| !w.suppressed).count();
+    summary.srp_name_warnings = srp.name_warnings.iter().filter(|w| !w.suppressed).count();
 }
 
 /// Populate SRP parameter count warnings from analysis results.
@@ -263,17 +265,17 @@ pub(super) fn count_srp_warnings(
 pub(super) fn apply_parameter_warnings(
     results: &[crate::adapters::analyzers::iosp::FunctionAnalysis],
     srp: Option<&mut crate::adapters::analyzers::srp::SrpAnalysis>,
-    config: &crate::config::sections::SrpConfig,
+    config: &crate::config::Config,
 ) {
     let Some(srp) = srp else { return };
-    let max = config.max_parameters;
+    let limit = |fa| crate::app::limits::function_limits(fa, config).parameters;
     // Emit a warning for every over-threshold function, open:
     // `mark_srp_suppressions` marks the excused ones afterwards, so the
     // orphan-suppression checker still sees what a `qual:allow(srp, …)`
     // marker covers. `qual:allow(iosp)` excuses none of them.
     srp.param_warnings = results
         .iter()
-        .filter(|fa| !fa.is_trait_impl && fa.parameter_count > max)
+        .filter(|fa| FunctionLimits::over(limit(fa), fa.parameter_count))
         .map(|fa| crate::adapters::analyzers::srp::ParamSrpWarning {
             function_name: fa.qualified_name.clone(),
             file: fa.file.clone(),

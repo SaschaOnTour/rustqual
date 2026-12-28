@@ -6,7 +6,7 @@ use crate::adapters::analyzers::iosp::{
     Classification, ComplexityMetrics, FunctionAnalysis, MagicNumberOccurrence, Severity,
 };
 use crate::adapters::report::test_support::{make_result, violation};
-use crate::report::text::files::format_files_section;
+use crate::report::text::files::{format_files_section, Measured};
 
 /// An unsuppressed Violation `v` with an effort score and High severity.
 fn violation_fn() -> FunctionAnalysis {
@@ -48,7 +48,7 @@ fn violation_entry_shows_logic_calls_effort_and_severity() {
     // A file with one unsuppressed violation is shown even non-verbose, with its
     // logic/call locations and effort. Pins has_violations and the
     // `!logic_locations.is_empty()` / `!call_locations.is_empty()` guards.
-    let out = format_files_section(&[violation_fn()], false);
+    let out = format_files_section(&[violation_fn()], false, &Measured::default());
     assert!(out.contains("VIOLATION"), "{out}");
     assert!(out.contains("[HIGH]"), "severity tag: {out}");
     assert!(
@@ -72,10 +72,10 @@ fn non_verbose_hides_clean_files_but_verbose_shows_them() {
     // !has_suppressed` skip and the per-arm `verbose` match guards.
     let op = make_result("clean_op", Classification::Operation);
     assert!(
-        format_files_section(std::slice::from_ref(&op), false).is_empty(),
+        format_files_section(std::slice::from_ref(&op), false, &Measured::default()).is_empty(),
         "clean file hidden without --verbose"
     );
-    let verbose = format_files_section(&[op], true);
+    let verbose = format_files_section(&[op], true, &Measured::default());
     assert!(
         verbose.contains("OPERATION"),
         "shown with --verbose: {verbose}"
@@ -89,7 +89,7 @@ fn suppressed_function_keeps_its_file_visible() {
     // pinning the `!has_suppressed` term of the skip condition.
     let mut f = make_result("hidden", Classification::Operation);
     f.iosp_suppressed = true;
-    let out = format_files_section(&[f], false);
+    let out = format_files_section(&[f], false, &Measured::default());
     assert!(
         out.contains("test.rs"),
         "suppressed-only file header shown: {out}"
@@ -101,7 +101,7 @@ fn suppressed_function_keeps_its_file_visible() {
 fn a_function_excused_for_iosp_shows_its_complexity_warnings() {
     let mut f = warned_operation();
     f.iosp_suppressed = true;
-    let out = format_files_section(&[f], true);
+    let out = format_files_section(&[f], true, &Measured::default());
     assert!(out.contains("SUPPRESSED"), "{out}");
     assert!(out.contains("2 unsafe blocks"), "{out}");
 }
@@ -111,7 +111,7 @@ fn a_function_excused_for_iosp_shows_its_complexity_warnings() {
 fn a_magic_number_is_shown_only_if_it_is_reported() {
     let mut f = warned_operation();
     f.magic_number_warning = false;
-    let out = format_files_section(&[f], true);
+    let out = format_files_section(&[f], true, &Measured::default());
     assert!(!out.contains("magic numbers:"), "{out}");
 }
 
@@ -121,7 +121,7 @@ fn complexity_details_and_warnings_render() {
     // `logic>0 || call>0 || nesting>0` complexity-line guard, the magic-number
     // emptiness check, the unsafe singular/plural `== 1`, and the error-handling
     // `count > 0` filter.
-    let out = format_files_section(&[warned_operation()], true);
+    let out = format_files_section(&[warned_operation()], true, &Measured::default());
     assert!(out.contains("logic=3"), "complexity line: {out}");
     assert!(out.contains("cognitive complexity 20"), "{out}");
     assert!(out.contains("magic numbers:"), "magic numbers msg: {out}");
@@ -143,7 +143,7 @@ fn complexity_line_hidden_when_all_metrics_zero() {
     // emitted. Pins the `> 0` comparisons against `==`/`<` (which would emit it).
     let mut f = make_result("zero", Classification::Operation);
     f.complexity = Some(ComplexityMetrics::default());
-    let out = format_files_section(&[f], true);
+    let out = format_files_section(&[f], true, &Measured::default());
     assert!(out.contains("OPERATION"), "{out}");
     assert!(
         !out.contains("logic="),
@@ -163,6 +163,7 @@ fn non_verbose_violation_file_hides_non_violation_entries() {
             make_result("triv_fn", Classification::Trivial),
         ],
         false,
+        &Measured::default(),
     );
     assert!(out.contains("VIOLATION"), "violation shown: {out}");
     for hidden in ["integ_fn", "op_fn", "triv_fn"] {
@@ -191,7 +192,7 @@ fn complexity_line_shown_for_calls_or_nesting_alone() {
         },
     );
     assert!(
-        format_files_section(&[calls_only], true).contains("calls=2"),
+        format_files_section(&[calls_only], true, &Measured::default()).contains("calls=2"),
         "calls-only → complexity line shown"
     );
     let nesting_only = op_with_metrics(
@@ -202,7 +203,7 @@ fn complexity_line_shown_for_calls_or_nesting_alone() {
         },
     );
     assert!(
-        format_files_section(&[nesting_only], true).contains("nesting=2"),
+        format_files_section(&[nesting_only], true, &Measured::default()).contains("nesting=2"),
         "nesting-only → complexity line shown"
     );
 }
@@ -219,7 +220,29 @@ fn error_handling_lists_only_nonzero_counts() {
     );
     let mut f = f;
     f.error_handling_warning = true;
-    let out = format_files_section(&[f], true);
+    let out = format_files_section(&[f], true, &Measured::default());
     assert!(out.contains("2 unwrap"), "unwrap listed: {out}");
     assert!(!out.contains("0 expect"), "zero counts not listed: {out}");
+}
+
+/// Two functions with one key (`A::f` of two traits on one line) each show
+/// their own values, in the order they were analysed.
+#[test]
+fn functions_sharing_a_line_and_a_name_show_their_own_values() {
+    let mut first = make_result("f", Classification::Trivial);
+    first.qualified_name = "A::f".into();
+    let mut second = first.clone();
+    second.classification = Classification::Operation;
+    let key = (first.file.clone(), first.line, first.qualified_name.clone());
+    let measured = Measured {
+        functions: [(key, vec!["params 0".to_string(), "params 1".to_string()])].into(),
+        files: Default::default(),
+    };
+    let out = format_files_section(&[first, second], true, &measured);
+    let lines: Vec<&str> = out.lines().filter(|l| l.contains("A::f")).collect();
+    assert_eq!(lines.len(), 2, "{out}");
+    assert!(
+        lines[0].contains("params 0") && lines[1].contains("params 1"),
+        "{out}"
+    );
 }

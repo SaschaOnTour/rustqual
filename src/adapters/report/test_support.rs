@@ -35,7 +35,12 @@ pub(crate) use crate::adapters::analyzers::iosp::test_support::make_result;
 /// IOSP projection populated (other finding dimensions left empty).
 pub(crate) fn make_analysis(results: Vec<FunctionAnalysis>) -> AnalysisResult {
     let summary = Summary::from_results(&results);
-    let data = crate::app::projection::project_data(&results, None);
+    let data = crate::app::projection::project_data(
+        &results,
+        None,
+        None,
+        &crate::config::Config::default(),
+    );
     let findings = crate::domain::AnalysisFindings {
         iosp: crate::app::projection::project_iosp(&results),
         ..Default::default()

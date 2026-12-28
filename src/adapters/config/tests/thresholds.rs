@@ -58,3 +58,25 @@ fn a_zero_file_length_is_rejected_for_production_and_tests() {
 fn the_default_config_is_valid() {
     assert_eq!(validate_thresholds(&Config::default()), Ok(()));
 }
+
+/// `nearly_full` is the share of `file_length` from which a file gets a note:
+/// 0 would call every file nearly full, above 1 none.
+#[test]
+fn a_nearly_full_share_outside_zero_to_one_is_rejected() {
+    for value in ["0.0", "-0.1", "1.1", "nan", "inf"] {
+        assert_rejected("srp", "nearly_full", value);
+    }
+    for value in ["0.5", "0.9", "1.0"] {
+        let toml = format!("[srp]\nnearly_full = {value}\n");
+        assert_eq!(validated(&toml), Ok(()), "{value}");
+    }
+}
+
+/// The two word lists of SRP-004 come from the config file.
+#[test]
+fn the_topicless_name_lists_are_read_from_the_config() {
+    let toml = "[srp]\ntopicless_names = [\"glue\"]\nsplit_names = []\n";
+    let config: crate::config::Config = toml::from_str(toml).expect("valid config");
+    assert_eq!(config.srp.topicless_names, ["glue"]);
+    assert!(config.srp.split_names.is_empty());
+}

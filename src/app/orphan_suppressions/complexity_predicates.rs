@@ -9,6 +9,7 @@
 
 use crate::adapters::analyzers::iosp::{ComplexityMetrics, FunctionAnalysis};
 use crate::config::sections::ComplexityConfig;
+use crate::domain::analysis_data::FunctionLimits;
 
 /// The complexity suppression-targets a function trips under the active
 /// config, each paired with its raw value (`None` for the boolean targets
@@ -22,21 +23,24 @@ pub(super) fn triggered_targets(
     f: &FunctionAnalysis,
     c: &ComplexityMetrics,
     cx: &ComplexityConfig,
-    test_max_lines: usize,
+    limits: &FunctionLimits,
 ) -> Vec<(&'static str, Option<f64>)> {
-    let mut out = Vec::new();
-    if c.cognitive_complexity > cx.max_cognitive {
-        out.push(("max_cognitive", Some(c.cognitive_complexity as f64)));
-    }
-    if c.cyclomatic_complexity > cx.max_cyclomatic {
-        out.push(("max_cyclomatic", Some(c.cyclomatic_complexity as f64)));
-    }
-    if c.max_nesting > cx.max_nesting_depth {
-        out.push(("max_nesting_depth", Some(c.max_nesting as f64)));
-    }
-    if exceeds_length(f, c, cx, test_max_lines) {
-        out.push(("max_function_lines", Some(c.function_lines as f64)));
-    }
+    let over = FunctionLimits::over;
+    let metrics = [
+        ("max_cognitive", c.cognitive_complexity, limits.cognitive),
+        ("max_cyclomatic", c.cyclomatic_complexity, limits.cyclomatic),
+        ("max_nesting_depth", c.max_nesting, limits.nesting),
+        (
+            "max_function_lines",
+            c.function_lines,
+            limits.function_lines,
+        ),
+    ];
+    let mut out: Vec<(&'static str, Option<f64>)> = metrics
+        .into_iter()
+        .filter(|&(_, value, limit)| over(limit, value))
+        .map(|(target, value, _)| (target, Some(value as f64)))
+        .collect();
     if exceeds_unsafe(c, cx) {
         out.push(("unsafe", None));
     }
@@ -44,24 +48,6 @@ pub(super) fn triggered_targets(
         out.push(("error_handling", None));
     }
     out
-}
-
-/// True if the function exceeds its length cap — test fns use `test_max_lines`
-/// (`[tests].max_function_lines`, defaulting to production), production fns use
-/// `[complexity].max_function_lines`. Mirrors `warnings::is_length_over`.
-/// Operation: threshold selection + comparison.
-fn exceeds_length(
-    f: &FunctionAnalysis,
-    c: &ComplexityMetrics,
-    cx: &ComplexityConfig,
-    test_max_lines: usize,
-) -> bool {
-    let max = if f.is_test {
-        test_max_lines
-    } else {
-        cx.max_function_lines
-    };
-    c.function_lines > max
 }
 
 /// True if unsafe detection is enabled and the function contains at

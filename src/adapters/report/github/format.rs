@@ -126,6 +126,9 @@ fn format_srp_message(r: &GithubSrpRow) -> String {
         } => {
             format!("SRP params: '{function_name}' has {parameter_count} parameters — reduce parameter count")
         }
+        SrpFindingDetails::TopiclessName { module } => {
+            format!("SRP name: module `{module}` says nothing about its content — name it after what it does")
+        }
         _ => r.fallback_message.clone(),
     }
 }
@@ -232,6 +235,16 @@ fn located(level: &str, file: &str, line: usize, msg: &str) -> String {
             escape_data(msg),
         )
     }
+}
+
+/// A `::notice` for each nearly full file: information, not a finding.
+pub(crate) fn format_nearly_full(files: &[crate::domain::analysis_data::FileRecord]) -> String {
+    let note = crate::adapters::report::measured_rows::nearly_full_note;
+    files
+        .iter()
+        .filter(|f| f.nearly_full)
+        .map(|f| located("notice", &f.file, 1, &note(f)))
+        .collect()
 }
 
 /// Escape a message body so GitHub Actions does not parse it as a

@@ -38,6 +38,7 @@ pub(super) fn build_ai_value(analysis: &AnalysisResult, config: &Config) -> Valu
         coverage_mode: analysis.summary.coverage_mode(),
         index_not_used: analysis.summary.index_not_used,
         data: &analysis.data,
+        summary: &analysis.summary,
         format: AiOutputFormat::Json,
     };
     let json_str = reporter.render(&analysis.findings, &analysis.data);
@@ -67,6 +68,13 @@ pub(super) fn arch_common(file: &str, line: usize, severity: crate::domain::Seve
 
 // ── AiReporter trait methods: per-dimension entry shape ────────────
 
+/// A summary of nothing, for reporters built without an analysis.
+fn no_summary() -> &'static crate::report::Summary {
+    static NONE: std::sync::LazyLock<crate::report::Summary> =
+        std::sync::LazyLock::new(crate::report::Summary::default);
+    &NONE
+}
+
 pub(super) fn make_reporter<'a>(
     config: &'a Config,
     data: &'a crate::domain::AnalysisData,
@@ -76,6 +84,7 @@ pub(super) fn make_reporter<'a>(
         coverage_mode: "call-graph-only",
         index_not_used: false,
         data,
+        summary: no_summary(),
         format: AiOutputFormat::Json,
     }
 }
@@ -123,7 +132,10 @@ pub(super) fn entries<R>(
 pub(super) fn resolved_iosp_fn(finding_line: usize) -> Value {
     let mut data = crate::domain::AnalysisData::default();
     data.functions.push(violation_record("src/lib.rs", 40));
-    let f = iosp_finding("src/lib.rs", finding_line);
+    let f = IospFinding {
+        function: "Own::f".into(),
+        ..iosp_finding("src/lib.rs", finding_line)
+    };
     let entries = entries_with_data(&data, |r| r.build_iosp(&[f]), format_iosp_entry);
     entries[0]["fn"].clone()
 }
@@ -132,6 +144,7 @@ pub(super) fn resolved_iosp_fn(finding_line: usize) -> Value {
 pub(super) fn violation_record(file: &str, line: usize) -> FunctionRecord {
     use crate::domain::analysis_data::FunctionClassification;
     FunctionRecord {
+        has_receiver: false,
         name: "bad_fn".into(),
         file: file.into(),
         line,
@@ -140,6 +153,7 @@ pub(super) fn violation_record(file: &str, line: usize) -> FunctionRecord {
         classification: FunctionClassification::Violation,
         severity: Some(crate::domain::Severity::Medium),
         complexity: None,
+        limits: Default::default(),
         parameter_count: 0,
         own_calls: vec![],
         is_trait_impl: false,
@@ -151,6 +165,7 @@ pub(super) fn violation_record(file: &str, line: usize) -> FunctionRecord {
 /// An IOSP violation `Finding` at `file:line` with no logic/call locations.
 pub(super) fn iosp_finding(file: &str, line: usize) -> IospFinding {
     IospFinding {
+        function: String::new(),
         common: finding_at(
             crate::findings::Dimension::Iosp,
             "iosp/violation",

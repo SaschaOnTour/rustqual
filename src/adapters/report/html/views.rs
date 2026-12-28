@@ -7,7 +7,7 @@
 // ── IOSP ───────────────────────────────────────────────────────────
 
 /// Finding-side IOSP data: for each violation, the joined detail rows.
-/// Indexed by (file, line) so publish can match against function data.
+/// Keyed by file, line and function, since two functions can share a line.
 pub struct HtmlIospView {
     pub findings: Vec<HtmlIospFindingRow>,
 }
@@ -15,6 +15,8 @@ pub struct HtmlIospView {
 pub struct HtmlIospFindingRow {
     pub file: String,
     pub line: usize,
+    /// The function's qualified name.
+    pub function: String,
     pub logic_summary: String, // pre-joined "if (line N), for (line M)"
     pub call_summary: String,  // pre-joined "helper (line N)"
 }
@@ -45,6 +47,8 @@ pub struct HtmlComplexityKey {
     pub file: String,
     /// The function's line, or for a magic number the number's own line.
     pub line: usize,
+    /// The function's qualified name: two functions can share a line.
+    pub function: String,
     pub kind: crate::domain::findings::ComplexityFindingKind,
 }
 
@@ -62,6 +66,9 @@ pub struct HtmlComplexityFunctionRow {
     pub cyclomatic: usize,
     pub max_nesting: usize,
     pub function_lines: usize,
+    pub parameter_count: usize,
+    /// What the values above are measured against.
+    pub limits: crate::domain::analysis_data::FunctionLimits,
     /// Each magic number with its line, whether reported or not.
     pub magic_numbers: Vec<(String, usize)>,
     pub unsafe_blocks: usize,
@@ -91,12 +98,13 @@ pub struct HtmlSrpView {
     pub struct_warnings: Vec<SrpStructRow>,
     pub module_warnings: Vec<SrpModuleRow>,
     pub param_warnings: Vec<SrpParamRow>,
+    pub name_warnings: Vec<SrpNameRow>,
     pub structural_rows: Vec<HtmlStructuralRow>,
 }
 
 // SRP row types live in `report::projections::srp` and are re-exported below.
 pub(crate) use crate::adapters::report::projections::srp::{
-    SrpModuleRow, SrpParamRow, SrpStructRow,
+    SrpModuleRow, SrpNameRow, SrpParamRow, SrpStructRow,
 };
 
 // ── Coupling ─────────────────────────────────────────────────────

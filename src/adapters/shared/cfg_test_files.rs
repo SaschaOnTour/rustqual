@@ -81,7 +81,7 @@ fn tests_dir_owners(path: &str) -> impl Iterator<Item = &str> + '_ {
 /// [`crate_root_of`] — so a directory merely *containing* a `src/` subtree
 /// (without a crate root) does not qualify.
 /// Operation: filter_map over parsed paths, own call hidden in the closure.
-fn package_roots(parsed: &ParsedRefs<'_>) -> HashSet<String> {
+pub(crate) fn package_roots(parsed: &ParsedRefs<'_>) -> HashSet<String> {
     parsed
         .iter()
         .filter_map(|(path, _)| crate_root_of(path).map(|(owner, _)| owner.to_string()))

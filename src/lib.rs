@@ -28,14 +28,22 @@ pub(crate) fn determine_output_format(cli: &Cli) -> OutputFormat {
 use app::{apply_exit_gates, setup_config};
 
 /// Sort results so violations come first, ordered by effort score (highest first).
+/// The projected function records get the same stable sort, so the two
+/// lists stay in one order: the text report pairs them by position.
 /// Operation: sorting logic.
-fn sort_by_effort(results: &mut [crate::adapters::analyzers::iosp::FunctionAnalysis]) {
-    results.sort_by(|a, b| {
-        b.effort_score
-            .unwrap_or(0.0)
-            .partial_cmp(&a.effort_score.unwrap_or(0.0))
+fn sort_by_effort(analysis: &mut report::AnalysisResult) {
+    let by_effort = |a: Option<f64>, b: Option<f64>| {
+        b.unwrap_or(0.0)
+            .partial_cmp(&a.unwrap_or(0.0))
             .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    };
+    analysis
+        .results
+        .sort_by(|a, b| by_effort(a.effort_score, b.effort_score));
+    analysis
+        .data
+        .functions
+        .sort_by(|a, b| by_effort(a.effort_score, b.effort_score));
 }
 
 /// Entry point: parse CLI, load config, run analysis, check gates.
@@ -139,7 +147,7 @@ fn collect_and_analyze(
     let parsed = adapters::source::filesystem::read_and_parse_files(files, &cli.path);
     let mut analysis = app::run_analysis(parsed, config);
     if cli.sort_by_effort {
-        sort_by_effort(&mut analysis.results);
+        sort_by_effort(&mut analysis);
     }
     Some(analysis)
 }

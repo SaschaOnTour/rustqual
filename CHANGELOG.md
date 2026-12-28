@@ -5,6 +5,104 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.13.0] - 2026-12-28
+
+### Added
+- **Every format shows what is measured, below the limit too (#84).** Each function's
+  length, cognitive and cyclomatic complexity, nesting and parameter count stand next to
+  the limit it is measured against, and each file's production lines next to the file
+  length limit, so a function at 58 of 60 lines can be seen before it becomes a finding.
+  - `json` has a `limits` object per function and a `files` section.
+  - `ai` and `ai-json` carry what `json` shows besides the findings (summary, functions,
+    files, coupling modules) as compact tables.
+  - `sarif` puts the function and file rows in the run's `properties`.
+  - `html` has a "Measured values" section.
+  - `dot` labels each node with its values and puts the nodes of a file in a cluster
+    labelled with its length. Functions of one name are now one node each, also two
+    `A::fmt` of one file; a call reaches those in the caller's file, or all of them if
+    it has none.
+  - `text --verbose` adds them to every function and file, as the book already claimed
+    it did, and now lists a file without functions too.
+  - `github` shows no values (it gets the nearly-full notes below), `--findings`
+    findings only.
+
+  A test renders one project in every format and compares each value and limit with
+  `json`, so a format that leaves one out or shows it under another name fails.
+
+- **A file close to its length limit gets a note (#84).** From `[srp].nearly_full` of
+  its length limit on (0.9 by default), but not over it, a file is nearly full: new code
+  belongs in a file of its own. The note is no finding and does not fail a run. Every
+  format shows it: `json`, `ai`, `ai-json` and `sarif` as `nearly_full` on the file,
+  `html` and `dot` beside its length, `text` under "Notes", `github` as a `::notice`.
+  Only `--findings` leaves it out.
+
+- **A module name that says nothing about its content is reported (SRP-004, #84).**
+  `misc`, `helpers`, `helper`, `utils`, `util`, `common`, `stuff`, `other`, `others`,
+  `extra`, `extras`, alone or numbered (`utils2`, `misc_b`), `part2`, `phase_1`,
+  `part_a`, or a number alone. Such a name is usually where a too-long file was cut in
+  two. A file is named by its stem, a `mod.rs` by its directory, and a trailing `_tests`
+  is cut off first. Crate roots (also `src/bin/<name>.rs` and the files directly in
+  `tests/`, `examples/`, `benches/`) and the `common/mod.rs` beside them are not
+  judged. The words are configurable
+  (`[srp].topicless_names`, `[srp].split_names`); `// qual:allow(srp, topicless_name)`
+  excuses a file. rustqual's own split files were renamed by topic.
+
+### Changed
+- **A run over one file is pinned to the run over its package (#84).** A test runs both
+  on a long function whose only calls go to another file and compares what LONG_FN
+  reports, place included. 1.11.0 found it only in the package run; 1.12.0 fixed that
+  (#74), when a function without logic got its metrics.
+- **One place decides a function's limits** (`app/limits.rs`). The complexity checks,
+  the parameter check, the stale-marker check and the projection into findings each
+  derived the limit themselves, with the test length and the trait-method exception
+  repeated; the values shown are now the very ones the checks compare against.
+
+### Fixed
+- **A run over one file names the file.** Its findings had an empty path, since the file
+  was stripped from itself: `--findings` showed no place, `json` gave `"file": ""`, and
+  the rules that read the path (architecture layers, SRP-004) saw nothing. The file is
+  now named as given (`./` dropped), in the analysis and in a `--scip` index alike, so
+  `rustqual src/x.rs` from the package directory gives the same paths as a run over the
+  package. From elsewhere the path is as typed, and layer globs relative to the project
+  do not match it; the module a coupling row names is then counted from the file's last
+  `src/`. A file named on the command line is still analysed when `exclude_files`
+  covers it.
+- **`dot` draws every function once and with its values.** Two functions whose names
+  read alike once made safe for an id (`A::f`, `A_f`), or that share a name and a line
+  (`A::f` of two traits), were one node; a function whose IOSP violation is excused was
+  left out; a method call (`self.f()`) drew a node of its own instead of reaching `A::f`;
+  a file without functions, and its length with it, was not drawn. Nodes have ids of
+  their own now; `Self::f` and calls into a generic `impl` reach their function, the
+  caller's own `impl` first (not for `G::f`, which may name other arguments, as in
+  `G::<u16>::f()`); a method call reaches only what takes `self`, and of two
+  types of one name in two files the one in the caller's file; a call to nothing the
+  graph knows draws no edge. Each call looks only at the functions of its name, so a
+  large graph is built in about the time `json` takes.
+- **IOSP sees `self` calls in an `impl` of a type with arguments.** In `impl<T> G<T>`,
+  `impl<'a> Parser<'a>`, `impl G<u8>` or `impl<T> Trait for G<T>` a call `self.f()` was
+  looked up under `G<T>`, while the methods are kept under `G`: it counted as no own
+  call, so a method mixing logic with such a call was an operation, not a violation, and
+  `dot` drew no edge. Expect new IOSP violations there, lifetime-parameterised visitors
+  and parsers most of all; each is one the same code without arguments already had. A
+  `self` call reaches only a method of an `impl` for every `G` or for the caller's own
+  arguments, and only one taking `self`: `self.len()` in `impl G<String>` is no call of
+  a `len` only `impl G<u8>` gives.
+- **`text --verbose` shows two functions of one name and line with their own values**,
+  not both with the second one's.
+- **A finding about a whole file names no function** (SRP-002, SRP-004): it stands at
+  line 1, and `--findings` and the AI formats named the function found there.
+- **A finding names its own function where two share a line.** IOSP and complexity
+  findings carry their function's name, DRY-002, SRP-003 and the structural checks name
+  it already; `--findings` and the AI formats took the first function at the finding's
+  line instead (and `--sort-by-effort` changed which one), and `json` and `html` gave a
+  function the logic, calls or complexity issues of the other. A finding whose name fits
+  several functions on its line names none rather than guess; a method is named with its
+  type in every finding (`B::q`, also for TQ-003, which said `q`), a dead type, constant
+  or field names no function.
+- **`ai`, `ai-json` and `sarif` say whether a function's IOSP violation is excused**
+  (`iosp_allowed`), as `json`'s `suppressed` does. The text summary lists the place of an
+  SRP-004 finding, and the baseline counts SRP-003 and SRP-004 findings on their own.
+
 ## [1.12.1] - 2026-12-21
 
 ### Fixed

@@ -36,7 +36,36 @@
 4 quality findings. Run with --verbose for details.
 ```
 
-`--verbose` adds every function with metrics. `--findings` collapses to one finding per line for piping.
+`--verbose` adds every function and file with what it measures against its limit:
+
+```
+── src/order.rs 212/300 lines
+  ✓ OPERATION   calculate_discount (line 28)  lines 14/60, cognitive 3/15, cyclomatic 4/10, nesting 2/4, params 2/5
+```
+
+A value without a limit (a trait method's parameters, a switched-off check) stands
+alone. `--findings` collapses to one finding per line for piping, and shows no values.
+
+## Measured values, in every format
+
+Every format but `github` and `--findings` shows, for each function, its length,
+cognitive and cyclomatic complexity, nesting and parameter count, each with the limit
+it is measured against, and for each file its production lines with the file length
+limit. So a function at 58 of 60 lines can be seen before it becomes a finding. The
+limit is the one the check uses: a test function is measured against
+`[tests].max_function_lines`, a trait method has no parameter limit (its signature is
+the trait's). A switched-off check gives none, so its value stands alone; with
+`[srp] enabled = false` no file length is measured at all. The `ai` and `sarif`
+function rows carry `iosp_allowed`, as `json` carries `suppressed`: a violation
+`qual:allow(iosp)` excuses keeps its class. `github` shows only the
+findings and the nearly-full notes below, `--findings` only the findings.
+
+A file at `[srp].nearly_full` of its length limit or more (0.9 by default), but not over
+it, is **nearly full**: a note that new code belongs in a file of its own. It is no
+finding and does not fail a run. `json` and the `ai` and `sarif` file rows carry
+`nearly_full`, `html` and `dot` mark the file, the text lists it under "Notes" (and on the
+file's line with `--verbose`), and `github` writes a `::notice`. `--findings` leaves it
+out.
 
 ## `json`
 
@@ -63,7 +92,15 @@ flat array. Top-level keys:
       "severity": "medium", "suppressed": false,
       "logic": [{ "kind": "if", "line": "50" }],
       "calls": [{ "name": "log", "line": "53" }],
-      "parameter_count": 2, "is_trait_impl": false }
+      "parameter_count": 2, "is_trait_impl": false,
+      "complexity": { "cognitive_complexity": 16, "cyclomatic_complexity": 9,
+                      "max_nesting": 3, "function_lines": 41 /* … */ },
+      "limits": { "function_lines": 60, "cognitive_complexity": 15,
+                  "cyclomatic_complexity": 10, "max_nesting": 4,
+                  "parameter_count": 5 } }
+  ],
+  "files": [
+    { "file": "src/order.rs", "production_lines": 212, "length_limit": 300 }
   ],
   "complexity_findings": [
     { "file": "src/order.rs", "line": 48,
@@ -87,7 +124,7 @@ flat array. Top-level keys:
   "structural_warnings": [/* … */],
   "repeated_matches": [/* … */],
   "srp": { "struct_warnings": [/* … */], "module_warnings": [/* … */],
-           "param_warnings": [/* … */] },
+           "param_warnings": [/* … */], "name_warnings": [/* … */] },
   "architecture_findings": [
     { "rule_id": "architecture/call_parity/no_delegation",
       "severity": "medium", "file": "src/cli/handlers.rs", "line": 17,
@@ -136,12 +173,27 @@ SARIF v2.1.0. Designed for GitHub Code Scanning, but consumed by Azure DevOps, S
 
 Findings show up in the **Security** tab as Code Scanning alerts. Each rule has a stable rule ID (`CX-001`, `DRY-002`, etc.) so dismissals persist across runs.
 
+The measured values stand in the run's `properties` bag, as `functions` and `files` in the
+rows `ai-json` uses; a consumer that reads only `results` is not affected.
+
 ## `dot`
 
 Per-function IOSP call graph in Graphviz format. Nodes are functions
-(coloured by classification: integrations blue, operations green,
-violations red, trivial grey); edges follow `own_calls` from each
-function's body.
+(coloured by classification: integrations green, operations blue,
+violations red, trivial grey), each labelled with what it measures
+against its limits; the functions of a file stand in a cluster labelled
+with the file's length; a file without functions gets a "no functions"
+node, since Graphviz draws no empty cluster. A function whose IOSP
+violation is excused is drawn too, marked "iosp allowed". Edges follow
+`own_calls` from each function's body, by name: a call reaches the
+functions of that name in the caller's file, or all of them; `Self::f`
+and a call into a generic `impl` (`G::mk`) reach that type's function,
+`Self::f` the caller's own `impl` first (`G::f` not: it is recorded
+without the arguments it may name, as in `G::<u16>::f()`). A method call
+(`x.f()`) reaches only functions that take `self`, those of the caller's
+type first, whatever type `x` has, since the call records only the
+name; of two types of one name in two files, the one in the caller's
+file. A call to nothing the graph knows draws no edge.
 
 ```bash
 rustqual --format dot | dot -Tpng -o callgraph.png
@@ -171,6 +223,7 @@ The HTML report includes:
 - Collapsible `<details>` sections per dimension with the full
   finding tables (IOSP, Complexity, DRY, SRP, Coupling, Test Quality,
   Architecture).
+- A "Measured values" section: every function and file with what it measures against its limit.
 - Per-module coupling table (afferent / efferent / instability, and each limit the module exceeds).
 - Orphan-suppression table when stale or too-loose `qual:allow` markers exist (with a Status column).
 
@@ -180,8 +233,11 @@ it as a CI artifact and read top-to-bottom.
 
 ## `ai` / `ai-json`
 
-Compact representations tuned for LLM consumption — fewer tokens than
-full JSON, focused on what an agent needs to act:
+Compact representations tuned for LLM consumption: what `json` shows,
+in fewer tokens. Besides the findings they carry the `summary` as `json`
+writes it, a `functions` table (each function's values with their limits,
+`lines`/`lines_max` and so on), a `files` table and a `modules` table
+(coupling). In `ai` each table is one header line and one line per row.
 
 - `ai` — TOON-encoded version of the same envelope as `ai-json`.
   Token-efficient indented form for prompt embedding.
@@ -224,10 +280,13 @@ Unread fields (`DRY-007`) stand in `dead_types` with `"item": "field"` in `json`
 and have the category `unread_field` in the `ai` formats.
 
 Useful when you're piping rustqual output into a coding agent
-(Claude Code, Cursor, etc.) and want to keep the prompt small.
+(Claude Code, Cursor, etc.). Since the tables hold a row for every function
+and file, the output grows with the project: about 780 KB for rustqual's own
+6,000 functions, a sixth of `json`. To hand over the findings alone, use
+`--findings`:
 
 ```bash
-rustqual --format ai | claude code "Fix these findings"
+rustqual --findings | claude code "Fix these findings"
 ```
 
 ## Choosing a format

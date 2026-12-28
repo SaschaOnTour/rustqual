@@ -17,7 +17,7 @@
 //! existing reporter then fails to compile until it adds the
 //! corresponding pieces — the compile-time Reporter-Parity guarantee.
 
-use crate::domain::analysis_data::{FunctionRecord, ModuleCouplingRecord};
+use crate::domain::analysis_data::{FileRecord, FunctionRecord, ModuleCouplingRecord};
 use crate::domain::findings::{
     ArchitectureFinding, ComplexityFinding, CouplingFinding, DryFinding, IospFinding,
     OrphanSuppression, SrpFinding, TqFinding,
@@ -90,6 +90,7 @@ pub trait ReporterImpl: Sized + sealed::Sealed + Send + Sync {
     type IospDataView;
     type ComplexityDataView;
     type CouplingDataView;
+    type FilesDataView;
 
     fn build_iosp(&self, findings: &[IospFinding]) -> Self::IospView;
     fn build_complexity(&self, findings: &[ComplexityFinding]) -> Self::ComplexityView;
@@ -102,6 +103,10 @@ pub trait ReporterImpl: Sized + sealed::Sealed + Send + Sync {
     fn build_iosp_data(&self, fns: &[FunctionRecord]) -> Self::IospDataView;
     fn build_complexity_data(&self, fns: &[FunctionRecord]) -> Self::ComplexityDataView;
     fn build_coupling_data(&self, mods: &[ModuleCouplingRecord]) -> Self::CouplingDataView;
+    /// The length of every file against its limit. Each reporter decides
+    /// what to show; the formats test (`tests/measured_values.rs`) holds them
+    /// to what `json` shows.
+    fn build_files_data(&self, files: &[FileRecord]) -> Self::FilesDataView;
 
     /// Compose the per-dim views into the reporter's final output.
     /// Reporters destructure the [`Snapshot`] exhaustively here — that
@@ -130,6 +135,7 @@ pub struct Snapshot<R: ReporterImpl> {
     pub(crate) iosp_data: R::IospDataView,
     pub(crate) complexity_data: R::ComplexityDataView,
     pub(crate) coupling_data: R::CouplingDataView,
+    pub(crate) files_data: R::FilesDataView,
 }
 
 // Blanket Sealed: every ReporterImpl gets the marker, nothing else does.
@@ -158,6 +164,7 @@ impl<T: ReporterImpl> Reporter for T {
             iosp_data: self.build_iosp_data(&data.functions),
             complexity_data: self.build_complexity_data(&data.functions),
             coupling_data: self.build_coupling_data(&data.modules),
+            files_data: self.build_files_data(&data.files),
         };
         self.publish(snapshot)
     }

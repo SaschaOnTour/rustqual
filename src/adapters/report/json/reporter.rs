@@ -8,12 +8,12 @@ use super::dry::{
     build_boilerplate, build_dead_code, build_dead_types, build_duplicates, build_fragments,
     build_repeated_matches, build_wildcards,
 };
-use super::functions::{build_complexity_findings, build_functions};
-use super::misc::{build_architecture, build_tq};
+use super::functions::{build_complexity_findings, build_files, build_functions};
 use super::srp_coupling::{
     build_coupling_modules, build_cycles, build_sdp_violations, build_srp_lists, build_structural,
 };
-use crate::domain::analysis_data::{FunctionRecord, ModuleCouplingRecord};
+use super::tq_architecture::{build_architecture, build_tq};
+use crate::domain::analysis_data::{FileRecord, FunctionRecord, ModuleCouplingRecord};
 use crate::domain::findings::{
     ArchitectureFinding, ComplexityFinding, CouplingFinding, DryFinding, IospFinding,
     OrphanSuppression, SrpFinding, TqFinding,
@@ -47,6 +47,7 @@ impl<'a> ReporterImpl for JsonReporter<'a> {
     type IospDataView = JsonChunk;
     type ComplexityDataView = JsonChunk;
     type CouplingDataView = JsonChunk;
+    type FilesDataView = JsonChunk;
 
     fn build_iosp(&self, _: &[IospFinding]) -> JsonChunk {
         // IOSP findings are merged into per-function entries built in
@@ -75,11 +76,12 @@ impl<'a> ReporterImpl for JsonReporter<'a> {
     }
 
     fn build_srp(&self, findings: &[SrpFinding]) -> JsonChunk {
-        let (struct_warnings, module_warnings, param_warnings) = build_srp_lists(findings);
+        let lists = build_srp_lists(findings);
         JsonChunk {
-            srp_struct: struct_warnings,
-            srp_module: module_warnings,
-            srp_param: param_warnings,
+            srp_struct: lists.structs,
+            srp_module: lists.modules,
+            srp_param: lists.params,
+            srp_name: lists.names,
             structural: build_structural(findings, &[]),
             ..Default::default()
         }
@@ -130,11 +132,18 @@ impl<'a> ReporterImpl for JsonReporter<'a> {
         }
     }
 
+    fn build_files_data(&self, files: &[FileRecord]) -> JsonChunk {
+        JsonChunk {
+            files: build_files(files),
+            ..Default::default()
+        }
+    }
+
     fn build_orphans(
         &self,
         suppressions: &[OrphanSuppression],
     ) -> Vec<crate::adapters::report::json_types::JsonOrphanSuppression> {
-        crate::adapters::report::json::misc::build_orphans(suppressions)
+        super::orphans::build_orphans(suppressions)
     }
 
     fn publish(&self, snapshot: Snapshot<Self>) -> String {
@@ -150,6 +159,7 @@ impl<'a> ReporterImpl for JsonReporter<'a> {
             iosp_data,
             complexity_data,
             coupling_data,
+            files_data,
         } = snapshot;
         let mut merged = JsonChunk::default();
         for chunk in [
@@ -163,6 +173,7 @@ impl<'a> ReporterImpl for JsonReporter<'a> {
             iosp_data,
             complexity_data,
             coupling_data,
+            files_data,
         ] {
             merged.extend_from(chunk);
         }

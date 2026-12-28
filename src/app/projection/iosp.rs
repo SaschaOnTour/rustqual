@@ -46,6 +46,7 @@ fn build(
             severity: f.severity.clone().unwrap_or(Severity::Medium),
             suppressed: f.iosp_suppressed,
         },
+        function: f.qualified_name.clone(),
         logic_locations: logic_locations
             .iter()
             .map(|l| LogicLocation {

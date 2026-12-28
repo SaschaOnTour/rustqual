@@ -135,15 +135,3 @@ fn srp_module_cluster_clause_pins_greater_than_max() {
         "2 not > 2 → clause hidden (pins `>` vs `>=`)"
     );
 }
-
-#[test]
-fn iosp_function_name_requires_exact_line_match() {
-    // A function record at lib.rs:40 must NOT resolve an IOSP finding at
-    // lib.rs:99 (same file, different line). Pins `fr.file == file && fr.line ==
-    // line` against `&&`→`||`, which would mis-resolve on file alone.
-    assert_ne!(
-        resolved_iosp_fn(99),
-        "MyType::bad_fn",
-        "line mismatch must not resolve the function name"
-    );
-}

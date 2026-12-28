@@ -133,6 +133,10 @@ pub(super) fn srp_category_detail(f: &SrpFinding) -> (&'static str, String) {
                 parameter_count, ..
             },
         ) => ("SRP_PARAMS", format!("{parameter_count} params")),
+        (SrpFindingKind::TopiclessName, SrpFindingDetails::TopiclessName { module }) => (
+            "SRP_NAME",
+            format!("{module}: says nothing about its content"),
+        ),
         (SrpFindingKind::Structural, SrpFindingDetails::Structural { code, .. }) => {
             ("SRP_STRUCTURAL", code.clone())
         }

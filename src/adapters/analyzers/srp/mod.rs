@@ -1,6 +1,7 @@
 pub mod cohesion;
 mod collect;
 pub mod module;
+pub(crate) mod names;
 pub(crate) mod production_lines;
 mod union_find;
 
@@ -57,7 +58,7 @@ pub struct ModuleSrpWarning {
     pub suppressed: bool,
 }
 
-/// Warning about a function with too many parameters (SRP-004).
+/// Warning about a function with too many parameters (SRP-003).
 #[derive(Debug, Clone)]
 pub struct ParamSrpWarning {
     pub function_name: String,
@@ -67,11 +68,23 @@ pub struct ParamSrpWarning {
     pub suppressed: bool,
 }
 
+/// Warning about a module whose name says nothing about its content
+/// (SRP-004).
+#[derive(Debug, Clone)]
+pub struct NameSrpWarning {
+    pub module: String,
+    pub file: String,
+    pub suppressed: bool,
+}
+
 /// Complete SRP analysis results.
 pub struct SrpAnalysis {
     pub struct_warnings: Vec<SrpWarning>,
     pub module_warnings: Vec<ModuleSrpWarning>,
     pub param_warnings: Vec<ParamSrpWarning>,
+    pub name_warnings: Vec<NameSrpWarning>,
+    /// Every analysed file's production lines and length limit.
+    pub file_lengths: Vec<crate::domain::analysis_data::FileRecord>,
 }
 
 /// Information about a struct collected from the AST.
@@ -130,7 +143,7 @@ pub fn analyze_srp(
     let struct_warnings = cohesion::build_struct_warnings(&structs, &methods, &bridges, config);
     let cfg_test_files =
         crate::adapters::shared::cfg_test_files::collect_cfg_test_file_paths(parsed);
-    let module_warnings = module::analyze_module_srp(
+    let (module_warnings, file_lengths) = module::measure_modules(
         parsed,
         config,
         file_call_graph,
@@ -138,10 +151,25 @@ pub fn analyze_srp(
         test_file_length,
     );
     let param_warnings = Vec::new();
+    let refs: Vec<(&str, &syn::File)> = parsed.iter().map(|(p, _, f)| (p.as_str(), f)).collect();
+    let package_roots = crate::adapters::shared::cfg_test_files::package_roots(&refs);
+    let name_warnings = parsed
+        .iter()
+        .filter_map(|(path, _, _)| {
+            let module = names::topicless_module(path, &package_roots, config)?;
+            Some(NameSrpWarning {
+                module,
+                file: path.clone(),
+                suppressed: false,
+            })
+        })
+        .collect();
     SrpAnalysis {
         struct_warnings,
         module_warnings,
         param_warnings,
+        name_warnings,
+        file_lengths,
     }
 }
 

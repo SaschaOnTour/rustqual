@@ -72,9 +72,31 @@ pub(crate) struct JsonFunction {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) complexity: Option<JsonComplexity>,
     pub(crate) parameter_count: usize,
+    /// What each measured value is held against, named like the value;
+    /// `null` where no limit applies.
+    pub(crate) limits: JsonLimits,
     pub(crate) is_trait_impl: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) effort_score: Option<f64>,
+}
+
+#[derive(serde::Serialize)]
+pub(crate) struct JsonLimits {
+    pub(crate) function_lines: Option<usize>,
+    pub(crate) cognitive_complexity: Option<usize>,
+    pub(crate) cyclomatic_complexity: Option<usize>,
+    pub(crate) max_nesting: Option<usize>,
+    pub(crate) parameter_count: Option<usize>,
+}
+
+/// One analysed file's production lines and the length it may have.
+#[derive(serde::Serialize)]
+pub(crate) struct JsonFile {
+    pub(crate) file: String,
+    pub(crate) production_lines: usize,
+    pub(crate) length_limit: usize,
+    /// At `[srp].nearly_full` of its limit or more, but not over it.
+    pub(crate) nearly_full: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -182,6 +204,15 @@ pub(crate) struct JsonSrp {
     pub(crate) module_warnings: Vec<JsonModuleSrpWarning>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) param_warnings: Vec<JsonParamSrpWarning>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) name_warnings: Vec<JsonNameSrpWarning>,
+}
+
+/// A module whose name says nothing about its content (SRP-004).
+#[derive(serde::Serialize)]
+pub(crate) struct JsonNameSrpWarning {
+    pub(crate) module: String,
+    pub(crate) file: String,
 }
 
 #[derive(serde::Serialize)]

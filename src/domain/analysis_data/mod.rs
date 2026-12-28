@@ -23,11 +23,13 @@
 
 pub mod aggregate;
 pub mod coupling_record;
+pub mod file_record;
 pub mod function_record;
 
 pub use aggregate::AnalysisData;
 pub use coupling_record::ModuleCouplingRecord;
+pub use file_record::FileRecord;
 pub use function_record::{
-    ComplexityMetricsRecord, FunctionClassification, FunctionRecord, MagicNumberOccurrence,
-    NestingHotspot,
+    ComplexityMetricsRecord, FunctionClassification, FunctionLimits, FunctionRecord,
+    MagicNumberOccurrence, NestingHotspot,
 };

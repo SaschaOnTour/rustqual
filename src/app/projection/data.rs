@@ -11,25 +11,34 @@ use crate::adapters::analyzers::iosp::{
     ComplexityMetrics as LegacyMetrics, FunctionAnalysis,
     MagicNumberOccurrence as LegacyMagicNumber,
 };
+use crate::adapters::analyzers::srp::SrpAnalysis;
+use crate::config::Config;
 use crate::domain::analysis_data::{
     ComplexityMetricsRecord, FunctionClassification, FunctionRecord, MagicNumberOccurrence,
     ModuleCouplingRecord, NestingHotspot,
 };
 use crate::domain::AnalysisData;
 
-/// Project all per-function and per-module state into typed AnalysisData.
+/// Project all per-function, per-module and per-file state into typed
+/// AnalysisData.
 pub(crate) fn project_data(
     results: &[FunctionAnalysis],
     coupling: Option<&CouplingAnalysis>,
+    srp: Option<&SrpAnalysis>,
+    config: &Config,
 ) -> AnalysisData {
     AnalysisData {
-        functions: results.iter().map(project_function).collect(),
+        functions: results
+            .iter()
+            .map(|f| project_function(f, config))
+            .collect(),
         modules: project_modules(coupling),
+        files: srp.map(|s| s.file_lengths.clone()).unwrap_or_default(),
     }
 }
 
 // qual:allow(dry, boilerplate) reason: "BP-008 clone-heavy conversion is intrinsic to the legacy→typed projection. FunctionAnalysis (analyzer output) and FunctionRecord (typed domain record) need full-field copy because the layers are intentionally decoupled — domain cannot import the adapter type."
-fn project_function(f: &FunctionAnalysis) -> FunctionRecord {
+fn project_function(f: &FunctionAnalysis, config: &Config) -> FunctionRecord {
     FunctionRecord {
         name: f.name.clone(),
         file: f.file.clone(),
@@ -39,7 +48,9 @@ fn project_function(f: &FunctionAnalysis) -> FunctionRecord {
         classification: classify(&f.classification),
         severity: f.severity.clone(),
         complexity: f.complexity.as_ref().map(project_metrics),
+        limits: crate::app::limits::function_limits(f, config),
         parameter_count: f.parameter_count,
+        has_receiver: f.has_receiver,
         own_calls: f.own_calls.clone(),
         is_trait_impl: f.is_trait_impl,
         effort_score: f.effort_score,

@@ -116,6 +116,7 @@ fn structure_dimensions(s: &Summary) -> Vec<DimensionEntry> {
                 (s.srp_struct_warnings, "struct"),
                 (s.srp_module_warnings, "module"),
                 (s.srp_param_warnings, "params"),
+                (s.srp_name_warnings, "names"),
                 (s.structural_srp_warnings, "structural"),
             ],
         ),
@@ -225,7 +226,13 @@ const DIMENSION_CATEGORIES: &[(&str, &[&str])] = &[
     ),
     (
         "SRP",
-        &["SRP_STRUCT", "SRP_MODULE", "SRP_PARAMS", "SRP_STRUCTURAL"],
+        &[
+            "SRP_STRUCT",
+            "SRP_MODULE",
+            "SRP_PARAMS",
+            "SRP_NAME",
+            "SRP_STRUCTURAL",
+        ],
     ),
     (
         "Coupling",

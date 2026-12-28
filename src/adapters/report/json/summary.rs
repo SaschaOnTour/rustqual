@@ -1,12 +1,8 @@
-//! JSON section builders for the smaller dimensions: TQ, Architecture,
-//! orphan-suppressions, plus the summary projection.
+//! The summary block of the JSON output.
 
-use super::super::json_types::{
-    JsonArchitectureFinding, JsonOrphanSuppression, JsonSummary, JsonTqWarning,
-};
-use crate::domain::findings::{ArchitectureFinding, TqFinding};
+use super::super::json_types::JsonSummary;
 
-pub(super) fn build_summary(s: &super::super::Summary) -> JsonSummary {
+pub(crate) fn build_summary(s: &super::super::Summary) -> JsonSummary {
     JsonSummary {
         total: s.total,
         integrations: s.integrations,
@@ -31,6 +27,7 @@ pub(super) fn build_summary(s: &super::super::Summary) -> JsonSummary {
         srp_struct_warnings: s.srp_struct_warnings,
         srp_module_warnings: s.srp_module_warnings,
         srp_param_warnings: s.srp_param_warnings,
+        srp_name_warnings: s.srp_name_warnings,
         nesting_depth_warnings: s.nesting_depth_warnings,
         function_length_warnings: s.function_length_warnings,
         unsafe_warnings: s.unsafe_warnings,
@@ -51,49 +48,4 @@ pub(super) fn build_summary(s: &super::super::Summary) -> JsonSummary {
         suppression_ratio_exceeded: s.suppression_ratio_exceeded,
         index_not_used: s.index_not_used,
     }
-}
-
-pub(super) fn build_tq(findings: &[TqFinding]) -> Vec<JsonTqWarning> {
-    findings
-        .iter()
-        .map(|f| JsonTqWarning {
-            file: f.common.file.clone(),
-            line: f.common.line,
-            function_name: f.function_name.clone(),
-            kind: f.kind.meta().json_kind.to_string(),
-            coverage: f.coverage.json().to_string(),
-            suppressed: f.common.suppressed,
-        })
-        .collect()
-}
-
-pub(super) fn build_orphans(
-    suppressions: &[crate::domain::findings::OrphanSuppression],
-) -> Vec<JsonOrphanSuppression> {
-    suppressions
-        .iter()
-        .map(|w| JsonOrphanSuppression {
-            marker: w.marker.json_kind(),
-            file: w.file.clone(),
-            line: w.line,
-            kind: w.kind.json_kind(),
-            dimensions: w.dimensions.iter().map(|d| format!("{d}")).collect(),
-            target: w.target_spec(),
-            reason: w.reason.clone(),
-        })
-        .collect()
-}
-
-pub(super) fn build_architecture(findings: &[ArchitectureFinding]) -> Vec<JsonArchitectureFinding> {
-    findings
-        .iter()
-        .map(|f| JsonArchitectureFinding {
-            file: f.common.file.clone(),
-            line: f.common.line,
-            rule_id: f.common.rule_id.clone(),
-            severity: f.common.severity.levels().lowercase.to_string(),
-            message: f.common.message.clone(),
-            suppressed: f.common.suppressed,
-        })
-        .collect()
 }

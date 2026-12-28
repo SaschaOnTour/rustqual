@@ -18,6 +18,7 @@ mod metrics_exact;
 mod own_call_resolution;
 mod own_calls_a;
 mod own_calls_b;
+mod self_calls;
 
 /// Helper: parse code, build scope from it, analyze with default config.
 pub(super) fn parse_and_analyze(code: &str) -> Vec<FunctionAnalysis> {

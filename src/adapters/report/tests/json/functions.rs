@@ -28,7 +28,12 @@ fn violation_record(file: &str, line: usize, name: &str) -> FunctionRecord {
 }
 
 fn function_entry(func_line: usize, iosp_line: usize) -> serde_json::Value {
+    function_entry_of("viol", func_line, iosp_line)
+}
+
+fn function_entry_of(finding_fn: &str, func_line: usize, iosp_line: usize) -> serde_json::Value {
     let iosp = IospFinding {
+        function: finding_fn.into(),
         common: finding_at("test.rs", iosp_line),
         logic_locations: vec![LogicLocation {
             kind: "if".into(),
@@ -66,5 +71,12 @@ fn violation_locations_attach_only_on_exact_line_match() {
     assert!(
         mismatched["logic"].as_array().is_none_or(|a| a.is_empty()),
         "line mismatch → no logic locations: {mismatched}"
+    );
+    // Same place, another function's finding → no attachment: two
+    // functions can share a line.
+    let other = function_entry_of("other", 5, 5);
+    assert!(
+        other["logic"].as_array().is_none_or(|a| a.is_empty()),
+        "another function's finding → no logic locations: {other}"
     );
 }

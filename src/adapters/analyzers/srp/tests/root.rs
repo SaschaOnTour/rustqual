@@ -268,7 +268,7 @@ fn test_analyze_srp_god_struct_fires_in_test_file() {
     // god-fixture wiring up auth + db + caching + routing in one struct is a
     // real smell, and the "independent #[test] fns are the file's purpose"
     // rationale that makes the MODULE cluster-check production-only does NOT
-    // excuse it. Only `analyze_module_srp` skips test files; the struct-level
+    // excuse it. Only `measure_modules` skips test files; the struct-level
     // check is intentionally NOT gated on cfg_test_files (production thresholds,
     // no separate `[tests]` knob — `// qual:allow(srp)` covers rare fixtures).
     // The `#![cfg(test)]` inner attr marks this a whole test file, so this pins

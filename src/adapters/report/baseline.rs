@@ -30,6 +30,12 @@ struct Baseline {
     boilerplate_warnings: usize,
     srp_struct_warnings: usize,
     srp_module_warnings: usize,
+    /// Added in 1.13.0; absent from older baselines.
+    #[serde(default)]
+    srp_param_warnings: usize,
+    /// Added in 1.13.0 (SRP-004); absent from older baselines.
+    #[serde(default)]
+    srp_name_warnings: usize,
     wildcard_import_warnings: usize,
     sdp_violations: usize,
     coupling_warnings: usize,
@@ -94,6 +100,8 @@ pub fn create_baseline(results: &[FunctionAnalysis], summary: &Summary) -> Strin
         boilerplate_warnings: summary.boilerplate_warnings,
         srp_struct_warnings: summary.srp_struct_warnings,
         srp_module_warnings: summary.srp_module_warnings,
+        srp_param_warnings: summary.srp_param_warnings,
+        srp_name_warnings: summary.srp_name_warnings,
         wildcard_import_warnings: summary.wildcard_import_warnings,
         sdp_violations: summary.sdp_violations,
         coupling_warnings: summary.coupling_warnings,

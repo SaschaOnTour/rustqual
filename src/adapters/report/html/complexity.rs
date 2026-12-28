@@ -18,6 +18,7 @@ pub(super) fn build_complexity_view(findings: &[ComplexityFinding]) -> HtmlCompl
         .map(|f| HtmlComplexityKey {
             file: f.common.file.clone(),
             line: f.common.line,
+            function: f.function.clone(),
             kind: f.kind,
         })
         .collect();
@@ -43,6 +44,8 @@ pub(super) fn build_complexity_data_view(functions: &[FunctionRecord]) -> HtmlCo
                 cyclomatic: count(|m| m.cyclomatic_complexity),
                 max_nesting: count(|m| m.max_nesting),
                 function_lines: count(|m| m.function_lines),
+                parameter_count: f.parameter_count,
+                limits: f.limits,
                 magic_numbers: numbers.map(|n| (n.value.clone(), n.line)).collect(),
                 unsafe_blocks: count(|m| m.unsafe_blocks),
                 error_counts: [
@@ -62,7 +65,10 @@ pub(super) fn build_complexity_data_view(functions: &[FunctionRecord]) -> HtmlCo
 /// number, or an `unwrap` in a test, is no issue.
 /// Operation: matching and formatting, no own calls.
 fn issues_of(keys: &[HtmlComplexityKey], row: &HtmlComplexityFunctionRow) -> Option<String> {
-    let in_file = || keys.iter().filter(|k| k.file == row.file);
+    let in_file = || {
+        keys.iter()
+            .filter(|k| k.file == row.file && k.function == row.qualified_name)
+    };
     let at_row =
         |kind: ComplexityFindingKind| in_file().any(|k| k.line == row.line && k.kind == kind);
     let is_magic = |k: &&HtmlComplexityKey| k.kind == ComplexityFindingKind::MagicNumber;
@@ -103,7 +109,7 @@ fn issues_of(keys: &[HtmlComplexityKey], row: &HtmlComplexityFunctionRow) -> Opt
             .collect();
         parts.join(", ")
     });
-    // Another function on the line may have the error-handling finding.
+    // A finding with no count left to name says nothing.
     let errors = errors.filter(|parts| !parts.is_empty());
     let issues: Vec<String> = [over, magic, unsafe_blocks, errors]
         .into_iter()

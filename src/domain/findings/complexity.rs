@@ -74,6 +74,10 @@ impl ComplexityFindingKind {
 pub struct ComplexityFinding {
     /// Common metadata.
     pub common: Finding,
+    /// The function's qualified name. File and line do not say which
+    /// function it is: two can share a line, and a magic number stands at
+    /// its own line.
+    pub function: String,
     /// Which threshold this finding describes.
     pub kind: ComplexityFindingKind,
     /// The actual measured value (e.g. cognitive complexity = 23).

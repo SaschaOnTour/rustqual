@@ -269,3 +269,17 @@ fn a_saved_baseline_compares_equal_to_its_own_run() {
         );
     }
 }
+
+/// Every SRP count of the summary has its own entry, so a baseline can be
+/// broken down by rule: the parameter and module-name counts were missing.
+#[test]
+fn the_baseline_counts_each_srp_rule() {
+    let results = ab(Classification::Operation);
+    let mut summary = make_summary(&results);
+    summary.srp_param_warnings = 2;
+    summary.srp_name_warnings = 3;
+    let json: serde_json::Value =
+        serde_json::from_str(&create_baseline(&results, &summary)).unwrap();
+    assert_eq!(json["srp_param_warnings"], 2);
+    assert_eq!(json["srp_name_warnings"], 3);
+}

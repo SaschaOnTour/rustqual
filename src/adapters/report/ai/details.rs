@@ -178,6 +178,10 @@ pub(super) fn srp_category_detail(f: &SrpFinding, config: &Config) -> (&'static 
                 config.srp.max_parameters
             ),
         ),
+        SrpFindingDetails::TopiclessName { module } => (
+            "srp_name",
+            format!("{module}: says nothing about its content"),
+        ),
         SrpFindingDetails::Structural { code, detail, .. } => {
             ("structural", format!("{code}: {detail}"))
         }

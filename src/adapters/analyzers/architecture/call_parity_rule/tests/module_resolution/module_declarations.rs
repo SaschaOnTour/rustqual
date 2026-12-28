@@ -1,6 +1,6 @@
 use super::*;
 
-const MODULE_EDGE_CASES_B: &[EdgeCase] = &[
+const MODULE_DECLARATION_CASES: &[EdgeCase] = &[
     (
         // `application/orphan.rs` exists but `mod orphan;` is never
         // declared → not a real sibling submodule.
@@ -186,6 +186,6 @@ const MODULE_EDGE_CASES_B: &[EdgeCase] = &[
 ];
 
 #[test]
-fn module_path_resolution_edges_part_b() {
-    run_edge_cases(MODULE_EDGE_CASES_B);
+fn module_declarations_decide_the_edges() {
+    run_edge_cases(MODULE_DECLARATION_CASES);
 }

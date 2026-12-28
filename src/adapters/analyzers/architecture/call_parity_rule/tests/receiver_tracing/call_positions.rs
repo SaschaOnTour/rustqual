@@ -1,6 +1,6 @@
 use super::*;
 
-const RECEIVER_EDGE_CASES_B: &[EdgeCase] = &[
+const CALL_POSITION_CASES: &[EdgeCase] = &[
     (
         // path call inside a generic fn body
         "generic-fn body traces a path call to a generic target",
@@ -115,6 +115,6 @@ const RECEIVER_EDGE_CASES_B: &[EdgeCase] = &[
 ];
 
 #[test]
-fn receiver_tracing_emits_expected_edges_part_b() {
-    run_edge_cases(RECEIVER_EDGE_CASES_B);
+fn calls_in_generic_fns_match_arms_and_attributed_impls_are_traced() {
+    run_edge_cases(CALL_POSITION_CASES);
 }
