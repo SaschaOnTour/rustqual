@@ -191,7 +191,8 @@ fn graph_of(functions: &[FunctionRecord]) -> DotIospDataView {
 }
 
 /// The places of the functions `callee` may name, nearest first: of the
-/// caller's type (for a method call), else of its file, else all.
+/// caller's type with its arguments, then without (for a method call), else
+/// of its file, else all.
 /// Operation: candidate filtering.
 /// A call is recorded without generic arguments (`G::mk` for `G<T>::mk`),
 /// and `Self::` names the caller's type, so both are compared that way.
@@ -222,9 +223,10 @@ fn callees(functions: &[FunctionRecord], caller: &FunctionRecord, callee: &str) 
     fn type_of(f: &FunctionRecord) -> Option<&str> {
         f.parent_type.as_deref().map(type_name)
     }
+    let exact_type = nearest(&|f| method.is_some() && f.parent_type == caller.parent_type);
     let same_type = nearest(&|f| method.is_some() && type_of(f) == type_of(caller));
     let same_file = nearest(&|f| f.file == caller.file);
-    [same_type, same_file, all.clone()]
+    [exact_type, same_type, same_file, all.clone()]
         .into_iter()
         .find(|found| !found.is_empty())
         .unwrap_or_default()

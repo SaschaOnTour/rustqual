@@ -1,10 +1,22 @@
 //! How the dot graph names nodes and draws calls and files.
 
 use super::{data_with, labelled_edges, make_record, name_of, node_lines, render};
-use crate::domain::analysis_data::FunctionClassification;
+use crate::domain::analysis_data::{FunctionClassification, FunctionRecord};
 use crate::domain::AnalysisFindings;
 use crate::ports::Reporter;
 use crate::report::dot::DotReporter;
+
+/// The method `name` of `parent`, calling `calls`.
+fn method(parent: &str, name: &str, calls: &[&str]) -> FunctionRecord {
+    let mut f = make_record(
+        &format!("{parent}::{name}"),
+        FunctionClassification::Operation,
+    );
+    f.name = name.into();
+    f.parent_type = Some(parent.into());
+    f.own_calls = calls.iter().map(|c| c.to_string()).collect();
+    f
+}
 
 /// Names that read alike once made safe for an id (`A::f`, `A_f`), and files
 /// that do (`a.b.rs`, `a_b.rs`), are still two nodes.
@@ -27,18 +39,11 @@ fn names_alike_after_sanitizing_are_two_nodes() {
 /// reach their function.
 #[test]
 fn a_call_through_self_or_into_a_generic_impl_reaches_its_function() {
-    let method = |qualified: &str, parent: &str, calls: &[&str]| {
-        let mut f = make_record(qualified, FunctionClassification::Operation);
-        f.name = qualified.rsplit("::").next().unwrap_or("").into();
-        f.parent_type = Some(parent.into());
-        f.own_calls = calls.iter().map(|c| c.to_string()).collect();
-        f
-    };
     let out = render(vec![
-        method("A::make", "A", &["Self::new"]),
-        method("A::new", "A", &[]),
-        method("G<T>::twice", "G<T>", &["G::mk", "Self::mk"]),
-        method("G<T>::mk", "G<T>", &[]),
+        method("A", "make", &["Self::new"]),
+        method("A", "new", &[]),
+        method("G<T>", "twice", &["G::mk", "Self::mk"]),
+        method("G<T>", "mk", &[]),
     ]);
     assert_eq!(
         labelled_edges(&out),
@@ -52,16 +57,6 @@ fn a_call_through_self_or_into_a_generic_impl_reaches_its_function() {
 /// type to a call, which names no arguments.
 #[test]
 fn generic_arguments_are_cut_where_the_type_name_ends() {
-    let method = |parent: &str, name: &str, calls: &[&str]| {
-        let mut f = make_record(
-            &format!("{parent}::{name}"),
-            FunctionClassification::Operation,
-        );
-        f.name = name.into();
-        f.parent_type = Some(parent.into());
-        f.own_calls = calls.iter().map(|c| c.to_string()).collect();
-        f
-    };
     let mut outside = make_record("outside", FunctionClassification::Operation);
     outside.file = "src/other.rs".into();
     outside.own_calls = vec!["W::mk".into(), "G::mk".into()];
@@ -84,19 +79,49 @@ fn generic_arguments_are_cut_where_the_type_name_ends() {
     );
 }
 
+/// More of what a type's name may carry: a const block, a lifetime. A
+/// method call keeps to the impl of the caller's own arguments first.
+#[test]
+fn a_const_block_or_a_lifetime_is_cut_too_and_a_method_call_keeps_to_its_impl() {
+    let out = render(vec![
+        method("W<{ N > 1 }>", "mk", &[]),
+        method("W<{ N > 1 }>", "run", &["Self::mk"]),
+        method("L<'a>", "mk", &[]),
+        method("L<'a>", "run", &["L::mk"]),
+        method("G<u8>", "mk", &[]),
+        method("G<u8>", "run", &[".mk()"]),
+        method("G<u16>", "mk", &[]),
+    ]);
+    assert_eq!(
+        labelled_edges(&out),
+        [
+            "W<{ N > 1 }>::run -> W<{ N > 1 }>::mk",
+            "L<'a>::run -> L<'a>::mk",
+            "G<u8>::run -> G<u8>::mk",
+        ],
+        "{out}"
+    );
+}
+
+/// A call through a module path (`a::B::mk()`) is recorded with it, the
+/// method's type without: no edge. Known limit of a graph by names.
+#[test]
+fn a_call_through_a_module_path_draws_no_edge_known_limit() {
+    let mut mk = make_record("B<T>::mk", FunctionClassification::Operation);
+    mk.name = "mk".into();
+    mk.parent_type = Some("B<T>".into());
+    let mut caller = make_record("outside", FunctionClassification::Operation);
+    caller.own_calls = vec!["a::B::mk".into()];
+    assert!(labelled_edges(&render(vec![caller, mk])).is_empty());
+}
+
 /// `self.f()` is recorded as `.f()`: it reaches the method `f` of the
 /// caller's type, not a node of its own.
 #[test]
 fn a_method_call_reaches_the_method_of_the_callers_type() {
-    let method = |qualified: &str, parent: &str| {
-        let mut f = make_record(qualified, FunctionClassification::Operation);
-        f.name = qualified.rsplit("::").next().unwrap_or("").into();
-        f.parent_type = Some(parent.into());
-        f
-    };
-    let mut run = method("A::run", "A");
+    let mut run = method("A", "run", &[]);
     run.own_calls = vec![".f()".into()];
-    let out = render(vec![run, method("A::f", "A"), method("B::f", "B")]);
+    let out = render(vec![run, method("A", "f", &[]), method("B", "f", &[])]);
     assert_eq!(labelled_edges(&out), ["A::run -> A::f"], "{out}");
     assert_eq!(node_lines(&out).len(), 3, "{out}");
 }

@@ -71,6 +71,21 @@ const CASES: &[ClassifyCase] = &[
         &["src/tests/check.rs"],
     ),
     (
+        "a package whose own directory is named `src` is taken for a module, known limit",
+        &[("/home/me/src/tests/check.rs", "fn helper() {}")],
+        &[],
+        &["/home/me/src/tests/check.rs"],
+    ),
+    (
+        "two files without a crate root are no run over one file",
+        &[
+            ("src/database/tests/connection.rs", "pub fn connect() {}"),
+            ("src/database/mod.rs", ""),
+        ],
+        &[],
+        &["src/database/tests/connection.rs"],
+    ),
+    (
         "with a crate root known, the root decides as before",
         &[
             ("src/lib.rs", ""),

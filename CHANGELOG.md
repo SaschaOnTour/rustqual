@@ -70,8 +70,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A run over one integration test measures it as a test.** `tests/check.rs` alone
   has no crate root beside it to say that `tests/` is a package's, so it was measured
   against the production limits. In a run over one file, a `tests/` directory now
-  counts unless it stands directly in a `src/`, however the path is written. A module made test-only by its parent file
-  (`#[cfg(test)] mod checks;`) is still not seen alone; the book says so.
+  counts unless it stands directly in a `src/`, however the path is written. A module
+  made test-only by its parent file (`#[cfg(test)] mod checks;`) is still not seen
+  alone; the book says so.
 - **`dot` draws every function once and with its values.** Two functions whose names
   read alike once made safe for an id (`A::f`, `A_f`), or that share a name and a line
   (`A::f` of two traits), were one node; a function whose IOSP violation is excused was

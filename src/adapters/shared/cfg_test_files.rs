@@ -101,7 +101,10 @@ pub(crate) fn package_roots(parsed: &ParsedRefs<'_>) -> HashSet<String> {
 ///
 /// In a run over one file (`alone`), whose set holds no crate root to ask,
 /// a `tests/` directory counts unless it stands directly in a `src/`, where
-/// it is a module of the crate. Only that one directory is asked, so the
+/// it is a module of the crate (unless the package's own directory is named
+/// `src`, a known limit; a deeper one may be a package's: `crates/x/tests/`
+/// is named `src/x/tests/` from a checkout under `~/src/`). Only that one
+/// directory is asked, so the
 /// answer does not depend on how the path is written: an editor names the
 /// file absolutely, through a checkout under `~/src/` as like as not. This
 /// errs toward the test limits, for a deeper `src/db/tests/` (mostly a
