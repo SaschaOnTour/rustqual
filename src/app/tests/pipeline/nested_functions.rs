@@ -238,8 +238,8 @@ fn an_inner_function_is_named_with_its_module() {
 
 /// The lines of a function declared in a body are its own: the function
 /// around it is as long as what is left, so one long inner function is one
-/// LONG_FN, not two over the same lines. A line the outer function shares
-/// with it (`{ fn inner() {} inner() }`) stays the outer one's too.
+/// LONG_FN, not two over the same lines. What the inner function does not
+/// measure, and a line with the outer braces, stays the outer one's.
 #[test]
 fn a_nested_function_s_lines_are_its_own() {
     let lines = |code: &str| -> Vec<(String, usize)> {
@@ -257,17 +257,20 @@ fn a_nested_function_s_lines_are_its_own() {
         found.sort();
         found
     };
+    // The lines of the bodies inner functions measure are theirs; the
+    // signature, its doc and attributes, a struct, a trait of signatures
+    // and an empty module stay the outer function's (17 - 8 - 1 = 8).
     let body = "        let a = x;\n".repeat(5);
     let code = format!(
-        "pub fn outer(x: u8) -> u8 {{\n    fn inner(x: u8) -> u8 {{\n{body}        a\n    }}\n    \
-         struct S;\n    impl S {{ fn s() {{}} }}\n    mod m {{}}\n    inner(x)\n}}\n"
+        "pub fn outer(x: u8) -> u8 {{\n    /// Doc.\n    #[inline]\n    fn inner(x: u8) -> u8 {{\n{body}        a\n    }}\n    \
+         struct S;\n    impl S {{ fn s() {{}} }}\n    trait T {{ fn t(&self); }}\n    mod m {{}}\n    inner(x)\n}}\n"
     );
     assert_eq!(
         lines(&code),
         [
             ("S::s".to_string(), 1),
             ("inner".to_string(), 8),
-            ("outer".to_string(), 4)
+            ("outer".to_string(), 8)
         ]
     );
     let one_line = "pub fn outer(x: u8) -> u8 { fn inner(x: u8) -> u8 { x } inner(x) }\n";

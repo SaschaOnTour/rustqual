@@ -26,6 +26,7 @@ mod markers_in_test_files;
 mod measured_pins;
 mod measured_values;
 mod module_heads;
+mod module_tree;
 mod nearly_full;
 mod nested_functions;
 mod nested_in_methods;

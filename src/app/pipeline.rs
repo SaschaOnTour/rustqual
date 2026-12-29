@@ -55,7 +55,8 @@ fn run_primary_analysis(
     exclude_test_violations(&mut all_results);
     let recursive_lines = markers::collect_recursive_lines(parsed);
     super::recursion::apply_recursive_annotations(&mut all_results, &recursive_lines);
-    super::leaf_reclassification::apply_leaf_reclassification(&mut all_results);
+    let modules = crate::adapters::shared::reachability::module_places(parsed);
+    super::leaf_reclassification::apply_leaf_reclassification(&mut all_results, &modules);
     let mut summary = Summary::from_results(&all_results);
     apply_complexity_warnings(&mut all_results, config, &mut summary, &suppression_lines);
     let unsafe_allow_lines = markers::collect_unsafe_allow_lines(parsed);

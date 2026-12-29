@@ -205,7 +205,8 @@ fn is_mapped_value(body: &syn::Expr) -> bool {
     ];
     let is_type = |name: &str| name.starts_with(char::is_uppercase) || PRIMITIVES.contains(&name);
     // Whether a path's last name is a type's (a variant, a unit struct, a
-    // constant), and whether a type stands in front of it.
+    // constant), and whether a type stands in front of it. A lowercase name
+    // behind a type (`Self::handle`) is a function handed on, no constant.
     let shape = |path: &syn::Path| {
         let mut names = path.segments.iter().rev().map(|s| s.ident.to_string());
         let last = names.next().is_some_and(|last| is_type(&last));
@@ -214,10 +215,7 @@ fn is_mapped_value(body: &syn::Expr) -> bool {
     let constant = |arg: &syn::Expr| match arg {
         syn::Expr::Lit(_) | syn::Expr::Macro(_) => true,
         syn::Expr::Unary(u) => matches!(&*u.expr, syn::Expr::Lit(_)),
-        syn::Expr::Path(p) => {
-            let (last, typed) = shape(&p.path);
-            last || typed
-        }
+        syn::Expr::Path(p) => shape(&p.path).0,
         _ => false,
     };
     match body {

@@ -4,7 +4,6 @@
 
 use std::collections::BTreeSet;
 
-use syn::spanned::Spanned;
 use syn::visit::Visit;
 
 use super::local_items::{declared_in, imported_among, LocalFn};
@@ -228,27 +227,38 @@ impl<'ast> Visit<'ast> for InBlocks<'ast> {
     }
 }
 
-/// The lines the functions, `impl`s, traits and modules declared in `body`
-/// take, at any depth: they are measured on their own (`items_in_blocks`), so
-/// the function around them is as long as what is left. A local `struct`,
-/// `const` or `use` stays the body's.
-/// Operation: a walk that stops at each such item.
+/// The lines of the bodies of the functions declared in `body`, at any depth
+/// (in a block, an `impl`, a trait's default methods, a module): each is
+/// measured on its own (`items_in_blocks`) over exactly those lines, so the
+/// function around them is as long as what is left. A signature with its
+/// doc and attributes, a local `struct`, `const` or `use`, a trait's
+/// signatures stay the body's.
+/// Operation: a walk that stops at each function body.
 pub(super) fn lines_of_items(body: &syn::Block) -> BTreeSet<usize> {
-    struct Items(BTreeSet<usize>);
-    impl<'ast> Visit<'ast> for Items {
-        fn visit_item(&mut self, item: &'ast syn::Item) {
-            let own = matches!(
-                item,
-                syn::Item::Fn(_) | syn::Item::Impl(_) | syn::Item::Trait(_) | syn::Item::Mod(_)
+    struct Bodies(BTreeSet<usize>);
+    impl Bodies {
+        fn take(&mut self, block: &syn::Block) {
+            let (open, close) = (
+                block.brace_token.span.open(),
+                block.brace_token.span.close(),
             );
-            let span = item.span();
-            match own {
-                true => self.0.extend(span.start().line..=span.end().line),
-                false => syn::visit::visit_item(self, item),
+            self.0.extend(open.start().line..=close.end().line);
+        }
+    }
+    impl<'ast> Visit<'ast> for Bodies {
+        fn visit_item_fn(&mut self, f: &'ast syn::ItemFn) {
+            self.take(&f.block);
+        }
+        fn visit_impl_item_fn(&mut self, f: &'ast syn::ImplItemFn) {
+            self.take(&f.block);
+        }
+        fn visit_trait_item_fn(&mut self, f: &'ast syn::TraitItemFn) {
+            if let Some(block) = &f.default {
+                self.take(block);
             }
         }
     }
-    let mut items = Items(BTreeSet::new());
-    items.visit_block(body);
-    items.0
+    let mut bodies = Bodies(BTreeSet::new());
+    bodies.visit_block(body);
+    bodies.0
 }

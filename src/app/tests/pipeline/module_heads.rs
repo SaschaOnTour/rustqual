@@ -278,7 +278,10 @@ fn an_associated_function_a_derive_writes_is_no_own_call() {
                 impl Config { pub fn make(n: u8) -> Self { if n > 1 { Config::make(n - 1) } else { Config { n } } } } }\n\
                 // qual:api\npub fn load(x: bool) -> model::Config { if x { model::Config::default() } else { model::Config { n: 2 } } }\n\
                 // qual:api\npub fn bare(x: bool) -> model::Config { use model::Config; if x { Config::default() } else { Config { n: 2 } } }\n\
-                // qual:api\npub fn made(x: bool) -> model::Config { if x { crate::model::Config::make(1) } else { model::Config { n: 2 } } }\n";
+                // qual:api\npub fn made(x: bool) -> model::Config { if x { crate::model::Config::make(1) } else { model::Config { n: 2 } } }\n\
+                pub struct Other;\nimpl Other { pub fn default(x: u8) -> u8 { x } }\n";
+    // Beside a written `Other::default`, `Config::default` still answers no
+    // analysed function: no call judged here.
     assert_eq!(violations(code), ["made", "model::Config::make"]);
 }
 
@@ -314,23 +317,16 @@ fn a_nearer_glob_hides_no_local_method() {
 /// any module the workspace declares somewhere (`use super::*; log::init()`),
 /// a lone `use log;` is taken for the 2015 import of a module, a capitalised
 /// name a crate gives (`use anyhow::Error; Error::msg()`) may be the
-/// package's own, and a derive's `default` counts once any `fn default` is
-/// written anywhere.
+/// package's own.
 #[test]
 fn module_paths_taken_for_the_workspaces_known_limit() {
     let lib = "pub mod log { pub fn init(x: u8) -> u8 { if x > 1 { init(x - 1) } else { x } } }\n\
                pub struct Error;\nimpl Error { pub fn msg(x: u8) -> u8 { if x > 1 { Error::msg(x - 1) } else { x } } }\n\
-               pub struct Other;\nimpl Other { pub fn default(x: u8) -> u8 { x } }\n\
                pub mod a;\n";
     let cases = [
         ("src/a/b.rs", "use super::*;", "log::init(x)"),
         ("src/lone.rs", "use log;", "log::init(x)"),
         ("src/capital.rs", "use anyhow::Error;", "Error::msg(x)"),
-        (
-            "src/derived.rs",
-            "#[derive(Default)]\npub struct Config(u8);",
-            "Config::default().0",
-        ),
     ];
     for (file, head, call) in cases {
         let code = format!("{head}\n// qual:api\npub fn taken(x: u8) -> u8 {{ if x > 3 {{ return 0; }} {call} }}\n");
@@ -345,4 +341,71 @@ fn module_paths_taken_for_the_workspaces_known_limit() {
             "{head} {call}: {found:?}"
         );
     }
+}
+
+/// Building a variant is no call, whatever a method elsewhere is called
+/// (`Event::Release(code)` beside a COM-style `fn Release`).
+#[test]
+fn a_variant_is_no_call_beside_a_method_of_its_name() {
+    let code = "pub enum Event { Release(u8), Press(u8) }\npub struct Unknown;\n\
+                #[allow(non_snake_case)]\nimpl Unknown { pub fn Release(&self) -> u32 { 0 } }\n\
+                // qual:api\npub fn decode(code: u8) -> Event { if code > 3 { Event::Release(code) } else { Event::Press(code) } }\n";
+    assert_eq!(violations(code), Vec::<String>::new());
+}
+
+/// A path names a function of the module it goes through: `ffi::abs` is no
+/// call of the caller `abs` (an `extern` function, a re-export of `std`, or
+/// what a macro writes, none analysed), and a call nothing analysed answers
+/// is excused, as it calls nothing judged here; so is a prelude `drop(x)`
+/// beside a `fn drop` declared in another body.
+#[test]
+fn a_path_reaches_only_a_function_of_its_module() {
+    let lib = "mod ffi { extern \"C\" { pub fn abs(x: i32) -> i32; } }\n\
+               // qual:api\npub fn abs(x: i32) -> Option<i32> { let r = unsafe { ffi::abs(x) }; if r < 0 { None } else { Some(r) } }\n\
+               pub mod compat { pub use std::cmp::max; }\n\
+               // qual:api\npub fn max(a: u8, b: u8) -> u8 { if a > 3 { return 0; } compat::max(a, b) }\n\
+               // qual:api\npub fn waker() -> u8 { fn drop(_: u8) {} drop(1); 1 }\n\
+               // qual:api\npub fn consume(v: Vec<u8>, n: u8) -> u8 { if n > 3 { drop(v); return 0; } n }\n";
+    assert_eq!(violations(lib), Vec::<String>::new());
+}
+
+/// A qualified name is matched without its generics (`OT::Context<'a>::new`
+/// is `OT::Context::new`), and a type of the caller's own module is the one
+/// its bare name means (`Parser::new` inside `mod toml` beside a violating
+/// `Parser::new` elsewhere).
+#[test]
+fn a_qualified_call_finds_generic_types_and_the_callers_module() {
+    let code = "#[allow(non_snake_case)]\npub mod OT { pub struct Context<'a> { pub data: &'a [u8] }\n\
+                impl<'a> Context<'a> { pub fn new(data: &'a [u8]) -> Self { Context { data } } } }\n\
+                // qual:api\npub fn apply(data: &[u8]) -> usize { if data.len() > 10 { return 10; } OT::Context::new(data).data.len() }\n\
+                pub mod json { pub struct Parser<'a>(pub &'a str); impl<'a> Parser<'a> { pub fn new(text: &'a str) -> Self { Parser(text) } } }\n\
+                pub struct Parser(pub usize);\n\
+                impl Parser { pub fn new(depth: usize) -> Self { if depth > 8 { return Parser(8); } Parser::new(depth + 1) } }\n\
+                // qual:api\npub fn length(text: &str) -> usize { if text.is_empty() { return 0; } json::Parser::new(text).0.len() }\n\
+                pub mod toml { pub struct Parser(pub usize); impl Parser { pub fn new(n: usize) -> Self { Parser(n) } }\n\
+                // qual:api\npub fn depth(n: usize) -> usize { if n == 0 { return 0; } Parser::new(n).0 } }\n";
+    assert_eq!(violations(code), ["Parser::new"]);
+}
+
+/// A method call says nothing of its receiver's module: `.len()` in
+/// `Chain::len` is no call of `Chain::len` because the two stand in one
+/// module; a safe `.len()` elsewhere excuses it as before.
+#[test]
+fn a_method_call_prefers_no_function_of_the_callers_module() {
+    let code = "pub struct Chain(Vec<u8>);\n\
+                impl Chain { pub fn len(&self) -> usize { if self.0.is_empty() { return 0; } self.0.len() } }\n\
+                pub mod other { pub struct V; impl V { pub fn len(&self) -> usize { 1 } } }\n";
+    assert_eq!(violations(code), Vec::<String>::new());
+}
+
+/// `crate::`, `self::` and `super::` say which module a path starts from:
+/// `crate::try_cast` in `checked.rs` is the crate root's `try_cast`, not the
+/// caller of that name beside it.
+#[test]
+fn a_path_from_the_crate_root_means_the_roots_function() {
+    let lib = "pub mod checked;\npub fn try_cast(x: u8) -> Option<u8> { Some(x) }\n";
+    let checked = "// qual:api\npub fn try_cast(x: u8) -> u8 { if x > 3 { return 0; } crate::try_cast(x).unwrap_or(0) }\n\
+                   // qual:api\npub fn cast(x: u8) -> u8 { if x > 3 { return 0; } super::try_cast(x).unwrap_or(0) }\n";
+    let found = super::violations_in(&[("src/lib.rs", lib), ("src/checked.rs", checked)]);
+    assert_eq!(found, Vec::<String>::new());
 }

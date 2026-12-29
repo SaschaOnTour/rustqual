@@ -107,9 +107,13 @@ impl ProjectScope {
     /// Operation: segment matching, no own calls.
     pub fn is_own_function(&self, name: &str) -> bool {
         let segments: Vec<&str> = name.split("::").collect();
-        // A function the workspace writes, not one a derive does (`default`).
+        // A function the workspace writes, not one a derive does (`default`),
+        // nor a variant built (`Event::Release(x)` beside a `fn Release`).
         let associated = |method: &str| {
-            self.methods.contains(method) && !self.trait_only_methods.contains(method)
+            let written = self.methods.contains(method);
+            !method.starts_with(char::is_uppercase)
+                && written
+                && !self.trait_only_methods.contains(method)
         };
         let module = |segment: &&str| {
             matches!(*segment, "crate" | "self" | "super") || self.modules.contains(*segment)

@@ -3,11 +3,18 @@
 //! is resolved by where it stands (`FunctionAnalysis.local_calls`); every
 //! other call by how it is written, against the functions callable from
 //! anywhere, each spelled as its kind allows: a free function by its name,
-//! a method by its type and name, `.name()` if it takes `self`.
+//! a method by its type and name, `.name()` if it takes `self`. A module a
+//! call goes through must be one its target stands in, and a call that
+//! reaches no analysed function calls nothing judged here.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::adapters::analyzers::iosp::{Classification, FunctionAnalysis};
+use crate::adapters::shared::reachability::{Module, ModulePlaces};
+use crate::app::call_modules::{
+    is_unplaced, module_segments, modules_of, named_module, names_a_foreign_function,
+    without_generics,
+};
 
 /// Where a function's name stands: file, line, column.
 type Place = (String, usize, usize);
@@ -20,7 +27,7 @@ type Place = (String, usize, usize);
 /// Operation: string building, own call in a closure.
 pub(crate) fn call_spellings(f: &FunctionAnalysis) -> Vec<String> {
     let typed = |f: &FunctionAnalysis| typed_spelling(f);
-    let mut spellings = vec![f.qualified_name.clone()];
+    let mut spellings = vec![without_generics(&f.qualified_name)];
     match f.parent_type {
         None => spellings.push(f.name.clone()),
         Some(_) => {
@@ -66,17 +73,30 @@ pub(crate) fn known_spellings(results: &[FunctionAnalysis]) -> HashSet<String> {
 /// name leaves out. Only modules are cut off, never a type (by the naming
 /// convention, a segment in capitals): `Ext::connect` is no free `connect`,
 /// and `x::A::g` means the method `A::g` even where a free `g` exists.
-/// Operation: walk over the leading module segments.
+/// Integration: delegates to `resolved_by`.
 pub(crate) fn resolved<'a>(spelled: &'a str, known: &HashSet<String>) -> Option<&'a str> {
+    resolved_by(spelled, |rest, _| known.contains(rest)).map(|(end, _)| end)
+}
+
+/// The longest end of `spelled` that `answers` accepts, given the module
+/// segments cut off in front of it, with those segments. Only modules are
+/// cut off, never a type (a segment in capitals).
+/// Operation: walk over the leading module segments.
+fn resolved_by(
+    spelled: &str,
+    mut answers: impl FnMut(&str, &[&str]) -> bool,
+) -> Option<(&str, Vec<&str>)> {
     let mut rest = spelled;
+    let mut cut: Vec<&str> = Vec::new();
     loop {
-        if known.contains(rest) {
-            return Some(rest);
+        if answers(rest, &cut) {
+            return Some((rest, cut));
         }
         let (front, after) = rest.split_once("::")?;
         if front.starts_with(char::is_uppercase) {
             return None;
         }
+        cut.push(front);
         rest = after;
     }
 }
@@ -91,13 +111,16 @@ fn typed_spelling(f: &FunctionAnalysis) -> Option<String> {
     })
 }
 
+/// A function a spelling may mean: the modules it stands in, and whether it
+/// is safe.
+type Candidate = (Vec<Module>, bool);
+
 /// What a call can be excused by, in one round of leaf reclassification.
-#[derive(Default)]
-struct Excuses {
-    /// Spellings of every function callable from anywhere, safe or not.
-    known: HashSet<String>,
-    /// Spellings of safe functions callable from anywhere.
-    anywhere: HashSet<String>,
+struct Excuses<'m> {
+    /// Which module each file is, and the foreign names of a module.
+    modules: &'m ModulePlaces,
+    /// Every function callable from anywhere by each of its spellings.
+    places: HashMap<String, Vec<Candidate>>,
     /// Type-and-name spellings a violating function has too. A safe
     /// function's typed spelling (`A::g` for `m::A::g`) excuses a call only
     /// where no `A::g` violates; one that is a safe function's qualified name
@@ -110,27 +133,38 @@ struct Excuses {
     safe: HashSet<Place>,
 }
 
-impl Excuses {
+impl<'m> Excuses<'m> {
     /// Collect the spellings of one round. A function declared in a body is
     /// reached by a call that sees it, never by its spelling.
     /// Operation: one pass over the results, own calls in closures.
-    fn of(results: &[FunctionAnalysis]) -> Self {
+    fn of(results: &[FunctionAnalysis], modules: &'m ModulePlaces) -> Self {
         let (spellings, typed) = (call_spellings, typed_spelling);
         let mut excuses = Self {
-            known: known_spellings(results),
-            ..Self::default()
+            modules,
+            places: HashMap::new(),
+            contested: HashSet::new(),
+            qualified: HashSet::new(),
+            safe: HashSet::new(),
         };
         results.iter().for_each(|f| {
             let violates = matches!(f.classification, Classification::Violation { .. });
             if !violates {
                 excuses.safe.insert((f.file.clone(), f.line, f.column));
             }
+            if f.enclosing.is_none() {
+                let candidate = (modules_of(f, modules), !violates);
+                spellings(f).into_iter().for_each(|spelling| {
+                    let places = excuses.places.entry(spelling).or_default();
+                    places.push(candidate.clone());
+                });
+            }
             match (f.enclosing.is_some(), violates) {
                 (true, _) => {}
                 (false, true) => excuses.contested.extend(typed(f)),
                 (false, false) => {
-                    excuses.anywhere.extend(spellings(f));
-                    excuses.qualified.insert(f.qualified_name.clone());
+                    excuses
+                        .qualified
+                        .insert(without_generics(&f.qualified_name));
                 }
             }
         });
@@ -144,24 +178,57 @@ impl Excuses {
         places.iter().all(|place| self.safe.contains(&at(place)))
     }
 
-    /// Whether the own call `call` of `caller`, which its spelling resolves,
-    /// targets a safe function: one callable from anywhere, or a method of
-    /// a type declared in a body that the call sees.
+    /// Any safe function of all that answer the longest end of `spelled`,
+    /// in whatever module (a call through a re-export or a module the tree
+    /// walk does not know), unless that spelling is contested; `None` where
+    /// no function answers any end of it.
+    /// Operation: own call in closures, set lookups.
+    fn any_safe_answer(&self, spelled: &str) -> Option<bool> {
+        let (end, _) = resolved_by(spelled, |rest, _| self.places.contains_key(rest))?;
+        let found = self.places.get(end).into_iter().flatten();
+        let any_safe = found.into_iter().any(|(_, safe)| *safe);
+        Some(any_safe && (!self.contested.contains(end) || self.qualified.contains(end)))
+    }
+
+    /// Whether the own call `call` of `caller` reaches a safe function by
+    /// its spelling: one the module it names declares under that spelling,
+    /// which the path there means, else one of that spelling anywhere, since
+    /// the module may re-export it (`any_safe_answer`).
+    /// `None` where it calls nothing judged here: no analysed function
+    /// answers it, or a module of the workspace gives it from outside.
+    /// Operation: set lookups, own calls in closures.
+    fn spelled_safe(&self, caller: &FunctionAnalysis, call: &str) -> Option<bool> {
+        let spelled = as_spelled(call, caller);
+        let own = modules_of(caller, self.modules);
+        if names_a_foreign_function(call, &spelled, &own, self.modules) {
+            return None;
+        }
+        let (end, cut) = resolved_by(&spelled, |rest, _| self.places.contains_key(rest))?;
+        let found: Vec<&Candidate> = self.places.get(end).into_iter().flatten().collect();
+        // A method call says nothing of its receiver's module.
+        if !end.starts_with('.') {
+            if let Some(safe) = by_module(call, &own, &cut, &found) {
+                return Some(safe);
+            }
+        }
+        self.any_safe_answer(&spelled)
+    }
+
+    /// Whether the own call `call` of `caller` targets a safe function: a
+    /// local one the call sees, or one its spelling reaches (`spelled_safe`).
+    /// A call that reaches neither an analysed function nor a local one
+    /// calls nothing judged here.
     /// Operation: set lookups, own calls in closures.
     fn excuse(&self, caller: &FunctionAnalysis, call: &String) -> bool {
         let safe = |place: &(usize, usize)| self.all_safe(&caller.file, &[*place]);
-        let mut local = caller
+        let local: Vec<_> = caller
             .local_calls
             .iter()
-            .filter(|l| !l.only && l.name == *call);
-        let seen_safe = local.any(|l| l.places.iter().any(safe));
-        let spelled = as_spelled(call, caller);
-        let Some(end) = resolved(&spelled, &self.known) else {
-            return seen_safe;
-        };
-        seen_safe
-            || self.anywhere.contains(end)
-                && (!self.contested.contains(end) || self.qualified.contains(end))
+            .filter(|l| !l.only && l.name == *call)
+            .collect();
+        let seen_safe = local.iter().any(|l| l.places.iter().any(safe));
+        let spelled = |call: &str| self.spelled_safe(caller, call);
+        seen_safe || spelled(call).unwrap_or(local.is_empty())
     }
 
     /// Whether every call of `caller` targets a safe function.
@@ -176,16 +243,48 @@ impl Excuses {
     }
 }
 
+/// Whether the functions a path `call` names by its modules are safe: those
+/// the module it names declares (the caller's, or the one `crate::`/
+/// `self::`/`super::` start from, or the crate root's, with the modules cut
+/// off in front), all of them; else those of the caller's crate standing in
+/// a module the cut segments end (a module a `use` brings in, `clip::render`
+/// after `use crate::clip`), any of them. `None` where it names none: the
+/// module re-exports what it gives.
+/// Operation: two filters, own calls in closures.
+fn by_module(call: &str, own: &[Module], cut: &[&str], found: &[&Candidate]) -> Option<bool> {
+    let modules = module_segments(cut);
+    let mut named: Vec<Module> = own.iter().map(|m| named_module(call, m, cut)).collect();
+    // A bare name is no function of the crate root.
+    let from_root = own.iter().map(|(root, _)| (root.clone(), modules.clone()));
+    named.extend(from_root.filter(|_| !modules.is_empty()));
+    let declares = |(at, _): &&&Candidate| at.iter().any(|m| named.contains(m));
+    let mine: Vec<&&Candidate> = found.iter().filter(declares).collect();
+    if !mine.is_empty() {
+        return Some(mine.iter().all(|(_, safe)| *safe));
+    }
+    // A file the module tree does not reach may be any crate's module.
+    let same_crate = |r: &str, root: &str| r == root || is_unplaced(r) || is_unplaced(root);
+    let in_crate = |(root, path): &Module| {
+        own.iter().any(|(r, _)| same_crate(r, root)) && path.ends_with(&modules)
+    };
+    let ends_in = |(at, _): &&&Candidate| !modules.is_empty() && at.iter().any(in_crate);
+    let imported: Vec<&&Candidate> = found.iter().filter(ends_in).collect();
+    (!imported.is_empty()).then(|| imported.iter().any(|(_, safe)| *safe))
+}
+
 /// Reclassify Violations whose own calls all target safe functions.
 /// Safe = any non-Violation (Operations, Trivials, and Integrations). A
 /// call that sees a function declared in a body is excused by that function
 /// alone, every other one by a function callable from anywhere (`Excuses`).
 /// Iterates until stable to handle cascading reclassification.
 /// Operation: loop + set operations, own calls in closures.
-pub(crate) fn apply_leaf_reclassification(results: &mut [FunctionAnalysis]) {
+pub(crate) fn apply_leaf_reclassification(
+    results: &mut [FunctionAnalysis],
+    modules: &ModulePlaces,
+) {
     let collect = Excuses::of;
     loop {
-        let excuses = collect(results);
+        let excuses = collect(results, modules);
         let mut changed = false;
         results.iter_mut().for_each(|fa| {
             if matches!(fa.classification, Classification::Violation { .. })

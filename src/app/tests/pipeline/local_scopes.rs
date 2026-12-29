@@ -112,3 +112,13 @@ fn a_local_method_call_is_matched_by_name_known_limit() {
                 K.b(x) + L.c(x)\n}\n";
     assert_eq!(violations(code), Vec::<String>::new());
 }
+
+/// An `extern` function declared in a body hides the module's function of
+/// its name: `now()` there calls it, nothing analysed, so it is no call of
+/// the caller itself.
+#[test]
+fn an_extern_function_in_a_body_hides_its_namesake() {
+    let code = "// qual:api\npub fn now() -> u64 {\n    extern \"C\" { fn now() -> i64; }\n\
+                let t = unsafe { now() };\n    if t < 0 { 0 } else { t as u64 }\n}\n";
+    assert_eq!(violations(code), Vec::<String>::new());
+}

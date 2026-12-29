@@ -59,7 +59,7 @@ fn test_bp006_values_of_constants_map() {
         "u32::from(LIMIT_{v})",
         "i64::from(-1i8)",
         "Level::{v}()",
-        "Self::from(Kind::{v})",
+        "Self::from(Kind::A{v})",
         "make(\"{v}\", -1)",
     ] {
         assert!(flagged(&constant(value)), "{value}: a value per arm maps");
@@ -70,6 +70,8 @@ fn test_bp006_values_of_constants_map() {
         "run_{v}()",
         "Self::print_{v}(report)",
         "Printer::print_{v}(report)",
+        "run(Self::h_{v})",
+        "make(Level::fast_{v})",
     ] {
         assert!(
             !flagged(&constant(call)),

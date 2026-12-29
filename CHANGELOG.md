@@ -57,8 +57,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   measured, reported and suppressed on its own (IOSP, complexity, magic numbers,
   parameters, TQ), as are the methods of an `impl`, a trait or a module declared in
   a body, and the function around it is measured without them, its length too
-  (one long inner function is one LONG_FN, not two over the same lines; a line
-  the two share stays the outer one's). Calling it is still
+  (one long inner function is one LONG_FN, not two over the same lines): the
+  lines of an inner function's body are its own, its signature with doc and
+  attributes, a local struct and a trait's signatures stay the outer one's. Calling it is still
   an own call. Its name carries the inline modules around it (`m::inner`), and for
   the module-cohesion check (SRP) what it calls is called by the function around
   it. A marker above the outer function no longer covers a finding of the inner
@@ -145,7 +146,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   alias such as `type Small = Gen<u8>`), are, and only those it writes: what a
   derive or a macro adds (`Config::default()` of a `#[derive(Default)]`,
   `Args::parse()` of clap, `Options::empty()` of `bitflags!`) is none, since no
-  analysed function answers to it and nothing could excuse it. Until now each of them made the function calling it a
+  analysed function answers to it. Until now each of them made the function calling it a
   violation; with the module paths above, in a sample of 1,403 published crates
   this removes about 60% of all IOSP violations.
 - **IOSP leaf reclassification reads a call by what it names:** a path is matched
@@ -156,7 +157,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   calling generic types' constructors, so the IOSP score can rise. Where a type of
   that name and method violates somewhere else (another file, another impl), the
   call is excused only if a safe function is spelled exactly `A::g` (a type of one
-  name in two files was always excused so). The calls of every reclassified
+  name in two files was always excused so). Which module a function stands in
+  comes from the module tree, crate by crate (`#[path]` included; an example
+  or a test is a crate of its own), and a path means first what the module it
+  names declares: `Parser::new` inside `mod toml` is `toml::Parser::new`, not
+  a violating one elsewhere, a bare `helper()` in one crate is not another
+  crate's, `crate::` in a binary is the binary's root. A module a `use` brings in
+  names its own function (`clip::render` after `use crate::clip;` is
+  `clip.rs`'s, also from a file a macro mounts). Where no module of that name
+  declares one (it re-exports it), any safe function of that spelling excuses
+  the call, as before. Generics are no part
+  of a name (`OT::Context::new` is `OT::Context<'a>::new`). A call of what a
+  module gives from outside (an `extern` function, a re-export from `std`,
+  `core` or `alloc` such as `pub use std::cmp::max`),
+  of an `extern` function declared in a body, or one no analysed function
+  answers at all (what a macro writes, a callback parameter) calls nothing
+  judged here and is excused. A known limit: a method call says nothing of its
+  receiver's type, so `self.state.load()` on an `AtomicUsize` is matched by
+  name to a violating `Config::load` of the workspace and its caller stays a
+  violation; until now a safe free `fn load()` somewhere excused it by chance,
+  though no method call can reach one. Resolving calls with the SCIP index is
+  #95. The calls of every reclassified
   function are kept: the module-cohesion check (SRP) and `dot` follow them, so a
   call chain is no longer split into independent clusters.
 - **`qual:recursive` excuses a ring of marked functions:** a call to a marked

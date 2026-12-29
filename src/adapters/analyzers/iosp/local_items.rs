@@ -21,6 +21,9 @@ enum Kind {
     /// `S::b` of a local `impl S` any other `S::b`; a method call `.b()` may
     /// be another type's.
     Function { place: (usize, usize), hides: bool },
+    /// An `extern` function declared here: it hides any other of its name,
+    /// and nothing analysed answers a call of it.
+    Foreign,
     /// Brought in by a `use` whose path starts at `root` (`::name` for a
     /// leading colon): it hides a function of its name declared further out.
     Import { root: String, lone: bool },
@@ -57,6 +60,7 @@ pub(crate) fn declared_among<'a>(
             syn::Item::Impl(i) => of_impl(i),
             syn::Item::Mod(m) => of_mod(m),
             syn::Item::Use(u) => of_use(u),
+            syn::Item::ForeignMod(m) => foreign_functions(m),
             _ => Vec::new(),
         })
         .chain(modules)
@@ -75,6 +79,19 @@ pub(crate) fn imported_among(items: &[syn::Item]) -> Vec<LocalFn> {
     });
     let modules = modules_among(items.iter());
     uses.flat_map(of_use).chain(modules).collect()
+}
+
+/// The functions an `extern` block declares.
+/// Operation: filter + map.
+fn foreign_functions(block: &syn::ItemForeignMod) -> Vec<LocalFn> {
+    let named = |item: &syn::ForeignItem| match item {
+        syn::ForeignItem::Fn(f) => Some(LocalFn {
+            spelling: f.sig.ident.to_string(),
+            kind: Kind::Foreign,
+        }),
+        _ => None,
+    };
+    block.items.iter().filter_map(named).collect()
 }
 
 /// The modules `items` declare, by name.
@@ -191,13 +208,22 @@ fn mod_functions(module: &syn::ItemMod) -> Vec<LocalFn> {
 /// What the call `spelled` reaches among the functions `visible` declares
 /// (outermost scope first): the innermost declaration that hides, or else
 /// every method of that name. `None` where it sees none, or where an import
-/// nearer than any such function may bring the name in.
+/// nearer than any such function may bring the name in. An `extern`
+/// function declared nearer is reached with no place: nothing analysed.
 /// Operation: scans from the innermost scope.
 pub(crate) fn target_of(visible: &[Vec<LocalFn>], spelled: &str) -> Option<LocalCall> {
     let method = spelled.starts_with('.');
     let head = spelled.split("::").next().unwrap_or(spelled);
     let mut hiding = None;
+    let mut foreign = false;
     for scope in visible.iter().rev() {
+        // An `extern` function is reached and judged nowhere: no places.
+        let is_foreign = |f: &LocalFn| f.kind == Kind::Foreign && f.spelling == spelled;
+        if scope.iter().any(is_foreign) {
+            foreign = true;
+            hiding = Some(Vec::new());
+            break;
+        }
         let found: Vec<(usize, usize)> = scope
             .iter()
             .filter_map(|f| match f.kind {
@@ -212,7 +238,7 @@ pub(crate) fn target_of(visible: &[Vec<LocalFn>], spelled: &str) -> Option<Local
         let imports = |f: &LocalFn| match f.kind {
             Kind::Import { .. } => f.spelling == head,
             Kind::Glob { .. } => true,
-            Kind::Function { .. } | Kind::Module => false,
+            Kind::Function { .. } | Kind::Module | Kind::Foreign => false,
         };
         if !method && scope.iter().any(imports) {
             return None;
@@ -230,7 +256,7 @@ pub(crate) fn target_of(visible: &[Vec<LocalFn>], spelled: &str) -> Option<Local
         Some(places) => (places, true),
         None => (methods(), false),
     };
-    (!places.is_empty()).then(|| LocalCall {
+    (foreign || !places.is_empty()).then(|| LocalCall {
         name: spelled.to_string(),
         places,
         only,
