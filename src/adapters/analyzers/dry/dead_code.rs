@@ -58,6 +58,16 @@ pub(crate) fn detect_dead_code(usage: &Usage<'_>) -> Vec<DeadCodeWarning> {
     merge_warnings(uncalled, test_only)
 }
 
+/// Whether `names` hold a use of `d`: by its name, its qualified name, or for
+/// a function a block declares, its own key.
+/// Operation: set lookups.
+fn is_named(names: &HashSet<String>, d: &DeclaredFunction) -> bool {
+    let scoped = d.scope_key.as_ref();
+    names.contains(&d.name)
+        || names.contains(&d.qualified_name)
+        || scoped.is_some_and(|key| names.contains(key))
+}
+
 /// Merge warning lists into one.
 /// Trivial: concatenation.
 fn merge_warnings(
@@ -82,8 +92,7 @@ impl Callers<'_> {
     /// Whether the names leave nothing but `by` as a user.
     /// Operation: set lookups, no own calls.
     fn by_name(&self, d: &DeclaredFunction, by: Verdict) -> bool {
-        let named =
-            |names: &HashSet<String>| names.contains(&d.name) || names.contains(&d.qualified_name);
+        let named = |names: &HashSet<String>| is_named(names, d);
         let in_tests = named(&self.used.tests);
         !named(&self.used.production) && in_tests == (by == Verdict::Tests)
     }
@@ -101,8 +110,7 @@ impl Callers<'_> {
     /// What to add if the names show a use the index gives to something else.
     /// Operation: set lookups, no own calls.
     fn namesake_hint(&self, by: Verdict, d: &DeclaredFunction) -> &'static str {
-        let named =
-            |names: &HashSet<String>| names.contains(&d.name) || names.contains(&d.qualified_name);
+        let named = |names: &HashSet<String>| is_named(names, d);
         let in_tests = by == Verdict::Nobody && named(&self.used.tests);
         match named(&self.used.production) || in_tests {
             true => NAMESAKE,

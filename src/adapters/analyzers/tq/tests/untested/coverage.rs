@@ -55,14 +55,12 @@ fn mangled_coverage_symbols_yield_their_function_name() {
     assert_eq!(name.as_deref(), Some("capture_secret_event"));
     // A trait impl inside the function is that impl's method, not the function.
     let nested = "_RNvXNvNtNtCs569pcWMmiue_17sv_test_contracts6suites19credential_provider20capture_secret_eventNtB2_9BufWriterNtNtCsjk69aaednnH_3std2io5Write5flush";
-    let found = function_of(nested);
-    assert_eq!(
-        found,
-        Some(("flush".to_string(), Some("BufWriter".to_string())))
-    );
+    let (name, path) = function_of(nested).unwrap();
+    assert_eq!(name, "flush");
+    assert!(path.iter().any(|w| w == "BufWriter"), "{path:?}");
     assert_eq!(
         function_of("plain_name"),
-        Some(("plain_name".to_string(), None))
+        Some(("plain_name".to_string(), Vec::new()))
     );
 }
 
@@ -73,12 +71,9 @@ fn a_monomorphised_symbol_yields_its_generic_function() {
     // into the type arguments. Full line coverage then cleared nothing,
     // because no key ever matched.
     let sym = "_RINvNtNtCs569pcWMmiue_17sv_test_contracts6suites15run_event_store12append_ticksNtNtCs7gCM0XvToDQ_21sv_adp_storage_sqlite7adapter13SqliteStorageEB1j_";
-    let found = function_of(sym);
-    let expected = Some((
-        "append_ticks".to_string(),
-        Some("run_event_store".to_string()),
-    ));
-    assert_eq!(found, expected);
+    let (name, path) = function_of(sym).unwrap();
+    assert_eq!(name, "append_ticks");
+    assert_eq!(path.last().map(String::as_str), Some("run_event_store"));
 }
 
 #[test]

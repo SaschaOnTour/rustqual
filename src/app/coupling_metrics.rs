@@ -5,19 +5,26 @@ use crate::config::Config;
 use crate::report::Summary;
 
 /// Compute coupling analysis if enabled.
-/// Operation: conditional check + module-qualified call.
+/// Integration: the analysis, then what the config leaves of it.
 pub(super) fn compute_coupling(
     parsed: &[(String, String, syn::File)],
     config: &Config,
 ) -> Option<crate::adapters::analyzers::coupling::CouplingAnalysis> {
-    if !config.coupling.enabled {
-        return None;
-    }
-    let mut coupling = crate::adapters::analyzers::coupling::analyze_coupling(parsed);
+    let analyze = || crate::adapters::analyzers::coupling::analyze_coupling(parsed);
+    let configured = |coupling| without_unchecked(coupling, config);
+    config.coupling.enabled.then(analyze).map(configured)
+}
+
+/// The analysis without the SDP violations, if SDP is not checked.
+/// Operation: one condition.
+fn without_unchecked(
+    mut coupling: crate::adapters::analyzers::coupling::CouplingAnalysis,
+    config: &Config,
+) -> crate::adapters::analyzers::coupling::CouplingAnalysis {
     if !config.coupling.check_sdp {
         coupling.sdp_violations.clear();
     }
-    Some(coupling)
+    coupling
 }
 
 /// Count coupling warnings and update summary: one per limit a module

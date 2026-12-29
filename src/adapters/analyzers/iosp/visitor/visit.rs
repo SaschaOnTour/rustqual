@@ -13,6 +13,7 @@ use syn::{Expr, ExprCall, ExprMethodCall};
 use super::counts::{count_panic, walk_test_only};
 use super::literals::walk_literal;
 use super::{is_delegation_only_body, is_match_dispatch, is_trivial_match_arm, BodyVisitor};
+use crate::adapters::analyzers::iosp::local_items::declared_in;
 use crate::adapters::analyzers::iosp::types::CallOccurrence;
 use crate::adapters::shared::cfg_test::has_cfg_test;
 use crate::adapters::shared::item_shape::{expr_attrs, item_attrs, stmt_attrs};
@@ -89,6 +90,13 @@ impl<'a, 'ast> Visit<'ast> for BodyVisitor<'a> {
 
     /// See `visit_item_fn`.
     fn visit_item_mod(&mut self, _: &'ast syn::ItemMod) {}
+
+    /// What a block declares, calls inside it can reach.
+    fn visit_block(&mut self, block: &'ast syn::Block) {
+        self.visible.push(declared_in(block));
+        syn::visit::visit_block(self, block);
+        self.visible.pop();
+    }
 
     /// Track const item context to suppress magic number detection.
     fn visit_item_const(&mut self, i: &'ast syn::ItemConst) {
@@ -294,7 +302,10 @@ fn walk_call(v: &mut BodyVisitor<'_>, expr: &Expr) {
         }
         let name = BodyVisitor::extract_call_name(func)?;
         let recursive = s.config.allow_recursion && s.is_recursive_call(&name);
-        (!recursive && s.scope.is_own_function(&name)).then(|| CallOccurrence {
+        let extern_path = matches!(func, Expr::Path(p) if p.path.leading_colon.is_some());
+        let own = s.scope.is_own_function(&name) && !s.imported_from_outside(&name, extern_path);
+        (!recursive && own).then(|| CallOccurrence {
+            local: s.local_target(&name),
             name,
             line: func.span().start().line,
         })
@@ -332,8 +343,10 @@ fn walk_method_call(v: &mut BodyVisitor<'_>, expr: &Expr) {
         let is_iterator = BodyVisitor::is_iterator_method(&method_name);
         let recursive = s.config.allow_recursion && s.is_recursive_call(&method_name);
         let skip = (is_iterator && !s.config.strict_iterator_chains) || recursive;
+        let name = format!(".{method_name}()");
         (!skip && s.is_type_resolved_own_method(&method_name, receiver)).then(|| CallOccurrence {
-            name: format!(".{method_name}()"),
+            local: s.local_target(&name),
+            name,
             line: method.span().start().line,
         })
     };

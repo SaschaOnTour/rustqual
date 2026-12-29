@@ -16,7 +16,7 @@ use crate::report::Summary;
 /// because the staleness rule needs what TQ reads too — the marked
 /// declarations and what production uses. With TQ disabled the pass does
 /// not run, so no marker is reported (silence, never a false "delete me").
-/// Operation: conditional check + data collection + module-qualified call.
+/// Integration: the pass, if the config asks for it.
 pub(super) fn compute_tq(
     usage: &Usage<'_>,
     config: &Config,
@@ -26,9 +26,22 @@ pub(super) fn compute_tq(
     Option<crate::adapters::analyzers::tq::TqAnalysis>,
     Vec<crate::domain::findings::OrphanSuppression>,
 ) {
-    if !config.test_quality.enabled {
-        return (None, Vec::new());
-    }
+    let analyze = || analyze_tq(usage, config, all_results, dead_code);
+    let (analysis, stale) = config.test_quality.enabled.then(analyze).unzip();
+    (analysis, stale.unwrap_or_default())
+}
+
+/// The TQ analysis and the stale markers.
+/// Integration: the context, then both checks.
+fn analyze_tq(
+    usage: &Usage<'_>,
+    config: &Config,
+    all_results: &[FunctionAnalysis],
+    dead_code: &[crate::adapters::analyzers::dry::dead_code::DeadCodeWarning],
+) -> (
+    crate::adapters::analyzers::tq::TqAnalysis,
+    Vec<crate::domain::findings::OrphanSuppression>,
+) {
     let parsed = usage.parsed;
     let scope_refs: Vec<(&str, &syn::File)> = parsed
         .iter()
@@ -40,7 +53,7 @@ pub(super) fn compute_tq(
     // only silence a finding, so everything counts: a test calling `w()` after
     // `use work as w`, or running `work` through a table, tests it.
     // Each under its key: a test of the free `q` tests no method `q` (#91).
-    let mut test_calls = keyed(&uses.any.tests, &uses.test_kinds);
+    let mut test_calls = keyed(&uses.reached_by_tests, &uses.test_kinds);
     test_calls.insert(TEST_CODE.to_string());
     let coverage_path = config
         .test_quality
@@ -61,7 +74,7 @@ pub(super) fn compute_tq(
         coverage_path,
     };
     let analysis = crate::adapters::analyzers::tq::analyze_test_quality(&ctx);
-    (Some(analysis), detect_stale_markers(usage))
+    (analysis, detect_stale_markers(usage))
 }
 
 /// The `qual:api` / `qual:test_helper` markers that have gone stale. One on a

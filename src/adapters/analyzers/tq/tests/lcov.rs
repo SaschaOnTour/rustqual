@@ -16,12 +16,24 @@ fn parse_content(content: &str) -> std::collections::HashMap<String, LcovFileDat
     parse_lcov(&path).unwrap()
 }
 
+/// How often the report says `symbol` ran, at any line.
+fn hits(data: &LcovFileData, symbol: &str) -> Option<u64> {
+    let runs = data.functions.iter().filter(|((s, _), _)| s == symbol);
+    runs.map(|(_, hits)| *hits).reduce(|a, b| a + b)
+}
+
+/// The lines the report gives for `symbol`.
+fn lines(data: &LcovFileData, symbol: &str) -> Vec<Option<usize>> {
+    let runs = data.functions.keys().filter(|(s, _)| s == symbol);
+    runs.map(|(_, line)| *line).collect()
+}
+
 #[test]
 fn test_parse_basic_lcov() {
     let result = parse_content("SF:src/lib.rs\nFNDA:5,my_func\nDA:10,3\nDA:11,0\nend_of_record\n");
     assert!(result.contains_key("src/lib.rs"));
     let data = &result["src/lib.rs"];
-    assert_eq!(data.function_hits.get("my_func"), Some(&5));
+    assert_eq!(hits(data, "my_func"), Some(5));
     assert_eq!(data.line_hits.get(&10), Some(&3));
     assert_eq!(data.line_hits.get(&11), Some(&0));
 }
@@ -51,8 +63,8 @@ fn test_parse_malformed_lines_skipped() {
     );
     let result = parse_lcov(&path).unwrap();
     let data = &result["src/lib.rs"];
-    assert!(!data.function_hits.contains_key("func"));
-    assert_eq!(data.function_hits.get("good_func"), Some(&3));
+    assert_eq!(hits(data, "func"), None);
+    assert_eq!(hits(data, "good_func"), Some(3));
 }
 
 #[test]
@@ -73,17 +85,14 @@ fn test_parse_no_end_of_record() {
     let (_tmp, path) = write_lcov("SF:src/lib.rs\nFNDA:1,func\nDA:5,1\n");
     let result = parse_lcov(&path).unwrap();
     assert!(result.contains_key("src/lib.rs"));
-    assert_eq!(result["src/lib.rs"].function_hits.get("func"), Some(&1));
+    assert_eq!(hits(&result["src/lib.rs"], "func"), Some(1));
 }
 
 #[test]
 fn test_parse_zero_hit_function() {
     let (_tmp, path) = write_lcov("SF:src/lib.rs\nFNDA:0,uncovered_fn\nend_of_record\n");
     let result = parse_lcov(&path).unwrap();
-    assert_eq!(
-        result["src/lib.rs"].function_hits.get("uncovered_fn"),
-        Some(&0)
-    );
+    assert_eq!(hits(&result["src/lib.rs"], "uncovered_fn"), Some(0));
 }
 
 #[test]
@@ -155,12 +164,13 @@ fn a_function_record_names_its_first_line() {
         "SF:src/lib.rs\nFN:3,f\nFN:7,9,g\nFN:12,<impl Foo<A, B>>::bar\n\
          FNDA:1,<impl Foo<A, B>>::bar\nend_of_record\n",
     );
-    let lines = &report["src/lib.rs"].function_lines;
-    assert_eq!(lines.get("f"), Some(&3));
-    assert_eq!(lines.get("g"), Some(&7));
-    assert_eq!(lines.get("<impl Foo<A, B>>::bar"), Some(&12));
-    let hits = &report["src/lib.rs"].function_hits;
-    assert!(hits.contains_key("<impl Foo<A, B>>::bar"));
+    let data = &report["src/lib.rs"];
+    assert_eq!(lines(data, "<impl Foo<A, B>>::bar"), [Some(12)]);
+    assert_eq!(hits(data, "<impl Foo<A, B>>::bar"), Some(1));
+    // A function no FNDA counts has no run to give.
+    assert_eq!(hits(data, "f"), None);
+    let counted = parse_content("SF:src/lib.rs\nFN:7,9,g\nFNDA:2,g\nend_of_record\n");
+    assert_eq!(lines(&counted["src/lib.rs"], "g"), [Some(7)]);
 }
 
 /// A merged report can name one file twice; its runs add up, in either
@@ -171,9 +181,24 @@ fn records_of_one_file_add_up() {
     let idle = "SF:src/lib.rs\nFN:2,r\nFNDA:0,r\nDA:2,0\nDA:3,0\nend_of_record\n";
     for report in [format!("{ran}{idle}"), format!("{idle}{ran}")] {
         let data = &parse_content(&report)["src/lib.rs"];
-        assert_eq!(data.function_hits.get("r"), Some(&1), "{report}");
+        assert_eq!(hits(data, "r"), Some(1), "{report}");
         assert_eq!(data.line_hits.get(&2), Some(&1), "{report}");
         assert_eq!(data.line_hits.get(&3), Some(&0), "{report}");
-        assert_eq!(data.function_lines.get("r"), Some(&2), "{report}");
+        assert_eq!(lines(data, "r"), [Some(2)], "{report}");
+    }
+}
+
+/// One symbol at two lines in two records is two functions (a free `q` and a
+/// method `q`, as a report of short names writes them): each keeps its own
+/// runs, in either order. Keeping one line per symbol gave the runs of both
+/// to whichever record came last.
+#[test]
+fn records_of_one_file_keep_each_symbol_at_its_line() {
+    let free = "SF:src/lib.rs\nFN:1,q\nFNDA:1,q\nend_of_record\n";
+    let method = "SF:src/lib.rs\nFN:3,q\nFNDA:0,q\nend_of_record\n";
+    for report in [format!("{free}{method}"), format!("{method}{free}")] {
+        let data = &parse_content(&report)["src/lib.rs"];
+        let at = |line| data.functions.get(&("q".to_string(), Some(line))).copied();
+        assert_eq!((at(1), at(3)), (Some(1), Some(0)), "{report}");
     }
 }

@@ -68,6 +68,10 @@ const TOUCHES: &[&str] = &[
     "let e: syn::Expr = syn::parse_quote!(Pair::default()); assert!(eval(e));",
     "run(quote! { let p: Pair = Default::default(); });",
     "run(quote! { match x { Pair::A => 1 } });",
+    // A helper the test declares and calls counts as a helper beside it does,
+    // whatever it uses (#89 R3-13: such a call is recorded by its own key).
+    "fn check(x: u8) { assert_eq!(x, 1); } check(1);",
+    "fn compute<T: Copy>(x: T) -> T { x } assert_eq!(compute(1), 1);",
 ];
 
 #[test]

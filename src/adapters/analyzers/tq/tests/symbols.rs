@@ -1,9 +1,9 @@
 use crate::adapters::analyzers::tq::symbols::function_of;
 
 /// Each symbol of a report names one function and what it belongs to: its
-/// type for a method, its module or outer function for a free one. Taken
-/// from real `llvm-cov` output; the scanner read back-references (`B2_`) as
-/// lengths and type arguments as names before.
+/// type for a method, its module or outer function for a free one, among the
+/// names in front of it. Taken from real `llvm-cov` output; the scanner read
+/// back-references (`B2_`) as lengths and type arguments as names before.
 /// `(symbol, function, owner)`.
 type Case = (&'static str, &'static str, Option<&'static str>);
 
@@ -70,8 +70,28 @@ const OTHERS: &[Case] = &[
 #[test]
 fn a_symbol_names_its_function_and_owner() {
     for (symbol, name, owner) in V0.iter().chain(OTHERS) {
-        let found = function_of(symbol);
-        let expected = Some((name.to_string(), owner.map(str::to_string)));
-        assert_eq!(found, expected, "{symbol}");
+        let (found, path) = function_of(symbol).unwrap();
+        assert_eq!(found, *name, "{symbol}");
+        match owner {
+            Some(owner) => assert!(path.iter().any(|w| w == owner), "{symbol}: {path:?}"),
+            None => assert!(path.is_empty(), "{symbol}: {path:?}"),
+        }
     }
+}
+
+/// The names in front come in order, the trait of an `impl` and its type
+/// arguments too: they tell namesakes on one line apart.
+#[test]
+fn a_symbol_keeps_the_names_in_front_in_order() {
+    let words = |symbol: &str| function_of(symbol).map(|(_, path)| path.join(" "));
+    let method = words("<probe::m::B<u8> as probe::T>::q");
+    assert_eq!(method.as_deref(), Some("probe m B u8 as probe T"));
+    let local = words("_RNvNvCsYOqzBR60ui_5probe5outer5inner");
+    assert_eq!(local.as_deref(), Some("probe outer"));
+}
+
+/// A symbol that is only the type of an `impl` names no function.
+#[test]
+fn a_symbol_of_a_type_alone_names_no_function() {
+    assert_eq!(function_of("<impl Foo<A>>"), None);
 }

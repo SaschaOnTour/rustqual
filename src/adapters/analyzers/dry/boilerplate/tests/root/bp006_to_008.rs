@@ -101,6 +101,8 @@ fn test_bp006_dispatch_bindings_not_flagged() {
     );
 }
 
+/// A match that runs a different function per variant dispatches; it maps
+/// nothing onto values. A tuple variant built per arm still maps.
 #[test]
 fn test_bp006_wildcard_arm_not_flagged() {
     let code = r#"

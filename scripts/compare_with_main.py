@@ -326,6 +326,31 @@ def corpus():
     add("marker_outer_second", '// qual:allow(complexity, magic_numbers) reason: "local"\n'
         "pub fn outer(x: i32) -> i32 { fn a(x: i32) -> i32 { x + 42 } fn b(x: i32) -> i32 { x * 4096 } a(x) + b(x) }\n")
     add("test_only_const", "pub fn run() { #[cfg(test)] const C: () = { fn h() -> u8 { Some(1).unwrap() } }; }\n")
+
+    # Round three: own calls through paths, recursion rings, local functions
+    # of one name in two bodies, a test's own helper, `cfg` variants.
+    add("path_own_calls", "pub mod m { pub struct A; impl A { pub fn g(x: u8) -> u8 { if x > 0 { x } else { 1 } } } }\n"
+        "pub fn new() -> u8 { 1 }\n"
+        "// qual:api\npub fn run(x: u8) -> u8 { if x > 0 { crate::m::A::g(x) + String::new().len() as u8 } else { new() } }\n", PLAIN)
+    add("recursive_ring", "// qual:recursive\npub fn a(x: u8) -> u8 { if x > 1 { b(x - 1) } else { x } }\n"
+        "// qual:recursive\npub fn b(x: u8) -> u8 { if x > 1 { a(x - 1) } else { x } }\n", PLAIN)
+    add("local_namesakes", "fn run(x: u8) -> u8 { fn leaf(x: u8) -> u8 { if x > 1 { x } else { 0 } } leaf(x) }\n"
+        "fn other(x: u8) -> u8 { fn leaf(x: u8) -> u8 { if x > 2 { x } else { 1 } } leaf(x) }\n"
+        "fn main() { let _ = run(1) + other(2); }\n#[test] fn unit() { assert_eq!(other(1), 1); }\n", WITH_TESTS)
+    add("test_own_helper", "// qual:api\npub fn work() -> u8 { 1 }\n"
+        "#[test] fn unit() { fn check(x: u8) { assert_eq!(x, 1); } check(1); }\n", WITH_TESTS)
+    add("cfg_variants", '// qual:api\npub fn run() -> u8 {\n    #[cfg(feature = "a")]\n    fn imp() -> u8 { 1 }\n'
+        '    #[cfg(not(feature = "a"))]\n    fn imp() -> u8 { 2 }\n    imp()\n}\n', WITH_TESTS)
+    add("foreign_module_import", "pub mod io { pub fn flush() {} }\n#[derive(Debug)] pub struct Error;\n"
+        "pub mod util { use std::io;\n// qual:api\npub fn check(ok: bool) -> Result<(), io::Error> {\n"
+        'if ok { Ok(()) } else { Err(io::Error::new(io::ErrorKind::Other, "bad")) } } }\n', PLAIN)
+    add("foreign_impl_owner", "pub trait Ext { fn e(&self) -> u8; }\nimpl Ext for Vec<u8> { fn e(&self) -> u8 { 1 } }\n"
+        "// qual:api\npub fn f(x: u8) -> Vec<u8> { if x > 0 { Vec::with_capacity(4) } else { Vec::new() } }\n", PLAIN)
+    add("module_in_body", "// qual:api\npub fn run(x: u8) -> u8 {\n    fn leaf(x: u8) -> u8 { x }\n"
+        "    mod m { pub fn leaf(x: u8) -> u8 { x + 1 }\n    pub fn y(x: u8) -> u8 { if x > 1 { leaf(x) } else { 0 } } }\n"
+        "    leaf(x) + m::y(x)\n}\n", PLAIN)
+    add("dispatch_match", "pub enum E { A, B }\nfn on_a() -> u8 { 1 }\nfn on_b() -> u8 { 2 }\n"
+        "// qual:api\npub fn run(e: E) -> u8 { match e { E::A => on_a(), E::B => on_b() } }\n", PLAIN)
     return c
 
 

@@ -35,6 +35,20 @@ fn test_collect_enum_names() {
     assert!(scope.types.contains("E"));
 }
 
+/// A type the workspace declares, or writes an inherent `impl` for, is its
+/// own; one it only implements a trait for is not (`Vec::new`).
+#[test]
+fn test_collect_own_types() {
+    let scope = build_scope(
+        "union U { a: u8 }\ntype Small = Vec<u16>; impl Small { fn tiny() -> Self { Vec::new() } }\n\
+         trait T { fn t(&self); } impl T for Vec<u8> { fn t(&self) {} }",
+    );
+    assert!(scope.is_own_function("U::mk"));
+    assert!(scope.is_own_function("Small::tiny"));
+    assert!(scope.types.contains("Vec"));
+    assert!(!scope.is_own_function("Vec::new"));
+}
+
 #[test]
 fn test_collect_nested_module() {
     let scope = build_scope("mod inner { fn f() {} }");
@@ -96,8 +110,11 @@ fn test_own_method_not_in_scope() {
 
 #[test]
 fn test_own_method_inherent_is_own() {
-    // Inherent impl constructor IS an own method (type-resolution handles disambiguation)
+    // A method call `.new()` reaches a `new` that takes `self`, never a
+    // constructor without one.
     let scope = build_scope("struct A; impl A { fn new() -> Self { A } }");
+    assert!(!scope.is_own_method("new"));
+    let scope = build_scope("struct A; impl A { fn new(&self) -> u8 { 1 } }");
     assert!(scope.is_own_method("new"));
 }
 

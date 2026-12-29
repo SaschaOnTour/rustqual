@@ -1,0 +1,357 @@
+//! A call that sees a function declared in a body reaches that function and
+//! no other; a call nothing local answers reaches what its kind of spelling
+//! can (#89 R3-03, R3-04, R3-15). The cases are the external review's.
+
+/// The functions of `code` (in `src/lib.rs`) that are IOSP violations, by
+/// qualified name.
+fn violations(code: &str) -> Vec<String> {
+    super::violations_in(&[("src/lib.rs", code)])
+}
+
+/// Two local functions calling each other with logic, beside `beside`.
+fn local_ring(beside: &str) -> String {
+    format!(
+        "pub fn run(x: u8) -> u8 {{\n\
+         fn a(x: u8) -> u8 {{ if x > 1 {{ b(x - 1) }} else {{ x }} }}\n\
+         fn b(x: u8) -> u8 {{ if x > 1 {{ a(x - 1) }} else {{ x }} }}\n\
+         {beside} a(x) }}\n"
+    )
+}
+
+/// A safe `b` that `a` cannot see excuses nothing: one in a sibling's body,
+/// one in a block of its own, a local type's associated `b`.
+#[test]
+fn a_local_function_out_of_sight_excuses_nothing() {
+    for beside in [
+        "fn other() { fn b() {} b(); } other();",
+        "{ fn b() {} b(); }",
+        "struct S; impl S { fn b() {} } S::b();",
+        "fn inner() { fn b() {} b(); } inner();",
+        "mod c { pub fn b() {} } c::b();",
+    ] {
+        assert_eq!(violations(&local_ring(beside)), ["a", "b"], "{beside}");
+    }
+}
+
+/// The local `b` a call sees hides the violating one outside, also in a
+/// block of its own, and the call beside the block still reaches that one.
+#[test]
+fn a_call_reaches_the_local_function_it_sees() {
+    let ring = "fn a(x: u8) -> u8 { if x > 1 { b(x - 1) } else { x } }\n\
+                fn b(x: u8) -> u8 { if x > 1 { a(x - 1) } else { x } }\n";
+    let hidden = format!(
+        "{ring}pub fn run(x: u8) -> u8 {{ fn b() {{}} if x > 1 {{ b(); 1 }} else {{ x }} }}"
+    );
+    assert_eq!(violations(&hidden), ["a", "b"]);
+    let beside_the_block = format!(
+        "{ring}pub fn run(x: u8) -> u8 {{ {{ fn b() {{}} b(); }} if x > 1 {{ b(x) }} else {{ x }} }}"
+    );
+    assert_eq!(violations(&beside_the_block), ["a", "b", "run"]);
+}
+
+/// A free function is never called as a method, a method never by its bare
+/// name: neither excuses a call of the other kind.
+#[test]
+fn a_function_excuses_calls_of_its_own_kind_only() {
+    let methods = "pub struct S;\nimpl S {\n\
+                   pub fn b(&self, x: u8) -> u8 { if x > 1 { self.a(x - 1) } else { x } }\n\
+                   pub fn a(&self, x: u8) -> u8 { if x > 1 { self.b(x - 1) } else { x } }\n}\n";
+    assert_eq!(
+        violations(&format!("{methods}pub fn b() {{}}\n")),
+        ["S::a", "S::b"]
+    );
+    let free = "fn a(x: u8) -> u8 { if x > 1 { b(x - 1) } else { x } }\n\
+                fn b(x: u8) -> u8 { if x > 1 { a(x - 1) } else { x } }\n";
+    assert_eq!(
+        violations(&format!(
+            "{free}pub struct S;\nimpl S {{ pub fn b() {{}} }}\n"
+        )),
+        ["a", "b"]
+    );
+}
+
+/// `qual:recursive` takes away the calls of the function to itself, not a
+/// call of a method that shares its name.
+#[test]
+fn a_recursive_marker_takes_away_self_calls_only() {
+    let methods = "pub struct S;\nimpl S {\n\
+                   pub fn b(&self, x: u8) -> u8 { if x > 1 { self.a(x - 1) } else { x } }\n\
+                   pub fn a(&self, x: u8) -> u8 { if x > 1 { self.b(x - 1) } else { x } }\n}\n";
+    let marked = format!(
+        "{methods}// qual:recursive\npub fn b(x: u8) -> u8 {{ if x > 1 {{ b(x - 1) }} else {{ S.b(x) }} }}\n"
+    );
+    assert_eq!(violations(&marked), ["S::a", "S::b", "b"]);
+}
+
+/// `Self::work` in a marked method is a call of itself.
+#[test]
+fn a_recursive_marker_knows_self_calls_through_self() {
+    for call in [
+        "Self::work(x - 1)",
+        "Self::work(self, x - 1)",
+        "self.work(x - 1)",
+    ] {
+        let receiver = if call.contains("self") { "&self, " } else { "" };
+        let code = format!(
+            "pub struct S;\nimpl S {{\n// qual:recursive\n\
+             pub fn work({receiver}x: u8) -> u8 {{ if x > 1 {{ {call} }} else {{ x }} }}\n}}\n"
+        );
+        assert!(violations(&code).is_empty(), "{call}");
+    }
+}
+
+/// `ra` and `rz` violate, calling each other with logic.
+const RING: &str = "pub fn ra(x: u8) -> u8 { if x > 1 { rz(x - 1) } else { x } }\n\
+                    pub fn rz(x: u8) -> u8 { if x > 1 { ra(x - 1) } else { x } }\n";
+
+/// A path through a module a `use` takes from outside the workspace is no own
+/// call, whatever the workspace calls a module of its own (#89 R3 round 4).
+#[test]
+fn a_path_through_an_imported_foreign_module_is_no_own_call() {
+    let io = "pub mod io { pub fn flush() {} }\n#[derive(Debug)] pub struct Error;\n\
+              pub mod util { use std::io;\n\
+              pub fn check(ok: bool) -> Result<(), io::Error> {\n\
+              if ok { Ok(()) } else { Err(io::Error::new(io::ErrorKind::Other, \"bad\")) } } }\n";
+    assert!(violations(io).is_empty(), "{:?}", violations(io));
+    let fs = |import: &str| {
+        format!(
+            "{RING}pub mod fs {{ pub fn read(x: u8) -> u8 {{ if x > 0 {{ crate::ra(x) }} else {{ 0 }} }} }}\n\
+             pub mod util {{ {import}\n\
+             pub fn load(p: &str) -> usize {{ if p.is_empty() {{ 0 }} else {{ fs::read(p).map_or(0, |v| v.len()) }} }} }}\n"
+        )
+    };
+    assert_eq!(violations(&fs("use std::fs;")), ["fs::read", "ra", "rz"]);
+    let own = format!("{RING}pub mod fs {{ pub fn read(x: u8) -> u8 {{ if x > 0 {{ crate::ra(x) }} else {{ 0 }} }} }}\n\
+                       pub mod util {{ use crate::fs;\n\
+                       pub fn load(x: u8) -> u8 {{ if x > 0 {{ fs::read(x) }} else {{ 0 }} }} }}\n");
+    assert_eq!(violations(&own), ["fs::read", "ra", "rz", "util::load"]);
+}
+
+/// A `use` in a block hides a function of that name the blocks around it
+/// declare, a glob `use` too.
+#[test]
+fn an_import_in_a_block_hides_a_local_function() {
+    for import in ["use crate::other::b;", "use crate::other::*;"] {
+        let code = format!(
+            "{RING}pub mod other {{ pub fn b(x: u8) -> u8 {{ x + 1 }} }}\n\
+             // qual:api\npub fn run(x: u8) -> u8 {{\n\
+             fn b(x: u8) -> u8 {{ if x > 0 {{ crate::ra(x) }} else {{ 0 }} }}\n\
+             fn c(x: u8) -> u8 {{ {import} if x > 1 {{ b(x) }} else {{ 0 }} }}\n\
+             b(x) + c(x) }}\n"
+        );
+        assert_eq!(violations(&code), ["b", "ra", "run", "rz"], "{import}");
+    }
+}
+
+/// The functions of a module declared in a body call each other as the
+/// functions of any module do.
+#[test]
+fn a_module_in_a_body_calls_its_own_functions() {
+    let code = "// qual:api\npub fn run(x: u8) -> u8 {\n\
+                mod m { pub fn leaf(x: u8) -> u8 { x + 1 }\n\
+                pub fn y(x: u8) -> u8 { if x > 1 { leaf(x) } else { 0 } } }\n\
+                m::y(x) }\n";
+    assert!(violations(code).is_empty(), "{:?}", violations(code));
+}
+
+/// A type the workspace only implements a trait for is not its own: its
+/// associated functions are no own calls (`Vec::new()` beside
+/// `impl Ext for Vec<u8>`), with or without a `use`.
+#[test]
+fn a_foreign_type_with_an_own_impl_is_no_own_type() {
+    let code = "pub trait Ext { fn e(&self) -> u8; }\nimpl Ext for Vec<u8> { fn e(&self) -> u8 { 1 } }\n\
+                impl Ext for std::sync::Arc<u8> { fn e(&self) -> u8 { 2 } }\n\
+                // qual:api\npub fn f(x: u8) -> Vec<u8> { if x > 0 { Vec::with_capacity(4) } else { Vec::new() } }\n\
+                // qual:api\npub fn g(x: std::sync::Arc<u8>) -> u8 { if *x > 0 { std::sync::Arc::try_unwrap(x).unwrap_or(0) } else { 0 } }\n";
+    assert!(violations(code).is_empty(), "{:?}", violations(code));
+}
+
+/// A crate imported by its own name is the workspace: a binary calling its
+/// package's library through `use mytool::a` makes own calls (main did too).
+#[test]
+fn a_call_into_the_workspace_by_crate_name_is_an_own_call() {
+    let lib = "pub fn a(x: u32) -> u32 { if x > 1 { b(x - 1) } else { x } }\n\
+               pub fn b(x: u32) -> u32 { if x > 1 { a(x - 1) } else { x } }\n";
+    let main = "use mytool::a;\nfn main() { let n = std::env::args().count() as u32; if n > 2 { drop(a(n)); } }\n";
+    let found = super::violations_in(&[("src/lib.rs", lib), ("src/main.rs", main)]);
+    assert_eq!(found, ["a", "b", "main"]);
+}
+
+/// A module named like a crate does not make that crate's paths own:
+/// what they name is declared nowhere in the workspace.
+#[test]
+fn a_module_named_like_a_crate_makes_no_path_through_the_crate_own() {
+    let code = "pub mod core { pub fn x() {} }\npub mod serde { pub fn y() {} }\npub fn max(a: u8) -> u8 { a }\n\
+                pub enum Error { A }\n\
+                // qual:api\npub fn pick(a: u8, b: u8) -> u8 { if a > 3 { return 0; } core::cmp::max(a, b) }\n\
+                // qual:api\npub fn make(a: u8) -> core::cell::Cell<u8> { if a > 3 { return core::cell::Cell::new(0); } core::cell::Cell::new(a) }\n\
+                // qual:api\npub fn err(a: u8) -> Option<u8> { if a > 3 { return None; } serde::de::Error::missing(a) }\n";
+    assert!(violations(code).is_empty(), "{:?}", violations(code));
+}
+
+/// A type a macro declares, or an alias an inherent `impl` is written for,
+/// is the workspace's: calling its functions is an own call (main did too).
+#[test]
+fn a_type_the_workspace_implements_inherently_is_its_own() {
+    let code = "macro_rules! id_type { ($name:ident) => { pub struct $name(pub u32); }; }\nid_type!(UserId);\n\
+                impl UserId { pub fn next(n: u32) -> UserId { if n > 3 { UserId::next(n - 1) } else { UserId(n) } } }\n\
+                pub struct Gen<T>(pub T);\npub type Small = Gen<u8>;\n\
+                impl Small { pub fn tiny(n: u8) -> Small { if n > 3 { Small::tiny(n - 1) } else { Gen(n) } } }\n\
+                // qual:api\npub fn use_id(n: u32) -> u32 { if n > 1 { return 0; } UserId::next(n).0 }\n\
+                // qual:api\npub fn use_small(n: u8) -> u8 { if n > 1 { return 0; } Small::tiny(n).0 }\n";
+    assert_eq!(
+        violations(code),
+        ["Small::tiny", "UserId::next", "use_id", "use_small"]
+    );
+}
+
+/// A path through a module another crate gives (`use serde::de;
+/// de::Error::custom`) is that crate's, whatever the workspace calls a module
+/// and a type of its own; an item imported from it by name may be the
+/// workspace's (a binary importing its package's library), as main had it.
+#[test]
+fn a_path_through_an_imported_module_of_a_crate_is_no_own_call() {
+    let code = "pub mod de { pub fn x() {} }\npub struct Error;\nimpl Error { pub fn custom(s: &str) -> Self { if s.len() > 1 { Error::custom(&s[1..]) } else { Error } } }\n\
+                pub mod value { use serde::de;\n\
+                // qual:api\npub fn check(ok: bool) -> Result<(), Error> { if ok { Ok(()) } else { Err(de::Error::custom(\"bad\")) } } }\n";
+    assert_eq!(violations(code), ["Error::custom"]);
+}
+
+/// A module of the package imported by the package's name (a bench saying
+/// `use mytool::thread; thread::scope()`) reads like a module of another
+/// crate (`use serde::de`): no `.rs` file tells the two apart, so the call
+/// counts as foreign, a missed violation rather than an invented one.
+#[test]
+fn a_module_of_the_package_imported_by_its_name_is_foreign_known_limit() {
+    let lib =
+        "pub mod thread { pub fn scope(x: u32) -> u32 { if x > 1 { scope(x - 1) } else { x } } }\n";
+    let bench = "use mytool::thread;\nfn run() { let n = std::env::args().count() as u32; if n > 2 { drop(thread::scope(n)); } }\n";
+    let found = super::violations_in(&[("src/lib.rs", lib), ("benches/b.rs", bench)]);
+    assert_eq!(found, ["thread::scope"]);
+}
+
+/// A path's first name is a module of the workspace only where it is one:
+/// a child module of the module the call stands in, or one a `use` from
+/// `crate`/`self`/`super` brings in. In `codecs/png.rs`, `png::…` is the
+/// crate `png`, however the workspace names a module of its own, and so is
+/// `::png::…` anywhere, and a crate a `use` names.
+#[test]
+fn a_module_named_like_a_crate_is_the_crate_where_it_is_not_in_scope() {
+    let lib = "pub mod codecs;\npub mod crypto;\npub trait Encoder { fn encode(&self) -> u32; }\n\
+               pub mod hmac { pub trait Key { fn sign(&self) -> u32; } }\npub mod backend { pub fn x() {} }\n";
+    let codecs = "pub mod png;\n\
+                  pub fn inner(x: u32) -> u32 { if x > 3 { return 1; } png::helper(x) }\n";
+    let png = "pub fn helper(x: u32) -> u32 { if x > 1 { helper(x - 1) } else { x } }\n\
+               pub fn encode(x: u32) -> u32 { if x > 3 { return 1; } png::Encoder::with_info(x).0 }\n\
+               pub fn colon(x: u32) -> u32 { if x > 3 { return 1; } ::png::Encoder::with_info(x).0 }\n";
+    let crypto = "use backend::hmac;\n\
+                  pub fn ticket(x: u32) -> u32 { if x > 3 { return 1; } hmac::Key::generate(x).0 }\n\
+                  pub fn own(x: u32) -> u32 { if x > 3 { return 1; } crate::codecs::png::helper(x) }\n";
+    let found = super::violations_in(&[
+        ("src/lib.rs", lib),
+        ("src/codecs/mod.rs", codecs),
+        ("src/codecs/png.rs", png),
+        ("src/crypto.rs", crypto),
+    ]);
+    assert_eq!(found, ["helper", "inner", "own"]);
+}
+
+/// A glob from the workspace (`use super::*`) brings in its sibling modules,
+/// and `use dom;` names the module `dom` (the 2015 form; a crate needs no
+/// `use` in 2018): calls through either are own calls, a glob from a crate
+/// brings in none.
+#[test]
+fn a_module_a_glob_or_a_lone_use_brings_in_is_the_workspaces() {
+    let lib =
+        "pub mod dom { pub fn leaf(x: u32) -> u32 { if x > 1 { leaf(x - 1) } else { x } } }\n\
+               pub mod caller;\n";
+    for (import, own) in [
+        ("use super::*;", true),
+        ("use crate::*;", true),
+        ("use dom;", true),
+        ("use html::*;", false),
+        ("", false),
+    ] {
+        let caller = format!(
+            "{import}\npub fn run(x: u32) -> u32 {{ if x > 3 {{ return 1; }} dom::leaf(x) }}\n"
+        );
+        let found = super::violations_in(&[("src/lib.rs", lib), ("src/caller.rs", &caller)]);
+        assert_eq!(
+            found.contains(&"run".to_string()),
+            own,
+            "{import}: {found:?}"
+        );
+    }
+}
+
+/// What an import's path starts at is resolved where the import stands, never
+/// in a scope nearer the call: two renames pointing at each other end
+/// (`use a::y as b;` outside, `use b::x as a;` in the body), and a `mod png`
+/// in a body says nothing about the `png` a file's `use png as helpers` means.
+#[test]
+fn an_import_root_is_resolved_where_the_import_stands() {
+    let ring = "mod a { pub mod y { pub mod x { pub fn f(n: u8) -> u8 { if n > 1 { f(n - 1) } else { n } } } } }\n\
+                use a::y as b;\n\
+                pub fn cycle(n: u8) -> u8 { use b::x as a; if n > 3 { return 0; } a::f(n) }\n";
+    assert_eq!(violations(ring), ["a::y::x::f", "cycle"]);
+    let shadow = "pub mod helpers { pub fn encode(n: u8) -> u8 { if n > 1 { encode(n - 1) } else { n } } }\n\
+                  pub mod other { use png as helpers;\n\
+                  // qual:api\npub fn call(n: u8) -> u8 { mod png {} if n > 3 { return 0; } helpers::encode(n) } }\n";
+    assert_eq!(violations(shadow), ["helpers::encode"]);
+}
+
+/// A glob in a block hides only what it brings in: one from elsewhere
+/// (`use Kind::*`, `use std::cmp::Ordering::*`) leaves the file's
+/// `use crate::helpers` in force.
+#[test]
+fn a_glob_from_elsewhere_hides_no_outer_module() {
+    let lib = "pub mod helpers { pub fn g(n: u8) -> u8 { if n > 1 { g(n - 1) } else { n } } }\n\
+               pub enum Kind { A, B }\npub mod user;\n";
+    for glob in ["use Kind::*;", "use std::cmp::Ordering::*;", ""] {
+        let user = format!(
+            "use crate::helpers;\nuse crate::Kind;\n\
+             pub fn run(k: Kind) -> u8 {{ {glob} if matches!(k, Kind::A) {{ return 0; }} helpers::g(1) }}\n"
+        );
+        let found = super::violations_in(&[("src/lib.rs", lib), ("src/user.rs", &user)]);
+        assert!(found.contains(&"run".to_string()), "{glob}: {found:?}");
+    }
+}
+
+/// A type the workspace declares is no crate, whatever its case
+/// (`c32::make()` beside `struct c32`); a primitive is no own type even where
+/// a macro attribute writes an `impl f64` (typst's `#[scope]`).
+#[test]
+fn a_lowercase_type_of_the_workspace_is_no_crate() {
+    let code = "#[allow(non_camel_case_types)]\npub struct c32;\n\
+                impl c32 { pub fn make(n: u8) -> Self { if n > 1 { c32::make(n - 1) } else { c32 } } }\n\
+                // qual:api\npub fn same_file(n: u8) -> u8 { let _ = c32::make(n); if n > 1 { 1 } else { 2 } }\n\
+                impl f64 { pub fn from_bytes(n: u8) -> u8 { if n > 1 { return 0; } i64::from_be_bytes([n; 8]) as u8 } }\n";
+    assert_eq!(violations(code), ["c32::make", "same_file"]);
+}
+
+/// `use png::{self, …}` names the crate `png` from 2018 on, unlike a lone
+/// `use png;`, which may be the 2015 import of a module; and of two imports
+/// of one name under different `cfg`s the order does not decide.
+#[test]
+fn a_self_import_names_a_crate_and_cfg_twins_do_not_depend_on_order() {
+    let lib = "pub mod codecs;\npub mod backend { pub fn encode(n: u8) -> u8 { if n > 1 { encode(n - 1) } else { n } } }\n\
+               pub struct Encoder;\nimpl Encoder { pub fn with_info(n: u8) -> u8 { if n > 1 { Encoder::with_info(n - 1) } else { n } } }\n";
+    let codecs = "pub mod png;\npub mod twin;\npub mod twin2;\n";
+    let png = "use png::{self, Encoder as PngEncoder};\n\
+               // qual:api\npub fn self_group(n: u8) -> u8 { if n > 1 { return 0; } png::Encoder::with_info(n) }\n";
+    let twin = "#[cfg(not(feature = \"ext\"))]\nuse png as backend;\n#[cfg(feature = \"ext\")]\nuse crate::backend;\n\
+                // qual:api\npub fn twin(n: u8) -> u8 { if n > 1 { return 0; } backend::encode(n) }\n";
+    let twin2 = "#[cfg(feature = \"ext\")]\nuse crate::backend;\n#[cfg(not(feature = \"ext\"))]\nuse png as backend;\n\
+                 // qual:api\npub fn twin2(n: u8) -> u8 { if n > 1 { return 0; } backend::encode(n) }\n";
+    let found = super::violations_in(&[
+        ("src/lib.rs", lib),
+        ("src/codecs/mod.rs", codecs),
+        ("src/codecs/png.rs", png),
+        ("src/codecs/twin.rs", twin),
+        ("src/codecs/twin2.rs", twin2),
+    ]);
+    assert_eq!(
+        found,
+        ["Encoder::with_info", "backend::encode", "twin", "twin2"]
+    );
+}

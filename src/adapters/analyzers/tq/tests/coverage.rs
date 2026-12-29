@@ -16,9 +16,11 @@ fn make_func(name: &str, file: &str, line: usize) -> FunctionAnalysis {
 
 fn make_lcov_data(fn_hits: &[(&str, u64)], line_hits: &[(usize, u64)]) -> LcovFileData {
     LcovFileData {
-        function_hits: fn_hits.iter().map(|(n, c)| (n.to_string(), *c)).collect(),
+        functions: fn_hits
+            .iter()
+            .map(|(n, c)| ((n.to_string(), None), *c))
+            .collect(),
         line_hits: line_hits.iter().copied().collect(),
-        function_lines: Default::default(),
     }
 }
 
@@ -240,19 +242,21 @@ fn coverage_lookup_aggregates_monomorphisations() {
     // onto the function: if any of them ran, the function ran.
     let a = "_RINvNtNtCs569pcWMmiue_17sv_test_contracts6suites15run_event_store12append_ticksNtNtCs7gCM0XvToDQ_21sv_adp_storage_sqlite7adapter13SqliteStorageEB1j_";
     let b = "_RINvNtNtCsgRGDab5B9eV_17sv_test_contracts6suites15run_event_store12append_ticksNtNtB4_21run_event_store_tests19InlineRunEventStoreEB6_";
-    let hits: HashMap<String, u64> = [(a.to_string(), 2u64), (b.to_string(), 3u64)]
-        .into_iter()
-        .collect();
-    let lines: HashMap<String, usize> = [(a.to_string(), 4), (b.to_string(), 4)]
-        .into_iter()
-        .collect();
+    let functions = [
+        ((a.to_string(), Some(4)), 2u64),
+        ((b.to_string(), Some(4)), 3u64),
+    ];
     let runs = Executions::of(&LcovFileData {
-        function_hits: hits,
+        functions: functions.into_iter().collect(),
         line_hits: HashMap::new(),
-        function_lines: lines,
     });
+    let declared = crate::adapters::analyzers::tq::executions::Declared {
+        lines: (4, 4),
+        path: Vec::new(),
+        arguments: Vec::new(),
+    };
     assert_eq!(
-        runs.of_function("append_ticks", 4, None, &[]),
+        runs.of_function("append_ticks", &declared, &[]),
         Some(5),
         "both instantiations"
     );

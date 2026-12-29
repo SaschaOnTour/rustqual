@@ -44,13 +44,18 @@ pub(crate) fn handle_completions(shell: clap_complete::Shell) {
 }
 
 /// Handle --save-baseline: write results to a JSON file.
-/// Operation: serialization + file write logic.
+/// Integration: the baseline, then the file.
 pub(crate) fn handle_save_baseline(
     path: &Path,
     all_results: &[FunctionAnalysis],
     summary: &report::Summary,
 ) -> Result<(), i32> {
-    let baseline = report::create_baseline(all_results, summary);
+    write_baseline(path, report::create_baseline(all_results, summary))
+}
+
+/// Write `baseline` to `path` and say how that went.
+/// Operation: file write + result logic.
+fn write_baseline(path: &Path, baseline: String) -> Result<(), i32> {
     match std::fs::write(path, baseline) {
         Ok(()) => {
             eprintln!("Baseline saved to {}", path.display());

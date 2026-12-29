@@ -25,6 +25,7 @@ pub(crate) fn violation(logic_kind: &str, call_name: &str) -> Classification {
         call_locations: vec![CallOccurrence {
             name: call_name.into(),
             line: 2,
+            local: None,
         }],
     }
 }

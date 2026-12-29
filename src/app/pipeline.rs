@@ -1,6 +1,5 @@
 use super::architecture::collect_architecture_findings;
 use super::secondary::{run_secondary_analysis, SecondaryContext, SecondaryResults};
-use super::warnings;
 
 use crate::adapters::source::filesystem::{collect_filtered_files, read_and_parse_files};
 use crate::adapters::source::markers;
@@ -55,7 +54,7 @@ fn run_primary_analysis(
         .collect();
     exclude_test_violations(&mut all_results);
     let recursive_lines = markers::collect_recursive_lines(parsed);
-    warnings::apply_recursive_annotations(&mut all_results, &recursive_lines);
+    super::recursion::apply_recursive_annotations(&mut all_results, &recursive_lines);
     super::leaf_reclassification::apply_leaf_reclassification(&mut all_results);
     let mut summary = Summary::from_results(&all_results);
     apply_complexity_warnings(&mut all_results, config, &mut summary, &suppression_lines);
@@ -254,7 +253,6 @@ pub(crate) fn output_results(
     config: &crate::config::Config,
 ) {
     use crate::report;
-    use crate::report::findings_list::collect_all_findings;
     match output_format {
         crate::cli::OutputFormat::Json => report::print_json(analysis),
         crate::cli::OutputFormat::Github => report::print_github(analysis),
@@ -263,12 +261,20 @@ pub(crate) fn output_results(
         crate::cli::OutputFormat::Html => report::print_html(analysis),
         crate::cli::OutputFormat::Ai => report::print_ai(analysis, config),
         crate::cli::OutputFormat::AiJson => report::print_ai_json(analysis, config),
-        crate::cli::OutputFormat::Text => {
-            let findings_entries = collect_all_findings(analysis);
-            crate::report::text::print_text(analysis, &findings_entries, verbose, None);
-            if suggestions {
-                report::print_suggestions(&analysis.results);
-            }
-        }
+        crate::cli::OutputFormat::Text => print_text_report(analysis, verbose, suggestions),
+    }
+}
+
+/// The text report, and the suggestions after it if they are asked for.
+/// Operation: one condition, own calls in closures.
+fn print_text_report(analysis: &AnalysisResult, verbose: bool, suggestions: bool) {
+    let text = || {
+        let entries = crate::report::findings_list::collect_all_findings(analysis);
+        crate::report::text::print_text(analysis, &entries, verbose, None);
+    };
+    let suggest = || crate::report::print_suggestions(&analysis.results);
+    text();
+    if suggestions {
+        suggest();
     }
 }

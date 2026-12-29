@@ -10,7 +10,7 @@ Annotation forms, ordered from most-restricted to least:
 | `// qual:api` | Excludes from `DRY-002`, `DRY-006`, `DRY-007`, `TQ-003` | No |
 | `// qual:test_helper` | Excludes from `DRY-002` / `DRY-006` / `DRY-007` (test-only), `TQ-003` | No |
 | `// qual:inverse(<fn>)` | Suppresses `DRY-001` (exact and near-duplicate) for inverse pairs | No |
-| `// qual:recursive` | Removes self-calls from own-calls before leaf reclassification | No |
+| `// qual:recursive` | Removes self-calls (and calls around a ring of marked functions) from own-calls before leaf reclassification | No |
 
 Each annotation lives in a `//`-comment block immediately above the item it applies to. The block extends upward until a blank line or a non-`//` line breaks it. `#[derive(...)]` and other attributes between the comment block and the item are fine, however many lines they take.
 
@@ -136,7 +136,7 @@ fn collect_descendants(node: &Node, out: &mut Vec<Id>) {
 }
 ```
 
-Removes self-calls from `own_calls` before the leaf-reclassification pass. Useful for tree/graph helpers that don't otherwise violate IOSP. Doesn't count against `max_suppression_ratio`.
+Removes self-calls from `own_calls` before the leaf-reclassification pass. Useful for tree/graph helpers that don't otherwise violate IOSP. Mutual recursion works the same way when every function of the ring carries the marker: a call to a marked function that leads back to the caller through marked functions alone is left out. A ring with one unmarked function keeps all its calls. Doesn't count against `max_suppression_ratio`.
 
 ## Module-level suppression
 

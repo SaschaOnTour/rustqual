@@ -6,9 +6,9 @@ use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use super::call_targets::collect_function_uses;
 use super::declared_fields::DeclaredFields;
 use super::field_uses::FieldUses;
+use super::function_uses::collect_function_uses;
 use super::function_uses::UsedFunctions;
 use super::resolved::Resolved;
 use super::split_names::ContextRefs;

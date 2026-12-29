@@ -49,11 +49,31 @@ pub struct DeclaredFunction {
     pub dead_code_exempt: bool,
     /// Whether this function is marked as public API via `// qual:api`.
     pub is_api: bool,
+    /// For a function a block declares (`fn run() { fn leaf() {} }`): the
+    /// key a call that sees it records instead of its name (`scoped_key`),
+    /// so a namesake in another body is another function.
+    pub scope_key: Option<String>,
     /// Whether this function is marked as a test-only helper via
     /// `// qual:test_helper`. Narrowly excludes the DRY-002 `testonly`
     /// dead-code finding and TQ-003 (untested) without disabling
     /// other checks.
     pub is_test_helper: bool,
+}
+
+/// The key of the function `name` a block declares at `at` in `file`.
+/// Trivial: one format.
+pub fn scoped_key(name: &str, file: &str, (line, column): (usize, usize)) -> String {
+    format!("{name}@{file}:{line}:{column}")
+}
+
+/// The name a key of `scoped_key` was made of (`leaf` of `leaf@…`, `leaf()`
+/// of `leaf@…()`), any other key as it is.
+/// Operation: one split.
+pub fn unscoped(key: &str) -> String {
+    match key.split_once('@') {
+        Some((name, rest)) => format!("{name}{}", if rest.ends_with("()") { "()" } else { "" }),
+        None => key.to_string(),
+    }
 }
 
 impl DeclaredFunction {

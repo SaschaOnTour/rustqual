@@ -1,30 +1,13 @@
 use std::collections::HashMap;
 
 use crate::adapters::analyzers::iosp::{Classification, FunctionAnalysis};
-use crate::adapters::shared::marked_declaration::{marker_of, MarkerLines};
+use crate::adapters::shared::marked_declaration::MarkerLines;
 use crate::app::complexity_suppressions::{bool_warns, metric_warns};
-use crate::app::leaf_reclassification::call_spellings;
 use crate::app::limits::function_limits;
 use crate::config::Config;
 use crate::domain::analysis_data::FunctionLimits;
 use crate::findings::Suppression;
 use crate::report::Summary;
-
-/// Remove self-calls from `own_calls` for functions marked with `// qual:recursive`.
-/// Operation: iterates results, checks annotation window, filters self-calls.
-pub(crate) fn apply_recursive_annotations(
-    results: &mut [FunctionAnalysis],
-    recursive_lines: &MarkerLines,
-) {
-    let spellings = |fa: &FunctionAnalysis| call_spellings(fa);
-    results.iter_mut().for_each(|fa| {
-        let is_marked = marker_of(recursive_lines, &fa.file, (fa.line, Some(fa.column))).is_some();
-        if is_marked {
-            let own = spellings(fa);
-            fa.own_calls.retain(|call| !own.contains(call));
-        }
-    });
-}
 
 /// Reclassify IOSP violations in test functions as Trivial.
 /// Operation: iterates results, reclassifies matching entries.

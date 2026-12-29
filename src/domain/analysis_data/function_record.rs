@@ -108,7 +108,12 @@ pub struct FunctionRecord {
     /// Whether the function takes `self`: only such a one can be called as
     /// a method (`x.f()`).
     pub has_receiver: bool,
+    /// The own calls a declaration in a body does not answer alone, as
+    /// written (`b`, `.b()`, `A::g`): resolved by their spelling.
     pub own_calls: Vec<String>,
+    /// The own calls that see a function declared in a body, resolved by
+    /// where they stand.
+    pub local_calls: Vec<LocalCall>,
     /// For a function declared in a body, where the name of the outermost
     /// function around it stands (line, column, in the same file): the
     /// only body a call to it can stand in.
@@ -120,6 +125,20 @@ pub struct FunctionRecord {
     /// Whether `// qual:allow(iosp)` excuses the IOSP violation; it excuses
     /// nothing else.
     pub iosp_suppressed: bool,
+}
+
+/// An own call that sees functions declared in a body around it: what it
+/// reaches is known by where it stands, not by its name alone.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LocalCall {
+    /// The call as written: `b`, `.b()`, `S::b`.
+    pub name: String,
+    /// Where the names of the functions it can reach stand (line, 0-based
+    /// column, in the caller's file).
+    pub places: Vec<(usize, usize)>,
+    /// Whether it reaches nothing else: a local `fn b` hides every other
+    /// `b`. A method call (`x.b()`) may still be another type's method.
+    pub only: bool,
 }
 
 impl FunctionRecord {

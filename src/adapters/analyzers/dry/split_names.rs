@@ -48,7 +48,7 @@ impl ContextRefs {
 }
 
 /// The two sets plus the switch between them.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct SplitNames {
     pub(crate) refs: ContextRefs,
     /// The subset of `refs` used *unqualified*: a bare `perform()`, the first

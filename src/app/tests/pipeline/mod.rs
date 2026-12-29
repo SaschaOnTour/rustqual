@@ -11,12 +11,15 @@ mod call_kinds;
 mod components;
 mod coupling;
 mod dry_marker_columns;
+mod entry_points;
 mod file_collection;
 mod finding_count;
 mod fixed_values;
 mod function_kinds;
 mod implicit_reach;
 mod iosp_marker;
+mod local_scopes;
+mod local_test_reach;
 mod macro_bodies_and_markers;
 mod marker_windows;
 mod markers_in_test_files;
@@ -27,12 +30,14 @@ mod nested_functions;
 mod nested_in_methods;
 mod nested_scopes;
 mod own_macro_reach;
+mod recursive_rings;
 mod resolved_names;
 mod ring_markers;
 mod run_analysis;
 mod suppression_collection;
 mod suppression_counting;
 mod symbol_patterns;
+mod test_only_scopes;
 mod test_reach;
 mod tests_without_sut;
 mod topicless_names;
@@ -54,6 +59,21 @@ pub(super) fn analysed_as(path: &str, code: &str) -> AnalysisResult {
 
 pub(super) fn analysed_files(files: &[(&str, &str)]) -> AnalysisResult {
     run_analysis(parsed(files), &Config::default())
+}
+
+/// The functions of `files` that are IOSP violations, by qualified name.
+pub(super) fn violations_in(files: &[(&str, &str)]) -> Vec<String> {
+    let result = analysed_files(files);
+    use crate::adapters::analyzers::iosp::Classification;
+    let violation = |c: &Classification| matches!(c, Classification::Violation { .. });
+    let mut found: Vec<String> = result
+        .results
+        .iter()
+        .filter(|f| violation(&f.classification))
+        .map(|f| f.qualified_name.clone())
+        .collect();
+    found.sort();
+    found
 }
 
 /// `files`, parsed as the analysis takes them.

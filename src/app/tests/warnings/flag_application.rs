@@ -4,6 +4,7 @@
 //! over a function whose own-calls include its own name & qualified name.
 use super::*;
 use crate::adapters::analyzers::iosp::ComplexityMetrics;
+use crate::app::recursion::apply_recursive_annotations;
 use crate::findings::{Dimension, Suppression};
 
 /// Whether a function at `fa_line` is excused for IOSP by a single

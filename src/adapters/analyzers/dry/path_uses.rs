@@ -10,6 +10,7 @@ use super::locals::Named;
 use super::macro_input::Surroundings;
 use super::split_names::SplitNames;
 use super::use_bindings::leaf_head;
+use crate::adapters::shared::declared_function::scoped_key;
 use crate::adapters::shared::macro_tokens;
 
 /// Where in an expression a path stands.
@@ -114,6 +115,9 @@ impl CallTargetCollector {
     fn record_kind(&mut self, path: &syn::Path, position: Position, kind: Option<CallKind>) {
         let in_test = self.names.in_test;
         let kind = kind.unwrap_or_else(|| self.kind_of(path, position));
+        // A method name is never a local.
+        let by_name = !matches!(position, Position::Method);
+        let scoped = by_name.then(|| self.block_function(path)).flatten();
         let target = match (self.named(path, position), self.surroundings, position) {
             (Named::Local, _, _) => return,
             (_, around, Position::Value) if around.is_quotation() => return,
@@ -127,7 +131,23 @@ impl CallTargetCollector {
             (_, _, Position::Call | Position::HandedOn | Position::Method) => &mut self.names,
         };
         target.in_test = in_test;
-        record_expr_path(target, &self.declared.modules, path, kind);
+        match scoped {
+            Some(key) => {
+                target.note_kind(&key, kind);
+                target.target().insert(key);
+            }
+            None => record_expr_path(target, &self.declared.modules, path, kind),
+        }
+    }
+
+    /// The key of the function a block declares that `path` means here, if
+    /// it is one (see `scoped_key`). Generated code does not see it.
+    /// Operation: lookup, no own calls.
+    pub(super) fn block_function(&self, path: &syn::Path) -> Option<String> {
+        let name = path.get_ident()?.to_string();
+        let quoted = self.surroundings.is_quotation();
+        let at = (!quoted).then(|| self.locals.function_at(&name, self.names.in_test));
+        at.flatten().map(|at| scoped_key(&name, &self.file, at))
     }
 
     /// What a use of `path` in `position` says about what it runs: a method
@@ -150,14 +170,11 @@ impl CallTargetCollector {
                 || declared.enums.contains_key(name)
                 || declared.other_types.contains(name)
         };
-        let through_module = match segments.as_slice() {
-            [_] => true,
-            [.., qualifier, _] => {
-                matches!(qualifier.as_str(), "crate" | "self" | "super")
-                    || (declared.modules.contains(qualifier) && !is_type(qualifier))
-            }
-            [] => false,
-        };
+        // A bare name has no qualifier and is called through no type.
+        let through_module = segments.iter().rev().nth(1).is_none_or(|qualifier| {
+            matches!(qualifier.as_str(), "crate" | "self" | "super")
+                || (declared.modules.contains(qualifier) && !is_type(qualifier))
+        });
         match position {
             Position::Method if as_written => CallKind::Method,
             Position::Method => CallKind::Either,

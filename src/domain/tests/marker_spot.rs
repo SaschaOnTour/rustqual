@@ -84,3 +84,17 @@ fn a_column_tells_two_items_on_one_line_apart() {
     assert!(!spot.reaches(2, Some(21), 3));
     assert!(spot.reaches(2, None, 3));
 }
+
+/// An item's end is the first position behind it: what starts there, with
+/// no blank between (`fn a(){}use std::cmp::*;`), is not part of it (#89 R3-11).
+#[test]
+fn an_inner_item_ends_before_what_touches_it() {
+    let inner = crate::domain::InnerItem {
+        start: (3, 17),
+        end: (3, 25),
+    };
+    assert!(inner.holds(3, Some(17)));
+    assert!(inner.holds(3, Some(24)));
+    assert!(!inner.holds(3, Some(25)), "the next item starts there");
+    assert!(inner.holds(3, None), "a line alone says nothing finer");
+}

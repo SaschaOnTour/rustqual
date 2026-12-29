@@ -155,3 +155,23 @@ fn an_enum_whose_variants_are_imported_is_no_module() {
     let found = untested(code);
     assert!(!found.iter().any(|f| f.ends_with('q')), "{found:?}");
 }
+
+/// `use B as Alias` makes `Alias` a type: a call through it may be the
+/// type's method, in a test and in production alike (#89 R3-02).
+#[test]
+fn a_type_imported_under_another_name_is_no_module() {
+    let type_and_method = "pub struct B(pub u8);\nimpl B { pub fn q(&self) -> u8 { self.0 } }\n";
+    for import in ["use B as Alias;", "use crate::B as Alias;"] {
+        let tested = format!(
+            "{type_and_method}fn main() {{ let _ = B(1).q(); }}\n{import}\n\
+             #[cfg(test)]\nmod tests {{\n    use super::*;\n    #[test]\n    \
+             fn unit() {{ let x = Alias::q(&B(1)); assert_eq!(x, 1); }}\n}}\n"
+        );
+        assert!(untested(&tested).is_empty(), "{import}");
+        let production = format!(
+            "{type_and_method}pub fn other() -> u8 {{ 1 }}\nfn main() {{ let _ = Alias::q(&B(1)) + other(); }}\n{import}\n\
+             #[cfg(test)]\nmod tests {{\n    #[test]\n    fn unit() {{ assert_eq!(super::other(), 1); }}\n}}\n"
+        );
+        assert_eq!(untested(&production), ["B::q"], "{import}");
+    }
+}

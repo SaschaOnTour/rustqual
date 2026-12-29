@@ -1,28 +1,61 @@
 //! How often each function of a coverage report ran, told apart from its
 //! namesakes.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
 
 use super::lcov::LcovFileData;
 use super::symbols::function_of;
 
-/// One function of a report: where it starts, the path segment before its
-/// name (its type for a method, its module for a free function), and how
-/// often it ran.
+/// One function of a report: where it starts, the names its symbol has in
+/// front of its own, and how often it ran.
 #[derive(Debug, Clone)]
 struct Run {
+    /// The symbol as the report writes it.
+    symbol: String,
     line: Option<usize>,
-    owner: Option<String>,
+    path: Vec<String>,
     hits: u64,
 }
 
 /// Where a function's name stands: file, line, 0-based column.
 pub(crate) type Place = (String, usize, usize);
 
-/// An analysed function of some name in a file: line, column and owner.
-type Namesake = (usize, usize, Option<String>);
+/// An analysed function, as a symbol can name it.
+#[derive(Debug, Clone)]
+pub(crate) struct Declared {
+    /// The lines its header spans, from its first word (`pub`, `fn`) to its
+    /// name: rustc records the first, the analysis names the last.
+    pub(crate) lines: (usize, usize),
+    /// The names rustc writes in front of its own, in order: inline modules,
+    /// outer functions, the type and the trait of its `impl`.
+    pub(crate) path: Vec<String>,
+    /// The words of the type arguments of its `impl` (`u8` of `impl B<u8>`).
+    pub(crate) arguments: Vec<String>,
+}
+
+impl Declared {
+    /// How closely `run` names this function: `None` if its line is outside
+    /// the header or a name of the path is missing from the symbol, in order;
+    /// otherwise the number of names, then of type arguments, it shares. A
+    /// symbol of a bare name (`#[no_mangle]`, a hand-written report) names
+    /// every function of that name alike.
+    /// Operation: subsequence scan.
+    fn names(&self, run: &Run) -> Option<(usize, usize)> {
+        let (first, last) = self.lines;
+        if run.line.is_some_and(|line| line < first || line > last) {
+            return None;
+        }
+        if run.path.is_empty() {
+            return Some((0, 0));
+        }
+        let mut words = run.path.iter();
+        let ordered = self.path.iter().all(|name| words.any(|w| w == name));
+        let shared = self.arguments.iter().filter(|a| run.path.contains(a));
+        ordered.then(|| (self.path.len(), shared.count()))
+    }
+}
 
 /// The executions of a report's file, by function name: every
 /// monomorphisation of a function is one symbol, and all of them count.
@@ -37,12 +70,12 @@ impl Executions {
     pub(crate) fn of(data: &LcovFileData) -> Self {
         let parts = |symbol: &str| function_of(symbol);
         let mut by_name: HashMap<String, Vec<Run>> = HashMap::new();
-        data.function_hits.iter().for_each(|(symbol, hits)| {
-            let line = data.function_lines.get(symbol).copied();
-            if let Some((name, owner)) = parts(symbol) {
+        data.functions.iter().for_each(|((symbol, line), hits)| {
+            if let Some((name, path)) = parts(symbol) {
                 let run = Run {
-                    line,
-                    owner,
+                    symbol: symbol.clone(),
+                    line: *line,
+                    path,
                     hits: *hits,
                 };
                 by_name.entry(name).or_default().push(run);
@@ -51,47 +84,70 @@ impl Executions {
         Self { by_name }
     }
 
-    /// How often the function `name` that starts at `line` ran, a method of
-    /// the type `owner` or, with `None`, a free function. `rivals` are the
-    /// other analysed functions of that name in the file: their line and
-    /// owner. A run recorded at another line is another function's. Of the
-    /// rest, a run is this one's if its owner is this one's or it has none,
-    /// and otherwise if no rival can claim it: a method rival claims the runs
-    /// of its type, a free rival every run no method claims. So a trait's
-    /// default method (recorded for the implementing type) or a free
-    /// function of a crate named in capitals keeps its runs. `None` where no
-    /// run can be this function's: no measurement is invented for it.
-    /// Operation: narrowing filters.
+    /// How often the function `name`, declared as `me`, ran. `rivals` are the
+    /// other analysed functions of that name in the file. A run is this
+    /// one's if it lies in its header and its symbol names this one's path,
+    /// and no rival's path closer: a free `q` and a method `B::q` on one line
+    /// both fit `<B>::q`, which is the method's; `m::q` and `n::q` tell
+    /// themselves apart. Where no run gives a line, every run without one is
+    /// asked. `None` where no run can be this function's: no measurement is
+    /// invented for it.
+    /// Operation: filtering and comparison.
     pub(crate) fn of_function(
         &self,
         name: &str,
-        line: usize,
-        owner: Option<&str>,
-        rivals: &[(usize, Option<&str>)],
+        me: &Declared,
+        rivals: &[&Declared],
     ) -> Option<u64> {
-        let runs = self.by_name.get(name)?;
-        let at_line: Vec<&Run> = runs.iter().filter(|r| r.line == Some(line)).collect();
-        let (candidates, rivals): (Vec<&Run>, Vec<Option<&str>>) = match at_line.is_empty() {
-            true => (
-                runs.iter().filter(|r| r.line.is_none()).collect(),
-                rivals.iter().map(|r| r.1).collect(),
-            ),
-            false => (
-                at_line,
-                rivals.iter().filter(|r| r.0 == line).map(|r| r.1).collect(),
-            ),
+        let runs = self.by_name.get(name.trim_start_matches("r#"))?;
+        let (first, last) = me.lines;
+        let in_header = |r: &&Run| r.line.is_some_and(|line| line >= first && line <= last);
+        let mut candidates: Vec<&Run> = runs.iter().filter(in_header).collect();
+        // A report merged from one with `FN` lines and one without: the runs
+        // of a symbol without a line are those of the symbol with one.
+        let symbols: HashSet<&str> = candidates.iter().map(|r| r.symbol.as_str()).collect();
+        let lineless = |r: &&Run| r.line.is_none();
+        let of_these = |r: &&Run| r.line.is_none() && symbols.contains(r.symbol.as_str());
+        match candidates.is_empty() {
+            true => candidates = runs.iter().filter(lineless).collect(),
+            false => candidates.extend(runs.iter().filter(of_these)),
+        }
+        let mine = |run: &&Run| {
+            let closest = rivals.iter().filter_map(|rival| rival.names(run)).max();
+            me.names(run)
+                .is_some_and(|own| closest.is_none_or(|theirs| own >= theirs))
         };
-        let claimed = |theirs: &str| rivals.contains(&Some(theirs));
-        let free_rival = rivals.contains(&None);
-        let fits = |run: &&&Run| match (owner, run.owner.as_deref()) {
-            (_, None) => true,
-            (Some(owner), Some(theirs)) => theirs == owner || !(claimed(theirs) || free_rival),
-            (None, Some(theirs)) => !claimed(theirs),
-        };
-        let fitting: Vec<&&Run> = candidates.iter().filter(fits).collect();
+        let fitting: Vec<&Run> = candidates.into_iter().filter(mine).collect();
         (!fitting.is_empty()).then(|| fitting.iter().map(|r| r.hits).sum())
     }
 }
+
+/// The words of the type arguments of a type as the analysis spells it
+/// (`B<u8, T>` → `u8`, `T`).
+/// Operation: string slicing.
+fn arguments_of(parent: &str) -> Vec<String> {
+    let inner = parent.split_once('<').map_or("", |(_, rest)| rest);
+    let words = inner.split(|c: char| !(c.is_alphanumeric() || c == '_'));
+    words
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// How each analysed function can be named by a symbol.
+/// Operation: projection.
+fn declared(fa: &FunctionAnalysis) -> Declared {
+    let parent = fa.parent_type.as_deref().filter(|p| !p.starts_with('<'));
+    let plain = |name: &String| name.trim_start_matches("r#").to_string();
+    Declared {
+        lines: (fa.line.saturating_sub(fa.header_above), fa.line),
+        path: fa.symbol_path.iter().map(plain).collect(),
+        arguments: parent.map(arguments_of).unwrap_or_default(),
+    }
+}
+
+/// A function of one name in one file: its line, column and what it is.
+type Namesake = (usize, usize, Declared);
 
 /// How often each analysed function ran, by where its name stands, for the
 /// functions the report has a run of. TQ-003, TQ-004 and TQ-005 all read
@@ -104,29 +160,28 @@ pub(crate) fn runs_by_place(
     let of = |data: &LcovFileData| Executions::of(data);
     let by_file: HashMap<&String, Executions> =
         report.iter().map(|(file, data)| (file, of(data))).collect();
-    let owner = |fa: &FunctionAnalysis| {
-        fa.parent_type
-            .as_deref()
-            .map(|t| t.split('<').next().unwrap_or(t).to_string())
-    };
+    let as_named = |fa: &FunctionAnalysis| declared(fa);
     let mut namesakes: HashMap<(&str, &str), Vec<Namesake>> = HashMap::new();
     for fa in all_results {
         let entry = namesakes
             .entry((fa.file.as_str(), fa.name.as_str()))
             .or_default();
-        entry.push((fa.line, fa.column, owner(fa)));
+        entry.push((fa.line, fa.column, as_named(fa)));
     }
     all_results
         .iter()
         .filter_map(|fa| {
             let runs = by_file.get(&fa.file)?;
-            let others = &namesakes[&(fa.file.as_str(), fa.name.as_str())];
-            let rivals: Vec<(usize, Option<&str>)> = others
+            let all = &namesakes[&(fa.file.as_str(), fa.name.as_str())];
+            let me = all
+                .iter()
+                .find(|(line, column, _)| (*line, *column) == (fa.line, fa.column))?;
+            let rivals: Vec<&Declared> = all
                 .iter()
                 .filter(|(line, column, _)| (*line, *column) != (fa.line, fa.column))
-                .map(|(line, _, owner)| (*line, owner.as_deref()))
+                .map(|(_, _, d)| d)
                 .collect();
-            let hits = runs.of_function(&fa.name, fa.line, owner(fa).as_deref(), &rivals)?;
+            let hits = runs.of_function(&fa.name, &me.2, &rivals)?;
             Some(((fa.file.clone(), fa.line, fa.column), hits))
         })
         .collect()

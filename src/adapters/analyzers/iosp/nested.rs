@@ -4,9 +4,11 @@
 
 use syn::visit::Visit;
 
+use super::local_items::{declared_in, imported_among, LocalFn};
+use super::module_scope;
 use super::types::Enclosing;
 use crate::adapters::shared::cfg_test::{has_cfg_test, is_test_scope};
-use crate::adapters::shared::item_shape::{item_attrs, stmt_attrs};
+use crate::adapters::shared::item_shape::{expr_attrs, item_attrs, stmt_attrs};
 
 /// An item a block declares, and where it stands.
 pub(super) struct InBody<'ast> {
@@ -18,6 +20,11 @@ pub(super) struct InBody<'ast> {
     /// The outermost function whose body holds it; none for the body of a
     /// `const` or `static` outside any function.
     pub(super) owner: Option<Enclosing>,
+    /// The names rustc writes in front of it in a symbol: the modules,
+    /// functions, types and traits around it, outermost first.
+    pub(super) path: Vec<String>,
+    /// The functions the blocks around it declare, its own block's last.
+    pub(super) visible: Vec<Vec<LocalFn>>,
 }
 
 /// Every item of a file that a block declares, at any depth. An item nested in
@@ -30,6 +37,9 @@ pub(super) fn items_in_blocks(file: &syn::File, file_in_test: bool) -> Vec<InBod
         test: vec![file_in_test],
         modules: Vec::new(),
         owner: None,
+        path: Vec::new(),
+        visible: vec![imported_among(&file.items)],
+        in_block: false,
     };
     walk.visit_file(file);
     walk.found
@@ -42,6 +52,13 @@ struct InBlocks<'ast> {
     modules: Vec<String>,
     /// The outermost function the walk is in.
     owner: Option<Enclosing>,
+    /// The names around the walk, as a symbol has them.
+    path: Vec<String>,
+    /// The names the file, the modules and the blocks around the walk bring
+    /// into scope.
+    visible: Vec<Vec<LocalFn>>,
+    /// Whether the walk is in a block, not directly in a module or a file.
+    in_block: bool,
 }
 
 impl InBlocks<'_> {
@@ -72,6 +89,7 @@ impl InBlocks<'_> {
         let test = self.in_test() || is_test_scope(attrs, true);
         self.test.push(test);
         let outermost = self.owner.is_none();
+        self.path.push(name.to_string());
         if outermost {
             let at = name.span().start();
             self.owner = Some(Enclosing {
@@ -84,12 +102,15 @@ impl InBlocks<'_> {
         if outermost {
             self.owner = None;
         }
+        self.path.pop();
         self.test.pop();
     }
 }
 
 impl<'ast> Visit<'ast> for InBlocks<'ast> {
     fn visit_block(&mut self, block: &'ast syn::Block) {
+        let was_in_block = std::mem::replace(&mut self.in_block, true);
+        self.visible.push(declared_in(block));
         let in_test = self.in_test();
         let owner = self.owner.clone();
         let items = block.stmts.iter().filter_map(|stmt| match stmt {
@@ -101,9 +122,13 @@ impl<'ast> Visit<'ast> for InBlocks<'ast> {
             in_test: in_test || is_test_scope(item_attrs(item), true),
             modules: self.modules.clone(),
             owner: owner.clone(),
+            path: self.path.clone(),
+            visible: self.visible.clone(),
         });
         self.found.extend(found.collect::<Vec<_>>());
         syn::visit::visit_block(self, block);
+        self.visible.pop();
+        self.in_block = was_in_block;
     }
 
     fn visit_item_fn(&mut self, f: &'ast syn::ItemFn) {
@@ -124,10 +149,38 @@ impl<'ast> Visit<'ast> for InBlocks<'ast> {
         });
     }
 
+    /// A module sees none of the names the blocks around it bring in, only
+    /// its own (`module_scope`).
     fn visit_item_mod(&mut self, m: &'ast syn::ItemMod) {
         self.modules.push(m.ident.to_string());
+        self.path.push(m.ident.to_string());
+        let items = m
+            .content
+            .as_ref()
+            .map_or(&[][..], |(_, items)| items.as_slice());
+        let in_body = self.owner.is_some() || self.in_block;
+        let own = vec![module_scope(items, in_body)];
+        let outside = std::mem::replace(&mut self.visible, own);
+        let was_in_block = std::mem::replace(&mut self.in_block, false);
         syn::visit::visit_item_mod(self, m);
+        self.in_block = was_in_block;
+        self.visible = outside;
+        self.path.pop();
         self.modules.pop();
+    }
+
+    fn visit_item_impl(&mut self, i: &'ast syn::ItemImpl) {
+        let names = super::impl_symbol_path(i);
+        let depth = self.path.len();
+        self.path.extend(names);
+        syn::visit::visit_item_impl(self, i);
+        self.path.truncate(depth);
+    }
+
+    fn visit_item_trait(&mut self, t: &'ast syn::ItemTrait) {
+        self.path.push(t.ident.to_string());
+        syn::visit::visit_item_trait(self, t);
+        self.path.pop();
     }
 
     /// Every item only a test build has is test code, whatever it is: a
@@ -143,6 +196,14 @@ impl<'ast> Visit<'ast> for InBlocks<'ast> {
 
     fn visit_field(&mut self, f: &'ast syn::Field) {
         self.under(&f.attrs, |walk| syn::visit::visit_field(walk, f));
+    }
+
+    fn visit_arm(&mut self, arm: &'ast syn::Arm) {
+        self.under(&arm.attrs, |walk| syn::visit::visit_arm(walk, arm));
+    }
+
+    fn visit_expr(&mut self, expr: &'ast syn::Expr) {
+        self.under(expr_attrs(expr), |walk| syn::visit::visit_expr(walk, expr));
     }
 
     fn visit_impl_item_const(&mut self, c: &'ast syn::ImplItemConst) {

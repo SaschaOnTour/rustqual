@@ -1,5 +1,7 @@
 pub(crate) mod classify;
 mod fixed_value;
+mod function_parts;
+pub(crate) mod local_items;
 mod nested;
 pub mod types;
 pub(crate) mod visitor;
@@ -13,121 +15,11 @@ use crate::adapters::shared::project_scope::ProjectScope;
 use crate::config::Config;
 
 use classify::extract_type_name;
+use function_parts::{build_function_analysis, count_non_self_params, FunctionParts};
+use local_items::{declared_among, imported_among, LocalFn};
 
-/// Extract simple type names from function parameters for receiver type resolution.
-/// Operation: iteration + pattern matching on type AST, no own calls.
-fn extract_param_types(sig: &syn::Signature) -> std::collections::HashMap<String, String> {
-    sig.inputs
-        .iter()
-        .filter_map(|arg| {
-            if let syn::FnArg::Typed(pt) = arg {
-                let name = if let syn::Pat::Ident(pi) = &*pt.pat {
-                    pi.ident.to_string()
-                } else {
-                    return None;
-                };
-                extract_simple_type(&pt.ty).map(|t| (name, t))
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
-/// Extract the simple type name from a type, unwrapping references and mutability.
-/// Operation: recursive pattern matching, no own calls.
-fn extract_simple_type(ty: &syn::Type) -> Option<String> {
-    match ty {
-        syn::Type::Reference(r) => extract_simple_type(&r.elem),
-        syn::Type::Path(p) => p.path.segments.last().map(|s| s.ident.to_string()),
-        _ => None,
-    }
-}
-
-/// Count non-self parameters in a function signature.
-/// Operation: simple iteration + filtering logic.
-fn count_non_self_params(sig: &syn::Signature) -> usize {
-    sig.inputs
-        .iter()
-        .filter(|arg| matches!(arg, syn::FnArg::Typed(_)))
-        .count()
-}
-
-/// Raw inputs for assembling a `FunctionAnalysis`. Groups the seven fields that
-/// map 1:1 into the record so the factory takes one cohesive value instead of a
-/// long parameter list.
-struct FunctionParts {
-    name: String,
-    file: String,
-    line: usize,
-    column: usize,
-    classification: Classification,
-    parent_type: Option<String>,
-    complexity: Option<ComplexityMetrics>,
-    own_calls: Vec<String>,
-}
-
-/// Construct a FunctionAnalysis with pre-computed qualified_name and severity.
-/// Operation: string formatting + severity computation logic, no own calls.
-fn build_function_analysis(parts: FunctionParts) -> FunctionAnalysis {
-    let FunctionParts {
-        name,
-        file,
-        line,
-        column,
-        classification,
-        parent_type,
-        complexity,
-        own_calls,
-    } = parts;
-    let qualified_name = parent_type
-        .as_ref()
-        .map(|parent| format!("{parent}::{name}"))
-        .unwrap_or_else(|| name.clone());
-    let severity_of = |c: &Classification| compute_severity(c);
-    let severity = severity_of(&classification);
-    let effort_score = if let Classification::Violation {
-        logic_locations,
-        call_locations,
-        ..
-    } = &classification
-    {
-        let nesting = complexity.as_ref().map_or(0, |c| c.max_nesting);
-        Some(
-            logic_locations.len() as f64 * EFFORT_LOGIC_WEIGHT
-                + call_locations.len() as f64 * EFFORT_CALL_WEIGHT
-                + nesting as f64 * EFFORT_NESTING_WEIGHT,
-        )
-    } else {
-        None
-    };
-    FunctionAnalysis {
-        enclosing: None,
-        has_receiver: false,
-        name,
-        file,
-        line,
-        column,
-        classification,
-        parent_type,
-        iosp_suppressed: false,
-        complexity,
-        qualified_name,
-        severity,
-        cognitive_warning: false,
-        cyclomatic_warning: false,
-        magic_number_warning: false,
-        nesting_depth_warning: false,
-        function_length_warning: false,
-        unsafe_warning: false,
-        error_handling_warning: false,
-        own_calls,
-        parameter_count: 0,
-        is_trait_impl: false,
-        is_test: false,
-        effort_score,
-    }
-}
+/// The file a function is in, and the functions the blocks around it declare.
+type Where<'a> = (&'a str, &'a [Vec<LocalFn>]);
 
 /// Top-level file analyzer.
 pub struct Analyzer<'a> {
@@ -165,7 +57,8 @@ impl<'a> Analyzer<'a> {
         let nested = nested::items_in_blocks(file, file_in_test);
         let in_blocks = nested.into_iter().flat_map(|found| {
             let items = std::slice::from_ref(found.item);
-            let analysed = self.analyze_items(items, file_path, found.in_test);
+            let at = (file_path, found.visible.as_slice());
+            let analysed = self.analyze_items(items, at, found.in_test, true);
             analysed.into_iter().map(move |mut fa| {
                 let path = found.modules.iter().map(String::as_str);
                 fa.qualified_name = path
@@ -173,30 +66,37 @@ impl<'a> Analyzer<'a> {
                     .collect::<Vec<_>>()
                     .join("::");
                 fa.enclosing = found.owner.clone();
+                let outer = found.path.iter().cloned();
+                fa.symbol_path = outer.chain(std::mem::take(&mut fa.symbol_path)).collect();
                 fa
             })
         });
-        let mut all = self.analyze_items(&file.items, file_path, file_in_test);
+        let imports = [imported_among(&file.items)];
+        let mut all = self.analyze_items(&file.items, (file_path, &imports), file_in_test, false);
         all.extend(in_blocks);
         all
     }
 
     /// Analyze the functions among the items of a file or an inline module.
+    /// `outer` are the functions the blocks around the items declare: a
+    /// module sees none of them.
     /// Trivial: iterator chain.
     fn analyze_items(
         &self,
         items: &[Item],
-        file_path: &str,
+        at: Where<'_>,
         in_test: bool,
+        in_body: bool,
     ) -> Vec<FunctionAnalysis> {
         let is_test = |attrs: &[syn::Attribute]| in_test || is_test_scope(attrs, false);
+        let file_path = at.0;
         items
             .iter()
             .flat_map(|item| match item {
-                Item::Fn(f) => vec![self.analyze_item_fn(f, file_path, None, in_test)],
-                Item::Impl(i) => self.analyze_impl(i, file_path, is_test(&i.attrs)),
-                Item::Trait(t) => self.analyze_trait(t, file_path, is_test(&t.attrs)),
-                Item::Mod(m) => self.analyze_mod(m, file_path, is_test(&m.attrs)),
+                Item::Fn(f) => vec![self.analyze_item_fn(f, at, None, in_test)],
+                Item::Impl(i) => self.analyze_impl(i, at, is_test(&i.attrs)),
+                Item::Trait(t) => self.analyze_trait(t, at, is_test(&t.attrs)),
+                Item::Mod(m) => self.analyze_mod(m, file_path, is_test(&m.attrs), in_body),
                 _ => vec![],
             })
             .collect()
@@ -207,7 +107,7 @@ impl<'a> Analyzer<'a> {
     fn classify_and_build(
         &self,
         name: String,
-        file_path: &str,
+        (file_path, outer): Where<'_>,
         body: &syn::Block,
         parent_type: Option<String>,
         sig: &syn::Signature,
@@ -215,9 +115,14 @@ impl<'a> Analyzer<'a> {
         // Only a type a path names has methods the scope knows by it; for
         // `<dyn T>` the receiver stays unresolved, as it was.
         let resolvable = parent_type.as_deref().filter(|t| !t.starts_with('<'));
-        let type_ctx = (resolvable, sig);
+        let declared = classify::Declared {
+            name: &name,
+            parent_type: resolvable,
+            sig,
+            outer,
+        };
         let (classification, complexity, own_calls) =
-            classify_function(body, self.config, self.scope, &name, type_ctx);
+            classify_function(body, self.config, self.scope, declared);
         let start = sig.ident.span().start();
         build_function_analysis(FunctionParts {
             name,
@@ -236,16 +141,16 @@ impl<'a> Analyzer<'a> {
     fn analyze_item_fn(
         &self,
         item_fn: &ItemFn,
-        file_path: &str,
+        at: Where<'_>,
         parent_type: Option<String>,
         in_test: bool,
     ) -> FunctionAnalysis {
         let name = item_fn.sig.ident.to_string();
-        let mut fa =
-            self.classify_and_build(name, file_path, &item_fn.block, parent_type, &item_fn.sig);
+        let mut fa = self.classify_and_build(name, at, &item_fn.block, parent_type, &item_fn.sig);
         fa.parameter_count = count_non_self_params(&item_fn.sig);
         fa.has_receiver = item_fn.sig.receiver().is_some();
         fa.is_test = in_test || is_test_scope(&item_fn.attrs, true);
+        fa.header_above = header_above(&item_fn.vis, &item_fn.sig);
         fa
     }
 
@@ -254,11 +159,12 @@ impl<'a> Analyzer<'a> {
     fn analyze_impl(
         &self,
         item_impl: &syn::ItemImpl,
-        file_path: &str,
+        at: Where<'_>,
         in_test: bool,
     ) -> Vec<FunctionAnalysis> {
         let type_name = extract_type_name(item_impl);
         let trait_impl = item_impl.trait_.is_some();
+        let symbol_path = impl_symbol_path(item_impl);
         item_impl
             .items
             .iter()
@@ -267,7 +173,7 @@ impl<'a> Analyzer<'a> {
                     let name = method.sig.ident.to_string();
                     let mut fa = self.classify_and_build(
                         name,
-                        file_path,
+                        at,
                         &method.block,
                         type_name.clone(),
                         &with_outer_consts(&method.sig, &item_impl.generics),
@@ -276,6 +182,8 @@ impl<'a> Analyzer<'a> {
                     fa.has_receiver = method.sig.receiver().is_some();
                     fa.is_trait_impl = trait_impl;
                     fa.is_test = in_test || is_test_scope(&method.attrs, true);
+                    fa.header_above = header_above(&method.vis, &method.sig);
+                    fa.symbol_path = symbol_path.clone();
                     Some(fa)
                 } else {
                     None
@@ -289,7 +197,7 @@ impl<'a> Analyzer<'a> {
     fn analyze_trait(
         &self,
         item_trait: &syn::ItemTrait,
-        file_path: &str,
+        at: Where<'_>,
         in_test: bool,
     ) -> Vec<FunctionAnalysis> {
         let trait_name = item_trait.ident.to_string();
@@ -302,7 +210,7 @@ impl<'a> Analyzer<'a> {
                     let name = method.sig.ident.to_string();
                     let mut fa = self.classify_and_build(
                         name,
-                        file_path,
+                        at,
                         block,
                         Some(trait_name.clone()),
                         &with_outer_consts(&method.sig, &item_trait.generics),
@@ -311,6 +219,8 @@ impl<'a> Analyzer<'a> {
                     fa.has_receiver = method.sig.receiver().is_some();
                     fa.is_trait_impl = true;
                     fa.is_test = in_test || is_test_scope(&method.attrs, true);
+                    fa.header_above = header_above(&syn::Visibility::Inherited, &method.sig);
+                    fa.symbol_path = vec![trait_name.clone()];
                     Some(fa)
                 } else {
                     None
@@ -328,17 +238,86 @@ impl<'a> Analyzer<'a> {
         item_mod: &syn::ItemMod,
         file_path: &str,
         in_test: bool,
+        in_body: bool,
     ) -> Vec<FunctionAnalysis> {
         let module = item_mod.ident.to_string();
         let items = item_mod.content.iter();
         items
-            .flat_map(|(_, items)| self.analyze_items(items, file_path, in_test))
+            .flat_map(|(_, items)| {
+                let scope = [module_scope(items, in_body)];
+                self.analyze_items(items, (file_path, &scope), in_test, in_body)
+            })
             .map(|mut fa| {
                 fa.qualified_name = format!("{module}::{}", fa.qualified_name);
+                fa.symbol_path.insert(0, module.clone());
                 fa
             })
             .collect()
     }
+}
+
+/// What the functions of a module with `items` see of it: what it imports,
+/// and, in a body, its functions too, since no spelling reaches those from
+/// outside it.
+/// Operation: one choice.
+pub(super) fn module_scope(items: &[Item], in_body: bool) -> Vec<LocalFn> {
+    match in_body {
+        true => declared_among(items.iter()),
+        false => imported_among(items),
+    }
+}
+
+/// How many lines above its name a function's header starts: at its
+/// visibility, or else at the first word of its signature (`const`, `async`,
+/// `unsafe`, `extern`, `fn`). Attributes are no part of it.
+/// Operation: span arithmetic.
+fn header_above(vis: &syn::Visibility, sig: &syn::Signature) -> usize {
+    let visibility = match vis {
+        syn::Visibility::Public(token) => Some(token.span),
+        syn::Visibility::Restricted(r) => Some(r.pub_token.span),
+        syn::Visibility::Inherited => None,
+    };
+    let first = visibility
+        .or(sig.constness.map(|t| t.span))
+        .or(sig.asyncness.map(|t| t.span))
+        .or(sig.unsafety.map(|t| t.span))
+        .or(sig.abi.as_ref().map(|abi| abi.extern_token.span))
+        .unwrap_or(sig.fn_token.span);
+    let name = sig.ident.span().start().line;
+    name.saturating_sub(first.start().line)
+}
+
+/// The names rustc writes in front of a method of `item_impl`: its type's
+/// (the trait's of `impl dyn T`; none for a parameter of the `impl`, as in
+/// `impl<T> Tr for T`, nor for a slice or tuple), then its trait's.
+/// Operation: type peeling and matching.
+fn impl_symbol_path(item_impl: &syn::ItemImpl) -> Vec<String> {
+    let mut self_ty = &*item_impl.self_ty;
+    loop {
+        self_ty = match self_ty {
+            syn::Type::Paren(t) => &t.elem,
+            syn::Type::Group(t) => &t.elem,
+            syn::Type::Reference(t) => &t.elem,
+            syn::Type::Ptr(t) => &t.elem,
+            _ => break,
+        };
+    }
+    let last = |path: &syn::Path| path.segments.last().map(|s| s.ident.to_string());
+    let own = match self_ty {
+        syn::Type::Path(p) => last(&p.path),
+        syn::Type::TraitObject(t) => t.bounds.iter().find_map(|b| match b {
+            syn::TypeParamBound::Trait(t) => last(&t.path),
+            _ => None,
+        }),
+        _ => None,
+    };
+    let parameter = |name: &String| item_impl.generics.type_params().any(|p| p.ident == name);
+    let own = own.filter(|name| !parameter(name));
+    let trait_name = item_impl
+        .trait_
+        .as_ref()
+        .and_then(|(_, path, _)| last(path));
+    own.into_iter().chain(trait_name).collect()
 }
 
 /// `signature` with the `const` generics of the `impl` or trait around it: a value

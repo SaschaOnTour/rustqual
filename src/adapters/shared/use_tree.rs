@@ -249,7 +249,7 @@ fn collect_alias_entries(
 /// What a `use` tree says beyond the names it imports. None of it is a
 /// reference by itself; each is a *conditional* one, to be resolved once the
 /// consumers are known: if the left name is consumed, the right one is.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UseLeaves {
     /// Every `… as alias`, as (alias, original). Under a rename no consumer can
     /// ever say the original's name, so the pair has to come from the `use`.

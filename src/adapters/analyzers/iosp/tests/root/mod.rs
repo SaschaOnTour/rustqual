@@ -19,6 +19,7 @@ mod own_call_resolution;
 mod own_calls_a;
 mod own_calls_b;
 mod self_calls;
+mod symbol_paths;
 
 /// Helper: parse code, build scope from it, analyze with default config.
 pub(super) fn parse_and_analyze(code: &str) -> Vec<FunctionAnalysis> {
@@ -30,7 +31,7 @@ pub(super) fn parse_and_analyze(code: &str) -> Vec<FunctionAnalysis> {
     let mut results = analyzer.analyze_file(&syntax, "test.rs");
     let parsed = vec![("test.rs".to_string(), code.to_string(), syntax)];
     let recursive_lines = crate::adapters::source::markers::collect_recursive_lines(&parsed);
-    crate::app::warnings::apply_recursive_annotations(&mut results, &recursive_lines);
+    crate::app::recursion::apply_recursive_annotations(&mut results, &recursive_lines);
     crate::app::leaf_reclassification::apply_leaf_reclassification(&mut results);
     results
 }

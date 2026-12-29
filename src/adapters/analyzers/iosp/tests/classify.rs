@@ -22,7 +22,17 @@ fn classify_named_fn(code: &str, fn_name: &str) -> Classification {
             _ => None,
         })
         .unwrap_or_else(|| panic!("fn `{fn_name}` not found"));
-    let (class, _, _) = classify_function(&f_fn.block, &config, &scope, fn_name, (None, &f_fn.sig));
+    let (class, _, _) = classify_function(
+        &f_fn.block,
+        &config,
+        &scope,
+        Declared {
+            name: fn_name,
+            parent_type: None,
+            sig: &f_fn.sig,
+            outer: &[],
+        },
+    );
     class
 }
 
@@ -32,6 +42,7 @@ fn test_classify_from_findings_integration() {
     let own_calls = vec![CallOccurrence {
         name: "helper".to_string(),
         line: 1,
+        local: None,
     }];
     assert_eq!(
         classify_from_findings(logic, own_calls),
@@ -61,6 +72,7 @@ fn test_classify_from_findings_violation() {
     let own_calls = vec![CallOccurrence {
         name: "helper".to_string(),
         line: 2,
+        local: None,
     }];
     let result = classify_from_findings(logic, own_calls);
     assert!(
@@ -82,14 +94,17 @@ fn test_dedup_calls_no_duplicates() {
         CallOccurrence {
             name: "a".to_string(),
             line: 1,
+            local: None,
         },
         CallOccurrence {
             name: "b".to_string(),
             line: 2,
+            local: None,
         },
         CallOccurrence {
             name: "c".to_string(),
             line: 3,
+            local: None,
         },
     ];
     let result = dedup_calls(calls);
@@ -102,14 +117,17 @@ fn test_dedup_calls_with_duplicates() {
         CallOccurrence {
             name: "a".to_string(),
             line: 1,
+            local: None,
         },
         CallOccurrence {
             name: "b".to_string(),
             line: 2,
+            local: None,
         },
         CallOccurrence {
             name: "a".to_string(),
             line: 5,
+            local: None,
         },
     ];
     let result = dedup_calls(calls);
@@ -141,7 +159,7 @@ fn test_build_classification_result_operation() {
     };
     let (class, result_metrics, own_calls) = build_classification_result(logic, vec![], metrics);
     assert_eq!(class, Classification::Operation);
-    assert!(own_calls.is_empty());
+    assert!(own_calls.0.is_empty() && own_calls.1.is_empty());
     let m = result_metrics.unwrap();
     assert_eq!(m.logic_count, 1);
     assert_eq!(m.call_count, 0);
@@ -167,14 +185,17 @@ fn test_build_classification_result_returns_call_names() {
         CallOccurrence {
             name: "alpha".to_string(),
             line: 1,
+            local: None,
         },
         CallOccurrence {
             name: "beta".to_string(),
             line: 2,
+            local: None,
         },
         CallOccurrence {
             name: "alpha".to_string(),
             line: 3,
+            local: None,
         },
     ];
     let metrics = ComplexityMetrics {
@@ -183,7 +204,7 @@ fn test_build_classification_result_returns_call_names() {
         ..Default::default()
     };
     let (_class, _metrics, own_calls) = build_classification_result(vec![], calls, metrics);
-    assert_eq!(own_calls, vec!["alpha", "beta"]);
+    assert_eq!(own_calls.0, vec!["alpha", "beta"]);
 }
 
 #[test]

@@ -186,10 +186,48 @@ pub(crate) fn is_repetitive_enum_mapping(arms: &[syn::Arm]) -> bool {
             return false;
         }
         // Pattern must be a simple enum variant
-        is_simple_enum_pattern(&arm.pat)
-            // Body must be a path expression (enum variant) or call
-            && matches!(&*arm.body, syn::Expr::Path(_) | syn::Expr::Call(_))
+        is_simple_enum_pattern(&arm.pat) && is_mapped_value(&arm.body)
     })
+}
+
+/// A value an arm maps its variant onto: a path (a variant, a constant), a
+/// variant or tuple struct built from arguments (`Shade::Red(1)`), what a type
+/// makes (`Box::new(Add)`, `u32::from(A)`, `Level::fast()`), or what a function
+/// makes of constants alone (`make("a", -1)`). A call of a function with what
+/// the arm has (`print_json(report)`), or with nothing (`run_json()`), runs
+/// something: one per arm dispatches, and maps nothing.
+/// Operation: shape check.
+fn is_mapped_value(body: &syn::Expr) -> bool {
+    const PRIMITIVES: &[&str] = &[
+        "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize",
+        "f32", "f64", "bool", "char", "str",
+    ];
+    let is_type = |name: &str| name.starts_with(char::is_uppercase) || PRIMITIVES.contains(&name);
+    let made_by_type = |callee: &syn::Expr| match callee {
+        syn::Expr::Path(p) => {
+            let mut names = p.path.segments.iter().rev().map(|s| s.ident.to_string());
+            let last = names.next().unwrap_or_default();
+            last.starts_with(char::is_uppercase) || names.next().is_some_and(|q| is_type(&q))
+        }
+        _ => false,
+    };
+    let constant = |arg: &syn::Expr| match arg {
+        syn::Expr::Lit(_) | syn::Expr::Macro(_) => true,
+        syn::Expr::Unary(u) => matches!(&*u.expr, syn::Expr::Lit(_)),
+        syn::Expr::Path(p) => p
+            .path
+            .segments
+            .last()
+            .is_some_and(|s| is_type(&s.ident.to_string())),
+        _ => false,
+    };
+    match body {
+        syn::Expr::Path(_) => true,
+        syn::Expr::Call(call) => {
+            made_by_type(&call.func) || !call.args.is_empty() && call.args.iter().all(constant)
+        }
+        _ => false,
+    }
 }
 
 pub(crate) fn count_field_clones(expr: &syn::Expr) -> usize {

@@ -232,6 +232,7 @@ impl Walk<'_> {
     /// One `mod` item: an inline block continues in the same file, an
     /// out-of-line one resolves to its implementing file through the shared
     /// resolver. Integration: shape dispatch + recursion.
+    // qual:recursive
     fn module(&mut self, scope: Scope<'_>, m: &syn::ItemMod) {
         let mut nested = scope.mod_path.to_vec();
         nested.push(m.ident.to_string());

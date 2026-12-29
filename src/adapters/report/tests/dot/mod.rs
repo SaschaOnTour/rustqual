@@ -22,6 +22,7 @@ pub(super) fn make_record(name: &str, classification: FunctionClassification) ->
         limits: Default::default(),
         parameter_count: 0,
         own_calls: vec![],
+        local_calls: vec![],
         enclosing: None,
         is_trait_impl: false,
         effort_score: None,

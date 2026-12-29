@@ -3,6 +3,8 @@ use std::collections::{HashMap, HashSet};
 use syn::visit::Visit;
 use syn::{File, ImplItem, TraitItem};
 
+use super::trivial_accessors::{has_trivial_self_signature, is_trivial_accessor_body};
+
 /// Collects all declared function/method/type names across a project.
 ///
 /// Used in a two-pass analysis: first pass builds the scope, second pass
@@ -13,8 +15,20 @@ pub struct ProjectScope {
     pub functions: HashSet<String>,
     /// Methods from impl/trait blocks: `analyze_file`, `load`, …
     pub methods: HashSet<String>,
-    /// Struct/enum/trait names: `Analyzer`, `Config`, `Summary`, …
+    /// The declared types and every type an `impl` is for (`Vec` of `impl Ext for Vec<u8>`).
     pub types: HashSet<String>,
+    /// The workspace's own types: those it declares (struct, enum, union,
+    /// trait) and those it writes an inherent `impl` for, which Rust allows
+    /// for a local type only (one a macro declares, an alias). A type it only
+    /// implements a trait for is none: `Vec::new()` is no own call beside
+    /// `impl Ext for Vec<u8>`.
+    pub own_types: HashSet<String>,
+    /// Module names, inline or in a file of their own: what a path can
+    /// start from inside the workspace (`m::g()`, `m::A::g()`).
+    pub modules: HashSet<String>,
+    /// Methods that take `self`, in an `impl` or a trait: only these can be
+    /// called as `x.method()`.
+    pub takes_self: HashSet<String>,
     /// Trivial getters: single-receiver, single-statement methods (equivalent to field access).
     pub trivial_methods: HashSet<String>,
     /// Methods that only appear in trait contexts (trait defs or trait impls), never in inherent impls.
@@ -44,6 +58,9 @@ impl ProjectScope {
             functions: HashSet::new(),
             methods: HashSet::new(),
             types: HashSet::new(),
+            own_types: HashSet::new(),
+            modules: HashSet::new(),
+            takes_self: HashSet::new(),
             trivial_candidates: HashSet::new(),
             non_trivial_methods: HashSet::new(),
             trait_method_names: HashSet::new(),
@@ -57,6 +74,9 @@ impl ProjectScope {
             functions: collector.functions,
             methods: collector.methods,
             types: collector.types,
+            own_types: collector.own_types,
+            modules: collector.modules,
+            takes_self: collector.takes_self,
             trivial_methods: collector
                 .trivial_candidates
                 .difference(&collector.non_trivial_methods)
@@ -71,24 +91,44 @@ impl ProjectScope {
         }
     }
 
-    /// Is `name` an own *function* call (path-style: `func()` or `Type::func()`)?
+    /// Is `name` an own *function* call (path-style: `func()`, `Type::func()`,
+    /// `m::func()`, `crate::m::Type::func()`)? Only what names a function the
+    /// workspace writes:
     ///
     /// - Single segment (`classify_function`): checks `functions`
-    /// - Multi-segment (`Config::load`): checks if first segment is in `types`
     /// - `Self::method`: checks `methods` excluding trait-only
-    /// - PascalCase final segment: enum variant constructor, not a call
+    /// - `Type::func`: an associated function of an own type (`own_types`),
+    ///   not a variant (PascalCase) nor a trait-only method, alone or behind a
+    ///   path from the workspace
+    /// - `m::func`: a free function, behind modules of the workspace only
+    ///   (`crate`/`self`/`super` or a declared module). A path through `std`,
+    ///   `core` or `alloc` is none, whatever the workspace calls a module.
     ///
-    /// Operation: if-let + comparison logic, no own calls.
+    /// Operation: segment matching, no own calls.
     pub fn is_own_function(&self, name: &str) -> bool {
-        if let Some((prefix, method)) = name.split_once("::") {
-            if prefix == "Self" {
-                return self.methods.contains(method) && !self.trait_only_methods.contains(method);
+        let segments: Vec<&str> = name.split("::").collect();
+        let associated = |method: &str| {
+            !method.starts_with(char::is_uppercase) && !self.trait_only_methods.contains(method)
+        };
+        let module = |segment: &&str| {
+            matches!(*segment, "crate" | "self" | "super") || self.modules.contains(*segment)
+        };
+        let from_workspace = |front: &[&str]| {
+            let root = front.first().copied().unwrap_or_default();
+            !matches!(root, "std" | "core" | "alloc") && front.iter().all(module)
+        };
+        match segments.as_slice() {
+            [single] => self.functions.contains(*single),
+            ["Self", method] => {
+                self.methods.contains(*method) && !self.trait_only_methods.contains(*method)
             }
-            self.types.contains(prefix)
-                && !method.starts_with(char::is_uppercase)
-                && !self.trait_only_methods.contains(method)
-        } else {
-            self.functions.contains(name)
+            [front @ .., owner, method]
+                if self.own_types.contains(*owner) && from_workspace(front) =>
+            {
+                associated(method)
+            }
+            [front @ .., function] => from_workspace(front) && self.functions.contains(*function),
+            [] => false,
         }
     }
 
@@ -97,6 +137,7 @@ impl ProjectScope {
     /// Operation: boolean logic, no own calls.
     pub fn is_own_method(&self, name: &str) -> bool {
         self.methods.contains(name)
+            && self.takes_self.contains(name)
             && !self.trivial_methods.contains(name)
             && !self.trait_only_methods.contains(name)
     }
@@ -168,91 +209,14 @@ fn specialisation(args: &syn::PathArguments, generics: &syn::Generics) -> Specia
     }
 }
 
-/// Check if a method signature has only `self`/`&self`/`&mut self` with no other parameters.
-/// Operation: iteration + pattern matching logic, no own calls.
-fn has_trivial_self_signature(sig: &syn::Signature) -> bool {
-    let has_receiver = sig
-        .inputs
-        .iter()
-        .any(|arg| matches!(arg, syn::FnArg::Receiver(_)));
-    let typed_count = sig
-        .inputs
-        .iter()
-        .filter(|arg| matches!(arg, syn::FnArg::Typed(_)))
-        .count();
-    has_receiver && typed_count == 0
-}
-
-/// Check if a method call is a trivial accessor call (no-arg stdlib accessor or `.get()` with
-/// a trivial argument like a literal or self field access).
-/// Operation: if/match logic with inlined arg check, no own calls.
-fn is_trivial_method_call(mc: &syn::ExprMethodCall) -> bool {
-    let method_name = mc.method.to_string();
-    if mc.args.is_empty() {
-        return matches!(
-            method_name.as_str(),
-            "len"
-                | "is_empty"
-                | "clone"
-                | "as_ref"
-                | "as_mut"
-                | "as_str"
-                | "to_owned"
-                | "to_string"
-                | "borrow"
-                | "borrow_mut"
-        );
-    }
-    if mc.args.len() != 1 || !matches!(method_name.as_str(), "get") {
-        return false;
-    }
-    // Inline trivial-arg check: self field access, literal, or reference thereof
-    let mut current = &mc.args[0];
-    loop {
-        match current {
-            syn::Expr::Lit(_) => return true,
-            syn::Expr::Field(f) => current = &f.base,
-            syn::Expr::Path(p) if p.path.is_ident("self") => return true,
-            syn::Expr::Reference(r) => current = &r.expr,
-            _ => return false,
-        }
-    }
-}
-
-/// Check if a method body is a trivial accessor (single expression accessing self fields).
-/// Handles: `self.x`, `&self.x`, `self.x.clone()`, `self.x.len()`, `self.x as f64`,
-/// `self.items.get(self.index)`, etc.
-/// Operation: iterative loop with pattern matching, no own calls (closure hides helper).
-fn is_trivial_accessor_body(block: &syn::Block) -> bool {
-    if block.stmts.len() != 1 {
-        return false;
-    }
-    let expr = match &block.stmts[0] {
-        syn::Stmt::Expr(e, _) => e,
-        _ => return false,
-    };
-    let check_call = |mc: &syn::ExprMethodCall| is_trivial_method_call(mc);
-    let mut current = expr;
-    loop {
-        match current {
-            syn::Expr::Field(_) => return true,
-            syn::Expr::Reference(r) => current = &r.expr,
-            syn::Expr::Cast(c) => current = &c.expr,
-            syn::Expr::Unary(u) => current = &u.expr,
-            syn::Expr::Paren(p) => current = &p.expr,
-            syn::Expr::MethodCall(mc) if check_call(mc) => {
-                current = &mc.receiver;
-            }
-            _ => return false,
-        }
-    }
-}
-
 /// AST visitor that collects declarations (functions, methods, types).
 struct ScopeCollector {
     functions: HashSet<String>,
     methods: HashSet<String>,
     types: HashSet<String>,
+    own_types: HashSet<String>,
+    modules: HashSet<String>,
+    takes_self: HashSet<String>,
     trivial_candidates: HashSet<String>,
     non_trivial_methods: HashSet<String>,
     /// Methods from trait definitions and `impl Trait for Struct` blocks.
@@ -264,6 +228,13 @@ struct ScopeCollector {
 }
 
 impl ScopeCollector {
+    /// A type the workspace declares.
+    /// Trivial: two inserts.
+    fn declare(&mut self, name: &syn::Ident) {
+        self.types.insert(name.to_string());
+        self.own_types.insert(name.to_string());
+    }
+
     /// Record a method of an `impl` of `owner` (its bare name and the
     /// `impl`'s specialisation, if the self type is a path).
     /// Operation: recording into the sets.
@@ -275,6 +246,9 @@ impl ScopeCollector {
     ) {
         let name = method.sig.ident.to_string();
         self.methods.insert(name.clone());
+        if method.sig.receiver().is_some() {
+            self.takes_self.insert(name.clone());
+        }
         if let (Some((type_name, spec)), Some(_)) = (owner, method.sig.receiver()) {
             self.self_methods
                 .entry(type_name.clone())
@@ -310,6 +284,20 @@ impl<'ast> Visit<'ast> for ScopeCollector {
             _ => None,
         };
         let is_trait_impl = node.trait_.is_some();
+        // A primitive has no inherent `impl` of the workspace's; where one is
+        // written, a macro attribute makes something else of it (typst).
+        let primitive = |name: &str| {
+            name.chars()
+                .next()
+                .is_some_and(|c| matches!(c, 'u' | 'i' | 'f'))
+                && name[1..].parse::<u8>().is_ok()
+                || matches!(name, "usize" | "isize" | "bool" | "char" | "str")
+        };
+        if let (Some((own, _)), false) = (&owner, is_trait_impl) {
+            if !primitive(own) {
+                self.own_types.insert(own.clone());
+            }
+        }
         for item in &node.items {
             if let ImplItem::Fn(method) = item {
                 self.record_impl_method(method, owner.as_ref(), is_trait_impl);
@@ -319,11 +307,14 @@ impl<'ast> Visit<'ast> for ScopeCollector {
     }
 
     fn visit_item_trait(&mut self, node: &'ast syn::ItemTrait) {
-        self.types.insert(node.ident.to_string());
+        self.declare(&node.ident);
         for item in &node.items {
             if let TraitItem::Fn(method) = item {
                 let name = method.sig.ident.to_string();
                 self.methods.insert(name.clone());
+                if method.sig.receiver().is_some() {
+                    self.takes_self.insert(name.clone());
+                }
                 self.trait_method_names.insert(name);
             }
         }
@@ -331,16 +322,22 @@ impl<'ast> Visit<'ast> for ScopeCollector {
     }
 
     fn visit_item_struct(&mut self, node: &'ast syn::ItemStruct) {
-        self.types.insert(node.ident.to_string());
+        self.declare(&node.ident);
         syn::visit::visit_item_struct(self, node);
     }
 
     fn visit_item_enum(&mut self, node: &'ast syn::ItemEnum) {
-        self.types.insert(node.ident.to_string());
+        self.declare(&node.ident);
         syn::visit::visit_item_enum(self, node);
     }
 
+    fn visit_item_union(&mut self, node: &'ast syn::ItemUnion) {
+        self.declare(&node.ident);
+        syn::visit::visit_item_union(self, node);
+    }
+
     fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
+        self.modules.insert(node.ident.to_string());
         // Recurse into inline modules to collect their declarations too
         syn::visit::visit_item_mod(self, node);
     }

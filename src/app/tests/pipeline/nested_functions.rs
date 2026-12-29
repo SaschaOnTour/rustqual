@@ -125,12 +125,11 @@ fn a_module_inside_a_function_is_measured_apart() {
     let s = "pub struct S { pub a: u8, pub b: u8, pub c: u8 }\n";
     let code = "// qual:api\npub fn outer() -> u8 {\n    \
                 mod m { pub fn inner() -> u8 { if true { 42 } else { 7 } } }\n    m::inner()\n}\n";
-    // `outer` keeps no logic of `inner`; that `m::inner()` reads as no own
-    // call is the same for a module outside a function.
+    // `outer` keeps no logic of `inner`, and calls it through its module.
     let found = classes(code);
     let expected = [
         ("m::inner".to_string(), "operation"),
-        ("outer".to_string(), "trivial"),
+        ("outer".to_string(), "integration"),
     ];
     assert_eq!(found, expected);
     let apart = "// qual:api\npub fn outer() -> S {\n    \
@@ -197,6 +196,35 @@ fn what_an_inner_function_calls_ties_its_outer_one() {
         !found.iter().any(|(rule, _)| rule.contains("module")),
         "{found:?}"
     );
+}
+
+/// A call that leaf reclassification excuses is still a call: a chain of
+/// functions reclassified as operations is one cluster, and `dot` draws
+/// its edges.
+#[test]
+fn an_excused_call_still_ties_its_functions() {
+    let shape = |name: &str, next: &str| {
+        format!(
+            "fn {name}(x: u32) -> u32 {{ let w = Wrap::make(x); let a = w.0 + 1; \
+             let b = a * 2; if b > 10 {{ {next}(b) }} else {{ 0 }} }}\n"
+        )
+    };
+    let code = format!(
+        "pub struct Wrap<T>(pub T);\nimpl<T> Wrap<T> {{ pub fn make(v: T) -> Self {{ Wrap(v) }} }}\n\
+         // qual:api\npub fn entry(x: u32) -> u32 {{ step_a(x) }}\n{}{}\
+         fn step_c(x: u32) -> u32 {{ let w = Wrap::make(x); let a = w.0 + 1; let b = a * 2; \
+         if b > 30 {{ b }} else {{ 2 }} }}\n",
+        shape("step_a", "step_b"),
+        shape("step_b", "step_c")
+    );
+    let mut one_cluster = Config::default();
+    one_cluster.srp.max_independent_clusters = 1;
+    one_cluster.srp.min_cluster_statements = 2;
+    one_cluster.test_quality.enabled = false;
+    one_cluster.duplicates.enabled = false;
+    let found = super::open_findings(&code, one_cluster);
+    let module = |(rule, _): &(String, String)| rule.contains("module");
+    assert!(!found.iter().any(module), "{found:?}");
 }
 
 /// A function inside another one in an inline module is named with the

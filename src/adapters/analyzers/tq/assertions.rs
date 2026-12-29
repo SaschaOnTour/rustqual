@@ -161,8 +161,8 @@ impl<'ast> Visit<'ast> for TestAssertionVisitor<'_> {
     }
 
     /// An item declared in the test is not the test: what it asserts or
-    /// calls counts only if the test names it (`named_items`). A `const` or
-    /// `static` is part of the body, as it is for the call graph.
+    /// calls counts only if the test names it or it is part of the body
+    /// (`named_items`).
     fn visit_item(&mut self, item: &'ast syn::Item) {
         if item_name(item).is_none_or(|n| self.reached.contains(&n)) {
             syn::visit::visit_item(self, item);

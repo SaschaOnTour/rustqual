@@ -17,8 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     and `ai` names the partner on that line.
   - A fragment and a repeated match are named after the function they stand in, not
     after one that starts on their first line.
-  - A finding about a struct or a module (SRP-001, a wildcard import) names no
-    function, also where one shares its line.
+  - A finding about a struct or a module (SRP-001, a wildcard import outside a
+    function) names no function, also where one shares its line.
   - A finding about a method names it with its type in every format (`B::q` for
     TQ-003, the structural checks BTC/SLM/NMS and dead code), as its IOSP and
     complexity findings do; `json`'s `structural_warnings[].name` and the message
@@ -68,7 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   untested like one inside a free function. A local function is visible in its body
   alone: a safe one there excuses no IOSP call elsewhere, and a function in a module
   is still called through its type (`A::g` for `m::A::g`, also for
-  `qual:recursive`), as long as no `A::g` of another inline module is a violation.
+  `qual:recursive`).
   In its body a local function hides a namesake outside: a safe outer `helper`
   excuses no call to a local `helper` that violates (a method call `.helper()`
   still goes to the method). What a function declared in a body uses is not used by the body
@@ -78,7 +78,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (TQ-003). What the test names counts: a local function it calls or hands to a
   macro, a local type whose value it makes (its `Drop` runs). The header of a local
   inherent `impl` names its type but uses nothing, so such an `impl` nobody uses
-  is no production contact; a trait it implements is used. A function under a `#[cfg(test)]` item, field or variant (a
+  is no production contact; a trait it implements is used. A trait `impl`, a
+  `const`, a `static` and a `macro_rules!` count with the test for TQ-001 and
+  TQ-002 alike, named or not. A local function nothing names never runs, whatever
+  its name or lint level: a test that only declares one asserts nothing at run
+  time and gets TQ-001 and TQ-002; a compile-only test says so with
+  `qual:allow(test_quality, no_assertion)`. A function under a `#[cfg(test)]` item, field or variant (a
   `const`, a `static`, an array length, a discriminant) is test code.
 - **A coverage report is matched to the analysed files by path:** absolute paths and
   paths relative to the working directory are read relative to the analysed
@@ -93,11 +98,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   trait's default method is recorded under the implementing type. A function
   that never ran counts all of its logic as untested (TQ-005), whatever lines a
   namesake ran. Where the report has no run of a function, TQ-003 falls back to the
-  call graph for it.
+  call graph for it. A report merged from one with `FN` lines and one without
+  adds the runs without a line to those of the same symbol with one.
 - **The `dot` graph follows modules:** a call inside a module reaches that module's
-  function, a call through a module path (`m::B::mk()`) reaches it, and a function
-  declared in a body is drawn as called from that body alone, shadowing a namesake
-  outside.
+  function, a call through a module path (`m::B::mk()`, `crate::g()`, `super::g()`,
+  `Self::g()`) reaches what it names, a path through a type reaches no free function
+  of that name (`Ext::connect()` is no `connect()`), and a function declared in a
+  body is drawn as called from that body alone, shadowing a namesake outside.
 - **Column 1 is a column:** a name at the start of its line is shown in column 1;
   a finding without a column says so explicitly instead of meaning column 0.
 - **`--findings` and GitHub annotations show the column** (`src/lib.rs:3:8`,
@@ -107,7 +114,67 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A wildcard import names its function in every format:** `json` gives
   `function`, `function_line` and `function_column`, `html` a Function column,
   `sarif` and `github` "in run" in the message. An import in a module declared in a
-  function belongs to that module, not the function.
+  function belongs to that module, not the function. It is reported at its `use`,
+  not at the first attribute above it, so a code-scanning alert of such an import
+  moves by those lines.
+- **IOSP counts a call through a module path as an own call:** `crate::m::f()`,
+  `super::f()`, `m::A::g()` and `Self::g()` are calls of the workspace's functions,
+  as a bare `f()` always was, so a function with logic that calls its own code
+  only so is now a violation. The first name of such a path is a module of the
+  workspace only where it is one, as for the compiler: a module declared in a
+  scope around the call, or one a `use` brings in from `crate`/`self`/`super`,
+  a glob from there (`use super::*`) or a lone `use dom;` (the 2015 form); what
+  an import starts at is resolved where the import stands. So
+  `png::Encoder::new()` in `codecs/png.rs` is the crate `png`, as is
+  `::png::…` anywhere, `core::cmp::max` beside a `mod core`, `io::Error::new`
+  after `use std::io;` and `de::Error::custom` after `use serde::de;`. An item
+  imported by a crate's name stays an own call as before (`use mytool::a; a()`
+  in a binary of the package); a module so imported (`use mytool::thread;
+  thread::scope()`) cannot be told from another crate's and counts as foreign,
+  a known limit, as does a module path in a 2015 crate. A method call
+  `.new()` is not one of an associated `fn new()`
+  without `self`, which no method call can reach. A `use` in a block hides a
+  function of that name declared further out, a glob `use` too, and the
+  functions of a module declared in a body call each other as in any module.
+- **A type the workspace only implements a trait for is not its own:**
+  `Vec::new()`, `u64::from(x)`, `Arc::try_unwrap(a)` are no own calls because of
+  an `impl Ext for Vec<u8>` somewhere; only the associated functions of a type the
+  workspace declares, or writes an inherent `impl` for (one a macro declares, an
+  alias such as `type Small = Gen<u8>`), are. Until now each of them made the function calling it a
+  violation; with the module paths above, in a sample of 1,403 published crates
+  this removes about 60% of all IOSP violations.
+- **IOSP leaf reclassification reads a call by what it names:** a path is matched
+  by its longest end some function answers to, cutting off modules only, never a
+  type: `crate::domain::Spot::at` is `Spot::at`, `m::g` with `m` a file is `g`, and
+  `Ext::connect` is no free `connect`. A call `Wrap::make` is excused by a safe
+  `Wrap<T>::make`, and `A::g` inside `m` by `m::A::g`. That removes many violations of functions
+  calling generic types' constructors, so the IOSP score can rise. Where a type of
+  that name and method violates somewhere else (another file, another impl), the
+  call is excused only if a safe function is spelled exactly `A::g` (a type of one
+  name in two files was always excused so). The calls of every reclassified
+  function are kept: the module-cohesion check (SRP) and `dot` follow them, so a
+  call chain is no longer split into independent clusters.
+- **`qual:recursive` excuses a ring of marked functions:** a call to a marked
+  function that leads back to the caller through marked functions alone is left
+  out, as a self-call always was; a ring with one unmarked link stays a violation.
+- **BP-006 leaves a dispatch alone:** a `match` whose arms call functions
+  (`A => handle_a(x)`, `A => run_a()`) is no value mapping; one whose arms are
+  values, constructors (`A => Kind::B(x)`), what a type makes (`Box::new(Add)`,
+  `u32::from(LIMIT)`, `Level::fast()`) or values made of constants
+  (`A => make("0", -1)`) still is.
+- **TQ-003 reads a type imported under another name as a type:** after
+  `use B as Alias;`, `Alias::q()` is a call through a type, not a module, so it
+  reaches `B::q` only and no free `q`.
+- **A local function is a function of its own for DRY-002 and TQ-003 too:** two
+  local functions of one name in different bodies are two functions, so calling
+  one is no use or test of the other (two of one name in one block, variants
+  under different `cfg`s, are still one name; a helper a test declares and calls
+  still counts as production contact for TQ-002, as a helper beside it does), a `fn main` inside a function or an inline
+  module is no entry point, and a function declared under a `#[cfg(test)]`
+  statement, field, variant, `match` arm or expression is test code. A local function a test declares is
+  not tested by that test unless it calls it, and a name a test binds
+  (`let hidden = 0`, a closure or `match` parameter) is no mention of a local
+  function of that name for TQ-001.
 - **GitHub Actions on Node.js 24:** `actions/checkout@v7` and
   `softprops/action-gh-release@v3`, which run on Node.js 24; the book's CI recipes name
   `actions/checkout@v7`, `actions/upload-artifact@v7` and

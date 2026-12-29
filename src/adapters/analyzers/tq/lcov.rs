@@ -4,10 +4,11 @@ use std::path::Path;
 /// Per-file coverage data extracted from an LCOV file.
 #[derive(Debug, Clone, Default)]
 pub struct LcovFileData {
-    /// Function hit counts: function_name → execution count (from FNDA:count,name).
-    pub function_hits: HashMap<String, u64>,
-    /// The line each function starts at: symbol → line (from FN:line,name).
-    pub function_lines: HashMap<String, usize>,
+    /// How often each function ran: by its symbol and the line its record
+    /// gives (`FN:line,name`, `None` without one). One symbol at two lines is
+    /// two functions, as a report of short names writes a free `q` and a
+    /// method `q`.
+    pub functions: HashMap<(String, Option<usize>), u64>,
     /// Line hit counts: line_number → execution count (from DA:line,count).
     pub line_hits: HashMap<usize, u64>,
 }
@@ -15,15 +16,39 @@ pub struct LcovFileData {
 impl LcovFileData {
     /// Adds another record of the same file: runs add up, as `lcov` merges
     /// them, so what ran in either record ran, whatever the order.
-    /// Operation: three folds, no own calls.
+    /// Operation: two folds, no own calls.
     pub(crate) fn absorb(&mut self, other: LcovFileData) {
-        other.function_hits.into_iter().for_each(|(name, hits)| {
-            *self.function_hits.entry(name).or_insert(0) += hits;
+        other.functions.into_iter().for_each(|(function, hits)| {
+            *self.functions.entry(function).or_insert(0) += hits;
         });
         other.line_hits.into_iter().for_each(|(line, hits)| {
             *self.line_hits.entry(line).or_insert(0) += hits;
         });
-        self.function_lines.extend(other.function_lines);
+    }
+}
+
+/// One record of a file as it is read: `FN` and `FNDA` name a function by
+/// its symbol, and only within one record does the symbol say which line.
+#[derive(Default)]
+struct Record {
+    function_hits: HashMap<String, u64>,
+    function_lines: HashMap<String, usize>,
+    line_hits: HashMap<usize, u64>,
+}
+
+impl Record {
+    /// The record's runs, each at the line its `FN` gives.
+    /// Operation: one join, no own calls.
+    fn into_data(self) -> LcovFileData {
+        let lines = self.function_lines;
+        let functions = self.function_hits.into_iter().map(|(symbol, hits)| {
+            let line = lines.get(&symbol).copied();
+            ((symbol, line), hits)
+        });
+        LcovFileData {
+            functions: functions.collect(),
+            line_hits: self.line_hits,
+        }
     }
 }
 
@@ -32,7 +57,7 @@ const DA_MAX_FIELDS: usize = 3;
 
 /// Parse and insert an FNDA record: "count,function_name".
 /// Operation: string splitting + number parsing.
-fn insert_fnda(data: &str, file_data: &mut LcovFileData) {
+fn insert_fnda(data: &str, file_data: &mut Record) {
     data.split_once(',')
         .and_then(|(c, n)| c.parse::<u64>().ok().map(|count| (n, count)))
         .iter()
@@ -45,7 +70,7 @@ fn insert_fnda(data: &str, file_data: &mut LcovFileData) {
 /// lcov 2 writes it. The name is the rest, commas and all, as FNDA reads it:
 /// a demangled name may hold one (`<impl Foo<A, B>>::bar`).
 /// Operation: string splitting + number parsing.
-fn insert_fn(data: &str, file_data: &mut LcovFileData) {
+fn insert_fn(data: &str, file_data: &mut Record) {
     let Some((line, rest)) = data.split_once(',') else {
         return;
     };
@@ -60,7 +85,7 @@ fn insert_fn(data: &str, file_data: &mut LcovFileData) {
 
 /// Parse and insert a DA record: "line_number,count[,checksum]".
 /// Operation: string splitting + number parsing.
-fn insert_da(data: &str, file_data: &mut LcovFileData) {
+fn insert_da(data: &str, file_data: &mut Record) {
     let mut parts = data.splitn(DA_MAX_FIELDS, ',');
     let line = parts.next().and_then(|s| s.parse::<usize>().ok());
     let count = parts.next().and_then(|s| s.parse::<u64>().ok());
@@ -72,7 +97,7 @@ fn insert_da(data: &str, file_data: &mut LcovFileData) {
 /// Parse and insert a record about a function or a line of the current file;
 /// any other record says nothing the checks read.
 /// Integration: dispatch by the record's tag.
-fn insert_record(record: &str, file_data: &mut LcovFileData) {
+fn insert_record(record: &str, file_data: &mut Record) {
     match record.split_once(':') {
         Some(("FNDA", data)) => insert_fnda(data, file_data),
         Some(("FN", data)) => insert_fn(data, file_data),
@@ -89,7 +114,7 @@ pub(crate) fn parse_lcov(path: &Path) -> Result<HashMap<String, LcovFileData>, S
 
     let mut result: HashMap<String, LcovFileData> = HashMap::new();
     let mut current_file = String::new();
-    let mut current_data = LcovFileData::default();
+    let mut current_data = Record::default();
 
     content
         .lines()
@@ -98,12 +123,12 @@ pub(crate) fn parse_lcov(path: &Path) -> Result<HashMap<String, LcovFileData>, S
         .for_each(|trimmed| {
             if let Some(sf) = trimmed.strip_prefix("SF:") {
                 current_file = sf.to_string();
-                current_data = LcovFileData::default();
+                current_data = Record::default();
             } else if trimmed == "end_of_record" && !current_file.is_empty() {
                 result
                     .entry(std::mem::take(&mut current_file))
                     .or_default()
-                    .absorb(std::mem::take(&mut current_data));
+                    .absorb(std::mem::take(&mut current_data).into_data());
             } else {
                 insert_record(trimmed, &mut current_data);
             }
@@ -111,7 +136,8 @@ pub(crate) fn parse_lcov(path: &Path) -> Result<HashMap<String, LcovFileData>, S
 
     // Handle file without trailing end_of_record
     if !current_file.is_empty() {
-        result.entry(current_file).or_default().absorb(current_data);
+        let data = current_data.into_data();
+        result.entry(current_file).or_default().absorb(data);
     }
 
     Ok(result)

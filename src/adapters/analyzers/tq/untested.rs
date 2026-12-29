@@ -42,11 +42,15 @@ pub(crate) fn reached_beyond(
 }
 
 /// Whether `keys` hold a use that may mean `f`: one by its bare name, or one
-/// that runs what `f` is, a method or a free function (see `call_kinds`).
-/// Operation: two lookups.
+/// that runs what `f` is, a method or a free function (see `call_kinds`); for
+/// a function a block declares, also one by its own key.
+/// Operation: lookups per name.
 pub(crate) fn answers(keys: &HashSet<String>, f: &DeclaredFunction) -> bool {
-    keys.contains(&f.name)
-        || declaration_key(&f.name, f.call_form).is_some_and(|key| keys.contains(&key))
+    let by = |name: &String| {
+        keys.contains(name)
+            || declaration_key(name, f.call_form).is_some_and(|key| keys.contains(&key))
+    };
+    by(&f.name) || f.scope_key.as_ref().is_some_and(by)
 }
 
 /// Detect production functions that are called from prod but never from any test (TQ-003).

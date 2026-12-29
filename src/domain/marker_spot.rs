@@ -27,7 +27,8 @@ pub struct MarkerSpot {
     pub inner_items: Vec<InnerItem>,
 }
 
-/// Where an item declared in a body begins and ends: (line, 0-based column).
+/// Where an item declared in a body begins and ends: (line, 0-based column),
+/// the end being the first position behind it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InnerItem {
     pub start: (usize, usize),
@@ -39,7 +40,7 @@ impl InnerItem {
     /// Operation: comparisons.
     pub fn holds(&self, line: usize, column: Option<usize>) -> bool {
         match column {
-            Some(column) => (self.start..=self.end).contains(&(line, column)),
+            Some(column) => (self.start..self.end).contains(&(line, column)),
             None => (self.start.0..=self.end.0).contains(&line),
         }
     }

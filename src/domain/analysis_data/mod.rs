@@ -30,6 +30,6 @@ pub use aggregate::AnalysisData;
 pub use coupling_record::ModuleCouplingRecord;
 pub use file_record::FileRecord;
 pub use function_record::{
-    ComplexityMetricsRecord, FunctionClassification, FunctionLimits, FunctionRecord,
+    ComplexityMetricsRecord, FunctionClassification, FunctionLimits, FunctionRecord, LocalCall,
     MagicNumberOccurrence, NestingHotspot,
 };

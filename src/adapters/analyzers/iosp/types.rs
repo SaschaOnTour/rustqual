@@ -77,6 +77,8 @@ pub struct LogicOccurrence {
 pub struct CallOccurrence {
     pub name: String,
     pub line: usize,
+    /// The functions declared in a body around it that the call sees.
+    pub local: Option<crate::domain::analysis_data::LocalCall>,
 }
 
 /// Compute severity from a classification's violation data.
@@ -128,6 +130,13 @@ pub struct FunctionAnalysis {
     pub line: usize,
     /// 0-based column of the name: with file and line its identity.
     pub column: usize,
+    /// How many lines above its name its header starts, attributes left out
+    /// (`pub fn` may stand above the name): a coverage report records that line.
+    pub header_above: usize,
+    /// The names rustc writes in front of its own in a symbol, as far as the
+    /// file tells: inline modules, outer functions, the type and the trait
+    /// of its `impl`. What tells namesakes on one line apart in a report.
+    pub symbol_path: Vec<String>,
     pub classification: Classification,
     /// Optional: the parent impl type (e.g. "MyStruct")
     pub parent_type: Option<String>,
@@ -154,8 +163,12 @@ pub struct FunctionAnalysis {
     pub unsafe_warning: bool,
     /// Whether the function contains error-handling issues (set by pipeline).
     pub error_handling_warning: bool,
-    /// Deduped own-call target names (for module cohesion SRP analysis).
+    /// The own calls a declaration in a body does not answer alone, as
+    /// written once each (`b`, `.b()`, `A::g`): resolved by their spelling.
     pub own_calls: Vec<String>,
+    /// The own calls that see a function declared in a body around them,
+    /// resolved by where they stand.
+    pub local_calls: Vec<crate::domain::analysis_data::LocalCall>,
     /// Number of non-self parameters (for SRP-004 parameter count check).
     pub parameter_count: usize,
     /// Whether the function takes `self`: only such a one can be called as

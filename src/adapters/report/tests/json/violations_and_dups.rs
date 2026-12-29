@@ -23,6 +23,7 @@ fn test_print_json_carries_violation_logic_and_call_locations() {
             call_locations: vec![CallOccurrence {
                 name: "f".into(),
                 line: 2,
+                local: None,
             }],
         },
     )]);
@@ -55,6 +56,7 @@ fn test_print_json_classifications_all_four() {
                 call_locations: vec![CallOccurrence {
                     name: "g".into(),
                     line: 2,
+                    local: None,
                 }],
             },
         ),

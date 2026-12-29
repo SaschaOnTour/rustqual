@@ -9,48 +9,19 @@ use std::rc::Rc;
 use syn::visit::Visit;
 
 use super::attribute_refs::attribute_refs;
-use super::body_uses::{BodyRecord, Definition, Sets};
+use super::body_uses::{BodyRecord, Sets};
 use super::call_kinds::signature_owners;
 use super::call_rings::ByFunction;
-use super::components::{collect_components, Components};
+use super::components::Components;
 use super::expr_shape::{bare_expr_path, is_named_place};
-use super::function_uses::FunctionUses;
 use super::locals::{injected_fixtures, Locals, Named};
+use super::macro_definitions::Definition;
 use super::macro_input::{is_std_macro, Surroundings};
-use super::macro_reach::collect_macro_bodies;
 use super::own_macros::OwnMacros;
 use super::path_uses::Position;
-use super::split_names::{collect_split, test_scoped_visits, SplitNames};
+use super::split_names::{test_scoped_visits, SplitNames};
 use super::use_bindings::{self, DeclaredNames};
 use crate::adapters::shared::{cfg_test, declared_function::CallForm, macro_tokens, use_tree};
-
-/// Collect every use of a function from all parsed files, separated into
-/// production and test contexts.
-/// Integration: pre-passes, then the walk.
-pub(crate) fn collect_function_uses(
-    parsed: &[(String, String, syn::File)],
-    cfg_test_files: &HashSet<String>,
-    declared: &Rc<DeclaredNames>,
-) -> FunctionUses {
-    let mut collector = CallTargetCollector {
-        own_macros: OwnMacros::of(collect_macro_bodies(parsed), &declared.renames),
-        declared: Rc::clone(declared),
-        components: collect_components(parsed, cfg_test_files),
-        ..Default::default()
-    };
-    collector.names = collect_split(parsed, cfg_test_files, &mut collector);
-    let mut graph = collector.graph_of_functions();
-    collector.settle_definitions();
-    graph.implied = collector.names.uses.renames();
-    FunctionUses {
-        graph,
-        calls: collector.names,
-        values: collector.values,
-        possible: collector.possible,
-        bodies: collector.bodies,
-        declared: collector.declared,
-    }
-}
 
 /// AST visitor that collects every use of a function.
 #[derive(Default)]
@@ -75,6 +46,8 @@ pub(super) struct CallTargetCollector {
     /// Inside a body: the sets of the bodies declared in it, added to the
     /// rest when the outermost ends.
     pub(super) nested: Option<Vec<Sets>>,
+    /// What functions declared in a test's body use (see `on_its_own`).
+    pub(super) inside_tests: Sets,
     /// The types the current body names.
     pub(super) types: HashSet<String>,
     /// What the current body leads to for the call graph alone — see
@@ -107,10 +80,12 @@ impl CallTargetCollector {
         self.locals.leave(outer);
     }
 
-    /// Run `inner` for an item: it sees none of the locals around it.
+    /// Run `inner` for an item: it sees none of the variables around it, only
+    /// the functions and imports of the blocks around it.
     /// Operation: stack swap around the closure.
     fn in_own_scope(&mut self, inner: impl FnOnce(&mut Self)) {
-        let outer = std::mem::take(&mut self.locals);
+        let items = self.locals.items();
+        let outer = std::mem::replace(&mut self.locals, items);
         inner(self);
         self.locals = outer;
     }
@@ -292,8 +267,11 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
         self.in_own_scope(|v| syn::visit::visit_foreign_item_fn(v, node));
     }
 
+    /// A module sees nothing of the blocks around it, functions neither.
     fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
-        self.in_own_scope(|v| syn::visit::visit_item_mod(v, node));
+        let outer = std::mem::take(&mut self.locals);
+        syn::visit::visit_item_mod(self, node);
+        self.locals = outer;
     }
 
     fn visit_block(&mut self, node: &'ast syn::Block) {

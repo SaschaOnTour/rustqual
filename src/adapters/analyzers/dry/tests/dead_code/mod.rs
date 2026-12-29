@@ -19,8 +19,8 @@ mod use_exposure;
 mod value_uses;
 mod value_uses_in_macros;
 
-use crate::adapters::analyzers::dry::call_targets::collect_function_uses;
 use crate::adapters::analyzers::dry::dead_code::*;
+use crate::adapters::analyzers::dry::function_uses::collect_function_uses;
 use crate::adapters::analyzers::dry::usage::Usage;
 use crate::adapters::analyzers::dry::use_bindings::collect_declared_names;
 use crate::adapters::shared::cfg_test_files::collect_cfg_test_file_paths;

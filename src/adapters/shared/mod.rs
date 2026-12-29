@@ -25,6 +25,7 @@ pub mod normalize;
 pub mod project_scope;
 pub(crate) mod reachability;
 pub(crate) mod text_names;
+mod trivial_accessors;
 pub mod use_tree;
 
 #[cfg(test)]

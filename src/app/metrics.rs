@@ -232,22 +232,22 @@ pub(super) fn build_file_call_graph(
 }
 
 /// Compute SRP analysis if enabled.
-/// Operation: conditional check + module-qualified call.
+/// Integration: the analysis, if the config asks for it.
 pub(super) fn compute_srp(
     parsed: &[(String, String, syn::File)],
     config: &Config,
     file_call_graph: &HashMap<String, Vec<(String, Vec<String>)>>,
 ) -> Option<crate::adapters::analyzers::srp::SrpAnalysis> {
-    if !config.srp.enabled {
-        return None;
-    }
     let test_file_length = config.tests.file_length.unwrap_or(config.srp.file_length);
-    Some(crate::adapters::analyzers::srp::analyze_srp(
-        parsed,
-        &config.srp,
-        file_call_graph,
-        test_file_length,
-    ))
+    let analyze = || {
+        crate::adapters::analyzers::srp::analyze_srp(
+            parsed,
+            &config.srp,
+            file_call_graph,
+            test_file_length,
+        )
+    };
+    config.srp.enabled.then(analyze)
 }
 
 /// Count SRP warnings and update summary, excluding suppressed entries.

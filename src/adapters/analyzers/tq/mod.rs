@@ -208,7 +208,7 @@ pub(crate) fn coverage_is_measured(
     analysed: &HashSet<&str>,
 ) -> bool {
     coverage_paths::read_report(path, root, analysed)
-        .is_some_and(|files| files.values().any(|data| !data.function_hits.is_empty()))
+        .is_some_and(|files| files.values().any(|data| !data.functions.is_empty()))
 }
 
 /// The functions the coverage run actually executed, as the keys their

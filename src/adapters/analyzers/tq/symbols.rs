@@ -5,13 +5,14 @@
 //! compiler's own demangler: a scanner of `<len><name>` segments took
 //! back-references (`B2_`) and type arguments for names.
 
-/// The function a symbol names and the path segment before it: the type of
-/// a method (`<crate::B<u8> as crate::T>::q` → `B`), the module or outer
-/// function of a free one. A closure or shim counts as its function. A plain
-/// name, as a hand-written report has it, has no owner. `None` where the
-/// symbol names no function.
+/// The function a symbol names and the names in front of it: modules, outer
+/// functions, the type and trait of an `impl` with their arguments
+/// (`<crate::B<u8> as crate::T>::q` → `q`, `[crate, B, u8, as, crate, T]`).
+/// A closure or shim counts as its function. A plain name, as a
+/// hand-written report has it, has nothing in front. `None` where the symbol
+/// names no function.
 /// Operation: path splitting, own calls in closures.
-pub(crate) fn function_of(symbol: &str) -> Option<(String, Option<String>)> {
+pub(crate) fn function_of(symbol: &str) -> Option<(String, Vec<String>)> {
     let path = format!("{:#}", rustc_demangle::demangle(symbol));
     let segments = top_level_segments(&path);
     // A `<…>` after a name holds its type arguments; one in front is the
@@ -22,9 +23,14 @@ pub(crate) fn function_of(symbol: &str) -> Option<(String, Option<String>)> {
         .filter(|(i, s)| !s.starts_with('{') && !(*i > 0 && s.starts_with('<')))
         .map(|(_, s)| *s)
         .collect();
-    let bare = |s: &str| type_name(s);
+    // The name alone: `<…>` segments are left out above.
+    let bare = |s: &str| s.split('<').next().unwrap_or(s).trim().to_string();
     let name = named.pop().map(bare).filter(|n| !n.is_empty())?;
-    Some((name, named.pop().map(bare)))
+    let words = named.iter().flat_map(|segment| {
+        let parts = segment.split(|c: char| !(c.is_alphanumeric() || c == '_'));
+        parts.filter(|w| !w.is_empty()).map(str::to_string)
+    });
+    Some((name, words.collect()))
 }
 
 /// The segments of a demangled path, split at `::` outside angle brackets.
@@ -49,20 +55,4 @@ fn top_level_segments(path: &str) -> Vec<&str> {
     }
     out.push(&path[start..]);
     out
-}
-
-/// The type a segment names, without module path, type arguments or the
-/// trait it is seen as: `<crate::B<u8> as crate::T>` → `B`, `m` → `m`.
-/// Operation: string slicing, own call.
-fn type_name(segment: &str) -> String {
-    let inner = match segment.starts_with('<') && segment.ends_with('>') {
-        true => &segment[1..segment.len() - 1],
-        false => segment,
-    };
-    let seen = inner.split(" as ").next().unwrap_or(inner);
-    let plain = ["impl ", "dyn ", "&mut ", "&", "*const ", "*mut "]
-        .iter()
-        .fold(seen.trim(), |s, prefix| s.strip_prefix(prefix).unwrap_or(s));
-    let last = top_level_segments(plain).pop().unwrap_or(plain);
-    last.split('<').next().unwrap_or(last).trim().to_string()
 }

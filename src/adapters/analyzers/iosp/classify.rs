@@ -3,8 +3,10 @@ use syn::ItemImpl;
 
 use crate::adapters::shared::project_scope::ProjectScope;
 use crate::config::Config;
+use crate::domain::analysis_data::LocalCall;
 
 use super::fixed_value::is_fixed_value;
+use super::local_items::{declared_in, LocalFn};
 use super::types::{CallOccurrence, Classification, ComplexityMetrics, LogicOccurrence};
 use super::visitor::BodyVisitor;
 
@@ -13,7 +15,7 @@ pub(crate) fn dedup_calls(calls: Vec<CallOccurrence>) -> Vec<CallOccurrence> {
     let mut seen = std::collections::HashSet::new();
     calls
         .into_iter()
-        .filter(|c| seen.insert(c.name.clone()))
+        .filter(|c| seen.insert((c.name.clone(), c.local.clone())))
         .collect()
 }
 
@@ -37,17 +39,41 @@ pub(crate) fn classify_from_findings(
     }
 }
 
-/// Build classification result from a BodyVisitor's collected data.
+/// A function's own calls: those its spelling resolves, as written once
+/// each, and those that see a function declared in a body around them.
+pub(crate) type OwnCalls = (Vec<String>, Vec<LocalCall>);
+
+/// Build classification result from a BodyVisitor's collected data. A call
+/// a local declaration answers alone is no call by spelling.
 /// Integration: orchestrates classify_from_findings, dedup_calls.
 pub(crate) fn build_classification_result(
     logic: Vec<LogicOccurrence>,
     own_calls: Vec<CallOccurrence>,
     metrics: ComplexityMetrics,
-) -> (Classification, Option<ComplexityMetrics>, Vec<String>) {
+) -> (Classification, Option<ComplexityMetrics>, OwnCalls) {
     let deduped = dedup_calls(own_calls);
-    let call_names: Vec<String> = deduped.iter().map(|c| c.name.clone()).collect();
+    let by_spelling = deduped
+        .iter()
+        .filter(|c| c.local.as_ref().is_none_or(|l| !l.only));
+    let mut names: Vec<String> = Vec::new();
+    by_spelling.for_each(|c| {
+        if !names.contains(&c.name) {
+            names.push(c.name.clone());
+        }
+    });
+    let local: Vec<LocalCall> = deduped.iter().filter_map(|c| c.local.clone()).collect();
     let classification = classify_from_findings(logic, deduped);
-    (classification, Some(metrics), call_names)
+    (classification, Some(metrics), (names, local))
+}
+
+/// What a function body is classified against: its name, the type its
+/// methods are looked up in, its signature, and the functions the blocks
+/// around it declare, outermost first.
+pub struct Declared<'a> {
+    pub name: &'a str,
+    pub parent_type: Option<&'a str>,
+    pub sig: &'a syn::Signature,
+    pub outer: &'a [Vec<LocalFn>],
 }
 
 /// Analyze a single function body and classify it.
@@ -56,13 +82,15 @@ pub fn classify_function(
     body: &syn::Block,
     config: &Config,
     scope: &ProjectScope,
-    fn_name: &str,
-    type_context: (Option<&str>, &syn::Signature),
-) -> (Classification, Option<ComplexityMetrics>, Vec<String>) {
-    let param_types = crate::adapters::analyzers::iosp::extract_param_types(type_context.1);
-    let mut visitor = BodyVisitor::new(config, scope, Some(fn_name), type_context.0, param_types);
+    declared: Declared<'_>,
+) -> (Classification, Option<ComplexityMetrics>, OwnCalls) {
+    let param_types = super::function_parts::extract_param_types(declared.sig);
+    let (name, parent) = (Some(declared.name), declared.parent_type);
+    let mut visitor = BodyVisitor::new(config, scope, name, parent, param_types);
+    visitor.visible = declared.outer.to_vec();
+    visitor.visible.push(declared_in(body));
     body.stmts.iter().for_each(|stmt| visitor.visit_stmt(stmt));
-    let fixed = is_fixed_value(type_context.1, body);
+    let fixed = is_fixed_value(declared.sig, body);
     let (logic, own_calls, metrics) = measured(visitor, body, fixed);
     build_classification_result(logic, own_calls, metrics)
 }

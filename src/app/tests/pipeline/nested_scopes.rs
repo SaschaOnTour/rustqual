@@ -2,26 +2,12 @@
 //! in a module is still called through its type: what excuses a call to it,
 //! or makes a call to it a recursion, follows where it can be called.
 
-use crate::adapters::analyzers::iosp::Classification;
-
 /// The functions of `code` that are IOSP violations, by name.
 fn violations(code: &str) -> Vec<String> {
     violations_in(&[("src/lib.rs", code)])
 }
 
-/// The functions of `files` that are IOSP violations, by name.
-fn violations_in(files: &[(&str, &str)]) -> Vec<String> {
-    let result = super::analysed_files(files);
-    let violation = |c: &Classification| matches!(c, Classification::Violation { .. });
-    let mut found: Vec<String> = result
-        .results
-        .iter()
-        .filter(|f| violation(&f.classification))
-        .map(|f| f.qualified_name.clone())
-        .collect();
-    found.sort();
-    found
-}
+use super::violations_in;
 
 const RING: &str = "pub fn a(x: u8) -> u8 { if x > 1 { b(x - 1) } else { x } }\n\
                     pub fn b(x: u8) -> u8 { if x > 1 { a(x - 1) } else { x } }\n";
@@ -193,4 +179,38 @@ fn a_marker_above_the_outer_function_still_covers_what_stands_beside_an_inner_on
         let found = super::open_findings(code, config.clone());
         assert!(found.is_empty(), "{code}: {found:?}");
     }
+}
+
+/// A path through modules of files reaches a function by the end of it that
+/// names one: `crate::m::g` the free `g`, `crate::m::A::g` the method `A::g`
+/// and never a free `g` (#89 R3-14).
+#[test]
+fn a_path_through_file_modules_is_excused_by_what_it_names() {
+    let lib = "mod m;\npub fn run(x: u8) -> u8 { if x > 0 { crate::m::g() } else { 0 } }\n\
+               pub fn through_type(x: u8) -> u8 { if x > 0 { crate::m::A::g(x) } else { 0 } }\n";
+    let safe = "impl A { pub fn g(x: u8) -> u8 { x } }\n";
+    let violating =
+        "impl A {\n    pub fn g(x: u8) -> u8 { if x > 1 { Self::h() } else { x } }\n    \
+                     pub fn h() -> u8 { if true { A::g(2) } else { 3 } }\n}\n";
+    let cases: [(&str, &[&str]); 2] = [(safe, &[]), (violating, &["A::g", "A::h", "through_type"])];
+    for (methods, expected) in cases {
+        let module = format!("pub fn g() -> u8 {{ 1 }}\npub struct A;\n{methods}");
+        let found = violations_in(&[("src/lib.rs", lib), ("src/m.rs", &module)]);
+        assert_eq!(found, expected, "{methods}");
+    }
+}
+
+/// A type in front of a name is never cut off: `Ext::connect` is not the
+/// free `connect`, which a safe one of that name cannot excuse.
+#[test]
+fn a_path_is_not_cut_behind_its_type() {
+    let code = "pub struct Ext;\n\
+                impl Ext { pub fn connect(x: u8) -> u8 { if x > 1 { Ext::connect(x - 1) } else { x } } }\n\
+                pub fn connect() -> u8 { 1 }\n\
+                pub fn run(x: u8) -> u8 { if x > 0 { Ext::connect(x) } else { connect() } }\n\
+                pub fn through(x: u8) -> u8 { if x > 0 { crate::Ext::connect(x) } else { 0 } }\n";
+    assert_eq!(
+        violations_in(&[("src/lib.rs", code)]),
+        ["Ext::connect", "run", "through"]
+    );
 }

@@ -53,6 +53,7 @@ fn project_function(f: &FunctionAnalysis, config: &Config) -> FunctionRecord {
         parameter_count: f.parameter_count,
         has_receiver: f.has_receiver,
         own_calls: f.own_calls.clone(),
+        local_calls: f.local_calls.clone(),
         enclosing: f.enclosing.as_ref().map(|e| (e.line, e.column)),
         is_trait_impl: f.is_trait_impl,
         effort_score: f.effort_score,

@@ -97,6 +97,7 @@ fn test_html_with_violations_table() {
             call_locations: vec![CallOccurrence {
                 name: "helper".into(),
                 line: 6,
+                local: None,
             }],
         },
     )]);
