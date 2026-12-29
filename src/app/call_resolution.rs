@@ -58,6 +58,9 @@ pub(crate) struct Resolver<'m> {
     /// Every name a module has somewhere: a segment in capitals is a module
     /// where one is called so (`mod Inner;`), a type otherwise.
     module_names: HashSet<String>,
+    /// The functions of traits and trait `impl`s, by name: what `Self::x`
+    /// may reach beside an inherent `x`.
+    of_traits: HashMap<String, Vec<usize>>,
 }
 
 /// The names a call can end in for `f`: a free function's name, a method's
@@ -133,12 +136,17 @@ impl<'m> Resolver<'m> {
     pub(crate) fn of(results: &[FunctionAnalysis], modules: &'m ModulePlaces) -> Self {
         let (spellings, stands_in) = (item_spellings, modules_of);
         let mut by_item: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut of_traits: HashMap<String, Vec<usize>> = HashMap::new();
         let stands: Vec<Vec<Module>> = results.iter().map(|f| stands_in(f, modules)).collect();
         results.iter().enumerate().for_each(|(i, f)| {
             if f.enclosing.is_none() {
                 spellings(f)
                     .into_iter()
                     .for_each(|s| by_item.entry(s).or_default().push(i));
+            }
+            if f.enclosing.is_none() && f.is_trait_impl {
+                let name = f.name.trim_start_matches("r#").to_string();
+                of_traits.entry(name).or_default().push(i);
             }
         });
         let by_place = results
@@ -159,6 +167,7 @@ impl<'m> Resolver<'m> {
             by_place,
             parents,
             module_names,
+            of_traits,
         }
     }
 
@@ -288,12 +297,29 @@ impl<'m> Resolver<'m> {
                 .any(|m| self.stands(caller).contains(m))
         };
         let in_module: Vec<usize> = mine.iter().filter(here).copied().collect();
-        match (in_module.is_empty(), mine.len()) {
-            (false, _) => Target::Exact(in_module),
+        let found = match (in_module.is_empty(), mine.len()) {
+            (false, _) => return Target::Exact(in_module),
             (true, 0) => by_path(&elsewhere),
             (true, 1) => Target::Exact(mine),
             (true, _) if elsewhere != typed => by_path(&elsewhere),
             (true, _) => Target::Guess(mine),
+        };
+        // An `S::x` in another module may be another `S`'s: the type's own
+        // traits may answer `Self::x` as well (`impl Tr for S {}`).
+        let name = typed.rsplit("::").next().unwrap_or(&typed);
+        let traits = self.of_traits.get(name).map_or(&[][..], Vec::as_slice);
+        match found {
+            Target::Exact(v) | Target::Imported(v) | Target::Guess(v) if !traits.is_empty() => {
+                let mut all = v;
+                all.extend(
+                    traits
+                        .iter()
+                        .filter(|i| !all.contains(i))
+                        .collect::<Vec<_>>(),
+                );
+                Target::Guess(all)
+            }
+            found => found,
         }
     }
 

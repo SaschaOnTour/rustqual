@@ -156,7 +156,17 @@ impl CallTargetCollector {
             .iter()
             .map(|s| syn::ext::IdentExt::unraw(&s.ident).to_string())
             .collect();
-        let name = segments.last().filter(|_| path.leading_colon.is_none())?;
+        // `S::<u16>::q` may be another `impl`'s than the block's `S<u8>::q`;
+        // `leaf::<X>()` is still the block's `leaf`.
+        let before = path.segments.len().saturating_sub(1);
+        let typed = path
+            .segments
+            .iter()
+            .take(before)
+            .any(|s| !s.arguments.is_none());
+        let name = segments
+            .last()
+            .filter(|_| path.leading_colon.is_none() && !typed)?;
         let quoted = self.surroundings.is_quotation();
         let spelled = segments.join("::");
         let at = (!quoted).then(|| self.locals.function_at(&spelled, self.names.in_test));

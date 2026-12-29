@@ -160,7 +160,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   name (`a: fn(u8) -> u8`, `let a = |v| v;`, `for a in handlers`) is a value,
   and a call of it is no own call; an `if let` binds in its own branch, not
   in the `else`, and a `#[cfg(test)] let` not in the production code after
-  it. A type and its function are read as such
+  it; a `#[cfg(test)] use` imports nothing for production calls. A type and its function are read as such
   even where a module of the type's name exists elsewhere (`Config::from`
   beside a `mod Config`). A call through a `type` alias
   (`type Alias = S; Alias::a()`) is not followed, a known limit.
@@ -247,7 +247,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the module's or type's name; `Self::` in an `impl` nested in another means
   the inner type; a trait `impl` in a body is not the body's, since an
   inherent function of the type outranks it, nor an `impl crate::a::S`, whose
-  `S` may be another type there. A raw identifier is its name
+  `S` may be another type there, nor an `impl S<u8>` (`S::<u16>::q` may be
+  another `impl`'s); a type a nearer block declares is another `S`. A raw identifier is its name
   (`r#q()` calls `q`, `use m::r#match as pick` renames `match`, also in a
   macro's own syntax) for DRY-002 and TQ-003 alike.
 - **GitHub Actions on Node.js 24:** `actions/checkout@v7` and

@@ -233,6 +233,8 @@ fn self_and_a_path_type_mean_what_the_compiler_says() {
         "use std::fmt;\n// qual:api\npub fn report() -> String { struct Report; impl Report { fn label() -> &'static str { \"report\" } fn render(&self) -> String { struct Line; impl Line { fn label() -> &'static str { \"line\" } } impl fmt::Display for Line { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(Self::label()) } } format!(\"{} {}\", Self::label(), Line) } } Report.render() }\n",
         "// qual:api\npub fn f() -> u8 { struct S; impl S { fn q() -> u8 { 1 } fn r() -> u8 { struct U; impl U { fn w() -> u8 { Self::q() } } impl U { fn q() -> u8 { 5 } } U::w() } } S::r() + S::q() }\n",
         "pub struct U;\nimpl U { pub fn q() -> u8 { 2 } }\n// qual:api\npub fn f() -> u8 { struct S; impl S { fn q() -> u8 { 1 } fn r() -> u8 { impl U { fn w() -> u8 { Self::q() } } U::w() } } S::r() + S::q() }\n",
+        // `S::<u16>::q` is the outer `impl`'s, not the body's `S<u8>::q`.
+        "struct S<T>(T);\nimpl S<u16> { fn q() -> u8 { 2 } }\n// qual:api\npub fn f() -> u8 { impl S<u8> { fn q() -> u8 { 1 } } let _ = (S(0u8).0, S(0u16).0); S::<u8>::q() + S::<u16>::q() }\n",
     ] {
         assert_eq!(super::dead_and_stale(code), (0, 0), "{code}");
     }
@@ -241,4 +243,27 @@ fn self_and_a_path_type_mean_what_the_compiler_says() {
     let dead = super::analysed_as("src/lib.rs", path_type).findings.dry;
     let names: Vec<String> = dead.iter().map(|f| f.common.message.clone()).collect();
     assert!(!names.iter().any(|m| m.contains("b::S::q")), "{names:?}");
+}
+
+/// A type a nearer block declares is another `S`: its `S::q` is not the
+/// outer block's (the compiler calls the inner one; reporting the inner
+/// one dead is a missed finding, reporting the outer one a false one).
+#[test]
+fn a_type_a_nearer_block_declares_is_another_type() {
+    let code = "// qual:api\npub fn f() -> u8 {\n    struct S;\n    impl S { fn q() -> u8 { 1 } }\n    let b = { struct S; { impl S { fn q() -> u8 { 2 } } } S::q() };\n    b + S::q()\n}\n";
+    assert_eq!(super::dead_and_stale(code), (0, 0), "{code}");
+}
+
+/// Arguments of the function itself (`leaf::<u8>()`) still call the
+/// block's `leaf`, not the outer one: only a type's arguments may name
+/// another `impl`. The outer `leaf` stays called from tests only.
+#[test]
+fn a_turbofish_on_the_function_keeps_it_the_blocks() {
+    let code = "pub fn leaf() -> u8 { 1 }\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() { assert_eq!(super::leaf(), 1); }\n}\n// qual:api\npub fn f() -> u8 { fn leaf<T>() -> u8 { 2 } leaf::<u8>() }\n";
+    let found = super::analysed_as("src/lib.rs", code).findings.dry;
+    let messages: Vec<String> = found.iter().map(|f| f.common.message.clone()).collect();
+    let only_tests = messages
+        .iter()
+        .filter(|m| m.contains("leaf — only called from test code"));
+    assert_eq!((only_tests.count(), messages.len()), (1, 1), "{messages:?}");
 }

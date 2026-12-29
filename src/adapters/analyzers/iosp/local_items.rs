@@ -2,6 +2,7 @@
 //! A call that sees one is resolved by where it stands: a local `fn b` hides
 //! every other `b` there, and is seen nowhere else (#76, #89 R3-04).
 
+use crate::adapters::shared::cfg_test::has_cfg_test;
 use syn::ext::IdentExt;
 
 /// A name a block, a module or a file brings into scope: a function it
@@ -70,7 +71,7 @@ pub(crate) fn declared_among<'a>(
             )],
             syn::Item::Impl(i) => of_impl(i),
             syn::Item::Mod(m) => of_mod(m),
-            syn::Item::Use(u) => of_use(u),
+            syn::Item::Use(u) if !has_cfg_test(&u.attrs) => of_use(u),
             syn::Item::ForeignMod(m) => foreign_functions(m),
             _ => Vec::new(),
         })
@@ -78,14 +79,15 @@ pub(crate) fn declared_among<'a>(
         .collect()
 }
 
-/// The names the `use`s among `items` import, and the modules they declare:
+/// The names the `use`s among `items` import, and the modules they declare
+/// (a `#[cfg(test)] use` imports nothing: IOSP judges what production runs):
 /// what a file or a module outside any body brings into scope beside the
 /// functions everyone can spell.
 /// Operation: filter + flat map, own calls in closures.
 pub(crate) fn imported_among(items: &[syn::Item]) -> Vec<LocalFn> {
     let of_use = |u: &syn::ItemUse| imported_by(u);
     let uses = items.iter().filter_map(|item| match item {
-        syn::Item::Use(u) => Some(u),
+        syn::Item::Use(u) if !has_cfg_test(&u.attrs) => Some(u),
         _ => None,
     });
     let modules = modules_among(items.iter());

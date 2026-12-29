@@ -23,6 +23,24 @@ pub(super) struct Locals {
 /// outside its block.
 const GLOB: &str = "*";
 
+/// The key a type a block declares is bound under, beside the names of
+/// values and functions: `type S`, which no name can spell.
+const TYPE: &str = "type ";
+
+/// The name of the type `item` declares, if it declares one.
+/// Operation: item dispatch.
+fn declared_type(item: &Item) -> Option<String> {
+    let ident = match item {
+        Item::Struct(node) => &node.ident,
+        Item::Enum(node) => &node.ident,
+        Item::Union(node) => &node.ident,
+        Item::Type(node) => &node.ident,
+        Item::Trait(node) => &node.ident,
+        _ => return None,
+    };
+    Some(syn::ext::IdentExt::unraw(ident).to_string())
+}
+
 struct Bound {
     name: String,
     /// Where a function a block declares stands: its line and column.
@@ -76,10 +94,13 @@ impl Locals {
         // `inner::q` is the body's only while nothing nearer rebinds `inner`
         // (`use crate::x as inner;`).
         let head = name.split_once("::").map(|(head, _)| head);
-        let rebound = head
-            .and_then(|head| self.places.get(head))
-            .and_then(|places| places.last())
-            .is_some_and(|place| place > bound);
+        let nearer = |key: &str| {
+            self.places
+                .get(key)
+                .and_then(|places| places.last())
+                .is_some_and(|place| place > bound)
+        };
+        let rebound = head.is_some_and(|head| nearer(head) || nearer(&format!("{TYPE}{head}")));
         let shadowed = rebound || glob.is_some_and(|glob| glob > bound);
         (found.names == Named::Function && !shadowed).then_some(found.at)?
     }
@@ -98,11 +119,9 @@ impl Locals {
                     .and_then(|places| places.last())
                     .is_some_and(|last| *last > at)
         };
-        let functions = self
-            .bound
-            .iter()
-            .enumerate()
-            .filter(|(at, b)| b.names == Named::Function && !shadowed(*at, b));
+        let functions = self.bound.iter().enumerate().filter(|(at, b)| {
+            (b.names == Named::Function || b.name.starts_with(TYPE)) && !shadowed(*at, b)
+        });
         functions.for_each(|(_, b)| items.bind_at(b.name.clone(), b.test_only, b.names, b.at));
         items
     }
@@ -222,6 +241,13 @@ impl Locals {
             renamed.chain(members).chain(globs).collect()
         };
         let places = block_functions(block);
+        // A type the block declares is another type than an outer one of
+        // its name: `S::q` is no outer `S`'s any more.
+        let types = block.stmts.iter().filter_map(|stmt| match stmt {
+            Stmt::Item(item) => declared_type(item),
+            _ => None,
+        });
+        types.for_each(|name| self.bind_at(format!("{TYPE}{name}"), false, Named::Local, None));
         // A module's or a type's function, as the block spells it.
         let through = places
             .iter()
@@ -322,6 +348,10 @@ fn spelled_functions(items: &[&Item], prefix: &str) -> Vec<(String, proc_macro2:
                 let [own] = own.path.segments.iter().collect::<Vec<_>>()[..] else {
                     continue;
                 };
+                // `impl S<u8>`: `S::q` may name another `impl`'s `q`.
+                if !own.arguments.is_none() {
+                    continue;
+                }
                 let functions = node.items.iter().filter_map(|item| match item {
                     syn::ImplItem::Fn(f) => Some(&f.sig.ident),
                     _ => None,
