@@ -116,6 +116,8 @@ pub struct FunctionAnalysis {
     pub name: String,
     pub file: String,
     pub line: usize,
+    /// 0-based column of the name: with file and line its identity.
+    pub column: usize,
     pub classification: Classification,
     /// Optional: the parent impl type (e.g. "MyStruct")
     pub parent_type: Option<String>,
@@ -151,8 +153,19 @@ pub struct FunctionAnalysis {
     pub has_receiver: bool,
     /// Whether this function is inside a trait impl (trait impls can't change their signature).
     pub is_trait_impl: bool,
+    /// For a function declared inside another one, the outermost function
+    /// around it, as it is named in its file: what the module-cohesion graph
+    /// attributes its calls to, since no other function can call it.
+    pub enclosing: Option<String>,
     /// Whether this function is a test (`#[test]` or inside `#[cfg(test)]`).
     pub is_test: bool,
     /// Estimated refactoring effort for violations (None for non-violations).
     pub effort_score: Option<f64>,
+}
+
+impl FunctionAnalysis {
+    /// Where its name stands: what a finding about it names.
+    pub fn place(&self) -> crate::domain::FunctionPlace {
+        crate::domain::FunctionPlace::new(&self.file, self.line, self.column)
+    }
 }

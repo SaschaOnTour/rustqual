@@ -7,6 +7,7 @@ use crate::domain::findings::DryFindingKind;
 use crate::report::AnalysisResult;
 
 mod alias_markers;
+mod call_kinds;
 mod components;
 mod coupling;
 mod file_collection;
@@ -21,12 +22,14 @@ mod markers_in_test_files;
 mod measured_pins;
 mod measured_values;
 mod nearly_full;
+mod nested_functions;
 mod own_macro_reach;
 mod resolved_names;
 mod ring_markers;
 mod run_analysis;
 mod suppression_collection;
 mod suppression_counting;
+mod symbol_patterns;
 mod test_reach;
 mod tests_without_sut;
 mod topicless_names;
@@ -47,11 +50,44 @@ pub(super) fn analysed_as(path: &str, code: &str) -> AnalysisResult {
 }
 
 pub(super) fn analysed_files(files: &[(&str, &str)]) -> AnalysisResult {
+    run_analysis(parsed(files), &Config::default())
+}
+
+/// `files`, parsed as the analysis takes them.
+pub(super) fn parsed(files: &[(&str, &str)]) -> Vec<(String, String, syn::File)> {
     let parse = |(path, code): &(&str, &str)| {
         let syntax = syn::parse_file(code).unwrap();
         (path.to_string(), code.to_string(), syntax)
     };
-    run_analysis(files.iter().map(parse).collect(), &Config::default())
+    files.iter().map(parse).collect()
+}
+
+/// The open findings of `code` under `config`, each as its rule and what names
+/// its function (the function for SRP, the message for the others), then the
+/// stale markers with their line.
+pub(super) fn open_findings(code: &str, config: crate::config::Config) -> Vec<(String, String)> {
+    let findings =
+        crate::app::pipeline::run_analysis(parsed(&[("src/lib.rs", code)]), &config).findings;
+    let with_message = |c: &crate::domain::Finding| {
+        (!c.suppressed).then(|| (c.rule_id.clone(), c.message.clone()))
+    };
+    let complexity = findings
+        .complexity
+        .iter()
+        .filter_map(|f| with_message(&f.common));
+    let iosp = findings.iosp.iter().filter_map(|f| with_message(&f.common));
+    let dry = findings.dry.iter().filter_map(|f| with_message(&f.common));
+    let srp = findings.srp.iter().filter(|f| !f.common.suppressed);
+    let srp = srp.map(|f| {
+        (
+            f.common.rule_id.clone(),
+            f.function.clone().unwrap_or_default(),
+        )
+    });
+    let orphans = findings.orphan_suppressions.iter();
+    let orphans = orphans.map(|o| ("orphan".to_string(), o.line.to_string()));
+    let named = complexity.chain(iosp).chain(dry).chain(srp);
+    named.chain(orphans).collect()
 }
 
 /// The number of dead functions and types in `code`, and the number of markers

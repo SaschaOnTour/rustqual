@@ -23,7 +23,7 @@ pub(crate) fn cx_target_suppressed(
     let window = crate::findings::ANNOTATION_WINDOW;
     suppression_lines.get(&fa.file).is_some_and(|sups| {
         sups.iter().any(|s| {
-            let adjacent = s.spot.reaches(fa.line, window);
+            let adjacent = s.spot.reaches(fa.line, Some(fa.column), window);
             adjacent && s.suppresses(Dimension::Complexity, target, value)
         })
     })

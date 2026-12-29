@@ -16,10 +16,13 @@ pub struct DeclaredField {
     /// `Shape`, or `Shape::Circle` for a field of a variant.
     pub owner: String,
     pub type_name: String,
-    /// Where the type is named.
+    /// Where the type is named: line, and 0-based column in characters.
     pub type_line: usize,
+    pub type_column: usize,
     pub file: String,
     pub line: usize,
+    /// 0-based column of the name, in characters.
+    pub column: usize,
     pub is_test: bool,
     /// An `#[allow(dead_code)]` in force, or an export.
     pub dead_code_exempt: bool,

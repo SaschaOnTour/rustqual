@@ -63,6 +63,7 @@ fn srp_param_suppressed(w_line: usize, sup_line: usize, dim: Dimension) -> bool 
         function_name: "f".to_string(),
         file: "test.rs".to_string(),
         line: w_line,
+        column: 3,
         parameter_count: 6,
         suppressed: false,
     });

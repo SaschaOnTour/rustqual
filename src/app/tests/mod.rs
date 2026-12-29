@@ -1,6 +1,7 @@
 mod analyze_codebase;
 mod architecture;
 mod coupling_targeted;
+mod function_names;
 mod gates;
 mod metrics;
 mod pipeline;

@@ -19,8 +19,13 @@ pub(super) struct StructuralPieces {
 
 /// Build a typed `Finding` (rule_id, message, file/line, severity,
 /// suppression) plus the `code`/`detail` strings for a structural
-/// warning. Both SRP and Coupling projection paths call this.
-pub(super) fn structural_pieces(w: &StructuralWarning, dim: Dimension) -> StructuralPieces {
+/// warning about the item called `name` (for a method, as every finding
+/// about it names it). Both SRP and Coupling projection paths call this.
+pub(super) fn structural_pieces(
+    w: &StructuralWarning,
+    name: &str,
+    dim: Dimension,
+) -> StructuralPieces {
     let code = w.kind.code().to_string();
     let detail = w.kind.detail().to_string();
     let dim_prefix = match dim {
@@ -32,9 +37,9 @@ pub(super) fn structural_pieces(w: &StructuralWarning, dim: Dimension) -> Struct
         common: Finding {
             file: w.file.clone(),
             line: w.line,
-            column: 0,
+            column: w.function_column.unwrap_or(0),
             rule_id: format!("{}/structural/{}", dim_prefix, code.to_lowercase()),
-            message: format!("{}: '{}' \u{2014} {}", code, w.name, detail),
+            message: format!("{}: '{}' \u{2014} {}", code, name, detail),
             severity: Severity::Medium,
             suppressed: w.suppressed,
         },

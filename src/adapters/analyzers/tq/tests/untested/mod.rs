@@ -21,12 +21,7 @@ fn make_declared(name: &str, is_test: bool) -> DeclaredFunction {
         file: "lib.rs".to_string(),
         line: 1,
         is_test,
-        is_main: false,
-        is_trait_impl: false,
-        is_pub: false,
-        dead_code_exempt: false,
-        is_api: false,
-        is_test_helper: false,
+        ..Default::default()
     }
 }
 
@@ -145,9 +140,9 @@ fn test_dead_code_excluded() {
     let tested = HashSet::new();
     let dead = vec![
         crate::adapters::analyzers::dry::dead_code::DeadCodeWarning {
-            function_name: "dead_fn".to_string(),
             file: "lib.rs".to_string(),
             line: 1,
+            column: 0,
             kind: crate::adapters::analyzers::dry::dead_code::DeadCodeKind::Uncalled,
             qualified_name: "dead_fn".to_string(),
             suggestion: String::new(),
@@ -158,6 +153,34 @@ fn test_dead_code_excluded() {
     let warnings =
         detect_untested_functions(&declared, &prod_calls, &tested, &dead, &HashSet::new());
     assert!(warnings.is_empty());
+}
+
+/// A dead `A::h` hides only its own TQ-003: a live, untested `B::h` named
+/// further along the same line is still reported.
+#[test]
+fn a_dead_function_hides_only_itself_on_a_shared_line() {
+    let mut live = make_declared("h", false);
+    live.column = 30;
+    let declared = vec![make_declared("h", false), live];
+    let prod_calls: HashSet<String> = ["h".to_string()].into();
+    let dead = vec![DeadCodeWarning {
+        file: "lib.rs".to_string(),
+        line: 1,
+        column: 0,
+        kind: crate::adapters::analyzers::dry::dead_code::DeadCodeKind::Uncalled,
+        qualified_name: "A::h".to_string(),
+        suggestion: String::new(),
+        hint: "",
+    }];
+    let warnings = detect_untested_functions(
+        &declared,
+        &prod_calls,
+        &HashSet::new(),
+        &dead,
+        &HashSet::new(),
+    );
+    let columns: Vec<usize> = warnings.iter().map(|w| w.column).collect();
+    assert_eq!(columns, [30]);
 }
 
 // ── Transitive closure tests ─────────────────────────────────────────

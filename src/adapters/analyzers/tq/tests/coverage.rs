@@ -18,6 +18,7 @@ fn make_lcov_data(fn_hits: &[(&str, u64)], line_hits: &[(usize, u64)]) -> LcovFi
     LcovFileData {
         function_hits: fn_hits.iter().map(|(n, c)| (n.to_string(), *c)).collect(),
         line_hits: line_hits.iter().copied().collect(),
+        function_lines: Default::default(),
     }
 }
 
@@ -245,6 +246,7 @@ fn coverage_lookup_aggregates_monomorphisations() {
     let by_name = hits_by_function_name(&LcovFileData {
         function_hits: hits,
         line_hits: std::collections::HashMap::new(),
+        function_lines: Default::default(),
     });
     assert_eq!(by_name.get("append_ticks"), Some(&5), "both instantiations");
 }

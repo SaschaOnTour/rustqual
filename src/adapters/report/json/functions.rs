@@ -7,7 +7,9 @@ use super::super::json_types::{
     JsonComplexity, JsonComplexityFinding, JsonFile, JsonFunction, JsonHotspot, JsonLimits,
     JsonMagicNumber,
 };
-use crate::domain::analysis_data::{FileRecord, FunctionClassification, FunctionRecord};
+use crate::domain::analysis_data::{
+    ComplexityMetricsRecord, FileRecord, FunctionClassification, FunctionRecord,
+};
 use crate::domain::findings::{ComplexityFinding, IospFinding};
 
 /// One entry per open complexity finding: the measures of a function are in
@@ -21,6 +23,9 @@ pub(super) fn build_complexity_findings(
             file: f.common.file.clone(),
             line: f.common.line,
             message: f.common.message.clone(),
+            function: f.function.clone(),
+            function_line: f.function_at.line,
+            function_column: f.function_at.column + 1,
             kind: f.kind.meta().ai_category,
             value: f.metric_value,
             max: f.threshold,
@@ -50,44 +55,17 @@ pub(super) fn build_functions(
             let (logic, calls) = violation_locations(f, iosp_findings);
             JsonFunction {
                 name: f.name.clone(),
+                qualified_name: f.qualified_name.clone(),
                 file: f.file.clone(),
                 line: f.line,
+                column: f.column + 1,
                 parent_type: f.parent_type.clone(),
                 classification: classification_str(f.classification).to_string(),
                 severity: f.severity.clone(),
                 suppressed: if f.iosp_suppressed { Some(true) } else { None },
                 logic,
                 calls,
-                complexity: f.complexity.as_ref().map(|c| JsonComplexity {
-                    logic_count: c.logic_count,
-                    call_count: c.call_count,
-                    max_nesting: c.max_nesting,
-                    cognitive_complexity: c.cognitive_complexity,
-                    cyclomatic_complexity: c.cyclomatic_complexity,
-                    function_lines: c.function_lines,
-                    unsafe_blocks: c.unsafe_blocks,
-                    unwrap_count: c.unwrap_count,
-                    expect_count: c.expect_count,
-                    panic_count: c.panic_count,
-                    todo_count: c.todo_count,
-                    hotspots: c
-                        .hotspots
-                        .iter()
-                        .map(|h| JsonHotspot {
-                            line: h.line,
-                            nesting_depth: h.nesting_depth,
-                            construct: h.construct.clone(),
-                        })
-                        .collect(),
-                    magic_numbers: c
-                        .magic_numbers
-                        .iter()
-                        .map(|m| JsonMagicNumber {
-                            line: m.line,
-                            value: m.value.clone(),
-                        })
-                        .collect(),
-                }),
+                complexity: f.complexity.as_ref().map(json_complexity),
                 parameter_count: f.parameter_count,
                 limits: JsonLimits {
                     function_lines: f.limits.function_lines,
@@ -117,11 +95,10 @@ fn violation_locations(
     f: &FunctionRecord,
     iosp_findings: &[IospFinding],
 ) -> (Vec<BTreeMap<String, String>>, Vec<BTreeMap<String, String>>) {
-    let matching = iosp_findings.iter().find(|finding| {
-        finding.common.file == f.file
-            && finding.common.line == f.line
-            && finding.function == f.qualified_name
-    });
+    let place = f.place();
+    let matching = iosp_findings
+        .iter()
+        .find(|finding| finding.function_at == place);
     let Some(m) = matching else {
         return (vec![], vec![]);
     };
@@ -146,4 +123,39 @@ fn violation_locations(
         })
         .collect();
     (logic, calls)
+}
+
+/// A function's measured values as `json` shows them.
+/// Operation: field-by-field conversion.
+fn json_complexity(c: &ComplexityMetricsRecord) -> JsonComplexity {
+    JsonComplexity {
+        logic_count: c.logic_count,
+        call_count: c.call_count,
+        max_nesting: c.max_nesting,
+        cognitive_complexity: c.cognitive_complexity,
+        cyclomatic_complexity: c.cyclomatic_complexity,
+        function_lines: c.function_lines,
+        unsafe_blocks: c.unsafe_blocks,
+        unwrap_count: c.unwrap_count,
+        expect_count: c.expect_count,
+        panic_count: c.panic_count,
+        todo_count: c.todo_count,
+        hotspots: c
+            .hotspots
+            .iter()
+            .map(|h| JsonHotspot {
+                line: h.line,
+                nesting_depth: h.nesting_depth,
+                construct: h.construct.clone(),
+            })
+            .collect(),
+        magic_numbers: c
+            .magic_numbers
+            .iter()
+            .map(|m| JsonMagicNumber {
+                line: m.line,
+                value: m.value.clone(),
+            })
+            .collect(),
+    }
 }

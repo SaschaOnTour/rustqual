@@ -23,7 +23,7 @@ fn common(_dim: Dimension) -> Finding {
     }
 }
 
-fn dry(kind: DryFindingKind, details: DryFindingDetails) -> DryFinding {
+pub(super) fn dry(kind: DryFindingKind, details: DryFindingDetails) -> DryFinding {
     DryFinding {
         common: common(Dimension::Dry),
         kind,
@@ -33,6 +33,7 @@ fn dry(kind: DryFindingKind, details: DryFindingDetails) -> DryFinding {
 
 fn srp(kind: SrpFindingKind, details: SrpFindingDetails) -> SrpFinding {
     SrpFinding {
+        function: None,
         common: common(Dimension::Srp),
         kind,
         details,
@@ -47,7 +48,7 @@ fn cpl(details: CouplingFindingDetails) -> CouplingFinding {
     }
 }
 
-fn analysis_with(findings: AnalysisFindings, data: AnalysisData) -> AnalysisResult {
+pub(super) fn analysis_with(findings: AnalysisFindings, data: AnalysisData) -> AnalysisResult {
     AnalysisResult {
         results: vec![],
         summary: Summary::default(),
@@ -61,7 +62,9 @@ fn all_dry() -> Vec<DryFinding> {
         dry(
             DryFindingKind::DuplicateExact,
             DryFindingDetails::Duplicate {
+                member: crate::domain::findings::GroupMember { id: 0, index: 0 },
                 participants: vec![DuplicateParticipant {
+                    function_at: crate::domain::FunctionPlace::default(),
                     function_name: "d".into(),
                     file: "lib.rs".into(),
                     line: 1,
@@ -83,11 +86,13 @@ fn all_dry() -> Vec<DryFinding> {
             DryFindingKind::Wildcard,
             DryFindingDetails::Wildcard {
                 module_path: "m::*".into(),
+                function: None,
             },
         ),
         dry(
             DryFindingKind::Boilerplate,
             DryFindingDetails::Boilerplate {
+                function: None,
                 pattern_id: "BP-001".into(),
                 struct_name: None,
                 suggestion: "s".into(),
@@ -96,7 +101,9 @@ fn all_dry() -> Vec<DryFinding> {
         dry(
             DryFindingKind::Fragment,
             DryFindingDetails::Fragment {
+                member: crate::domain::findings::GroupMember { id: 0, index: 0 },
                 participants: vec![FragmentParticipant {
+                    function_at: crate::domain::FunctionPlace::default(),
                     function_name: "frag".into(),
                     file: "lib.rs".into(),
                     line: 2,
@@ -294,38 +301,5 @@ fn suppressed_findings_excluded_from_json() {
     assert!(
         sdp.is_null() || sdp.as_array().unwrap().is_empty(),
         "sdp suppressed: {v}"
-    );
-}
-
-#[test]
-fn dead_types_reach_their_own_json_array_and_summary_count() {
-    // A machine consumer must not have to read `function_name` to learn a
-    // struct's name, so DRY-006 gets its own array — and the summary count has
-    // to agree with it, or the two halves of the envelope contradict each other.
-    let findings = AnalysisFindings {
-        dry: vec![dry(
-            DryFindingKind::DeadTypeUnused,
-            DryFindingDetails::DeadType {
-                name: "Orphan".into(),
-                item: "struct",
-                suggestion: "struct `Orphan` is never used; consider removing".into(),
-                hint: "",
-            },
-        )],
-        ..Default::default()
-    };
-    let mut analysis = analysis_with(findings, AnalysisData::default());
-    analysis.summary.dead_type_warnings = 1;
-    let v = json_value(&analysis);
-    assert_eq!(v["dead_types"][0]["name"], "Orphan");
-    assert_eq!(v["dead_types"][0]["item"], "struct");
-    assert_eq!(v["dead_types"][0]["kind"], "unused_type");
-    assert_eq!(
-        v["summary"]["dead_type_warnings"], 1,
-        "summary count must match the array: {v}"
-    );
-    assert!(
-        v["dead_code"].is_null(),
-        "a dead type must not leak into the dead-code array: {v}"
     );
 }

@@ -70,6 +70,7 @@ pub(super) fn declared_type(name: &str, line: usize, api: bool, helper: bool) ->
         kind: TypeItemKind::Struct,
         file: "src/lib.rs".to_string(),
         line,
+        column: 0,
         is_test: false,
         dead_code_exempt: false,
         is_api: api,
@@ -86,12 +87,9 @@ pub(super) fn declared(name: &str, line: usize, api: bool, helper: bool) -> Decl
         file: "src/lib.rs".to_string(),
         line,
         is_test: false,
-        is_main: false,
-        is_trait_impl: false,
-        is_pub: false,
-        dead_code_exempt: false,
         is_api: api,
         is_test_helper: helper,
+        ..Default::default()
     }
 }
 

@@ -13,6 +13,7 @@ pub(super) fn make_record(name: &str, classification: FunctionClassification) ->
         name: name.to_string(),
         file: "test.rs".to_string(),
         line: 1,
+        column: 0,
         qualified_name: name.to_string(),
         parent_type: None,
         classification,

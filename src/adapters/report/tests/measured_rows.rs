@@ -9,6 +9,7 @@ fn record(name: &str, iosp_suppressed: bool) -> FunctionRecord {
         name: name.into(),
         file: "src/lib.rs".into(),
         line: 1,
+        column: 0,
         qualified_name: name.into(),
         parent_type: None,
         classification: FunctionClassification::Violation,

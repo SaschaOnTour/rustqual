@@ -48,6 +48,7 @@ fn trivial_from_find(
         "Consider using a derive macro for trivial conversions"
     };
     Some(BoilerplateFind {
+        function_column: None,
         pattern_id: "BP-001".to_string(),
         file: file.to_string(),
         line: imp.self_ty.span().start().line,

@@ -17,7 +17,7 @@ fn test_serde_deserialize_with_not_dead_code() {
     "#;
     let warnings = detect_unmarked(code);
     assert!(
-        !warnings.iter().any(|w| w.function_name == "custom_de"),
+        !warnings.iter().any(|w| w.function_name() == "custom_de"),
         "Function referenced by #[serde(deserialize_with)] should not be flagged"
     );
 }
@@ -36,7 +36,7 @@ fn test_serde_serialize_with_not_dead_code() {
     "#;
     let warnings = detect_unmarked(code);
     assert!(
-        !warnings.iter().any(|w| w.function_name == "custom_ser"),
+        !warnings.iter().any(|w| w.function_name() == "custom_ser"),
         "Function referenced by #[serde(serialize_with)] should not be flagged"
     );
 }
@@ -53,7 +53,7 @@ fn test_serde_default_fn_not_dead_code() {
     "#;
     let warnings = detect_unmarked(code);
     assert!(
-        !warnings.iter().any(|w| w.function_name == "default_val"),
+        !warnings.iter().any(|w| w.function_name() == "default_val"),
         "Function referenced by #[serde(default = \"fn\")] should not be flagged"
     );
 }
@@ -75,7 +75,7 @@ fn test_serde_qualified_path_not_dead_code() {
     "#;
     let warnings = detect_unmarked(code);
     assert!(
-        !warnings.iter().any(|w| w.function_name == "custom_de"),
+        !warnings.iter().any(|w| w.function_name() == "custom_de"),
         "Qualified serde fn ref (helpers::custom_de) should not be flagged"
     );
 }
@@ -101,7 +101,7 @@ fn test_serde_with_module_not_dead_code() {
     // "serialize" and "deserialize" are universal methods, so they'd be excluded anyway
     // but let's make sure neither triggers
     assert!(
-        !warnings.iter().any(|w| w.function_name == "serialize"),
+        !warnings.iter().any(|w| w.function_name() == "serialize"),
         "Function referenced via #[serde(with)] should not be flagged"
     );
 }
@@ -119,7 +119,7 @@ fn test_serde_default_without_value_ignored() {
     "#;
     let warnings = detect_unmarked(code);
     assert!(
-        warnings.iter().any(|w| w.function_name == "unused_fn"),
+        warnings.iter().any(|w| w.function_name() == "unused_fn"),
         "Unrelated unused function should still be flagged"
     );
 }
@@ -157,13 +157,13 @@ fn test_serde_default_fn_cross_file_not_dead_code() {
         &std::collections::HashSet::new(),
     );
     assert!(
-        !warnings.iter().any(|w| w.function_name == "default_true"),
+        !warnings.iter().any(|w| w.function_name() == "default_true"),
         "default_true referenced via #[serde(default)] in another file should not be flagged"
     );
     assert!(
         !warnings
             .iter()
-            .any(|w| w.function_name == "default_adx_period"),
+            .any(|w| w.function_name() == "default_adx_period"),
         "default_adx_period referenced via #[serde(default)] in another file should not be flagged"
     );
 }
@@ -189,7 +189,7 @@ fn test_serde_default_fn_realistic_pattern() {
         }
     "#;
     let warnings = detect_unmarked(code);
-    let flagged: Vec<&str> = warnings.iter().map(|w| w.function_name.as_str()).collect();
+    let flagged: Vec<&str> = warnings.iter().map(|w| w.function_name()).collect();
     assert!(
         !flagged.contains(&"default_true"),
         "default_true should not be flagged, got: {flagged:?}"

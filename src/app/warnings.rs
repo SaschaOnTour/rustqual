@@ -16,7 +16,7 @@ pub(crate) fn apply_recursive_annotations(
     recursive_lines: &MarkerLines,
 ) {
     results.iter_mut().for_each(|fa| {
-        let is_marked = marker_of(recursive_lines, &fa.file, fa.line).is_some();
+        let is_marked = marker_of(recursive_lines, &fa.file, (fa.line, Some(fa.column))).is_some();
         if is_marked {
             let self_name = &fa.name;
             let qualified = &fa.qualified_name;
@@ -82,7 +82,7 @@ pub(super) fn exclude_test_violations(results: &mut [FunctionAnalysis]) {
 pub(super) fn apply_file_suppressions(fa: &mut FunctionAnalysis, suppressions: &[Suppression]) {
     let covers_iosp = |s: &Suppression| s.covers(crate::findings::Dimension::Iosp);
     let window = crate::findings::ANNOTATION_WINDOW;
-    let is_adjacent = |s: &Suppression| s.spot.reaches(fa.line, window);
+    let is_adjacent = |s: &Suppression| s.spot.reaches(fa.line, Some(fa.column), window);
 
     fa.iosp_suppressed = fa.iosp_suppressed
         || suppressions
@@ -161,7 +161,8 @@ fn has_error_handling_issue(
 /// Trivial: delegation to `MarkerSpot::reaches`.
 fn is_unsafe_allowed(fa: &FunctionAnalysis, unsafe_allow_lines: &MarkerLines) -> bool {
     let mut spots = unsafe_allow_lines.get(&fa.file).into_iter().flatten();
-    spots.any(|spot| spot.reaches(fa.line, crate::findings::ANNOTATION_WINDOW))
+    let window = crate::findings::ANNOTATION_WINDOW;
+    spots.any(|spot| spot.reaches(fa.line, Some(fa.column), window))
 }
 
 /// Config-derived thresholds/toggles for the extended complexity checks.

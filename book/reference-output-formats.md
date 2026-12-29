@@ -87,7 +87,8 @@ flat array. Top-level keys:
     /* ... per-dimension counters ... */
   },
   "functions": [
-    { "name": "process_payment", "file": "src/order.rs", "line": 48,
+    { "name": "process_payment", "qualified_name": "process_payment",
+      "file": "src/order.rs", "line": 48, "column": 8,
       "parent_type": null, "classification": "violation",
       "severity": "medium", "suppressed": false,
       "logic": [{ "kind": "if", "line": "50" }],
@@ -135,6 +136,16 @@ flat array. Top-level keys:
 }
 ```
 
+A function is identified by where its name stands: `line` and `column` (both
+1-based) of the `fn`'s name. Two functions can share a line, never that place.
+Every finding about a function names it the same way, with the inline modules
+and the type around it (`cache::Cache<K>::get`: the entry's `qualified_name`),
+in this format and in every other. An entry that names a function gives the
+place of its name too: `line` and `column` where the entry stands at the
+function, `function_line` and `function_column` where it stands in its body
+(a fragment, a repeated match). The exception is functions a macro writes, which can share a
+place: there a finding keeps the name its own check gives.
+
 Use this for custom dashboards, regression tracking, or piping into shell tooling:
 
 ```bash
@@ -166,12 +177,14 @@ SARIF v2.1.0. Designed for GitHub Code Scanning, but consumed by Azure DevOps, S
 
 ```yaml
 - run: rustqual --format sarif > rustqual.sarif
-- uses: github/codeql-action/upload-sarif@v3
+- uses: github/codeql-action/upload-sarif@v4
   with:
     sarif_file: rustqual.sarif
 ```
 
 Findings show up in the **Security** tab as Code Scanning alerts. Each rule has a stable rule ID (`CX-001`, `DRY-002`, etc.) so dismissals persist across runs.
+
+A result that stands at a function's name carries its `startColumn` (1-based), and the run declares `columnKind: unicodeCodePoints`, since rustqual counts columns in characters.
 
 The measured values stand in the run's `properties` bag, as `functions` and `files` in the
 rows `ai-json` uses; a consumer that reads only `results` is not affected.
@@ -211,7 +224,7 @@ Self-contained HTML report — no external CSS/JS, no network required. Embed in
 
 ```yaml
 - run: rustqual --format html > quality.html
-- uses: actions/upload-artifact@v4
+- uses: actions/upload-artifact@v7
   with:
     name: quality-report
     path: quality.html
@@ -267,7 +280,8 @@ writes it, a `functions` table (each function's values with their limits,
   without a file location). Each entry has `category` (a stable
   per-dim slug like `violation`, `cognitive_complexity`, `cycle`,
   `architecture`, `orphan_suppression`), `line`, `fn` (qualified
-  function name, empty for module-level findings), and `detail`
+  function name such as `Cache<K>::get`, the same in every format; empty for a
+  finding about no function, such as a struct, a module or a cycle), and `detail`
   (one-line description of the finding). Same content as `ai`,
   different encoding.
 

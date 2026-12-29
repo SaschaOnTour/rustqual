@@ -50,6 +50,7 @@ impl DeclaredTypeCollector {
             kind,
             file: self.file.clone(),
             line: name.span().start().line,
+            column: name.span().start().column,
             is_test: self.in_test || has_cfg_test(attrs),
             dead_code_exempt: self.allow.covers(attrs),
             is_api: false,

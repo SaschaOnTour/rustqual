@@ -1,12 +1,13 @@
 //! SRP-dimension projection: struct cohesion + module length + parameter
 //! count → typed `Vec<SrpFinding>`.
 
+use super::FunctionNames;
 use crate::adapters::analyzers::srp::{
     ModuleSrpWarning, NameSrpWarning, ParamSrpWarning, SrpAnalysis, SrpWarning,
 };
 use crate::adapters::analyzers::structural::{StructuralAnalysis, StructuralWarning};
 use crate::domain::findings::{SrpFinding, SrpFindingDetails, SrpFindingKind};
-use crate::domain::{Dimension, Finding, Severity};
+use crate::domain::{Dimension, Finding, FunctionPlace, Severity};
 
 const DIM: Dimension = Dimension::Srp;
 const SEV: Severity = Severity::Medium;
@@ -19,6 +20,7 @@ const SEV: Severity = Severity::Medium;
 pub(crate) fn project_srp(
     srp: Option<&SrpAnalysis>,
     structural: Option<&StructuralAnalysis>,
+    names: &FunctionNames,
 ) -> Vec<SrpFinding> {
     let mut out = Vec::new();
     if let Some(srp) = srp {
@@ -31,13 +33,14 @@ pub(crate) fn project_srp(
         s.warnings
             .iter()
             .filter(|w| w.dimension == Dimension::Srp)
-            .for_each(|w| out.push(project_structural(w)));
+            .for_each(|w| out.push(project_structural(w, names)));
     }
     out
 }
 
 fn project_struct(w: &SrpWarning) -> SrpFinding {
     SrpFinding {
+        function: None,
         common: Finding {
             file: w.file.clone(),
             line: w.line,
@@ -72,6 +75,7 @@ fn project_struct(w: &SrpWarning) -> SrpFinding {
 
 fn project_module(w: &ModuleSrpWarning) -> SrpFinding {
     SrpFinding {
+        function: None,
         common: Finding {
             file: w.file.clone(),
             line: 1,
@@ -101,7 +105,7 @@ fn project_param(w: &ParamSrpWarning) -> SrpFinding {
         common: Finding {
             file: w.file.clone(),
             line: w.line,
-            column: 0,
+            column: w.column,
             rule_id: "srp/parameter_count".into(),
             message: format!("{}: {} parameters", w.function_name, w.parameter_count),
             severity: SEV,
@@ -112,11 +116,13 @@ fn project_param(w: &ParamSrpWarning) -> SrpFinding {
             function_name: w.function_name.clone(),
             parameter_count: w.parameter_count,
         },
+        function: Some(w.function_name.clone()),
     }
 }
 
 fn project_name(w: &NameSrpWarning) -> SrpFinding {
     SrpFinding {
+        function: None,
         common: Finding {
             file: w.file.clone(),
             line: 1,
@@ -133,15 +139,22 @@ fn project_name(w: &NameSrpWarning) -> SrpFinding {
     }
 }
 
-fn project_structural(w: &StructuralWarning) -> SrpFinding {
-    let p = super::structural_shared::structural_pieces(w, DIM);
+/// A check of one method names it as the analysis does (`B::q`), found by
+/// where its name stands, in its message and its item too; a check of a
+/// trait or a type names no function.
+fn project_structural(w: &StructuralWarning, names: &FunctionNames) -> SrpFinding {
+    let named = |column| names.of(&FunctionPlace::new(&w.file, w.line, column), &w.name);
+    let function = w.function_column.map(named);
+    let item_name = function.clone().unwrap_or_else(|| w.name.clone());
+    let p = super::structural_shared::structural_pieces(w, &item_name, DIM);
     SrpFinding {
         common: p.common,
         kind: SrpFindingKind::Structural,
         details: SrpFindingDetails::Structural {
-            item_name: w.name.clone(),
+            item_name,
             code: p.code,
             detail: p.detail,
         },
+        function,
     }
 }

@@ -31,6 +31,7 @@ fn dry(kind: DryFindingKind, details: DryFindingDetails) -> DryFinding {
 
 fn srp(kind: SrpFindingKind, details: SrpFindingDetails) -> SrpFinding {
     SrpFinding {
+        function: None,
         common: common(Dimension::Srp),
         kind,
         details,
@@ -74,6 +75,7 @@ fn dry_rule_maps_each_kind() {
     let bp = dry(
         DryFindingKind::Boilerplate,
         DryFindingDetails::Boilerplate {
+            function: None,
             pattern_id: "BP-007".into(),
             struct_name: None,
             suggestion: String::new(),

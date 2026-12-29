@@ -347,7 +347,7 @@ fn main() { used(); }
 fn only_the_called_argument_positions_count_as_calls() {
     for ((label, code, dead), called) in CALLED_POSITION_CASES {
         let found = dead_code_warnings(&parse(code));
-        let names: Vec<&str> = found.iter().map(|w| w.function_name.as_str()).collect();
+        let names: Vec<&str> = found.iter().map(|w| w.function_name()).collect();
         dead.iter()
             .for_each(|name| assert!(names.contains(name), "{label}: {name} {found:?}"));
         called

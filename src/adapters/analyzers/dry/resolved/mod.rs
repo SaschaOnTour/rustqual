@@ -54,13 +54,14 @@ impl Verdict {
     }
 }
 
-/// The file of a declaration, its line and its name.
-pub(crate) type Declaration<'a> = (&'a str, usize, &'a str);
+/// The file of a declaration, where its name stands (line, and column in
+/// characters) and the name: two declarations of one name may share a line.
+pub(crate) type Declaration<'a> = (&'a str, Place, &'a str);
 
 #[derive(Default)]
 pub(crate) struct Resolved {
-    /// By file, line and name.
-    verdicts: HashMap<String, HashMap<(usize, String), Verdict>>,
+    /// By file, place and name.
+    verdicts: HashMap<String, HashMap<(Place, String), Verdict>>,
     /// The types that are compared with a derived `PartialEq`.
     compared: ContextRefs,
     /// The files the index was made from in another state.
@@ -125,9 +126,9 @@ impl Resolved {
     }
 
     /// Operation: lookup, no own calls.
-    pub(crate) fn verdict(&self, (file, line, name): Declaration<'_>) -> Verdict {
+    pub(crate) fn verdict(&self, (file, place, name): Declaration<'_>) -> Verdict {
         let verdicts = self.verdicts.get(file);
-        let verdict = verdicts.and_then(|file| file.get(&(line, name.to_string())));
+        let verdict = verdicts.and_then(|file| file.get(&(place, name.to_string())));
         *verdict.unwrap_or(&Verdict::Unclear)
     }
 }

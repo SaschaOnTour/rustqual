@@ -143,17 +143,22 @@ fn build_result(
     architecture_findings: Vec<crate::domain::Finding>,
     config: &crate::config::Config,
 ) -> AnalysisResult {
+    let names = super::projection::FunctionNames::new(all_results);
     let findings = crate::domain::AnalysisFindings {
         iosp: super::projection::project_iosp(all_results),
         complexity: super::projection::project_complexity(all_results, config),
         architecture: super::projection::project_architecture(&architecture_findings),
-        dry: super::projection::project_dry(&secondary),
-        srp: super::projection::project_srp(secondary.srp.as_ref(), secondary.structural.as_ref()),
+        dry: super::projection::project_dry(&secondary, &names),
+        srp: super::projection::project_srp(
+            secondary.srp.as_ref(),
+            secondary.structural.as_ref(),
+            &names,
+        ),
         coupling: super::projection::project_coupling(
             secondary.coupling.as_ref(),
             secondary.structural.as_ref(),
         ),
-        test_quality: super::projection::project_tq(secondary.tq.as_ref()),
+        test_quality: super::projection::project_tq(secondary.tq.as_ref(), &names),
         orphan_suppressions: Vec::new(),
     };
     let data = super::projection::project_data(
@@ -172,6 +177,18 @@ fn build_result(
 
 /// Compute quality score and suppression ratio for the final summary.
 /// Operation: arithmetic + threshold checks on summary fields.
+/// Say so if a coverage report was given and says nothing about the code
+/// under analysis: it is missing, unreadable, or about other files.
+/// Operation: conditional I/O.
+fn warn_about_coverage(config: &Config, measured: bool) {
+    if let (Some(path), false) = (&config.test_quality.coverage_file, measured) {
+        eprintln!(
+            "Warning: the coverage report {path} says nothing about the analysed files; \
+             TQ-003 falls back to the call graph, TQ-004 and TQ-005 do not run"
+        );
+    }
+}
+
 fn finalize_summary(
     summary: &mut Summary,
     config: &Config,
@@ -182,11 +199,17 @@ fn finalize_summary(
     // unreadable, or readable but carries no executed function — an LLVM-IR
     // dump parses into an empty report — leaves the analysis on the call graph,
     // and claiming "measured" there is the belief this field exists to prevent.
+    let analysed: std::collections::HashSet<&str> =
+        parsed.iter().map(|(path, _, _)| path.as_str()).collect();
+    let measured = |p: &String| {
+        crate::adapters::analyzers::tq::coverage_is_measured(Path::new(p), &config.root, &analysed)
+    };
     summary.coverage_measured = config
         .test_quality
         .coverage_file
         .as_ref()
-        .is_some_and(|p| crate::adapters::analyzers::tq::coverage_is_measured(Path::new(p)));
+        .is_some_and(measured);
+    warn_about_coverage(config, summary.coverage_measured);
     summary.compute_quality_score(&config.weights.as_array());
     summary.all_suppressions = count_all_suppressions(suppression_lines, parsed);
     summary.suppression_ratio_exceeded = check_suppression_ratio(

@@ -9,6 +9,7 @@ pub(super) fn build_tq(findings: &[TqFinding]) -> Vec<JsonTqWarning> {
         .map(|f| JsonTqWarning {
             file: f.common.file.clone(),
             line: f.common.line,
+            column: f.common.shown_column(),
             function_name: f.function_name.clone(),
             kind: f.kind.meta().json_kind.to_string(),
             coverage: f.coverage.json().to_string(),

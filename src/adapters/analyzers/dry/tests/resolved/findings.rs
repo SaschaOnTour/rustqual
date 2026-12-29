@@ -21,7 +21,13 @@ fn reported(b: &str, a: &str) -> [Vec<String>; 2] {
                 DeadCodeKind::Uncalled => "unused",
                 DeadCodeKind::TestOnly => "tests",
             };
-            (w.file, format!("{kind} {}", w.function_name))
+            (
+                w.file,
+                format!(
+                    "{kind} {}",
+                    w.qualified_name.rsplit("::").next().unwrap_or_default()
+                ),
+            )
         });
         let types = detect_dead_types(&usage).into_iter().map(|w| {
             let kind = match w.kind {

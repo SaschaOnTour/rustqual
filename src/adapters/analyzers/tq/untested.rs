@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
+use crate::adapters::analyzers::dry::call_kinds::declaration_key;
 use crate::adapters::analyzers::dry::dead_code::DeadCodeWarning;
 use crate::adapters::shared::declared_function::DeclaredFunction;
 
@@ -25,6 +26,13 @@ pub(crate) fn build_transitive_tested_set(
     tested
 }
 
+/// Whether `keys` hold a use that may mean `f`: one by its bare name, or one
+/// that runs what `f` is, a method or a free function (see `call_kinds`).
+/// Operation: two lookups.
+pub(crate) fn answers(keys: &HashSet<String>, f: &DeclaredFunction) -> bool {
+    keys.contains(&f.name) || keys.contains(&declaration_key(&f.name, f.is_method))
+}
+
 /// Detect production functions that are called from prod but never from any test (TQ-003).
 ///
 /// `in_report` are the functions the coverage run knows about at all, hits or
@@ -40,9 +48,10 @@ pub(crate) fn detect_untested_functions(
     dead_code: &[DeadCodeWarning],
     in_report: &HashSet<String>,
 ) -> Vec<TqWarning> {
-    // Dead code functions are already flagged — skip them for TQ-003
+    // Dead code functions are already flagged — skip them for TQ-003. Where
+    // the name stands says which function: a name and a line do not.
     let dead = dead_code.iter();
-    let dead: HashSet<_> = dead.map(|d| (&d.file, d.line, &d.function_name)).collect();
+    let dead: HashSet<_> = dead.map(|d| (&d.file, d.line, d.column)).collect();
 
     declared_fns
         .iter()
@@ -53,13 +62,14 @@ pub(crate) fn detect_untested_functions(
                 && !f.is_api
                 && !f.is_test_helper
                 && !f.is_trait_impl
-                && !dead.contains(&(&f.file, f.line, &f.name))
-                && prod_calls.contains(&f.name)
-                && !transitive_tested.contains(&f.name)
+                && !dead.contains(&(&f.file, f.line, f.column))
+                && answers(prod_calls, f)
+                && !answers(transitive_tested, f)
         })
         .map(|f| TqWarning {
             file: f.file.clone(),
             line: f.line,
+            column: f.column,
             function_name: f.name.clone(),
             kind: TqWarningKind::Untested {
                 measured: in_report.contains(&f.name),

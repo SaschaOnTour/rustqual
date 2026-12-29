@@ -78,6 +78,7 @@ pub(super) fn dry_group_fixtures() -> DryFixtures {
     (
         DuplicateGroup {
             entries: vec![DuplicateEntry {
+                column: 0,
                 name: "as_str".to_string(),
                 qualified_name: "Foo::as_str".to_string(),
                 file: "test.rs".to_string(),
@@ -92,6 +93,7 @@ pub(super) fn dry_group_fixtures() -> DryFixtures {
         RepeatedMatchGroup {
             enum_name: "MyEnum".to_string(),
             entries: vec![RepeatedMatchEntry {
+                function_at: (0, 0),
                 file: "test.rs".to_string(),
                 line: 5,
                 function_name: "handle_a".to_string(),
@@ -101,6 +103,7 @@ pub(super) fn dry_group_fixtures() -> DryFixtures {
         },
         FragmentGroup {
             entries: vec![FragmentEntry {
+                function_at: (0, 0),
                 function: 1,
                 qualified_name: "foo".to_string(),
                 file: "test.rs".to_string(),
@@ -115,6 +118,7 @@ pub(super) fn dry_group_fixtures() -> DryFixtures {
             used_markers: vec![],
         },
         BoilerplateFind {
+            function_column: None,
             pattern_id: "BP-003".to_string(),
             file: "test.rs".to_string(),
             line: 5,

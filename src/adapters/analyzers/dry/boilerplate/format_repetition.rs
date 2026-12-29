@@ -62,6 +62,7 @@ pub(super) fn check_format_repetition(
             .filter(|(_, lines)| lines.len() >= MIN_REPETITIONS)
             .for_each(|(fmt_str, lines)| {
                 findings.push(BoilerplateFind {
+                    function_column: None,
                     pattern_id: "BP-010".to_string(),
                     file: file.clone(),
                     line: lines[0],

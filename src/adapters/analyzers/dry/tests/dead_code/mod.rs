@@ -121,6 +121,18 @@ fn names_of_kind(warnings: &[DeadCodeWarning], kind: DeadCodeKind) -> Vec<&str> 
     warnings
         .iter()
         .filter(|w| w.kind == kind)
-        .map(|w| w.function_name.as_str())
+        .map(|w| w.function_name())
         .collect()
+}
+
+/// A dead function's bare name, which is what these tests ask about.
+trait BareName {
+    fn function_name(&self) -> &str;
+}
+
+impl BareName for DeadCodeWarning {
+    fn function_name(&self) -> &str {
+        let qualified = self.qualified_name.as_str();
+        qualified.rsplit("::").next().unwrap_or(qualified)
+    }
 }

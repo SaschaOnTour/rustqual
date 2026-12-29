@@ -30,9 +30,11 @@ pub struct CallLocation {
 pub struct IospFinding {
     /// Common file/line/rule_id/severity/suppressed metadata.
     pub common: Finding,
-    /// The function's qualified name. File and line do not say which
-    /// function it is: two can share a line.
+    /// The function's qualified name, as every finding about it shows it.
     pub function: String,
+    /// Where the function's name stands: which function it is. File and
+    /// line alone do not say, two functions can share a line.
+    pub function_at: crate::domain::FunctionPlace,
     /// Logic statements found inside the function body.
     pub logic_locations: Vec<LogicLocation>,
     /// Own-function calls found inside the function body.

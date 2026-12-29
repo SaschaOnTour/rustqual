@@ -103,6 +103,18 @@ fn test_parse_unknown_line_within_record_does_not_split() {
     assert_eq!(data.line_hits.get(&2), Some(&1));
 }
 
+/// Whether the report at `path` measured `src/lib.rs`, the file analysed.
+fn measured(path: &Path) -> bool {
+    let analysed = std::collections::HashSet::from(["src/lib.rs"]);
+    crate::adapters::analyzers::tq::coverage_is_measured(path, Path::new(""), &analysed)
+}
+
+#[test]
+fn a_report_about_other_files_is_not_measured_coverage() {
+    let (_tmp, path) = write_lcov("SF:/elsewhere/src/lib.rs\nFNDA:5,my_func\nend_of_record\n");
+    assert!(!measured(&path));
+}
+
 #[test]
 fn a_file_the_run_measured_nothing_in_is_not_measured_coverage() {
     // Readable and parseable is not the same as usable. Any text file parses
@@ -110,7 +122,7 @@ fn a_file_the_run_measured_nothing_in_is_not_measured_coverage() {
     // `"coverage": "measured"` while the analysis had fallen back to the call
     // graph entirely, which is exactly the belief the flag exists to prevent.
     let (_tmp, path) = write_lcov("define i32 @main() {\n  ret i32 0\n}\n");
-    assert!(!crate::adapters::analyzers::tq::coverage_is_measured(&path));
+    assert!(!measured(&path));
 }
 
 #[test]
@@ -121,18 +133,32 @@ fn a_report_that_recorded_no_execution_is_still_measurement() {
     // "measured". Both questions are now decided by the same set — the names
     // the report mentions — so they cannot contradict each other.
     let (_tmp, path) = write_lcov("SF:src/lib.rs\nFNDA:0,my_func\nend_of_record\n");
-    assert!(crate::adapters::analyzers::tq::coverage_is_measured(&path));
+    assert!(measured(&path));
 }
 
 #[test]
 fn a_report_with_an_executed_function_is_measured_coverage() {
     let (_tmp, path) = write_lcov("SF:src/lib.rs\nFNDA:5,my_func\nend_of_record\n");
-    assert!(crate::adapters::analyzers::tq::coverage_is_measured(&path));
+    assert!(measured(&path));
 }
 
 #[test]
 fn a_missing_report_is_not_measured_coverage() {
-    assert!(!crate::adapters::analyzers::tq::coverage_is_measured(
-        Path::new("/nonexistent/lcov.info")
-    ));
+    assert!(!measured(Path::new("/nonexistent/lcov.info")));
+}
+
+/// An FN record gives the line a function starts on, in both forms lcov
+/// writes, and under the name FNDA counts its runs by, commas included.
+#[test]
+fn a_function_record_names_its_first_line() {
+    let report = parse_content(
+        "SF:src/lib.rs\nFN:3,f\nFN:7,9,g\nFN:12,<impl Foo<A, B>>::bar\n\
+         FNDA:1,<impl Foo<A, B>>::bar\nend_of_record\n",
+    );
+    let lines = &report["src/lib.rs"].function_lines;
+    assert_eq!(lines.get("f"), Some(&3));
+    assert_eq!(lines.get("g"), Some(&7));
+    assert_eq!(lines.get("<impl Foo<A, B>>::bar"), Some(&12));
+    let hits = &report["src/lib.rs"].function_hits;
+    assert!(hits.contains_key("<impl Foo<A, B>>::bar"));
 }

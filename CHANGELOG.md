@@ -5,6 +5,79 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.14.0] - 2026-12-28
+
+### Changed
+- **A function is identified by where its name stands (#89):** file, line and column
+  of the `fn`'s name, from the analysis to every format. Two functions can share a
+  line, never that place. Until now the reporters found a finding's function by file,
+  line and name, and the checks spelled names differently (`Foo<T>::alpha`,
+  `Foo::alpha`, `alpha`), so some findings named no function or the wrong one:
+  - Two duplicates or fragments on one line are each named after their own function,
+    and `ai` names the partner on that line.
+  - A fragment and a repeated match are named after the function they stand in, not
+    after one that starts on their first line.
+  - A finding about a struct or a module (SRP-001, a wildcard import) names no
+    function, also where one shares its line.
+  - A finding about a method names it with its type in every format (`B::q` for
+    TQ-003, the structural checks BTC/SLM/NMS and dead code), as its IOSP and
+    complexity findings do; `json`'s `structural_warnings[].name` and the message
+    of a structural finding included.
+  - `json` and `html` give each of two functions on one line its own calls, logic
+    and complexity findings.
+  - Two duplicate, fragment or repeated-match groups whose places share their lines
+    stay two groups in `json`, `html` and `text`; one of them was dropped.
+
+  Functions a macro writes can still share a place; there a finding keeps the name
+  its check gave it.
+  - A function in an inline module is named with it (`a::go`) in IOSP and
+    complexity findings too, so two `go` in two modules are two functions there as
+    well; a method of `impl dyn T` is named `<dyn T>::m`.
+  - A repeated match in a trait's default method is found and named (`T::a`).
+  - A boilerplate finding about one method (BP-003, BP-009) names it.
+- **TQ-003 tells a method from a free function of the same name (#91):** a call
+  `x.q()` tests a method `q`, a call `q()` or `m::q()` a free function `q`; only a
+  name that could be either (`Self::q`, `T::q`, `<T>::q`, a name handed on) still
+  counts for both. Until now a test calling a free `q` vouched for every method `q` of the
+  workspace.
+- **With a SCIP index, two items of the same name on one line are told apart:** the
+  index's verdict is looked up by line and column, so `impl A { pub fn f() }` and
+  `impl B { pub fn f() }` on one line get one verdict each (DRY-002, DRY-006,
+  DRY-007, the stale-marker check).
+- **A marker reaches the end of its item, not the end of its line:** a `qual:allow`,
+  `qual:api` or `qual:test_helper` above `pub fn a() {} pub fn b() {}` is about `a`
+  only, so `b` is judged on its own, and a marker whose own item has no such finding
+  is reported stale.
+- **A function inside a function is a function of its own (part of #76):** it is
+  measured, reported and suppressed on its own (IOSP, complexity, magic numbers,
+  parameters, TQ), as are the methods of an `impl`, a trait or a module declared in
+  a body, and the function around it is measured without them. Calling it is still
+  an own call. Its name carries the inline modules around it (`m::inner`), and for
+  the module-cohesion check (SRP) what it calls is called by the function around
+  it. A marker above the outer function no longer covers a finding of the inner
+  one; such a marker is reported stale, and belongs above the inner function.
+  BP-009 counts the constructions of each function apart and now looks at every
+  function: in inline modules, trait default methods and bodies too.
+- **A coverage report is matched to the analysed files by path:** absolute paths and
+  paths relative to the working directory are read relative to the analysed
+  directory, so `rustqual sub --coverage lcov.info` finds the functions of `sub`. A
+  report that names none of the analysed files is not taken as measured coverage,
+  and a warning says so. Its runs are told apart by line and owning type, so
+  TQ-004 and TQ-005 no longer let a free function's runs count for a method of the
+  same name.
+- **GitHub Actions on Node.js 24:** `actions/checkout@v7` and
+  `softprops/action-gh-release@v3`, which run on Node.js 24; the book's CI recipes name
+  `actions/checkout@v7`, `actions/upload-artifact@v7` and
+  `github/codeql-action/upload-sarif@v4`.
+
+### Added
+- **Columns:** `json` gives the 1-based column of the function's name with every
+  function and with each finding about one (`functions[].column`, `column` on dead
+  code, duplicates, parameters, TQ and structural findings; `function_line` and
+  `function_column` on complexity findings, fragments and repeated matches), and
+  `functions[].qualified_name`. `sarif` gives `startColumn` where a result stands at
+  a function's name, with `columnKind: unicodeCodePoints`.
+
 ## [1.13.1] - 2026-12-28
 
 ### Changed

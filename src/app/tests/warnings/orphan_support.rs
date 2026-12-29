@@ -36,6 +36,7 @@ pub(crate) fn make_srp_struct_finding(
     line: usize,
 ) -> crate::domain::findings::SrpFinding {
     crate::domain::findings::SrpFinding {
+        function: None,
         common: make_finding(
             file,
             line,
@@ -57,6 +58,7 @@ pub(crate) fn make_srp_struct_finding(
 
 pub(crate) fn make_srp_module_finding(file: &str) -> crate::domain::findings::SrpFinding {
     crate::domain::findings::SrpFinding {
+        function: None,
         common: make_finding(
             file,
             1,
@@ -92,6 +94,7 @@ pub(crate) fn make_srp_param_finding(
     );
     common.suppressed = suppressed;
     crate::domain::findings::SrpFinding {
+        function: None,
         common,
         kind: crate::domain::findings::SrpFindingKind::ParameterCount,
         details: crate::domain::findings::SrpFindingDetails::ParameterCount {
@@ -149,6 +152,7 @@ pub(crate) fn make_dry_wildcard_finding(
         kind: crate::domain::findings::DryFindingKind::Wildcard,
         details: crate::domain::findings::DryFindingDetails::Wildcard {
             module_path: "foo::*".into(),
+            function: None,
         },
     }
 }
@@ -172,6 +176,7 @@ pub(crate) fn make_dry_duplicate_finding_suppressed(
         common,
         kind: crate::domain::findings::DryFindingKind::DuplicateExact,
         details: crate::domain::findings::DryFindingDetails::Duplicate {
+            member: crate::domain::findings::GroupMember { id: 0, index: 0 },
             participants: vec![].into(),
             similarity: None,
         },
@@ -183,6 +188,7 @@ pub(crate) fn make_structural_srp_finding(
     line: usize,
 ) -> crate::domain::findings::SrpFinding {
     crate::domain::findings::SrpFinding {
+        function: None,
         common: make_finding(
             file,
             line,
@@ -285,43 +291,6 @@ pub(crate) fn srp_orphan_count(
             .srp
             .push(make_srp_struct_finding("src/foo.rs", line));
     }
-    crate::app::orphan_suppressions::detect_orphan_suppressions(
-        &sups,
-        &std::collections::HashMap::new(),
-        &analysis,
-        &Config::default(),
-    )
-    .len()
-}
-
-/// Like `make_fa_with_complexity` but flags the function as a test, so the
-/// `is_test` short-circuits in `push_magic_numbers` / `exceeds_error_handling`
-/// are exercised.
-pub(crate) fn make_test_fa_with_complexity(
-    file: &str,
-    line: usize,
-    metrics: crate::adapters::analyzers::iosp::ComplexityMetrics,
-) -> FunctionAnalysis {
-    let mut fa = make_fa_with_complexity(file, line, metrics);
-    fa.is_test = true;
-    fa
-}
-
-/// Run the orphan detector for a single `qual:allow(complexity)` marker placed
-/// on the same line as `fa`, against an analysis whose only function is `fa`.
-pub(crate) fn complexity_orphans_for(fa: FunctionAnalysis) -> usize {
-    let mut sups = HashMap::new();
-    sups.insert(
-        fa.file.clone(),
-        vec![crate::findings::Suppression {
-            spot: crate::domain::MarkerSpot::at(fa.line),
-            dimensions: vec![crate::findings::Dimension::Complexity],
-            reason: None,
-            target: None,
-        }],
-    );
-    let mut analysis = empty_analysis();
-    analysis.results = vec![fa];
     crate::app::orphan_suppressions::detect_orphan_suppressions(
         &sups,
         &std::collections::HashMap::new(),

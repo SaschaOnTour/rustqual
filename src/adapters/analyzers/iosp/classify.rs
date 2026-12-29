@@ -112,24 +112,40 @@ fn measured(
 }
 
 /// Extract the type name from an impl block, including generic parameters.
-/// Operation: if-let logic.
+/// Parentheses and invisible groups are looked through (`impl (A)` is `A`);
+/// a type no path names is spelled as Rust qualifies it, `<dyn T>`, `<&A>`.
+/// Operation: unwrapping and spelling logic.
 pub(crate) fn extract_type_name(item_impl: &ItemImpl) -> Option<String> {
-    if let syn::Type::Path(tp) = &*item_impl.self_ty {
-        tp.path.segments.last().map(|s| {
-            let name = s.ident.to_string();
-            match &s.arguments {
-                syn::PathArguments::AngleBracketed(args) => {
-                    let params: Vec<String> = args
-                        .args
-                        .iter()
-                        .map(|a| quote::quote!(#a).to_string())
-                        .collect();
-                    format!("{name}<{}>", params.join(","))
-                }
-                _ => name,
-            }
-        })
-    } else {
-        None
+    let mut self_ty = &*item_impl.self_ty;
+    while let syn::Type::Paren(syn::TypeParen { elem, .. })
+    | syn::Type::Group(syn::TypeGroup { elem, .. }) = self_ty
+    {
+        self_ty = elem;
     }
+    let syn::Type::Path(tp) = self_ty else {
+        let spelled = quote::quote!(#self_ty).to_string();
+        let compact = spelled
+            .replace("& ", "&")
+            .replace(" (", "(")
+            .replace("( ", "(")
+            .replace(" )", ")")
+            .replace(" < ", "<")
+            .replace(" >", ">")
+            .replace(" ,", ",");
+        return Some(format!("<{compact}>"));
+    };
+    tp.path.segments.last().map(|s| {
+        let name = s.ident.to_string();
+        match &s.arguments {
+            syn::PathArguments::AngleBracketed(args) => {
+                let params: Vec<String> = args
+                    .args
+                    .iter()
+                    .map(|a| quote::quote!(#a).to_string())
+                    .collect();
+                format!("{name}<{}>", params.join(","))
+            }
+            _ => name,
+        }
+    })
 }

@@ -48,7 +48,7 @@ fn impl_getter_setters(item: &syn::Item, file: &str) -> Vec<BoilerplateFind> {
     let struct_name = impl_struct_name(imp);
     methods
         .iter()
-        .map(|m| bp003(file, m.sig.ident.span().start().line, struct_name.clone()))
+        .map(|m| bp003(file, m.sig.ident.span().start(), struct_name.clone()))
         .collect()
 }
 
@@ -89,13 +89,15 @@ fn impl_struct_name(imp: &syn::ItemImpl) -> Option<String> {
     }
 }
 
-/// Build a BP-003 getter/setter finding at `file:line` on `struct_name`.
+/// Build a BP-003 getter/setter finding for the method named at `at` on
+/// `struct_name`.
 /// Operation: struct construction, no own calls.
-fn bp003(file: &str, line: usize, struct_name: Option<String>) -> BoilerplateFind {
+fn bp003(file: &str, at: proc_macro2::LineColumn, struct_name: Option<String>) -> BoilerplateFind {
     BoilerplateFind {
         pattern_id: "BP-003".to_string(),
         file: file.to_string(),
-        line,
+        line: at.line,
+        function_column: Some(at.column),
         struct_name,
         description: "trivial getter/setter — consider field visibility or accessor macro"
             .to_string(),

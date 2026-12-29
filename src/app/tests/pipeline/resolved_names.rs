@@ -123,3 +123,36 @@ fn the_summary_says_whether_the_index_is_used() {
     assert!(!is_unused(&[]));
     assert!(is_unused(&["b/src/lib.rs"]));
 }
+
+/// Two functions of one name on one line are told apart by their column: a
+/// call of the one does not keep the other alive (`f` in `n` is dead).
+#[test]
+fn namesakes_on_one_line_are_told_apart_by_the_index() {
+    let modules = "pub mod m { pub fn ‹+f=m/f().@b›() {} } pub mod n { pub fn ‹+f=n/f().@b›() {} }";
+    let run = "// qual:api\npub fn ‹+run@b›() { m::‹f=m/f().@b›() }";
+    // Columns count characters on both sides: an `ü` before the second one
+    // shifts bytes, not characters.
+    for between in [" ", "\n", " /* ü */ "] {
+        let modules = modules.replace("} } pub mod n", &format!("}} }}{between}pub mod n"));
+        let b = format!("{modules}\n{run}");
+        let code = indexed(&[("b/src/lib.rs", b.as_str()), ("a/src/lib.rs", "")]);
+        let mut config = Config::default();
+        config.index = Some(Arc::new(code.index));
+        let result = run_analysis(code.parsed, &config);
+        let dead: Vec<(usize, usize, String)> = result
+            .findings
+            .dry
+            .iter()
+            .filter(|f| f.kind == DryFindingKind::DeadCodeUncalled)
+            .map(|f| {
+                (
+                    f.common.line,
+                    f.common.column,
+                    f.function().unwrap_or_default().to_string(),
+                )
+            })
+            .collect();
+        assert_eq!(dead.len(), 1, "{b}: {dead:?}");
+        assert_eq!(dead[0].2, "n::f", "{b}: {dead:?}");
+    }
+}

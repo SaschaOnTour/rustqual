@@ -7,6 +7,7 @@
 //! argument of an own macro is not followed, so it leads wherever the macro
 //! does.
 
+use super::call_kinds::declaration_key;
 use proc_macro2::TokenStream;
 use syn::visit::Visit;
 
@@ -181,7 +182,8 @@ impl CallTargetCollector {
     pub(super) fn of_impl_item(&mut self, name: &syn::Ident, inner: impl FnOnce(&mut Self)) {
         let mut owners = self.implementing.clone();
         owners.push(name.to_string());
-        self.of_one_body(owners, inner);
+        owners.push(declaration_key(&name.to_string(), true));
+        self.of_one_function(owners, inner);
     }
 
     /// Walk a macro invocation that stands for items. What it declares leads to

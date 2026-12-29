@@ -11,6 +11,8 @@ Every function should be either:
 
 A function that does both is a **Violation** — that's the smell to fix. Splitting it gives you one Integration and one or more Operations, each with a single purpose.
 
+A function declared inside another one (`fn outer() { fn inner() { … } inner(); }`) is a function of its own: it is classified, measured and reported on its own, and so are the methods of an `impl` written in a body. `outer` is measured without it; calling `inner` is an own call like any other.
+
 ```rust
 // Violation: mixes orchestration and logic
 pub fn process_order(order: Order) -> Result<Receipt> {

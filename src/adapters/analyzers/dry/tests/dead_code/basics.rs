@@ -39,7 +39,7 @@ fn test_called_function_not_flagged() {
     "#;
     let warnings = detect_unmarked(code);
     assert!(
-        !warnings.iter().any(|w| w.function_name == "helper"),
+        !warnings.iter().any(|w| w.function_name() == "helper"),
         "called function should not be flagged"
     );
 }
@@ -49,7 +49,7 @@ fn test_main_excluded_from_dead_code() {
     let code = "fn main() {}";
     let warnings = detect_unmarked(code);
     assert!(
-        !warnings.iter().any(|w| w.function_name == "main"),
+        !warnings.iter().any(|w| w.function_name() == "main"),
         "main should never be flagged"
     );
 }
@@ -62,7 +62,9 @@ fn test_test_function_excluded() {
     "#;
     let warnings = detect_unmarked(code);
     assert!(
-        !warnings.iter().any(|w| w.function_name == "test_something"),
+        !warnings
+            .iter()
+            .any(|w| w.function_name() == "test_something"),
         "test functions should be excluded"
     );
 }
@@ -78,7 +80,7 @@ fn test_trait_impl_excluded() {
     "#;
     let warnings = detect_unmarked(code);
     assert!(
-        !warnings.iter().any(|w| w.function_name == "bar"),
+        !warnings.iter().any(|w| w.function_name() == "bar"),
         "trait impl methods should be excluded"
     );
 }
@@ -93,7 +95,7 @@ fn test_allow_dead_code_excluded() {
     assert!(
         !warnings
             .iter()
-            .any(|w| w.function_name == "intentionally_unused"),
+            .any(|w| w.function_name() == "intentionally_unused"),
         "Functions with #[allow(dead_code)] should be excluded"
     );
 }
@@ -173,7 +175,7 @@ fn test_method_call_detected() {
     "#;
     let warnings = detect_unmarked(code);
     assert!(
-        !warnings.iter().any(|w| w.function_name == "helper"),
+        !warnings.iter().any(|w| w.function_name() == "helper"),
         "Method called via self.helper() should not be flagged"
     );
 }
@@ -189,7 +191,7 @@ fn test_function_reference_as_call_argument() {
     "#;
     let warnings = detect_unmarked(code);
     assert!(
-        !warnings.iter().any(|w| w.function_name == "some_fn"),
+        !warnings.iter().any(|w| w.function_name() == "some_fn"),
         "Function passed as argument to map() should be detected as called"
     );
 }
@@ -205,7 +207,7 @@ fn test_function_reference_as_method_argument() {
     "#;
     let warnings = detect_unmarked(code);
     assert!(
-        !warnings.iter().any(|w| w.function_name == "process"),
+        !warnings.iter().any(|w| w.function_name() == "process"),
         "Function passed as argument to for_each() should be detected as called"
     );
 }
@@ -223,7 +225,7 @@ fn test_qualified_function_reference_as_argument() {
     "#;
     let warnings = detect_unmarked(code);
     assert!(
-        !warnings.iter().any(|w| w.function_name == "print_item"),
+        !warnings.iter().any(|w| w.function_name() == "print_item"),
         "Qualified function reference (module::fn) should be detected as called"
     );
 }
@@ -239,7 +241,7 @@ fn test_qualified_call_detected() {
     "#;
     let warnings = detect_unmarked(code);
     assert!(
-        !warnings.iter().any(|w| w.function_name == "load"),
+        !warnings.iter().any(|w| w.function_name() == "load"),
         "Config::load() should be detected as called"
     );
 }

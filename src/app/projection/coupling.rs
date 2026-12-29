@@ -104,7 +104,7 @@ fn project_threshold_breach(module_name: &str, breach: &CouplingBreach) -> Coupl
 }
 
 fn project_structural(w: &StructuralWarning) -> CouplingFinding {
-    let p = super::structural_shared::structural_pieces(w, DIM);
+    let p = super::structural_shared::structural_pieces(w, &w.name, DIM);
     CouplingFinding {
         common: p.common,
         kind: CouplingFindingKind::Structural,

@@ -38,6 +38,8 @@ pub struct DeadTypeWarning {
     pub item: TypeItemKind,
     pub file: String,
     pub line: usize,
+    /// 0-based column of the name, in characters.
+    pub column: usize,
     pub kind: DeadTypeKind,
     pub suggestion: String,
     /// What to check first, also part of `suggestion`. Empty if nothing.
@@ -85,7 +87,9 @@ impl Users<'_> {
     /// can tell.
     /// Operation: verdict dispatch, own calls in closures.
     fn are_only(&self, by: Verdict, d: &DeclaredType) -> Option<&'static str> {
-        let verdict = self.resolved.verdict((&d.file, d.line, &d.name));
+        let verdict = self
+            .resolved
+            .verdict((&d.file, (d.line, d.column), &d.name));
         let by_name = self.by_name(d, by);
         let in_tests = by == Verdict::Nobody && self.alive.tests.contains(&d.name);
         let is_other = self.alive.production.contains(&d.name) || in_tests;
@@ -230,6 +234,7 @@ fn warning(
         item: d.kind,
         file: d.file.clone(),
         line: d.line,
+        column: d.column,
         kind,
         suggestion: format!("{} `{}` is {advice}", d.kind.label(), d.name),
         hint,

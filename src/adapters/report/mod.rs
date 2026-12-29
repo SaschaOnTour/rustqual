@@ -2,7 +2,6 @@ mod ai;
 mod baseline;
 mod dot;
 mod dry_dedup;
-mod finding_owner;
 pub(crate) mod findings_list;
 mod github;
 mod html;

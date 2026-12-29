@@ -4,8 +4,8 @@
 use crate::config::Config;
 use crate::domain::findings::{
     ComplexityFinding, ComplexityFindingKind, CouplingFinding, CouplingFindingDetails, DryFinding,
-    DryFindingDetails, DuplicateParticipant, SrpFinding, SrpFindingDetails, TqFinding,
-    TqFindingKind,
+    DryFindingDetails, DuplicateParticipant, FragmentParticipant, SrpFinding, SrpFindingDetails,
+    TqFinding, TqFindingKind,
 };
 
 pub(super) fn complexity_category_detail(f: &ComplexityFinding) -> (&'static str, String) {
@@ -35,6 +35,13 @@ pub(super) fn tq_category_detail(f: &TqFinding) -> (&'static str, String) {
     (f.kind.meta().ai_category, detail)
 }
 
+/// A partner as the detail names it: its function, and where it stands, so
+/// that two partners on one line are told apart.
+/// Operation: formatting.
+fn partner(function: &str, file: &str, line: usize) -> String {
+    format!("{function} ({file}:{line})")
+}
+
 /// What a duplicate finding says about its partners. In a near-duplicate
 /// finding the functions on the same side are exact copies of this one and
 /// those on the other side only resemble it, so the two are named apart.
@@ -44,16 +51,17 @@ fn duplicate_detail(
     participants: &[DuplicateParticipant],
     similarity: Option<f64>,
 ) -> String {
-    let is_self = |p: &DuplicateParticipant| p.file == f.common.file && p.line == f.common.line;
     let own_side = participants
         .iter()
-        .find(|p| is_self(p))
-        .and_then(|p| p.side);
+        .enumerate()
+        .find(|(index, _)| f.is_own(*index))
+        .and_then(|(_, p)| p.side);
     let partners = |same_side: bool| {
         let locations: Vec<String> = participants
             .iter()
-            .filter(|p| !is_self(p) && (p.side == own_side) == same_side)
-            .map(|p| format!("{}:{}", p.file, p.line))
+            .enumerate()
+            .filter(|(index, p)| !f.is_own(*index) && (p.side == own_side) == same_side)
+            .map(|(_, p)| partner(&p.function_name, &p.file, p.line))
             .collect();
         locations.join(", ")
     };
@@ -75,28 +83,40 @@ fn duplicate_detail(
     }
 }
 
+/// What a fragment finding says about the other places of its fragment.
+/// Operation: filters and formats the partners, no own calls.
+fn fragment_detail(
+    f: &DryFinding,
+    participants: &[FragmentParticipant],
+    statements: usize,
+) -> String {
+    let partners: Vec<String> = participants
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !f.is_own(*index))
+        .map(|(_, p)| partner(&p.function_name, &p.file, p.line))
+        .collect();
+    match partners.is_empty() {
+        true => format!("{statements} stmts"),
+        false => format!("{statements} stmts also in {}", partners.join(", ")),
+    }
+}
+
 pub(super) fn dry_category_detail(f: &DryFinding) -> (&'static str, String) {
     match &f.details {
         DryFindingDetails::Duplicate {
             participants,
             similarity,
+            ..
         } => ("duplicate", duplicate_detail(f, participants, *similarity)),
         DryFindingDetails::Fragment {
             participants,
             statement_count,
-        } => {
-            let partners: Vec<String> = participants
-                .iter()
-                .filter(|p| !(p.file == f.common.file && p.line == f.common.line))
-                .map(|p| format!("{}:{}", p.file, p.line))
-                .collect();
-            let detail = if partners.is_empty() {
-                format!("{statement_count} stmts")
-            } else {
-                format!("{statement_count} stmts also in {}", partners.join(", "))
-            };
-            ("fragment", detail)
-        }
+            ..
+        } => (
+            "fragment",
+            fragment_detail(f, participants, *statement_count),
+        ),
         DryFindingDetails::DeadCode {
             qualified_name,
             suggestion,
@@ -123,7 +143,7 @@ pub(super) fn dry_category_detail(f: &DryFinding) -> (&'static str, String) {
             };
             (category, format!("{item} {name} ({suggestion})"))
         }
-        DryFindingDetails::Wildcard { module_path } => ("wildcard_import", module_path.clone()),
+        DryFindingDetails::Wildcard { module_path, .. } => ("wildcard_import", module_path.clone()),
         DryFindingDetails::Boilerplate {
             pattern_id,
             suggestion,

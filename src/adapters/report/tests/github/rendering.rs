@@ -33,6 +33,7 @@ fn test_github_render_emits_iosp_annotation_then_summary() {
     };
     let mut findings = crate::domain::AnalysisFindings::default();
     findings.iosp.push(IospFinding {
+        function_at: crate::domain::FunctionPlace::default(),
         function: String::new(),
         common: Finding {
             file: "src/lib.rs".into(),

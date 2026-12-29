@@ -230,7 +230,7 @@ fn has_matching_finding(
 /// is decided separately by `too_loose_value`.
 /// Operation: dimension + target + window predicate, no own calls.
 fn position_matches(sup: &Suppression, p: &FindingPosition) -> bool {
-    if !sup.covers(p.dim) || !mode_accepts(sup.spot, p.line, p.mode) {
+    if !sup.covers(p.dim) || !mode_accepts(sup.spot, (p.line, p.column), p.mode) {
         return false;
     }
     match &sup.target {
@@ -239,13 +239,17 @@ fn position_matches(sup: &Suppression, p: &FindingPosition) -> bool {
     }
 }
 
-/// True if a suppression at `spot` accepts a finding at
-/// `finding_line` under the given match mode.
+/// True if a suppression at `spot` accepts a finding at `(line, column)`
+/// under the given match mode.
 /// Operation: match on mode + comparison.
-fn mode_accepts(spot: MarkerSpot, finding_line: usize, mode: MatchMode) -> bool {
+fn mode_accepts(
+    spot: MarkerSpot,
+    (finding_line, column): (usize, Option<usize>),
+    mode: MatchMode,
+) -> bool {
     match mode {
         MatchMode::FileScope => true,
-        MatchMode::LineWindow(n) => spot.reaches(finding_line, n),
+        MatchMode::LineWindow(n) => spot.reaches(finding_line, column, n),
         MatchMode::MarkerLine => spot.line == finding_line,
     }
 }

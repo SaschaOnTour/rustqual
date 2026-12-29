@@ -204,14 +204,32 @@ fn test_extract_type_name_generic() {
 }
 
 #[test]
-fn test_extract_type_name_no_path() {
+fn a_type_in_parentheses_or_a_group_is_named_by_what_it_holds() {
+    let item: ItemImpl = syn::parse_quote! { impl ((Foo)) {} };
+    assert_eq!(extract_type_name(&item).as_deref(), Some("Foo"));
     let mut item: ItemImpl = syn::parse_quote! { impl Foo {} };
-    // Replace self_ty with a non-Path type (tuple) to trigger the None case
-    *item.self_ty = syn::Type::Tuple(syn::TypeTuple {
-        paren_token: syn::token::Paren::default(),
-        elems: syn::punctuated::Punctuated::new(),
+    let inner = (*item.self_ty).clone();
+    *item.self_ty = syn::Type::Group(syn::TypeGroup {
+        group_token: Default::default(),
+        elem: Box::new(inner),
     });
-    assert_eq!(extract_type_name(&item), None);
+    assert_eq!(extract_type_name(&item).as_deref(), Some("Foo"));
+}
+
+#[test]
+fn a_type_no_path_names_is_spelled_as_rust_qualifies_it() {
+    let cases: [(ItemImpl, &str); 4] = [
+        (syn::parse_quote! { impl dyn T {} }, "<dyn T>"),
+        (syn::parse_quote! { impl<'a> &'a Foo {} }, "<&'a Foo>"),
+        (syn::parse_quote! { impl () {} }, "<()>"),
+        (
+            syn::parse_quote! { impl dyn Fn() -> u8 {} },
+            "<dyn Fn() -> u8>",
+        ),
+    ];
+    for (item, expected) in cases {
+        assert_eq!(extract_type_name(&item).as_deref(), Some(expected));
+    }
 }
 
 #[test]

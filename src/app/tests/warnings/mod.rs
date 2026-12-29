@@ -77,11 +77,13 @@ pub(super) fn make_fa_with_complexity(
     metrics: crate::adapters::analyzers::iosp::ComplexityMetrics,
 ) -> FunctionAnalysis {
     FunctionAnalysis {
+        enclosing: None,
         has_receiver: false,
         name: "f".into(),
         qualified_name: "f".into(),
         file: file.into(),
         line,
+        column: 0,
         classification: Classification::Operation,
         parent_type: None,
         iosp_suppressed: false,

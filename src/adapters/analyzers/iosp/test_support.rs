@@ -8,10 +8,12 @@ use super::{compute_severity, Classification, FunctionAnalysis};
 pub(crate) fn make_result(name: &str, classification: Classification) -> FunctionAnalysis {
     let severity = compute_severity(&classification);
     FunctionAnalysis {
+        enclosing: None,
         has_receiver: false,
         name: name.to_string(),
         file: "test.rs".to_string(),
         line: 1,
+        column: 0,
         classification,
         iosp_suppressed: false,
         complexity: None,

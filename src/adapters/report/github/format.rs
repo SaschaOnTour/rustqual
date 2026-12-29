@@ -86,6 +86,7 @@ fn format_dry_message(r: &GithubDetailRow<DryFindingDetails>) -> String {
         DryFindingDetails::Fragment {
             participants,
             statement_count,
+            ..
         } => {
             let names: Vec<&str> = participants
                 .iter()

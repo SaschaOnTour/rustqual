@@ -3,8 +3,9 @@
 
 use std::collections::HashSet;
 
+use super::call_kinds::CallKind;
 use super::call_targets::CallTargetCollector;
-use super::expr_shape::bare_path;
+use super::expr_shape::bare_expr_path;
 use super::locals::Named;
 use super::macro_input::Surroundings;
 use super::split_names::SplitNames;
@@ -26,18 +27,27 @@ pub(super) enum Position {
 /// with it, and — when a `use` can be behind that last segment — as a head (see
 /// `leaf_head`) that drives the implications. The qualifier is never recorded:
 /// it is a module or a type, not a function.
+/// `kind` is what the use says about what it runs.
 /// Operation: segment shape, a few inserts, own call in the operand.
-fn record_expr_path(names: &mut SplitNames, modules: &HashSet<String>, path: &syn::Path) {
+fn record_expr_path(
+    names: &mut SplitNames,
+    modules: &HashSet<String>,
+    path: &syn::Path,
+    kind: CallKind,
+) {
     let segments: Vec<_> = path.segments.iter().map(|s| s.ident.to_string()).collect();
     let Some(last) = segments.last() else {
         return;
     };
+    names.note_kind(last, kind);
     names.target().insert(last.clone());
     if let Some(qualifier) = segments.len().checked_sub(2).map(|i| &segments[i]) {
         names.target().insert(format!("{qualifier}::{last}"));
     }
+    // The head is this very use, whose kind is noted above.
     if let Some(head) = leaf_head(&segments, modules) {
-        names.record_head(head.clone());
+        names.heads.set(names.in_test).insert(head.clone());
+        names.target().insert(head.clone());
     }
 }
 
@@ -87,7 +97,23 @@ impl CallTargetCollector {
     /// its position and surroundings call for.
     /// Operation: set choice, own calls in the operands.
     pub(super) fn record(&mut self, path: &syn::Path, position: Position) {
+        self.record_kind(path, position, None);
+    }
+
+    /// `record` for a path an expression is: one behind a type (`<B>::q`)
+    /// may name a method or a free function alike.
+    /// Trivial: one call.
+    pub(super) fn record_expr(&mut self, expr: &syn::ExprPath, position: Position) {
+        let behind_type = expr.qself.as_ref().map(|_| CallKind::Either);
+        self.record_kind(&expr.path, position, behind_type);
+    }
+
+    /// `record` with what the use says about what it runs, if that is known
+    /// beforehand.
+    /// Operation: set choice, own calls in the operands.
+    fn record_kind(&mut self, path: &syn::Path, position: Position, kind: Option<CallKind>) {
         let in_test = self.names.in_test;
+        let kind = kind.unwrap_or_else(|| self.kind_of(path, position));
         let target = match (self.named(path, position), self.surroundings, position) {
             (Named::Local, _, _) => return,
             (_, around, Position::Value) if around.is_quotation() => return,
@@ -101,22 +127,50 @@ impl CallTargetCollector {
             (_, _, Position::Call | Position::HandedOn | Position::Method) => &mut self.names,
         };
         target.in_test = in_test;
-        record_expr_path(target, &self.declared.modules, path);
+        record_expr_path(target, &self.declared.modules, path, kind);
+    }
+
+    /// What a use of `path` in `position` says about what it runs: a method
+    /// call runs a method; a use by a bare name or through a module, a free
+    /// function — no method can be named so. That holds for plain Rust and
+    /// the input of the standard library's macros; any other macro may make
+    /// of a name what it likes (`check!(q)` may call `x.q()`). What may be a
+    /// type in front of the name may mean either.
+    /// Operation: shape checks, no own calls.
+    fn kind_of(&self, path: &syn::Path, position: Position) -> CallKind {
+        let as_written = self.surroundings == Surroundings::Code;
+        let segments: Vec<String> = path.segments.iter().map(|s| s.ident.to_string()).collect();
+        let through_module = match segments.as_slice() {
+            [_] => true,
+            [.., qualifier, _] => {
+                matches!(qualifier.as_str(), "crate" | "self" | "super")
+                    || (self.declared.modules.contains(qualifier)
+                        && qualifier.starts_with(char::is_lowercase))
+            }
+            [] => false,
+        };
+        match position {
+            Position::Method if as_written => CallKind::Method,
+            Position::Method => CallKind::Either,
+            _ if as_written && through_module => CallKind::Free,
+            _ => CallKind::Either,
+        }
     }
 
     /// Record what an own macro is handed by name.
     /// Trivial: one record in the current context.
     pub(super) fn record_handed_to_macro(&mut self, path: &syn::Path) {
         self.handed.in_test = self.names.in_test;
-        record_expr_path(&mut self.handed, &self.declared.modules, path);
+        let modules = &self.declared.modules;
+        record_expr_path(&mut self.handed, modules, path, CallKind::Either);
     }
 
     /// A function handed on — as an argument (`.for_each(some_fn)`) or a field
     /// value — counts as called: whoever receives it is there to call it.
     /// Operation: unwrapping, own call in the closure.
     pub(super) fn record_handed_on(&mut self, expr: &syn::Expr) {
-        if let Some(path) = bare_path(expr) {
-            self.record(path, Position::HandedOn);
+        if let Some(path) = bare_expr_path(expr) {
+            self.record_expr(path, Position::HandedOn);
         }
     }
 }

@@ -59,6 +59,7 @@ fn registry_dry_findings() -> Vec<DryFinding> {
             common: finding_with_rule_id("dry/boilerplate"),
             kind: DryFindingKind::Boilerplate,
             details: DryFindingDetails::Boilerplate {
+                function: None,
                 pattern_id: "BP-007".into(),
                 struct_name: None,
                 suggestion: "use thiserror".into(),
@@ -69,14 +70,16 @@ fn registry_dry_findings() -> Vec<DryFinding> {
             kind: DryFindingKind::Wildcard,
             details: DryFindingDetails::Wildcard {
                 module_path: "foo".into(),
+                function: None,
             },
         },
         DryFinding {
             common: finding_with_rule_id("dry/repeated_match"),
             kind: DryFindingKind::RepeatedMatch,
             details: DryFindingDetails::RepeatedMatch {
+                member: crate::domain::findings::GroupMember { id: 0, index: 0 },
                 enum_name: "Color".into(),
-                participants: vec![],
+                participants: vec![].into(),
             },
         },
     ]
@@ -86,6 +89,7 @@ fn registry_dry_findings() -> Vec<DryFinding> {
 /// (BP-007, DRY-004, DRY-005, BTC, CP-002, the dynamic architecture id, IOSP).
 fn registry_coverage_analysis() -> AnalysisResult {
     let srp = vec![SrpFinding {
+        function: None,
         common: finding_with_rule_id("srp/structural"),
         kind: SrpFindingKind::Structural,
         details: SrpFindingDetails::Structural {
@@ -106,6 +110,7 @@ fn registry_coverage_analysis() -> AnalysisResult {
         common: finding_with_rule_id("architecture/pattern/forbid_path_prefix"),
     }];
     let iosp = vec![IospFinding {
+        function_at: crate::domain::FunctionPlace::default(),
         function: String::new(),
         common: finding_with_rule_id("iosp/violation"),
         logic_locations: vec![],
@@ -164,6 +169,7 @@ fn cxf(kind: ComplexityFindingKind, suppressed: bool) -> ComplexityFinding {
     let mut common = finding_with_rule_id("cx");
     common.suppressed = suppressed;
     ComplexityFinding {
+        function_at: crate::domain::FunctionPlace::default(),
         function: String::new(),
         common,
         kind,
@@ -272,6 +278,7 @@ fn srp_kind(kind: SrpFindingKind, suppressed: bool) -> SrpFinding {
     let mut common = finding_with_rule_id("srp");
     common.suppressed = suppressed;
     SrpFinding {
+        function: None,
         common,
         kind,
         details: SrpFindingDetails::ParameterCount {

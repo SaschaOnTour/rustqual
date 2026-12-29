@@ -13,7 +13,7 @@ fn test_api_function_excluded_from_dead_code() {
         fn internal_unused() { let y = 2; }
     "#;
     let warnings = detect_marked(code, &[2], &[], &HashSet::new());
-    let names: Vec<&str> = warnings.iter().map(|w| w.function_name.as_str()).collect();
+    let names: Vec<&str> = warnings.iter().map(|w| w.function_name()).collect();
     assert!(
         !names.contains(&"public_api"),
         "API-marked function should be excluded"
@@ -52,7 +52,7 @@ fn test_helper_marker_suppresses_testonly_dead_code() {
     "#;
     let cfg_test_files = collect_cfg_test_file_paths(&parse(code));
     let warnings = detect_marked(code, &[], &[2], &cfg_test_files);
-    let names: Vec<&str> = warnings.iter().map(|w| w.function_name.as_str()).collect();
+    let names: Vec<&str> = warnings.iter().map(|w| w.function_name()).collect();
     assert!(
         !names.contains(&"shared_asserter"),
         "test-helper-marked function should be excluded from dead code, got {names:?}"

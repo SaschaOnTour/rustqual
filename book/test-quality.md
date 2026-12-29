@@ -52,7 +52,7 @@ The check looks at all calls in the test body, also those a macro of yours makes
 
 ### TQ-003 — untested production functions
 
-Reverse-walk: for every function production code calls, public or not, is there a test (anywhere) that reaches it? A test reaches what it calls, what that calls in turn, and what any of it uses as a value (`items.iter().map(row)`, a dispatch table in a `static`) or through your own `macro_rules!`. It also reaches what the types it handles do in their implementations of foreign traits (`Display`, `Drop`, `From`, …), since nothing calls those by name. A local variable that shares a function's name leads nowhere.
+Reverse-walk: for every function production code calls, public or not, is there a test (anywhere) that reaches it? A test reaches what it calls, what that calls in turn, and what any of it uses as a value (`items.iter().map(row)`, a dispatch table in a `static`) or through your own `macro_rules!`. It also reaches what the types it handles do in their implementations of foreign traits (`Display`, `Drop`, `From`, …), since nothing calls those by name. A local variable that shares a function's name leads nowhere. A method and a free function of the same name are told apart by how they are called: `x.q()` reaches a method `q`, `q()` or `m::q()` a free function `q`; only a spelling that could be either (`Self::q`, `T::q`, a name handed to a macro) reaches both.
 
 Three escape hatches:
 
@@ -78,6 +78,8 @@ cargo install cargo-llvm-cov
 cargo llvm-cov --lcov --output-path coverage.lcov
 rustqual --coverage coverage.lcov
 ```
+
+The report's file paths are read relative to the working directory, or as given if absolute, and matched against the analysed files, so a report made at the workspace root serves `rustqual crates/core` too. A report that names none of the analysed files is no measurement: rustqual warns, TQ-003 falls back to the call graph and TQ-004/TQ-005 do not run. Functions are matched by name, line and owning type, so the runs of a free `q` do not count for a method `q`.
 
 ### TQ-004 — uncovered production functions
 

@@ -19,13 +19,11 @@ use views::{
     ListArchRow, ListComplexityRow, ListCouplingRow, ListDryRow, ListIospRow, ListSrpRow, ListTqRow,
 };
 
-use crate::adapters::report::finding_owner::Owners;
 use crate::domain::analysis_data::{FunctionRecord, ModuleCouplingRecord};
 use crate::domain::findings::{
     ArchitectureFinding, ComplexityFinding, CouplingFinding, DryFinding, IospFinding,
     OrphanSuppression, SrpFinding, TqFinding,
 };
-use crate::domain::AnalysisData;
 use crate::ports::reporter::{ReporterImpl, Snapshot};
 use crate::ports::Reporter;
 use crate::report::AnalysisResult;
@@ -58,15 +56,13 @@ impl FindingEntry {
     }
 }
 
-/// Findings-list reporter. Which function an entry names is decided by
-/// `finding_owner::Owners`. Orphan-suppression entries
+/// Findings-list reporter. An entry names the function its finding names.
+/// Orphan-suppression entries
 /// flow through the trait via `build_orphans` → `Snapshot::orphans` →
 /// `publish` — no struct-field bypass.
-pub struct FindingsListReporter<'a> {
-    pub(crate) data: &'a AnalysisData,
-}
+pub struct FindingsListReporter;
 
-impl<'a> ReporterImpl for FindingsListReporter<'a> {
+impl ReporterImpl for FindingsListReporter {
     type Output = Vec<FindingEntry>;
 
     type IospView = Vec<ListIospRow>;
@@ -114,7 +110,7 @@ impl<'a> ReporterImpl for FindingsListReporter<'a> {
             .map(|f| ListDryRow {
                 file: f.common.file.clone(),
                 line: f.common.line,
-                function_name: Owners::new(&self.data.functions).of_dry(f),
+                function_name: f.function().unwrap_or_default().to_string(),
                 finding: f.clone(),
             })
             .collect()
@@ -127,7 +123,7 @@ impl<'a> ReporterImpl for FindingsListReporter<'a> {
             .map(|f| ListSrpRow {
                 file: f.common.file.clone(),
                 line: f.common.line,
-                function_name: Owners::new(&self.data.functions).of_srp(f),
+                function_name: f.function.clone().unwrap_or_default(),
                 finding: f.clone(),
             })
             .collect()
@@ -140,21 +136,20 @@ impl<'a> ReporterImpl for FindingsListReporter<'a> {
             .map(|f| ListCouplingRow {
                 file: f.common.file.clone(),
                 line: f.common.line,
-                function_name: Owners::new(&self.data.functions).of_coupling(f),
+                function_name: String::new(),
                 finding: f.clone(),
             })
             .collect()
     }
 
     fn build_test_quality(&self, findings: &[TqFinding]) -> Vec<ListTqRow> {
-        let owners = Owners::new(&self.data.functions);
         findings
             .iter()
             .filter(|f| !f.common.suppressed)
             .map(|f| ListTqRow {
                 file: f.common.file.clone(),
                 line: f.common.line,
-                function_name: owners.of_tq(f),
+                function_name: f.function_name.clone(),
                 kind: f.kind,
             })
             .collect()
@@ -222,10 +217,7 @@ impl<'a> ReporterImpl for FindingsListReporter<'a> {
 /// then line. Orphan-suppression warnings flow through the trait via
 /// `Snapshot::orphans` (populated from `AnalysisFindings.orphan_suppressions`).
 pub fn collect_all_findings(analysis: &AnalysisResult) -> Vec<FindingEntry> {
-    let reporter = FindingsListReporter {
-        data: &analysis.data,
-    };
-    reporter.render(&analysis.findings, &analysis.data)
+    FindingsListReporter.render(&analysis.findings, &analysis.data)
 }
 
 /// Convert one `OrphanSuppression` finding into a `FindingEntry`.

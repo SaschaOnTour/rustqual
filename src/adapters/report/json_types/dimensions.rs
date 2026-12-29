@@ -49,6 +49,12 @@ pub(crate) struct JsonComplexityFinding {
     pub(crate) file: String,
     pub(crate) line: usize,
     pub(crate) message: String,
+    /// The function, as every finding about it names it, and where its name
+    /// stands (1-based): the finding's own line is the function's for a
+    /// limit, a body line for a magic number.
+    pub(crate) function: String,
+    pub(crate) function_line: usize,
+    pub(crate) function_column: usize,
     pub(crate) kind: &'static str,
     pub(crate) value: usize,
     pub(crate) max: usize,
@@ -57,8 +63,14 @@ pub(crate) struct JsonComplexityFinding {
 #[derive(serde::Serialize)]
 pub(crate) struct JsonFunction {
     pub(crate) name: String,
+    /// The name every finding about the function gives it: with its inline
+    /// modules and its type (`a::Cache<K>::get`).
+    pub(crate) qualified_name: String,
     pub(crate) file: String,
     pub(crate) line: usize,
+    /// Column of the name, 1-based as `line`: with file and line it says
+    /// which function this is, since two can share a line.
+    pub(crate) column: usize,
     pub(crate) parent_type: Option<String>,
     pub(crate) classification: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -145,6 +157,8 @@ pub(crate) struct JsonDuplicateEntry {
     pub(crate) qualified_name: String,
     pub(crate) file: String,
     pub(crate) line: usize,
+    /// Column of the function's name, 1-based.
+    pub(crate) column: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) side: Option<u8>,
 }
@@ -155,6 +169,9 @@ pub(crate) struct JsonDeadCodeWarning {
     pub(crate) qualified_name: String,
     pub(crate) file: String,
     pub(crate) line: usize,
+    /// Column of the function's name, 1-based.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) column: Option<usize>,
     pub(crate) kind: String,
     pub(crate) suggestion: String,
 }
@@ -185,6 +202,9 @@ pub(crate) struct JsonFragmentEntry {
     pub(crate) file: String,
     pub(crate) start_line: usize,
     pub(crate) end_line: usize,
+    /// Where the name of the function the fragment is in stands, 1-based.
+    pub(crate) function_line: usize,
+    pub(crate) function_column: usize,
 }
 
 #[derive(serde::Serialize)]
@@ -194,6 +214,9 @@ pub(crate) struct JsonBoilerplateFind {
     pub(crate) line: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) struct_name: Option<String>,
+    /// The method it is about, as every finding about it names it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) function: Option<String>,
     pub(crate) description: String,
     pub(crate) suggestion: String,
 }
@@ -220,6 +243,9 @@ pub(crate) struct JsonParamSrpWarning {
     pub(crate) function_name: String,
     pub(crate) file: String,
     pub(crate) line: usize,
+    /// Column of the function's name, 1-based.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) column: Option<usize>,
     pub(crate) parameter_count: usize,
 }
 
@@ -257,6 +283,9 @@ pub(crate) struct JsonModuleSrpWarning {
 pub(crate) struct JsonTqWarning {
     pub(crate) file: String,
     pub(crate) line: usize,
+    /// Column of the function's name, 1-based.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) column: Option<usize>,
     pub(crate) function_name: String,
     pub(crate) kind: String,
     /// How *this* finding was answered — see `domain::findings::CoverageEvidence`.
@@ -269,6 +298,9 @@ pub(crate) struct JsonTqWarning {
 pub(crate) struct JsonStructuralWarning {
     pub(crate) file: String,
     pub(crate) line: usize,
+    /// Column of the method's name, 1-based, for a check of one method.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) column: Option<usize>,
     pub(crate) name: String,
     pub(crate) code: String,
     pub(crate) dimension: String,
@@ -286,5 +318,8 @@ pub(crate) struct JsonRepeatedMatchEntry {
     pub(crate) file: String,
     pub(crate) line: usize,
     pub(crate) function_name: String,
+    /// Where the name of the function the match is in stands, 1-based.
+    pub(crate) function_line: usize,
+    pub(crate) function_column: usize,
     pub(crate) arm_count: usize,
 }

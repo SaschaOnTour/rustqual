@@ -2,10 +2,11 @@
 //! reader takes as much as it can afford: a wrong name hides a finding from
 //! DRY-002, but makes TQ-003 and the marker check invent one.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use super::body_uses::{BodyRecord, CallGraph, TestUses};
+use super::call_kinds::{keyed, CallKind};
 use super::liveness::ReferenceGraph;
 use super::split_names::{ContextRefs, SplitNames};
 use super::use_bindings::DeclaredNames;
@@ -31,14 +32,17 @@ pub(crate) struct FunctionUses {
 
 /// The same, as its readers take it.
 pub(crate) struct UsedFunctions {
-    /// What production calls, literally: for TQ-003 an extra name would invent
-    /// a finding, so no value use, no alias implication, nothing a macro may
-    /// merely spell.
-    pub(crate) called: HashSet<String>,
+    /// What production calls, literally, each name under its key (see
+    /// `call_kinds`): for TQ-003 an extra name would invent a finding, so no
+    /// value use, no alias implication, nothing a macro may merely spell, and
+    /// no method call for a free function.
+    pub(crate) called_keys: HashSet<String>,
     /// What production certainly uses, called or as a value.
     pub(crate) certain: HashSet<String>,
     /// Every use however sure, with what each `use` implies resolved.
     pub(crate) any: ContextRefs,
+    /// What the uses in test code say about what each name runs.
+    pub(crate) test_kinds: HashMap<String, CallKind>,
     /// Which function uses which, resolved likewise — see `call_rings`.
     pub(crate) graph: ReferenceGraph,
     /// What each body leads to, and each test.
@@ -52,8 +56,14 @@ impl FunctionUses {
         let (call_graph, tests) = self.by_body();
         let mut graph = std::mem::take(&mut self.graph);
         graph.widen();
+        let production = &self.calls.kinds.production;
+        let called_keys = keyed(&self.calls.refs.production, production);
+        let mut kinds = self.calls.kinds.clone();
+        kinds.absorb(&self.values.kinds);
+        kinds.absorb(&self.possible.kinds);
         UsedFunctions {
-            called: self.calls.refs.production.clone(),
+            called_keys,
+            test_kinds: kinds.tests,
             certain: self.certain_in_production(),
             any: self.any(),
             graph,

@@ -1,22 +1,18 @@
 //! DRY-dimension projection: 8 sub-categories (duplicate, fragment, dead-code,
 //! dead-type, unread-field, wildcard, boilerplate, repeated-match) → typed `Vec<DryFinding>`.
 
-use std::sync::Arc;
-
+use super::dry_groups::{
+    project_duplicate_group, project_fragment_group, project_repeated_match_group,
+};
+use super::FunctionNames;
 use crate::adapters::analyzers::dry::boilerplate::BoilerplateFind;
 use crate::adapters::analyzers::dry::dead_code::{DeadCodeKind, DeadCodeWarning};
 use crate::adapters::analyzers::dry::dead_types::{DeadTypeKind, DeadTypeWarning};
-use crate::adapters::analyzers::dry::fragments::FragmentGroup;
-use crate::adapters::analyzers::dry::functions::{DuplicateGroup, DuplicateKind};
-use crate::adapters::analyzers::dry::match_patterns::RepeatedMatchGroup;
 use crate::adapters::analyzers::dry::unread_fields::{UnreadFieldKind, UnreadFieldWarning};
 use crate::adapters::analyzers::dry::wildcards::WildcardImportWarning;
 use crate::app::secondary::SecondaryResults;
-use crate::domain::findings::{
-    DryFinding, DryFindingDetails, DryFindingKind, DuplicateParticipant, FragmentParticipant,
-    RepeatedMatchParticipant,
-};
-use crate::domain::{Finding, Severity};
+use crate::domain::findings::{DryFinding, DryFindingDetails, DryFindingKind};
+use crate::domain::{Finding, FunctionPlace, Severity};
 
 const SEV: Severity = Severity::Medium;
 
@@ -24,139 +20,52 @@ const SEV: Severity = Severity::Medium;
 ///
 /// The DRY sub-categories are flattened into a single Vec where the
 /// variant lives in `details` and the rule-id discriminator lives in
-/// `common.rule_id`.
-pub(crate) fn project_dry(secondary: &SecondaryResults) -> Vec<DryFinding> {
+/// `common.rule_id`. Each function is named as the analysis names it, found
+/// by where its name stands.
+pub(crate) fn project_dry(secondary: &SecondaryResults, names: &FunctionNames) -> Vec<DryFinding> {
     let mut out = Vec::new();
     out.extend(
         secondary
             .duplicates
             .iter()
-            .flat_map(project_duplicate_group),
+            .enumerate()
+            .flat_map(|g| project_duplicate_group(g, names)),
     );
-    out.extend(secondary.fragments.iter().flat_map(project_fragment_group));
-    out.extend(secondary.dead_code.iter().map(project_dead_code));
+    out.extend(
+        secondary
+            .fragments
+            .iter()
+            .enumerate()
+            .flat_map(|g| project_fragment_group(g, names)),
+    );
+    out.extend(
+        secondary
+            .dead_code
+            .iter()
+            .map(|w| project_dead_code(w, names)),
+    );
     out.extend(secondary.dead_types.iter().map(project_dead_type));
     out.extend(secondary.unread_fields.iter().map(project_unread_field));
-    out.extend(secondary.wildcard_warnings.iter().map(project_wildcard));
-    out.extend(secondary.boilerplate.iter().map(project_boilerplate));
+    out.extend(
+        secondary
+            .wildcard_warnings
+            .iter()
+            .map(|w| project_wildcard(w, names)),
+    );
+    out.extend(
+        secondary
+            .boilerplate
+            .iter()
+            .map(|f| project_boilerplate(f, names)),
+    );
     out.extend(
         secondary
             .repeated_matches
             .iter()
-            .flat_map(project_repeated_match_group),
+            .enumerate()
+            .flat_map(|g| project_repeated_match_group(g, names)),
     );
     out
-}
-
-fn project_duplicate_group(group: &DuplicateGroup) -> Vec<DryFinding> {
-    let (rule_id, kind, similarity, first_side) = match &group.kind {
-        DuplicateKind::Exact => (
-            "dry/duplicate/exact",
-            DryFindingKind::DuplicateExact,
-            None,
-            None,
-        ),
-        DuplicateKind::NearDuplicate {
-            similarity,
-            first_side,
-        } => (
-            "dry/duplicate/similar",
-            DryFindingKind::DuplicateSimilar,
-            Some(*similarity),
-            Some(*first_side),
-        ),
-    };
-    // Shared by every finding of the group: a copy per finding grows with the
-    // square of the group size.
-    let participants: Arc<[DuplicateParticipant]> = group
-        .entries
-        .iter()
-        .enumerate()
-        .map(|(index, e)| DuplicateParticipant {
-            function_name: e.qualified_name.clone(),
-            file: e.file.clone(),
-            line: e.line,
-            side: first_side.map(|n| if index < n { 1 } else { 2 }),
-        })
-        .collect();
-    group
-        .entries
-        .iter()
-        .map(|e| DryFinding {
-            common: Finding {
-                file: e.file.clone(),
-                line: e.line,
-                column: 0,
-                rule_id: rule_id.into(),
-                message: format!("duplicate of {} other function(s)", participants.len() - 1),
-                severity: SEV,
-                suppressed: group.suppressed,
-            },
-            kind,
-            details: DryFindingDetails::Duplicate {
-                participants: participants.clone(),
-                similarity,
-            },
-        })
-        .collect()
-}
-
-/// The used markers of each entry's file, each handed to one entry only.
-/// Operation: dedup by `(file, line)` over the entries.
-fn markers_by_entry(group: &FragmentGroup) -> Vec<Vec<usize>> {
-    let mut taken: std::collections::HashSet<&(String, usize)> = Default::default();
-    group
-        .entries
-        .iter()
-        .map(|e| {
-            group
-                .used_markers
-                .iter()
-                .filter(|m| m.0 == e.file && taken.insert(m))
-                .map(|m| m.1)
-                .collect()
-        })
-        .collect()
-}
-
-fn project_fragment_group(group: &FragmentGroup) -> Vec<DryFinding> {
-    let markers = markers_by_entry(group);
-    let participants: Arc<[FragmentParticipant]> = group
-        .entries
-        .iter()
-        .zip(markers)
-        .map(|(e, used_markers)| FragmentParticipant {
-            function_name: e.qualified_name.clone(),
-            file: e.file.clone(),
-            line: e.start_line,
-            end_line: e.end_line,
-            used_markers,
-        })
-        .collect();
-    group
-        .entries
-        .iter()
-        .map(|e| DryFinding {
-            common: Finding {
-                file: e.file.clone(),
-                line: e.start_line,
-                column: 0,
-                rule_id: "dry/fragment".into(),
-                message: format!(
-                    "duplicate {}-statement fragment shared with {} other location(s)",
-                    group.statement_count,
-                    participants.len() - 1
-                ),
-                severity: SEV,
-                suppressed: group.suppressed,
-            },
-            kind: DryFindingKind::Fragment,
-            details: DryFindingDetails::Fragment {
-                participants: participants.clone(),
-                statement_count: group.statement_count,
-            },
-        })
-        .collect()
 }
 
 /// What every finding carries, for one no `qual:allow` can silence.
@@ -173,23 +82,25 @@ fn common((file, line): (&str, usize), rule_id: &str, message: String) -> Findin
     }
 }
 
-fn project_dead_code(warning: &DeadCodeWarning) -> DryFinding {
+fn project_dead_code(warning: &DeadCodeWarning, names: &FunctionNames) -> DryFinding {
     let (rule_id, kind) = match warning.kind {
         DeadCodeKind::Uncalled => ("dry/dead_code/uncalled", DryFindingKind::DeadCodeUncalled),
         DeadCodeKind::TestOnly => ("dry/dead_code/testonly", DryFindingKind::DeadCodeTestOnly),
     };
+    let owner = FunctionPlace::new(&warning.file, warning.line, warning.column);
+    let qualified_name = names.of(&owner, &warning.qualified_name);
     DryFinding {
-        common: common(
-            (&warning.file, warning.line),
-            rule_id,
-            format!(
-                "dead code: {} — {}",
-                warning.qualified_name, warning.suggestion
-            ),
-        ),
+        common: Finding {
+            column: warning.column,
+            ..common(
+                (&warning.file, warning.line),
+                rule_id,
+                format!("dead code: {qualified_name} — {}", warning.suggestion),
+            )
+        },
         kind,
         details: DryFindingDetails::DeadCode {
-            qualified_name: warning.qualified_name.clone(),
+            qualified_name,
             suggestion: Some(warning.suggestion.clone()),
             hint: warning.hint,
         },
@@ -236,7 +147,10 @@ fn project_unread_field(warning: &UnreadFieldWarning) -> DryFinding {
     }
 }
 
-fn project_wildcard(warning: &WildcardImportWarning) -> DryFinding {
+fn project_wildcard(warning: &WildcardImportWarning, names: &FunctionNames) -> DryFinding {
+    let owner = warning
+        .function_at
+        .map(|(line, column)| FunctionPlace::new(&warning.file, line, column));
     DryFinding {
         common: Finding {
             file: warning.file.clone(),
@@ -250,18 +164,27 @@ fn project_wildcard(warning: &WildcardImportWarning) -> DryFinding {
         kind: DryFindingKind::Wildcard,
         details: DryFindingDetails::Wildcard {
             module_path: warning.module_path.clone(),
+            function: owner.as_ref().and_then(|at| names.find(at)),
         },
     }
 }
 
-fn project_boilerplate(find: &BoilerplateFind) -> DryFinding {
+fn project_boilerplate(find: &BoilerplateFind, names: &FunctionNames) -> DryFinding {
+    let owner = find
+        .function_column
+        .map(|column| FunctionPlace::new(&find.file, find.line, column));
+    let function = owner.as_ref().and_then(|at| names.find(at));
+    let message = match &function {
+        Some(name) => format!("{name}: {}", find.description),
+        None => find.description.clone(),
+    };
     DryFinding {
         common: Finding {
             file: find.file.clone(),
             line: find.line,
             column: 0,
             rule_id: format!("dry/boilerplate/{}", find.pattern_id),
-            message: find.description.clone(),
+            message,
             severity: SEV,
             suppressed: find.suppressed,
         },
@@ -270,43 +193,7 @@ fn project_boilerplate(find: &BoilerplateFind) -> DryFinding {
             pattern_id: find.pattern_id.clone(),
             struct_name: find.struct_name.clone(),
             suggestion: find.suggestion.clone(),
+            function,
         },
     }
-}
-
-fn project_repeated_match_group(group: &RepeatedMatchGroup) -> Vec<DryFinding> {
-    let participants: Vec<RepeatedMatchParticipant> = group
-        .entries
-        .iter()
-        .map(|e| RepeatedMatchParticipant {
-            function_name: e.function_name.clone(),
-            file: e.file.clone(),
-            line: e.line,
-            arm_count: e.arm_count,
-        })
-        .collect();
-    group
-        .entries
-        .iter()
-        .map(|e| DryFinding {
-            common: Finding {
-                file: e.file.clone(),
-                line: e.line,
-                column: 0,
-                rule_id: "dry/repeated_match".into(),
-                message: format!(
-                    "repeated match on {} ({} occurrences)",
-                    group.enum_name,
-                    group.entries.len()
-                ),
-                severity: SEV,
-                suppressed: group.suppressed,
-            },
-            kind: DryFindingKind::RepeatedMatch,
-            details: DryFindingDetails::RepeatedMatch {
-                enum_name: group.enum_name.clone(),
-                participants: participants.clone(),
-            },
-        })
-        .collect()
 }

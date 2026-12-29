@@ -19,6 +19,7 @@ fn finding((names, first_side): (&[&str], usize)) -> Vec<DuplicateGroup> {
             .iter()
             .enumerate()
             .map(|(i, name)| DuplicateEntry {
+                column: 0,
                 name: name.to_string(),
                 qualified_name: name.to_string(),
                 file: "codec.rs".to_string(),
@@ -216,6 +217,7 @@ fn fragment_in(functions: &[&str], marked: &[usize]) -> bool {
             .iter()
             .enumerate()
             .map(|(i, name)| FragmentEntry {
+                function_at: (0, 0),
                 function: functions.iter().position(|f| f == name).unwrap(),
                 qualified_name: name.to_string(),
                 file: "codec.rs".to_string(),

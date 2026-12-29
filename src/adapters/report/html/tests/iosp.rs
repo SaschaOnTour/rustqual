@@ -1,5 +1,5 @@
 //! HTML IOSP section: the violation-row filter (`!suppressed && classification
-//! == Violation`) and the finding↔function join (`file == … && line == …`).
+//! == Violation`) and the finding↔function join (where the name stands).
 use crate::adapters::report::tests::fixtures::function_record;
 use crate::domain::analysis_data::{FunctionClassification, FunctionRecord};
 use crate::report::html::iosp::{build_iosp_data_view, format_iosp_section};
@@ -40,15 +40,13 @@ fn build_iosp_data_view_keeps_only_unsuppressed_violations() {
     );
 }
 
-/// The IOSP section with one violation row (`viol_fn` at a.rs:5) and one
-/// finding of `function` at `file:line`.
-fn joined(function: &str, file: &str, line: usize) -> String {
+/// The IOSP section with one violation row (`viol_fn`, its name at a.rs:5,
+/// column 0) and one finding of the function named at `file:line:column`.
+fn joined(file: &str, line: usize, column: usize) -> String {
     let data = build_iosp_data_view(&[record(FunctionClassification::Violation, false)]);
     let findings = HtmlIospView {
         findings: vec![HtmlIospFindingRow {
-            function: function.into(),
-            file: file.into(),
-            line,
+            function_at: crate::domain::FunctionPlace::new(file, line, column),
             logic_summary: "LOGIC_MARKER".into(),
             call_summary: "CALL_MARKER".into(),
         }],
@@ -61,24 +59,20 @@ fn joined(function: &str, file: &str, line: usize) -> String {
 }
 
 #[test]
-fn iosp_section_join_requires_exact_file_line_and_function() {
+fn iosp_section_join_requires_exact_file_line_and_column() {
     // The violation row is `viol_fn` at a.rs:5: its own finding joins; one
-    // that differs in line, file or function does not, leaving the cells empty.
-    let html = joined("viol_fn", "a.rs", 5);
+    // that differs in line, file or column does not, leaving the cells empty.
+    let html = joined("a.rs", 5, 0);
     assert!(
         html.contains("LOGIC_MARKER"),
         "its own finding joins: {html}"
     );
-    for (function, file, line) in [
-        ("viol_fn", "a.rs", 99),
-        ("viol_fn", "b.rs", 5),
-        ("other", "a.rs", 5),
-    ] {
-        let html = joined(function, file, line);
+    for (file, line, column) in [("a.rs", 99, 0), ("b.rs", 5, 0), ("a.rs", 5, 7)] {
+        let html = joined(file, line, column);
         assert!(html.contains("viol_fn"), "violation row rendered: {html}");
         assert!(
             !html.contains("LOGIC_MARKER"),
-            "{function} {file}:{line} must not join: {html}"
+            "{file}:{line}:{column} must not join: {html}"
         );
     }
 }

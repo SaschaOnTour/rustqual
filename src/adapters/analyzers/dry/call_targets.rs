@@ -3,6 +3,7 @@
 //!
 //! One walk fills the three sets of `FunctionUses`.
 
+use super::call_kinds::method_owners;
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -12,7 +13,7 @@ use super::attribute_refs::attribute_refs;
 use super::body_uses::{BodyRecord, Definition, Sets};
 use super::call_rings::ByFunction;
 use super::components::{collect_components, Components};
-use super::expr_shape::{bare_path, is_named_place};
+use super::expr_shape::{bare_expr_path, is_named_place};
 use super::function_uses::FunctionUses;
 use super::locals::{injected_fixtures, Locals, Named};
 use super::macro_input::{is_std_macro, Surroundings};
@@ -120,14 +121,14 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
 
     /// Every path that names a value, calls included: those are in `calls` too.
     fn visit_expr_path(&mut self, node: &'ast syn::ExprPath) {
-        self.record(&node.path, Position::Value);
+        self.record_expr(node, Position::Value);
         self.mention_type(&node.path, false);
         syn::visit::visit_expr_path(self, node);
     }
 
     fn visit_expr_call(&mut self, node: &'ast syn::ExprCall) {
-        let callee = bare_path(&node.func).into_iter();
-        callee.for_each(|path| self.record(path, Position::Call));
+        let callee = bare_expr_path(&node.func).into_iter();
+        callee.for_each(|path| self.record_expr(path, Position::Call));
         node.args.iter().for_each(|arg| self.record_handed_on(arg));
         syn::visit::visit_expr_call(self, node);
     }
@@ -237,9 +238,8 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
 
     fn visit_trait_item_fn(&mut self, node: &'ast syn::TraitItemFn) {
         self.by_function.share_with(node);
-        self.of_one_body(vec![node.sig.ident.to_string()], |v| {
-            v.in_own_scope(|v| syn::visit::visit_trait_item_fn(v, node));
-        });
+        let walk = |v: &mut Self| v.in_own_scope(|v| syn::visit::visit_trait_item_fn(v, node));
+        self.of_one_function(method_owners(&node.sig.ident), walk);
     }
 
     /// Whoever names a `static` or a `const` uses what initialises it.

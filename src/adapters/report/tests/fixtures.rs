@@ -18,6 +18,7 @@ pub(crate) fn function_record(
         name: qualified_name.into(),
         file: file.into(),
         line,
+        column: 0,
         qualified_name: qualified_name.into(),
         parent_type: None,
         classification,

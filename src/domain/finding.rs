@@ -33,7 +33,8 @@ pub struct Finding {
     pub file: String,
     /// 1-based line number, or 0 for project-wide findings.
     pub line: usize,
-    /// 0-based column, or 0 when the source position carries no column.
+    /// 0-based column, or 0 when the source position carries no column. A
+    /// finding about a function stands at its name, never at column 0.
     pub column: usize,
     /// Stable identifier for the specific rule, used in suppression strings
     /// and SARIF output. Convention: `"<dimension>/<rule>"` (snake_case),
@@ -49,6 +50,21 @@ pub struct Finding {
     /// reports can show the suppression ratio; they do not count toward
     /// dimension scores.
     pub suppressed: bool,
+}
+
+impl Finding {
+    /// The column as the outputs show it, 1-based like the line; `None` when
+    /// the finding carries none.
+    /// Operation: comparison.
+    pub fn shown_column(&self) -> Option<usize> {
+        self.known_column().map(|column| column + 1)
+    }
+
+    /// The 0-based column, `None` when the finding carries none.
+    /// Operation: comparison.
+    pub fn known_column(&self) -> Option<usize> {
+        (self.column > 0).then_some(self.column)
+    }
 }
 
 impl Default for Finding {

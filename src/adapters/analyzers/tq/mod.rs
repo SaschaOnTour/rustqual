@@ -1,10 +1,13 @@
 pub(crate) mod assertions;
 pub(crate) mod coverage;
+pub(crate) mod coverage_paths;
 pub(crate) mod dispatch;
+pub(crate) mod executions;
 pub(crate) mod lcov;
 pub(crate) mod sut;
 pub(crate) mod untested;
 
+use crate::adapters::analyzers::dry::call_kinds::declaration_key;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 
@@ -20,6 +23,8 @@ use crate::config::Config;
 pub struct TqWarning {
     pub file: String,
     pub line: usize,
+    /// 0-based column of the function's name: with file and line its identity.
+    pub column: usize,
     pub function_name: String,
     pub kind: TqWarningKind,
     pub suppressed: bool,
@@ -86,11 +91,12 @@ pub(crate) fn build_reaches_prod_set(
                 .push(caller.as_str());
         }
     }
-    // Seed: all production function names
+    // Seed: all production functions, by name and by what calls them.
+    let keys = |f: &DeclaredFunction| [f.name.clone(), declaration_key(&f.name, f.is_method)];
     let mut reaches: HashSet<String> = declared_fns
         .iter()
         .filter(|f| !f.is_test)
-        .map(|f| f.name.clone())
+        .flat_map(keys)
         .chain([WRITTEN_ITEM.to_string()])
         .collect();
     let mut queue: VecDeque<String> = reaches.iter().cloned().collect();
@@ -134,7 +140,14 @@ pub(crate) fn analyze_test_quality(ctx: &TqContext<'_>) -> TqAnalysis {
     // Seed the tested set from test-reached calls only. Visitor `visit_*`
     // overrides and their helpers become reachable through the real dispatch
     // edges added above — no blanket "visitors are implicitly tested" seed.
-    let coverage = ctx.coverage_path.and_then(|p| lcov::parse_lcov(p).ok());
+    let analysed: HashSet<&str> = ctx
+        .parsed
+        .iter()
+        .map(|(path, _, _)| path.as_str())
+        .collect();
+    let coverage = ctx
+        .coverage_path
+        .and_then(|p| coverage_paths::read_report(p, &ctx.config.root, &analysed));
     let mut seed: HashSet<String> = ctx.test_calls.iter().cloned().collect();
     seed.extend(executed_under_test(coverage.as_ref()));
     let transitive_tested = untested::build_transitive_tested_set(&seed, &full_graph);
@@ -189,8 +202,12 @@ fn named_in_report(
 /// `FNDA:0,target` is an answer, not a silence, and the run-level flag then
 /// said "call-graph-only" about a finding it had itself marked measured.
 /// Trivial: delegates to the parser and the report's name set.
-pub(crate) fn coverage_is_measured(path: &std::path::Path) -> bool {
-    !named_in_report(lcov::parse_lcov(path).ok().as_ref()).is_empty()
+pub(crate) fn coverage_is_measured(
+    path: &std::path::Path,
+    root: &std::path::Path,
+    analysed: &HashSet<&str>,
+) -> bool {
+    !named_in_report(coverage_paths::read_report(path, root, analysed).as_ref()).is_empty()
 }
 
 /// The functions the coverage run actually executed. When a report is present

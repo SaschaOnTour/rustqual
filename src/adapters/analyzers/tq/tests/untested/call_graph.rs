@@ -97,5 +97,6 @@ fn full_call_graph_recovers_repeat_form_macro_call_edge() {
     let uses_of = |name: &String| graph.get(name).cloned().unwrap_or_default();
     let body = uses_of(&"caller".to_string());
     let uses: Vec<String> = body.iter().flat_map(uses_of).collect();
-    assert!(uses.contains(&"helper".to_string()), "{uses:?}");
+    // A free call leads to `helper()`, what the free `helper` answers to.
+    assert!(uses.contains(&"helper()".to_string()), "{uses:?}");
 }

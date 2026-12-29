@@ -151,6 +151,7 @@ fn test_extract_enum_name_unknown() {
 fn test_group_requires_multiple_functions() {
     let entries = vec![
         CollectedMatch {
+            function_at: (0, 0),
             file: "a.rs".into(),
             line: 1,
             function_name: "same_fn".into(),
@@ -159,6 +160,7 @@ fn test_group_requires_multiple_functions() {
             enum_name: "E".into(),
         },
         CollectedMatch {
+            function_at: (0, 0),
             file: "a.rs".into(),
             line: 10,
             function_name: "same_fn".into(),
@@ -167,6 +169,7 @@ fn test_group_requires_multiple_functions() {
             enum_name: "E".into(),
         },
         CollectedMatch {
+            function_at: (0, 0),
             file: "a.rs".into(),
             line: 20,
             function_name: "same_fn".into(),

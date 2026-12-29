@@ -8,6 +8,9 @@ pub struct BoilerplateFind {
     pub pattern_id: String,
     pub file: String,
     pub line: usize,
+    /// For a find about one function, the 0-based column of its name, which
+    /// then stands at `line`: which function it is.
+    pub function_column: Option<usize>,
     pub struct_name: Option<String>,
     pub description: String,
     pub suggestion: String,

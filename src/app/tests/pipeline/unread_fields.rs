@@ -141,3 +141,16 @@ fn the_check_can_be_switched_off() {
     assert_eq!(found(|c| c.duplicates.detect_unread_fields = false), 0);
     assert_eq!(found(|c| c.duplicates.enabled = false), 0);
 }
+
+/// A type is told from another on its line by where its name stands: a dead
+/// one there does not take the fields of a live one along, and a marker on
+/// the one excuses only its own fields.
+#[test]
+fn types_on_one_line_keep_their_fields_apart() {
+    let live = "// qual:api\npub fn run() -> S { S { x: 1 } }\n";
+    let same_line = format!("pub struct D {{ y: u8 }} pub struct S {{ pub x: u8 }}\n{live}");
+    assert_eq!(unread_and_stale(&same_line).0, 1, "{same_line}");
+    let marked =
+        format!("// qual:api\npub struct M {{ pub y: u8 }} pub struct S {{ pub x: u8 }}\n{live}");
+    assert_eq!(unread_and_stale(&marked), (1, 0), "{marked}");
+}

@@ -36,6 +36,9 @@ pub(super) enum MatchMode {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct FindingPosition {
     pub(super) line: usize,
+    /// Where on its line the finding stands, 0-based, if known: an item
+    /// behind the marked one on the same line is another one.
+    pub(super) column: Option<usize>,
     pub(super) dim: crate::findings::Dimension,
     pub(super) mode: MatchMode,
     /// The suppression-target name this finding is silenced by (e.g.
@@ -95,8 +98,9 @@ fn collect_iosp_complexity_positions<F>(
 {
     use crate::findings::Dimension;
     let mode = MatchMode::LineWindow(windows::DEFAULT);
-    let mk = |line, dim, target, value| FindingPosition {
+    let mk = |(line, column), dim, target, value| FindingPosition {
         line,
+        column: Some(column),
         dim,
         mode,
         target,
@@ -105,7 +109,7 @@ fn collect_iosp_complexity_positions<F>(
     let complexity_enabled = config.complexity.enabled;
     analysis.results.iter().for_each(|f| {
         if matches!(f.classification, Classification::Violation { .. }) {
-            push(&f.file, mk(f.line, Dimension::Iosp, None, None));
+            push(&f.file, mk((f.line, f.column), Dimension::Iosp, None, None));
         }
         if !complexity_enabled {
             return;
@@ -117,7 +121,12 @@ fn collect_iosp_complexity_positions<F>(
             {
                 push(
                     &f.file,
-                    mk(f.line, Dimension::Complexity, Some(target), value),
+                    mk(
+                        (f.line, f.column),
+                        Dimension::Complexity,
+                        Some(target),
+                        value,
+                    ),
                 );
             }
             // One `magic_numbers` position per function (a boolean target),
@@ -128,7 +137,12 @@ fn collect_iosp_complexity_positions<F>(
             if cx.detect_magic_numbers && !f.is_test && !c.magic_numbers.is_empty() {
                 push(
                     &f.file,
-                    mk(f.line, Dimension::Complexity, Some("magic_numbers"), None),
+                    mk(
+                        (f.line, f.column),
+                        Dimension::Complexity,
+                        Some("magic_numbers"),
+                        None,
+                    ),
                 );
             }
         }
@@ -159,6 +173,7 @@ fn collect_srp_positions<F>(
                 &f.common.file,
                 FindingPosition {
                     line,
+                    column: f.common.known_column().filter(|_| line == f.common.line),
                     dim: Dimension::Srp,
                     mode,
                     target: Some(target),
@@ -261,6 +276,7 @@ fn collect_tq_positions<F>(
             &f.common.file,
             FindingPosition {
                 line: f.common.line,
+                column: f.common.known_column(),
                 dim: Dimension::TestQuality,
                 mode,
                 target: Some(f.kind.meta().json_kind),
@@ -294,8 +310,9 @@ fn collect_structural_positions<F>(
     // on the coupling side) is tagged with its own boolean target (the
     // lowercased code), so a targeted `allow(coupling, oi)` matches its own
     // finding and a stale one surfaces as an orphan.
-    let pos = |line, dim, code: &str| FindingPosition {
-        line,
+    let pos = |common: &crate::domain::Finding, dim, code: &str| FindingPosition {
+        line: common.line,
+        column: common.known_column(),
         dim,
         mode,
         target: target_name_for_code(code),
@@ -305,17 +322,14 @@ fn collect_structural_positions<F>(
         if let (SrpFindingKind::Structural, SrpFindingDetails::Structural { code, .. }) =
             (&f.kind, &f.details)
         {
-            push(&f.common.file, pos(f.common.line, Dimension::Srp, code));
+            push(&f.common.file, pos(&f.common, Dimension::Srp, code));
         }
     });
     analysis.findings.coupling.iter().for_each(|f| {
         if let (CouplingFindingKind::Structural, CouplingFindingDetails::Structural { code, .. }) =
             (&f.kind, &f.details)
         {
-            push(
-                &f.common.file,
-                pos(f.common.line, Dimension::Coupling, code),
-            );
+            push(&f.common.file, pos(&f.common, Dimension::Coupling, code));
         }
     });
 }
@@ -353,6 +367,7 @@ fn collect_architecture_positions<F>(
             &f.common.file,
             FindingPosition {
                 line: f.common.line,
+                column: f.common.known_column(),
                 dim: Dimension::Architecture,
                 mode,
                 target,

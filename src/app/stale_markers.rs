@@ -122,7 +122,7 @@ fn nearest_owners<'a>(
     marked
         .iter()
         .filter(|m| carries(m, marker))
-        .filter_map(|m| marker_of(lines, m.file, m.line).map(|line| (m, line)))
+        .filter_map(|m| marker_of(lines, m.file, (m.line, Some(m.column))).map(|line| (m, line)))
         .for_each(|(m, line)| {
             let entry = owners.entry((m.file, line)).or_insert(m);
             if m.line < entry.line {
@@ -173,7 +173,7 @@ fn unattached_orphans(
     let claimed: HashSet<(&str, usize)> = marked
         .iter()
         .filter(|m| carries(m, marker))
-        .filter_map(|m| marker_of(lines, m.file, m.line).map(|l| (m.file, l)))
+        .filter_map(|m| marker_of(lines, m.file, (m.line, Some(m.column))).map(|l| (m.file, l)))
         .collect();
     lines
         .iter()

@@ -14,14 +14,12 @@ pub(crate) use format::{
 
 use serde_json::Value;
 
-use crate::adapters::report::finding_owner::Owners;
 use crate::config::Config;
 use crate::domain::analysis_data::{FileRecord, FunctionRecord, ModuleCouplingRecord};
 use crate::domain::findings::{
     ArchitectureFinding, ComplexityFinding, CouplingFinding, DryFinding, IospFinding,
     OrphanSuppression, SrpFinding, TqFinding,
 };
-use crate::domain::AnalysisData;
 use crate::ports::reporter::{ReporterImpl, Snapshot};
 use crate::ports::Reporter;
 use crate::report::{AnalysisResult, Summary};
@@ -45,7 +43,6 @@ pub struct AiReporter<'a> {
     pub(crate) coverage_mode: &'static str,
     /// See `Summary::index_not_used`.
     pub(crate) index_not_used: bool,
-    pub(crate) data: &'a AnalysisData,
     /// The run's summary, shown as `json` shows it.
     pub(crate) summary: &'a Summary,
     pub(crate) format: AiOutputFormat,
@@ -94,7 +91,7 @@ impl<'a> ReporterImpl for AiReporter<'a> {
             .iter()
             .filter(|f| !f.common.suppressed)
             .map(|f| AiDryRow {
-                function_name: Owners::new(&self.data.functions).of_dry(f),
+                function_name: f.function().unwrap_or_default().to_string(),
                 finding: f.clone(),
             })
             .collect()
@@ -105,7 +102,7 @@ impl<'a> ReporterImpl for AiReporter<'a> {
             .iter()
             .filter(|f| !f.common.suppressed)
             .map(|f| AiSrpRow {
-                function_name: Owners::new(&self.data.functions).of_srp(f),
+                function_name: f.function.clone().unwrap_or_default(),
                 finding: f.clone(),
             })
             .collect()
@@ -116,19 +113,18 @@ impl<'a> ReporterImpl for AiReporter<'a> {
             .iter()
             .filter(|f| !f.common.suppressed)
             .map(|f| AiCouplingRow {
-                function_name: Owners::new(&self.data.functions).of_coupling(f),
+                function_name: String::new(),
                 finding: f.clone(),
             })
             .collect()
     }
 
     fn build_test_quality(&self, findings: &[TqFinding]) -> Vec<AiTqRow> {
-        let owners = Owners::new(&self.data.functions);
         findings
             .iter()
             .filter(|f| !f.common.suppressed)
             .map(|f| AiTqRow {
-                function_name: owners.of_tq(f),
+                function_name: f.function_name.clone(),
                 finding: f.clone(),
             })
             .collect()
@@ -219,7 +215,6 @@ pub fn print_ai(analysis: &AnalysisResult, config: &Config) {
         config,
         coverage_mode: analysis.summary.coverage_mode(),
         index_not_used: analysis.summary.index_not_used,
-        data: &analysis.data,
         summary: &analysis.summary,
         format: AiOutputFormat::Toon,
     };
@@ -231,7 +226,6 @@ pub fn print_ai_json(analysis: &AnalysisResult, config: &Config) {
         config,
         coverage_mode: analysis.summary.coverage_mode(),
         index_not_used: analysis.summary.index_not_used,
-        data: &analysis.data,
         summary: &analysis.summary,
         format: AiOutputFormat::Json,
     };

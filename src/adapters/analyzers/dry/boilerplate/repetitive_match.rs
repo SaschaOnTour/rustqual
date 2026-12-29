@@ -30,7 +30,7 @@ pub(super) fn check_repetitive_match(
                 .flat_map(super::item_fns)
                 .filter(|(sig, _)| !is_conversion_fn(sig))
                 .filter_map(|(sig, block)| {
-                    repetitive_match_find(block, file, sig.ident.span().start().line, suggest)
+                    repetitive_match_find(block, file, sig.ident.span().start(), suggest)
                 })
                 .collect::<Vec<_>>()
         })
@@ -50,7 +50,7 @@ fn is_conversion_fn(sig: &syn::Signature) -> bool {
 fn repetitive_match_find(
     block: &syn::Block,
     file: &str,
-    line: usize,
+    at: proc_macro2::LineColumn,
     suggest: &str,
 ) -> Option<BoilerplateFind> {
     block.stmts.iter().find_map(|stmt| {
@@ -58,7 +58,7 @@ fn repetitive_match_find(
         let is_mapping = !matches!(&*m.expr, syn::Expr::Tuple(_))
             && m.arms.len() >= MIN_REPETITIVE_MATCH_ARMS
             && is_repetitive_enum_mapping(&m.arms);
-        is_mapping.then(|| bp006(file, line, m.arms.len(), suggest))
+        is_mapping.then(|| bp006(file, at, m.arms.len(), suggest))
     })
 }
 
@@ -78,11 +78,12 @@ fn stmt_match(stmt: &syn::Stmt) -> Option<&syn::ExprMatch> {
 
 /// Build a BP-006 repetitive-match finding.
 /// Operation: struct construction, no own calls.
-fn bp006(file: &str, line: usize, arms: usize, suggest: &str) -> BoilerplateFind {
+fn bp006(file: &str, at: proc_macro2::LineColumn, arms: usize, suggest: &str) -> BoilerplateFind {
     BoilerplateFind {
         pattern_id: "BP-006".to_string(),
         file: file.to_string(),
-        line,
+        line: at.line,
+        function_column: Some(at.column),
         struct_name: None,
         description: format!(
             "Match with {arms} arms all mapping variants — may be replaceable with a derive"

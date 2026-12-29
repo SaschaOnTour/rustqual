@@ -1,20 +1,25 @@
 //! Test-Quality projection: TqWarning → typed `Vec<TqFinding>`.
 
+use super::FunctionNames;
 use crate::adapters::analyzers::tq::{TqAnalysis, TqWarning, TqWarningKind};
 use crate::domain::findings::{CoverageEvidence, TqFinding, TqFindingKind};
-use crate::domain::{Finding, Severity};
+use crate::domain::{Finding, FunctionPlace, Severity};
 
 const SEV: Severity = Severity::Medium;
 
-/// Project TQ analyzer output into typed TqFinding entries.
-pub(crate) fn project_tq(tq: Option<&TqAnalysis>) -> Vec<TqFinding> {
+/// Project TQ analyzer output into typed TqFinding entries, each naming its
+/// function as the analysis does.
+pub(crate) fn project_tq(tq: Option<&TqAnalysis>, names: &FunctionNames) -> Vec<TqFinding> {
     let Some(tq) = tq else {
         return Vec::new();
     };
-    tq.warnings.iter().map(project_warning).collect()
+    tq.warnings
+        .iter()
+        .map(|w| project_warning(w, names))
+        .collect()
 }
 
-fn project_warning(w: &TqWarning) -> TqFinding {
+fn project_warning(w: &TqWarning, names: &FunctionNames) -> TqFinding {
     let (rule_id, kind, uncovered_lines, coverage) = match &w.kind {
         TqWarningKind::NoAssertion => (
             "tq/no_assertion",
@@ -52,18 +57,20 @@ fn project_warning(w: &TqWarning) -> TqFinding {
             CoverageEvidence::Measured,
         ),
     };
+    let function_at = FunctionPlace::new(&w.file, w.line, w.column);
+    let function_name = names.of(&function_at, &w.function_name);
     TqFinding {
         common: Finding {
             file: w.file.clone(),
             line: w.line,
-            column: 0,
+            column: w.column,
             rule_id: rule_id.into(),
-            message: format!("{}: {}", rule_id, w.function_name),
+            message: format!("{rule_id}: {function_name}"),
             severity: SEV,
             suppressed: w.suppressed,
         },
         kind,
-        function_name: w.function_name.clone(),
+        function_name,
         uncovered_lines,
         coverage,
     }

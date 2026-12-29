@@ -1,6 +1,7 @@
 //! HTML complexity section: a row is shown when a finding concerns it, and its
 //! issues are what is reported, not what is measured.
 use crate::domain::findings::ComplexityFindingKind as Kind;
+use crate::domain::FunctionPlace;
 use crate::report::html::complexity::{build_complexity_data_view, format_complexity_section};
 use crate::report::html::views::{
     HtmlComplexityDataView, HtmlComplexityFunctionRow, HtmlComplexityKey, HtmlComplexityView,
@@ -13,6 +14,7 @@ fn row(name: &str, line: usize) -> HtmlComplexityFunctionRow {
         qualified_name: name.into(),
         file: "a.rs".into(),
         line,
+        place: place_of(name),
         cognitive: 20,
         cyclomatic: 12,
         max_nesting: 5,
@@ -25,10 +27,15 @@ fn row(name: &str, line: usize) -> HtmlComplexityFunctionRow {
     }
 }
 
+/// Where the function of that name stands in these tests: a column of its
+/// own for each name, whatever line its row is at.
+fn place_of(name: &str) -> FunctionPlace {
+    FunctionPlace::new("a.rs", 1, name.bytes().map(usize::from).sum())
+}
+
 fn key(function: &str, line: usize, kind: Kind) -> HtmlComplexityKey {
     HtmlComplexityKey {
-        function: function.into(),
-        file: "a.rs".into(),
+        function_at: place_of(function),
         line,
         kind,
     }
@@ -126,6 +133,7 @@ fn a_finding_of_another_function_on_the_line_is_no_issue_of_the_row() {
 fn a_finding_elsewhere_is_no_issue_of_the_row() {
     let mut elsewhere = row("elsewhere_fn", 5);
     elsewhere.file = "b.rs".into();
+    elsewhere.place.file = "b.rs".into();
     let html = rendered(
         vec![key("elsewhere_fn", 5, Kind::Cognitive)],
         vec![elsewhere],

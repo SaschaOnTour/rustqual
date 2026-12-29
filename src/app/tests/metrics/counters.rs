@@ -168,6 +168,7 @@ fn wildcard_suppressed(w_line: usize, sup_line: usize, dim: Dimension) -> bool {
         file: "test.rs".to_string(),
         line: w_line,
         module_path: "crate::x::*".to_string(),
+        function_at: None,
         suppressed: false,
     }];
     mark_wildcard_suppressions(&mut warnings, &sups_at(sup_line, dim));
@@ -212,6 +213,7 @@ fn wildcard_suppression_wrong_dimension_does_not_suppress() {
 fn one_entry_dup(suppressed: bool) -> DuplicateGroup {
     DuplicateGroup {
         entries: vec![DuplicateEntry {
+            column: 0,
             name: "a".into(),
             qualified_name: "a".into(),
             file: "test.rs".into(),
@@ -225,6 +227,7 @@ fn one_entry_dup(suppressed: bool) -> DuplicateGroup {
 fn one_entry_frag(suppressed: bool) -> FragmentGroup {
     FragmentGroup {
         entries: vec![FragmentEntry {
+            function_at: (0, 0),
             function: 1,
             qualified_name: "f".into(),
             file: "test.rs".into(),
@@ -242,6 +245,7 @@ fn one_entry_frag(suppressed: bool) -> FragmentGroup {
 
 fn one_bp(suppressed: bool) -> BoilerplateFind {
     BoilerplateFind {
+        function_column: None,
         pattern_id: "BP-001".into(),
         file: "test.rs".into(),
         line: 1,
@@ -257,6 +261,7 @@ fn one_wildcard(suppressed: bool) -> WildcardImportWarning {
         file: "test.rs".into(),
         line: 1,
         module_path: "crate::x::*".into(),
+        function_at: None,
         suppressed,
     }
 }
@@ -265,6 +270,7 @@ fn one_entry_rep(suppressed: bool) -> RepeatedMatchGroup {
     RepeatedMatchGroup {
         enum_name: "E".into(),
         entries: vec![RepeatedMatchEntry {
+            function_at: (0, 0),
             file: "test.rs".into(),
             line: 1,
             function_name: "h".into(),

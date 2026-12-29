@@ -3,6 +3,14 @@
 //! reference: whatever it says about them, every other format says too, field
 //! by field, so the formats cannot drift apart again.
 
+#[path = "measured_values/identity.rs"]
+mod identity;
+#[path = "measured_values/identity_groups.rs"]
+mod identity_groups;
+#[path = "measured_values/identity_scopes.rs"]
+mod identity_scopes;
+#[path = "measured_values/identity_tables.rs"]
+mod identity_tables;
 #[path = "measured_values/notes.rs"]
 mod notes;
 #[path = "measured_values/owners.rs"]

@@ -76,6 +76,20 @@ impl<'a, 'ast> Visit<'ast> for BodyVisitor<'a> {
         }
     }
 
+    /// A function declared inside the body is measured on its own, so are the
+    /// functions of an `impl`, a trait or a module there: none of them is part
+    /// of this body (`nested::items_in_blocks`).
+    fn visit_item_fn(&mut self, _: &'ast syn::ItemFn) {}
+
+    /// See `visit_item_fn`.
+    fn visit_item_impl(&mut self, _: &'ast syn::ItemImpl) {}
+
+    /// See `visit_item_fn`.
+    fn visit_item_trait(&mut self, _: &'ast syn::ItemTrait) {}
+
+    /// See `visit_item_fn`.
+    fn visit_item_mod(&mut self, _: &'ast syn::ItemMod) {}
+
     /// Track const item context to suppress magic number detection.
     fn visit_item_const(&mut self, i: &'ast syn::ItemConst) {
         self.in_const_context += 1;

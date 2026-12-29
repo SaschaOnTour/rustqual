@@ -29,7 +29,15 @@ pub(super) fn format_boilerplate_table(rows: &[BoilerplateRow]) -> String {
     let esc = |s: &str| html_escape(s);
     render_table(
         "Boilerplate",
-        &["Pattern", "Struct", "File", "Line", "Message", "Suggestion"],
+        &[
+            "Pattern",
+            "Struct",
+            "Function",
+            "File",
+            "Line",
+            "Message",
+            "Suggestion",
+        ],
         rows,
         |r| {
             let name = r
@@ -38,10 +46,11 @@ pub(super) fn format_boilerplate_table(rows: &[BoilerplateRow]) -> String {
                 .filter(|s| !s.is_empty())
                 .unwrap_or("(anonymous)");
             format!(
-                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td>\
+                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td>\
                  <td>{}</td><td>{}</td></tr>\n",
                 esc(&r.pattern_id),
                 esc(name),
+                esc(r.function.as_deref().unwrap_or("")),
                 esc(&r.file),
                 r.line,
                 esc(&r.message),

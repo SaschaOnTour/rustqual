@@ -104,10 +104,10 @@ fn push_dead_code_entries(out: &mut String, rows: &[DeadCodeRow]) {
 
 fn push_boilerplate_entries(out: &mut String, rows: &[BoilerplateRow]) {
     rows.iter().for_each(|r| {
-        let name = r
-            .struct_name
-            .as_deref()
-            .filter(|s| !s.is_empty())
+        // The message names the function where one is known.
+        let struct_name = r.struct_name.as_deref().filter(|s| !s.is_empty());
+        let name = struct_name
+            .or(r.function.as_deref())
             .unwrap_or("(anonymous)");
         let _ = writeln!(
             out,

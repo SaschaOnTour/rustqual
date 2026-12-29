@@ -17,6 +17,9 @@ use crate::findings::Dimension;
 pub struct StructuralWarning {
     pub file: String,
     pub line: usize,
+    /// For a warning about one method (BTC, SLM, NMS), the 0-based column of
+    /// its name, which then stands at `line`: which method it is.
+    pub function_column: Option<usize>,
     pub name: String,
     pub kind: StructuralWarningKind,
     pub dimension: Dimension,

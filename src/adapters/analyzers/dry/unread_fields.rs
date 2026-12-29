@@ -46,10 +46,13 @@ pub(crate) fn detect_unread_fields(
     usage: &Usage<'_>,
     dead_types: &[DeadTypeWarning],
 ) -> Vec<UnreadFieldWarning> {
-    let dead = dead_types.iter().map(|w| (w.file.as_str(), w.line));
-    let dead: HashSet<(&str, usize)> = dead.collect();
+    let dead = dead_types
+        .iter()
+        .map(|w| (w.file.as_str(), w.line, w.column));
+    let dead: HashSet<(&str, usize, usize)> = dead.collect();
     let is_judged = |field: &DeclaredField| {
-        !field.is_api && !dead.contains(&(field.file.as_str(), field.type_line))
+        let of_type = (field.file.as_str(), field.type_line, field.type_column);
+        !field.is_api && !dead.contains(&of_type)
     };
     let fields = || usage.fields();
     let unread = |field| unread(usage, field);
@@ -73,7 +76,11 @@ const ONLY_COMPARED: &str = " (its type can be compared, but production was \
 /// Operation: verdict dispatch, own calls in closures.
 pub(crate) fn unread(usage: &Usage<'_>, field: &DeclaredField) -> Option<Unread> {
     let verdict = || {
-        let field = (field.file.as_str(), field.line, field.name.as_str());
+        let field = (
+            field.file.as_str(),
+            (field.line, field.column),
+            field.name.as_str(),
+        );
         usage.resolved().verdict(field)
     };
     let compared = || usage.compared_types();
@@ -124,7 +131,11 @@ pub(crate) fn certain_readers(
 ) -> Verdict {
     let unread = || unread(usage, field);
     let verdict = || {
-        let field = (field.file.as_str(), field.line, field.name.as_str());
+        let field = (
+            field.file.as_str(),
+            (field.line, field.column),
+            field.name.as_str(),
+        );
         usage.resolved().verdict(field)
     };
     let resolved = || usage.resolved();

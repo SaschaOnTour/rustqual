@@ -4,14 +4,20 @@
 //! inside one analyzer that others reach into.
 
 /// A declared function with metadata for dead-code / test-quality analysis.
+#[derive(Default)]
 pub struct DeclaredFunction {
     pub name: String,
     pub qualified_name: String,
     pub file: String,
     pub line: usize,
+    /// 0-based column of the name: with file and line its identity.
+    pub column: usize,
     pub is_test: bool,
     pub is_main: bool,
     pub is_trait_impl: bool,
+    /// Declared in an `impl` or a trait: called as a method or through a
+    /// type, never by a bare name (see `call_kinds`).
+    pub is_method: bool,
     /// Declared `pub`, not merely `pub(crate)`.
     pub is_pub: bool,
     /// Excused from the dead-code question by an attribute: an
@@ -25,4 +31,12 @@ pub struct DeclaredFunction {
     /// dead-code finding and TQ-003 (untested) without disabling
     /// other checks.
     pub is_test_helper: bool,
+}
+
+impl DeclaredFunction {
+    /// Where the name stands: line, and 0-based column in characters.
+    /// Trivial: a pair.
+    pub fn place(&self) -> (usize, usize) {
+        (self.line, self.column)
+    }
 }

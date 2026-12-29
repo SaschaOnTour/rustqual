@@ -19,6 +19,7 @@ fn coverage_seeds_the_tested_set() {
     let data = crate::adapters::analyzers::tq::lcov::LcovFileData {
         function_hits: hits,
         line_hits: HashMap::new(),
+        function_lines: HashMap::new(),
     };
     let files: HashMap<String, _> = [("src/lib.rs".to_string(), data)].into_iter().collect();
     let seeded = crate::adapters::analyzers::tq::executed_under_test(Some(&files));

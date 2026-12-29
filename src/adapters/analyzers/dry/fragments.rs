@@ -35,6 +35,9 @@ pub struct FragmentEntry {
     pub function: usize,
     pub qualified_name: String,
     pub file: String,
+    /// Line and 0-based column of the function's name: which function it is
+    /// for every reader after the analysis.
+    pub function_at: (usize, usize),
     pub start_line: usize,
     pub end_line: usize,
     /// Index of the statement the place begins at.
@@ -50,6 +53,8 @@ pub struct FragmentEntry {
 pub(crate) struct FnInfo {
     qualified_name: String,
     file: String,
+    /// Line and 0-based column of the function's name.
+    name_at: (usize, usize),
     /// (start_line, end_line) for each top-level statement in the body.
     stmt_lines: Vec<(usize, usize)>,
 }
@@ -123,6 +128,7 @@ fn build_groups(
                         function: fn_idx,
                         qualified_name: info.qualified_name.clone(),
                         file: info.file.clone(),
+                        function_at: info.name_at,
                         start_line,
                         end_line,
                         first_stmt: start,
@@ -200,7 +206,7 @@ impl FileVisitor for FragmentCollector<'_> {
 impl FragmentCollector<'_> {
     /// Process a function body: record fn_info and extract statement windows.
     /// Operation: window extraction logic; normalize/hash calls hidden in closure.
-    fn process_body(&mut self, name: &str, body: &syn::Block) {
+    fn process_body(&mut self, ident: &syn::Ident, body: &syn::Block) {
         if self.config.ignore_trait_impls && self.is_trait_impl {
             return;
         }
@@ -216,16 +222,19 @@ impl FragmentCollector<'_> {
             .map(|s| (s.span().start().line, s.span().end().line))
             .collect();
 
+        let name = ident.to_string();
         let qualified_name = self
             .parent_type
             .as_ref()
             .map(|p| format!("{p}::{name}"))
-            .unwrap_or_else(|| name.to_string());
+            .unwrap_or(name);
+        let start = ident.span().start();
 
         let fn_idx = self.fn_infos.len();
         self.fn_infos.push(FnInfo {
             qualified_name,
             file: self.file.clone(),
+            name_at: (start.line, start.column),
             stmt_lines,
         });
 
@@ -266,8 +275,7 @@ impl<'ast> Visit<'ast> for FragmentCollector<'_> {
     }
 
     fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
-        let name = node.sig.ident.to_string();
-        self.process_body(&name, &node.block);
+        self.process_body(&node.sig.ident, &node.block);
         syn::visit::visit_item_fn(self, node);
     }
 
@@ -289,7 +297,6 @@ impl<'ast> Visit<'ast> for FragmentCollector<'_> {
     }
 
     fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
-        let name = node.sig.ident.to_string();
-        self.process_body(&name, &node.block);
+        self.process_body(&node.sig.ident, &node.block);
     }
 }

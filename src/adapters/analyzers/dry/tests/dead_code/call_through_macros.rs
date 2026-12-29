@@ -62,7 +62,7 @@ fn main() { used(); }
 "#;
     let found = dead_code_warnings(&parse(code));
     assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].function_name, "dead_helper");
+    assert_eq!(found[0].function_name(), "dead_helper");
 }
 
 #[test]
@@ -82,7 +82,7 @@ fn main() { let _ = used(); }
 "#;
     let found = dead_code_warnings(&parse(code));
     assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].function_name, "dead_helper");
+    assert_eq!(found[0].function_name(), "dead_helper");
 }
 
 #[test]
@@ -121,7 +121,7 @@ fn main() { let _ = used(); }
 "#;
     let found = dead_code_warnings(&parse(code));
     assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].function_name, "dead_helper");
+    assert_eq!(found[0].function_name(), "dead_helper");
 }
 
 #[test]
@@ -139,7 +139,7 @@ fn main() { used(); }
 "#;
     let found = dead_code_warnings(&parse(code));
     assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].function_name, "dead_helper");
+    assert_eq!(found[0].function_name(), "dead_helper");
 }
 
 #[test]
@@ -161,7 +161,7 @@ fn used() { wrapper!(dead_helper); }
 fn main() { used(); }
 "#;
     let found = dead_code_warnings(&parse(code));
-    let names: Vec<&str> = found.iter().map(|w| w.function_name.as_str()).collect();
+    let names: Vec<&str> = found.iter().map(|w| w.function_name()).collect();
     assert!(names.contains(&"dead_helper"), "{found:?}");
     // `live_helper` is reported too, and that is a different, older gap: it is
     // named in the macro *definition* in argument position, and only macro
@@ -189,7 +189,7 @@ fn used() { wrapper!(dead_helper); }
 fn main() { used(); }
 "#;
     let found = dead_code_warnings(&parse(code));
-    let names: Vec<&str> = found.iter().map(|w| w.function_name.as_str()).collect();
+    let names: Vec<&str> = found.iter().map(|w| w.function_name()).collect();
     assert!(names.contains(&"dead_helper"), "{found:?}");
 }
 
@@ -237,7 +237,7 @@ fn used() { outer!(dead_helper); }
 fn main() { used(); }
 "#;
     let found = dead_code_warnings(&parse(code));
-    let names: Vec<&str> = found.iter().map(|w| w.function_name.as_str()).collect();
+    let names: Vec<&str> = found.iter().map(|w| w.function_name()).collect();
     assert!(names.contains(&"dead_helper"), "{found:?}");
 }
 
@@ -278,7 +278,7 @@ fn used() { report!(1, dead_helper); }
 fn main() { used(); }
 "#;
     let found = dead_code_warnings(&parse(code));
-    let names: Vec<&str> = found.iter().map(|w| w.function_name.as_str()).collect();
+    let names: Vec<&str> = found.iter().map(|w| w.function_name()).collect();
     assert!(names.contains(&"dead_helper"), "{found:?}");
 }
 
@@ -321,6 +321,6 @@ fn used() { wrapper!(dead_helper); }
 fn main() { used(); }
 "#;
     let found = dead_code_warnings(&parse(code));
-    let names: Vec<&str> = found.iter().map(|w| w.function_name.as_str()).collect();
+    let names: Vec<&str> = found.iter().map(|w| w.function_name()).collect();
     assert!(names.contains(&"dead_helper"), "{found:?}");
 }

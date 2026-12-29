@@ -48,6 +48,7 @@ fn one_dry(kind: DryFindingKind, details: DryFindingDetails) -> FindingEntry {
 
 fn one_srp(kind: SrpFindingKind, details: SrpFindingDetails) -> FindingEntry {
     let f = SrpFinding {
+        function: None,
         common: common(Dimension::Srp),
         kind,
         details,
@@ -63,6 +64,7 @@ fn one_srp(kind: SrpFindingKind, details: SrpFindingDetails) -> FindingEntry {
 
 fn one_complexity(kind: ComplexityFindingKind, metric_value: usize) -> FindingEntry {
     let f = ComplexityFinding {
+        function_at: crate::domain::FunctionPlace::default(),
         function: String::new(),
         common: common(Dimension::Complexity),
         kind,
@@ -90,6 +92,7 @@ fn dry_cases() -> Vec<DryCase> {
         (
             DryFindingKind::DuplicateSimilar,
             DryFindingDetails::Duplicate {
+                member: crate::domain::findings::GroupMember { id: 0, index: 0 },
                 participants: vec![].into(),
                 similarity: Some(0.9),
             },
@@ -99,6 +102,7 @@ fn dry_cases() -> Vec<DryCase> {
         (
             DryFindingKind::Fragment,
             DryFindingDetails::Fragment {
+                member: crate::domain::findings::GroupMember { id: 0, index: 0 },
                 participants: vec![].into(),
                 statement_count: 3,
             },
@@ -134,6 +138,7 @@ fn other_dry_cases() -> Vec<DryCase> {
             DryFindingKind::Wildcard,
             DryFindingDetails::Wildcard {
                 module_path: "m::*".into(),
+                function: None,
             },
             "WILDCARD",
             "m::*",
@@ -141,6 +146,7 @@ fn other_dry_cases() -> Vec<DryCase> {
         (
             DryFindingKind::Boilerplate,
             DryFindingDetails::Boilerplate {
+                function: None,
                 pattern_id: "BP-007".into(),
                 struct_name: None,
                 suggestion: "x".into(),
@@ -153,8 +159,9 @@ fn other_dry_cases() -> Vec<DryCase> {
         (
             DryFindingKind::RepeatedMatch,
             DryFindingDetails::RepeatedMatch {
+                member: crate::domain::findings::GroupMember { id: 0, index: 0 },
                 enum_name: "Color".into(),
-                participants: vec![],
+                participants: vec![].into(),
             },
             "REPEATED_MATCH",
             "Color",
@@ -246,6 +253,7 @@ fn srp_build_drops_suppressed() {
     // A suppressed SRP finding produces no entry — pins build_srp's `!suppressed`
     // filter and its `-> vec![]` replacement (the unsuppressed one still emits).
     let mut suppressed = SrpFinding {
+        function: None,
         common: common(Dimension::Srp),
         kind: SrpFindingKind::ParameterCount,
         details: SrpFindingDetails::ParameterCount {

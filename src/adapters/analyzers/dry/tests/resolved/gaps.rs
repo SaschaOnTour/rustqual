@@ -150,8 +150,14 @@ fn serde_names_the_functions_of_a_module() {
     assert_eq!(verdict("serialize", module, ""), Verdict::Nobody);
 }
 
+/// Where each name stands tells two declarations on one line apart: a use of
+/// the second is none of the first.
 #[test]
-fn two_declarations_of_one_name_in_one_line_are_not_told_apart() {
-    let twins = "pub fn ‹+len@b›() {} mod m { pub fn ‹+len=m/len().@b›() {} }";
-    assert_eq!(verdict("len", twins, ""), Verdict::Unclear);
+fn two_declarations_of_one_name_in_one_line_are_told_apart() {
+    let twins = "pub fn ‹+len@b›() {} pub mod m { pub fn ‹+len=m/len().@b›() {} }";
+    assert_eq!(verdict("len", twins, ""), Verdict::Nobody);
+    let of_the_second = "pub fn ‹+run@a›() { b::m::‹len=m/len().@b›() }";
+    assert_eq!(verdict("len", twins, of_the_second), Verdict::Nobody);
+    let of_the_first = "pub fn ‹+run@a›() { b::‹len@b›() }";
+    assert_eq!(verdict("len", twins, of_the_first), Verdict::Production);
 }

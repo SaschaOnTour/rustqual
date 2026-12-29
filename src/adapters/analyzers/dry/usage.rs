@@ -25,10 +25,13 @@ use crate::adapters::source::scip::ScipIndex;
 /// public ones only.
 /// Operation: lookup per field, no own calls.
 fn mark_with_their_type(fields: &mut [DeclaredField], types: &[DeclaredType]) {
-    let by_place = types.iter().map(|d| ((d.file.as_str(), d.line), d));
-    let by_place: HashMap<(&str, usize), &DeclaredType> = by_place.collect();
+    let by_place = types
+        .iter()
+        .map(|d| ((d.file.as_str(), d.line, d.column), d));
+    let by_place: HashMap<(&str, usize, usize), &DeclaredType> = by_place.collect();
     for field in fields {
-        if let Some(ty) = by_place.get(&(field.file.as_str(), field.type_line)) {
+        let of_type = (field.file.as_str(), field.type_line, field.type_column);
+        if let Some(ty) = by_place.get(&of_type) {
             field.is_api |= ty.is_api && field.is_public;
             field.is_test_helper |= ty.is_test_helper;
         }
@@ -178,14 +181,15 @@ impl<'a> Usage<'a> {
     /// What the index says about every function, type and field. Without one it says
     /// nothing about any.
     /// Operation: one lookup around the computation, own calls in closures.
-    pub(crate) fn resolved(&self) -> &Resolved {
+    pub(crate) fn resolved<'s>(&'s self) -> &'s Resolved {
         self.resolved.get_or_init(|| {
             let functions = self.functions().iter();
-            let functions = functions.map(|d| (d.file.as_str(), d.line, d.name.as_str()));
+            let at = |file: &'s str, line, column, name: &'s str| (file, (line, column), name);
+            let functions = functions.map(|d| at(&d.file, d.line, d.column, &d.name));
             let types = self.types().iter();
-            let types = types.map(|d| (d.file.as_str(), d.line, d.name.as_str()));
+            let types = types.map(|d| at(&d.file, d.line, d.column, &d.name));
             let fields = self.fields().iter();
-            let fields = fields.map(|d| (d.file.as_str(), d.line, d.name.as_str()));
+            let fields = fields.map(|d| at(&d.file, d.line, d.column, &d.name));
             let declared = || functions.chain(types).chain(fields).collect::<Vec<_>>();
             let of = |index| {
                 let fields = self.field_uses();

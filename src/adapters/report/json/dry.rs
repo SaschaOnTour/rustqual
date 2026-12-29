@@ -13,7 +13,7 @@ use crate::adapters::report::projections::dry::{boilerplate_rows, wildcard_rows}
 use crate::domain::findings::{DryFinding, DryFindingDetails, DryFindingKind};
 
 pub(super) fn build_duplicates(findings: &[DryFinding]) -> Vec<JsonDuplicateGroup> {
-    let mut seen: HashSet<Vec<(String, usize)>> = HashSet::new();
+    let mut seen = HashSet::new();
     let mut groups = Vec::new();
     findings
         .iter()
@@ -22,13 +22,10 @@ pub(super) fn build_duplicates(findings: &[DryFinding]) -> Vec<JsonDuplicateGrou
             if let DryFindingDetails::Duplicate {
                 participants,
                 similarity,
+                ..
             } = &f.details
             {
-                let key: Vec<(String, usize)> = participants
-                    .iter()
-                    .map(|p| (p.file.clone(), p.line))
-                    .collect();
-                if !seen.insert(key) {
+                if !seen.insert(f.group_id()) {
                     return;
                 }
                 groups.push(JsonDuplicateGroup {
@@ -41,6 +38,7 @@ pub(super) fn build_duplicates(findings: &[DryFinding]) -> Vec<JsonDuplicateGrou
                             qualified_name: p.function_name.clone(),
                             file: p.file.clone(),
                             line: p.line,
+                            column: p.function_at.column + 1,
                             side: p.side,
                         })
                         .collect(),
@@ -67,6 +65,7 @@ pub(super) fn build_dead_code(findings: &[DryFinding]) -> Vec<JsonDeadCodeWarnin
                 qualified_name: qualified_name.clone(),
                 file: f.common.file.clone(),
                 line: f.common.line,
+                column: f.common.shown_column(),
                 kind: f.kind.meta().json_label.to_string(),
                 suggestion: suggestion.clone().unwrap_or_default(),
             }),
@@ -99,7 +98,7 @@ pub(super) fn build_dead_types(findings: &[DryFinding]) -> Vec<JsonDeadTypeWarni
 }
 
 pub(super) fn build_fragments(findings: &[DryFinding]) -> Vec<JsonFragmentGroup> {
-    let mut seen: HashSet<Vec<(String, usize)>> = HashSet::new();
+    let mut seen = HashSet::new();
     let mut groups = Vec::new();
     findings
         .iter()
@@ -108,13 +107,10 @@ pub(super) fn build_fragments(findings: &[DryFinding]) -> Vec<JsonFragmentGroup>
             if let DryFindingDetails::Fragment {
                 participants,
                 statement_count,
+                ..
             } = &f.details
             {
-                let key: Vec<(String, usize)> = participants
-                    .iter()
-                    .map(|p| (p.file.clone(), p.line))
-                    .collect();
-                if !seen.insert(key) {
+                if !seen.insert(f.group_id()) {
                     return;
                 }
                 groups.push(JsonFragmentGroup {
@@ -127,6 +123,8 @@ pub(super) fn build_fragments(findings: &[DryFinding]) -> Vec<JsonFragmentGroup>
                             file: p.file.clone(),
                             start_line: p.line,
                             end_line: p.end_line,
+                            function_line: p.function_at.line,
+                            function_column: p.function_at.column + 1,
                         })
                         .collect(),
                 });
@@ -154,6 +152,7 @@ pub(super) fn build_boilerplate(findings: &[DryFinding]) -> Vec<JsonBoilerplateF
             file: r.file,
             line: r.line,
             struct_name: r.struct_name,
+            function: r.function,
             description: r.message,
             suggestion: r.suggestion,
         })
@@ -161,10 +160,10 @@ pub(super) fn build_boilerplate(findings: &[DryFinding]) -> Vec<JsonBoilerplateF
 }
 
 pub(super) fn build_repeated_matches(findings: &[DryFinding]) -> Vec<JsonRepeatedMatchGroup> {
-    // Dedup key: enum_name + sorted participant locations. Keying on
-    // enum_name alone collapses two distinct repeated patterns over
-    // the same enum into one group.
-    let mut seen: HashSet<(String, Vec<(String, usize)>)> = HashSet::new();
+    // Dedup key: enum_name + sorted participant places (`group_key`).
+    // Keying on enum_name alone collapses two distinct repeated patterns
+    // over the same enum into one group.
+    let mut seen = HashSet::new();
     let mut groups = Vec::new();
     findings
         .iter()
@@ -173,14 +172,10 @@ pub(super) fn build_repeated_matches(findings: &[DryFinding]) -> Vec<JsonRepeate
             if let DryFindingDetails::RepeatedMatch {
                 enum_name,
                 participants,
+                ..
             } = &f.details
             {
-                let mut locs: Vec<(String, usize)> = participants
-                    .iter()
-                    .map(|p| (p.file.clone(), p.line))
-                    .collect();
-                locs.sort();
-                if !seen.insert((enum_name.clone(), locs)) {
+                if !seen.insert(f.group_id()) {
                     return;
                 }
                 groups.push(JsonRepeatedMatchGroup {
@@ -191,6 +186,8 @@ pub(super) fn build_repeated_matches(findings: &[DryFinding]) -> Vec<JsonRepeate
                             file: p.file.clone(),
                             line: p.line,
                             function_name: p.function_name.clone(),
+                            function_line: p.function_at.line,
+                            function_column: p.function_at.column + 1,
                             arm_count: p.arm_count,
                         })
                         .collect(),

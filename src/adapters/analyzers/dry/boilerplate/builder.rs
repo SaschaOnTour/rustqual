@@ -41,6 +41,7 @@ fn builder_find(
         "Consider using a builder derive macro to reduce repetition"
     };
     Some(BoilerplateFind {
+        function_column: None,
         pattern_id: "BP-004".to_string(),
         file: file.to_string(),
         line: imp.self_ty.span().start().line,

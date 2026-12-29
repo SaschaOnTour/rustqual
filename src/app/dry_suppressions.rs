@@ -6,18 +6,16 @@ use crate::findings::Suppression;
 pub(crate) trait DrySuppressible {
     /// The `allow(dry, <target>)` name that silences this finding-kind.
     const TARGET: &'static str;
-    fn set_suppressed(&mut self, val: bool);
-    fn entry_locations(&self) -> Vec<(&str, usize)>;
+    /// Where each entry stands: file, line and, if known, 0-based column.
+    fn entry_locations(&self) -> Vec<(&str, usize, Option<usize>)>;
     /// Whether the finding is silenced, given which of its entries carry the
     /// marker. By default one marker speaks for the whole group.
     fn excused_by(&self, marked: &[bool], _marks: &Marks) -> bool {
         marked.contains(&true)
     }
-    /// Decide the finding from its markers.
-    fn settle(&mut self, marked: &[bool], marks: &Marks) {
-        let suppressed = self.excused_by(marked, marks);
-        self.set_suppressed(suppressed);
-    }
+    /// Decide the finding from its markers: `suppressed` is what
+    /// `excused_by` says, unless the finding weighs its markers itself.
+    fn settle(&mut self, marked: &[bool], marks: &Marks);
 }
 
 impl DrySuppressible for crate::adapters::analyzers::dry::functions::DuplicateGroup {
@@ -41,26 +39,26 @@ impl DrySuppressible for crate::adapters::analyzers::dry::functions::DuplicateGr
             }
         }
     }
-    fn set_suppressed(&mut self, val: bool) {
-        self.suppressed = val;
+    fn settle(&mut self, marked: &[bool], marks: &Marks) {
+        self.suppressed = self.excused_by(marked, marks);
     }
-    fn entry_locations(&self) -> Vec<(&str, usize)> {
+    fn entry_locations(&self) -> Vec<(&str, usize, Option<usize>)> {
         self.entries
             .iter()
-            .map(|e| (e.file.as_str(), e.line))
+            .map(|e| (e.file.as_str(), e.line, Some(e.column)))
             .collect()
     }
 }
 
 impl DrySuppressible for crate::adapters::analyzers::dry::match_patterns::RepeatedMatchGroup {
     const TARGET: &'static str = "repeated_matches";
-    fn set_suppressed(&mut self, val: bool) {
-        self.suppressed = val;
+    fn settle(&mut self, marked: &[bool], marks: &Marks) {
+        self.suppressed = self.excused_by(marked, marks);
     }
-    fn entry_locations(&self) -> Vec<(&str, usize)> {
+    fn entry_locations(&self) -> Vec<(&str, usize, Option<usize>)> {
         self.entries
             .iter()
-            .map(|e| (e.file.as_str(), e.line))
+            .map(|e| (e.file.as_str(), e.line, None))
             .collect()
     }
 }
@@ -71,24 +69,21 @@ impl DrySuppressible for crate::adapters::analyzers::dry::fragments::FragmentGro
         let verdict = fragment_marks::judge(self, marks);
         fragment_marks::settle(self, verdict);
     }
-    fn set_suppressed(&mut self, val: bool) {
-        self.suppressed = val;
-    }
-    fn entry_locations(&self) -> Vec<(&str, usize)> {
+    fn entry_locations(&self) -> Vec<(&str, usize, Option<usize>)> {
         self.entries
             .iter()
-            .map(|e| (e.file.as_str(), e.start_line))
+            .map(|e| (e.file.as_str(), e.start_line, None))
             .collect()
     }
 }
 
 impl DrySuppressible for crate::adapters::analyzers::dry::boilerplate::BoilerplateFind {
     const TARGET: &'static str = "boilerplate";
-    fn set_suppressed(&mut self, val: bool) {
-        self.suppressed = val;
+    fn settle(&mut self, marked: &[bool], marks: &Marks) {
+        self.suppressed = self.excused_by(marked, marks);
     }
-    fn entry_locations(&self) -> Vec<(&str, usize)> {
-        vec![(self.file.as_str(), self.line)]
+    fn entry_locations(&self) -> Vec<(&str, usize, Option<usize>)> {
+        vec![(self.file.as_str(), self.line, self.function_column)]
     }
 }
 
@@ -99,13 +94,15 @@ fn marker_line(
     suppression_lines: &std::collections::HashMap<String, Vec<Suppression>>,
     target: &str,
     file: &str,
-    line: usize,
+    (line, column): (usize, Option<usize>),
 ) -> Option<usize> {
     suppression_lines
         .get(file)?
         .iter()
         .fold(None, |nearest, sup| {
-            let hits = sup.spot.reaches(line, crate::findings::ANNOTATION_WINDOW)
+            let hits = sup
+                .spot
+                .reaches(line, column, crate::findings::ANNOTATION_WINDOW)
                 && sup.suppresses(crate::findings::Dimension::Dry, target, None);
             if hits {
                 nearest.max(Some(sup.spot.line))
@@ -115,15 +112,16 @@ fn marker_line(
         })
 }
 
-/// Whether a `qual:allow(dry, <target>)` marker sits on the item at `file:line`.
+/// Whether a `qual:allow(dry, <target>)` marker sits on the item at `file`
+/// and `(line, column)`.
 /// Operation: window lookup, no own calls.
 fn is_allowed(
     suppression_lines: &std::collections::HashMap<String, Vec<Suppression>>,
     target: &str,
     file: &str,
-    line: usize,
+    at: (usize, Option<usize>),
 ) -> bool {
-    marker_line(suppression_lines, target, file, line).is_some()
+    marker_line(suppression_lines, target, file, at).is_some()
 }
 
 /// Whether `file` holds a `qual:allow(dry, <target>)` marker anywhere.
@@ -146,15 +144,16 @@ pub(crate) fn mark_dry_suppressions<T: DrySuppressible>(
     groups: &mut [T],
     suppression_lines: &std::collections::HashMap<String, Vec<Suppression>>,
 ) {
-    let allowed = |file: &str, line: usize| is_allowed(suppression_lines, T::TARGET, file, line);
+    let allowed = |file: &str, at| is_allowed(suppression_lines, T::TARGET, file, at);
     let anywhere = |file: &str| has_marker(suppression_lines, T::TARGET, file);
-    let at = |file: &str, line: usize| marker_line(suppression_lines, T::TARGET, file, line);
+    let at =
+        |file: &str, line: usize| marker_line(suppression_lines, T::TARGET, file, (line, None));
     let marks = Marks::new(&at, &anywhere);
     groups.iter_mut().for_each(|g| {
         let marked: Vec<bool> = g
             .entry_locations()
             .into_iter()
-            .map(|(file, line)| allowed(file, line))
+            .map(|(file, line, column)| allowed(file, (line, column)))
             .collect();
         g.settle(&marked, &marks);
     });
@@ -175,7 +174,14 @@ pub(super) fn mark_inverse_suppressions(
     suppression_lines: &std::collections::HashMap<String, Vec<Suppression>>,
 ) {
     use crate::adapters::analyzers::dry::functions::{DuplicateEntry, DuplicateKind};
-    let allowed = |e: &DuplicateEntry| is_allowed(suppression_lines, "duplicate", &e.file, e.line);
+    let allowed = |e: &DuplicateEntry| {
+        is_allowed(
+            suppression_lines,
+            "duplicate",
+            &e.file,
+            (e.line, Some(e.column)),
+        )
+    };
     // The functions of `others` that `from`'s markers name, each unambiguously.
     // Markers out of `from`'s window are skipped before anything is searched,
     // so unrelated markers cost nothing per group.
@@ -186,7 +192,7 @@ pub(super) fn mark_inverse_suppressions(
         let markers = inverse_lines.get(&from.file).map_or(&[][..], Vec::as_slice);
         markers
             .iter()
-            .filter(|(spot, _)| spot.names(from.line, window))
+            .filter(|(spot, _)| spot.names(from.line, Some(from.column), window))
             .filter_map(|(_, target)| {
                 let fits = |e: &&DuplicateEntry| {
                     !std::ptr::eq(*e, from) && (e.name == *target || e.qualified_name == *target)

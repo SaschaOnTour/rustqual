@@ -34,10 +34,11 @@ fn build(
     call_locations: &[CallOccurrence],
 ) -> IospFinding {
     IospFinding {
+        function_at: f.place(),
         common: Finding {
             file: f.file.clone(),
             line: f.line,
-            column: 0,
+            column: f.column,
             rule_id: RULE_ID.into(),
             message: format!(
                 "IOSP violation in {}: logic + calls mixed",

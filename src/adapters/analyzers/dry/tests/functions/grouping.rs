@@ -4,6 +4,7 @@ use super::*;
 fn test_group_exact_duplicates_groups_by_hash() {
     let entries = vec![
         FunctionHashEntry {
+            column: 0,
             name: "a".into(),
             qualified_name: "a".into(),
             file: "a.rs".into(),
@@ -12,6 +13,7 @@ fn test_group_exact_duplicates_groups_by_hash() {
             tokens: vec![],
         },
         FunctionHashEntry {
+            column: 0,
             name: "b".into(),
             qualified_name: "b".into(),
             file: "b.rs".into(),
@@ -20,6 +22,7 @@ fn test_group_exact_duplicates_groups_by_hash() {
             tokens: vec![],
         },
         FunctionHashEntry {
+            column: 0,
             name: "c".into(),
             qualified_name: "c".into(),
             file: "c.rs".into(),

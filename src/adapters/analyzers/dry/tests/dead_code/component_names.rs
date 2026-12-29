@@ -117,7 +117,7 @@ fn two_components_of_one_name_pool_known_limit() {
 pub(super) fn kinds(code: &str) -> Vec<(String, String)> {
     let warnings = detect_unmarked(code).into_iter();
     let mut found: Vec<_> = warnings
-        .map(|w| (w.function_name, format!("{:?}", w.kind)))
+        .map(|w| (w.function_name().to_string(), format!("{:?}", w.kind)))
         .collect();
     found.sort();
     found
@@ -160,7 +160,7 @@ fn a_component_of_a_test_file_names_no_production_type() {
         "#[function_component(Stat)]\nfn test_stat() {}",
     );
     let warnings = dead_code_warnings(&parsed);
-    assert!(warnings.iter().any(|w| w.function_name == "stat"));
+    assert!(warnings.iter().any(|w| w.function_name() == "stat"));
 }
 
 #[test]

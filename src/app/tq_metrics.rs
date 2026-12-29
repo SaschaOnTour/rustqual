@@ -1,4 +1,5 @@
 use crate::adapters::analyzers::dry::body_uses::TEST_CODE;
+use crate::adapters::analyzers::dry::call_kinds::keyed;
 use crate::adapters::analyzers::dry::call_rings::CallRings;
 use crate::adapters::analyzers::dry::dead_code::is_excused_unmarked;
 use crate::adapters::analyzers::dry::dead_types::refs_beyond_rings;
@@ -38,7 +39,8 @@ pub(super) fn compute_tq(
     // "Production calls it, no test does": on the test side an extra name can
     // only silence a finding, so everything counts: a test calling `w()` after
     // `use work as w`, or running `work` through a table, tests it.
-    let mut test_calls = uses.any.tests.clone();
+    // Each under its key: a test of the free `q` tests no method `q` (#91).
+    let mut test_calls = keyed(&uses.any.tests, &uses.test_kinds);
     test_calls.insert(TEST_CODE.to_string());
     let coverage_path = config
         .test_quality
@@ -50,7 +52,7 @@ pub(super) fn compute_tq(
         scope: &scope,
         config,
         declared_fns: usage.functions(),
-        prod_calls: &uses.called,
+        prod_calls: &uses.called_keys,
         test_calls: &test_calls,
         test_uses: &uses.tests,
         call_graph: &uses.call_graph,
@@ -104,7 +106,7 @@ pub(super) fn mark_tq_suppressions(
         if let Some(sups) = suppression_lines.get(&w.file) {
             let target = tq_target_name(&w.kind);
             w.suppressed = sups.iter().any(|sup| {
-                let in_window = sup.spot.reaches(w.line, window);
+                let in_window = sup.spot.reaches(w.line, Some(w.column), window);
                 in_window && sup.suppresses(tq_dim, target, None)
             });
         }

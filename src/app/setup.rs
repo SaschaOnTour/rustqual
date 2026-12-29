@@ -19,6 +19,7 @@ pub(crate) fn setup_config(cli: &Cli) -> Result<Config, i32> {
     apply_cli_overrides(&mut config, cli);
     validate_config(&config)?;
     config.read_index(&cli.path).map_err(report_config_error)?;
+    config.root = cli.path.clone();
     Ok(config)
 }
 

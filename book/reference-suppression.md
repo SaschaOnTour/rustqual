@@ -18,6 +18,7 @@ A marker holds for that item and never for the one after it:
 
 - `// qual:api`, `// qual:test_helper`, `// qual:recursive` and `// qual:inverse(…)` name the one declaration below them. Above a `pub use`, a module, a trait or an `impl` they do nothing; `qual:api` and `qual:test_helper` are then reported as not attached. Put the marker on the function or type itself, not on its re-export.
 - `// qual:allow(<dim>, <target>)` and `// qual:allow(unsafe)` cover what is reported on the first lines of the item, also at something inside it: above an `impl From<…>` it covers the boilerplate finding at `fn from`.
+- An item ends with its last token, not with its line: above `pub fn a() {} pub fn b() {}` a marker is about `a` alone, and `b` is judged on its own. A function declared inside another one is an item of its own, too: a marker above `outer` does not cover what is reported in an `fn inner` within it, a marker above `inner` does.
 
 **Removed in 1.2.3:** the bare `// qual:allow` (no parens) and `// qual:allow()` forms no longer suppress anything — they're silently ignored.
 

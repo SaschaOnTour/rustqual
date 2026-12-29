@@ -2,6 +2,7 @@
 //! same walk that answers for the whole workspace, kept apart per body. From
 //! that come TQ-002's answer for each test and the call graph TQ-003 follows.
 
+use super::call_kinds::{answering_both, declaration_key, key, CallKind, ContextKinds};
 use std::collections::{HashMap, HashSet};
 
 use super::call_targets::CallTargetCollector;
@@ -32,6 +33,8 @@ pub(crate) const WRITTEN_ITEM: &str = "item a macro writes";
 pub(crate) struct TestUses {
     pub(crate) file: String,
     pub(crate) line: usize,
+    /// 0-based column of the test's name: with file and line its identity.
+    pub(crate) column: usize,
     pub(crate) name: String,
     /// Functions and methods, however sure the use is. A method's name says
     /// nothing about its receiver.
@@ -48,6 +51,8 @@ pub(super) struct BodyRecord {
     owners: Vec<String>,
     /// Functions and methods, however sure the use is, in any build.
     functions: HashSet<String>,
+    /// What the calls of each say about what it runs.
+    kinds: HashMap<String, CallKind>,
     heads: HashSet<String>,
     types: HashSet<String>,
     /// Read for the graph alone.
@@ -59,6 +64,7 @@ pub(super) struct BodyRecord {
 struct TestSite {
     file: String,
     line: usize,
+    column: usize,
     name: String,
 }
 
@@ -114,9 +120,14 @@ impl Sets {
                 .cloned()
                 .collect()
         };
+        let mut kinds = ContextKinds::default();
+        [&self.calls, &self.values, &self.possible]
+            .into_iter()
+            .for_each(|names| kinds.absorb(&names.kinds));
         BodyRecord {
             owners,
             functions: all(|names| &names.refs),
+            kinds: kinds.both(),
             heads: all(|names| &names.heads),
             types: self.types.clone(),
             leads: self.leads.clone(),
@@ -155,13 +166,26 @@ impl CallTargetCollector {
         if has_test_attr(&node.attrs) && self.surroundings == Surroundings::Code {
             self.of_one_test(name, inner);
         } else {
-            self.of_function(name, |v| v.of_one_body(vec![name.to_string()], inner));
+            let owners = vec![name.to_string(), declaration_key(&name.to_string(), false)];
+            self.of_function(name, |v| v.of_one_function(owners, inner));
         }
     }
 
-    /// Walk a body, its uses also being those of the code around it.
+    /// Walk a body, its uses also being those of the code around it. What
+    /// it belongs to is no function, so a use of either kind leads there.
+    /// Integration: the keys, then the walk.
+    pub(super) fn of_one_body(&mut self, owners: Vec<String>, inner: impl FnOnce(&mut Self)) {
+        self.of_one_function(answering_both(owners), inner);
+    }
+
+    /// Walk a body that belongs to what `owners` name, the keys of a
+    /// function's kind among them (see `call_kinds`).
     /// Operation: the recorded walk, then a union; own calls in closures.
-    pub(super) fn of_one_body(&mut self, mut owners: Vec<String>, inner: impl FnOnce(&mut Self)) {
+    pub(super) fn of_one_function(
+        &mut self,
+        mut owners: Vec<String>,
+        inner: impl FnOnce(&mut Self),
+    ) {
         owners.extend(self.names.in_test.then(|| TEST_CODE.to_string()));
         let record = |v: &mut Self, sets: &Sets| v.bodies.push(sets.record(owners, None));
         let own = self.in_own_sets(inner);
@@ -180,6 +204,7 @@ impl CallTargetCollector {
         let site = TestSite {
             file: self.file.clone(),
             line: name.span().start().line,
+            column: name.span().start().column,
             name: name.to_string(),
         };
         let record = |own: &Sets| own.record(vec![TEST_CODE.to_string()], Some(site));
@@ -231,7 +256,7 @@ impl CallTargetCollector {
         };
         self.bodies.push(record(&sets));
         self.bodies.push(BodyRecord {
-            owners: declared_names(&node.mac.tokens),
+            owners: answering_both(declared_names(&node.mac.tokens)),
             leads: inputs.into_iter().chain([invocation_of(name)]).collect(),
             ..Default::default()
         });
@@ -338,11 +363,13 @@ impl FunctionUses {
             for owner in body.owners.into_iter().filter(is_real) {
                 graph.entry(owner).or_default().push(node.clone());
             }
-            let uses = functions.iter().cloned().chain(leads);
+            let keyed = functions.iter().map(|name| key(name, &body.kinds));
+            let uses = keyed.chain(leads);
             graph.insert(node, uses.filter(is_real).collect());
             tests.extend(body.test.map(|site| TestUses {
                 file: site.file,
                 line: site.line,
+                column: site.column,
                 name: site.name,
                 functions,
                 types: body.types,

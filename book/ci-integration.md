@@ -12,7 +12,7 @@ jobs:
   quality:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo install rustqual
       - run: rustqual
@@ -90,7 +90,7 @@ Update it intentionally as part of refactor PRs.
 
 ```yaml
 - run: rustqual --format sarif > rustqual.sarif
-- uses: github/codeql-action/upload-sarif@v3
+- uses: github/codeql-action/upload-sarif@v4
   with:
     sarif_file: rustqual.sarif
 ```

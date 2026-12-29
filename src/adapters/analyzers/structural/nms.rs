@@ -57,10 +57,11 @@ fn check_method(method: &syn::ImplItemFn, path: &str, warnings: &mut Vec<Structu
 
     // Only flag if self IS referenced (otherwise SLM catches it) but never mutated
     if checker.has_self_ref && !checker.has_mutation {
-        let line = method.sig.ident.span().start().line;
+        let start = method.sig.ident.span().start();
         warnings.push(StructuralWarning {
             file: path.to_string(),
-            line,
+            line: start.line,
+            function_column: Some(start.column),
             name: method.sig.ident.to_string(),
             kind: StructuralWarningKind::NeedlessMutSelf,
             dimension: Dimension::Srp,

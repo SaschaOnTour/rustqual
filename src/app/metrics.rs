@@ -207,7 +207,7 @@ pub(super) fn mark_wildcard_suppressions(
     warnings.iter_mut().for_each(|w| {
         if let Some(sups) = suppression_lines.get(&w.file) {
             w.suppressed = sups.iter().any(|sup| {
-                sup.spot.reaches(w.line, window)
+                sup.spot.reaches(w.line, None, window)
                     && sup.suppresses(dry_dim, "wildcard_imports", None)
             });
         }
@@ -220,10 +220,13 @@ pub(super) fn build_file_call_graph(
     results: &[FunctionAnalysis],
 ) -> HashMap<String, Vec<(String, Vec<String>)>> {
     let mut map: HashMap<String, Vec<(String, Vec<String>)>> = HashMap::new();
+    // A function inside another one is reached through it alone, so what
+    // it calls ties the outer function to that.
     for fa in results {
+        let owner = fa.enclosing.as_ref().unwrap_or(&fa.name);
         map.entry(fa.file.clone())
             .or_default()
-            .push((fa.name.clone(), fa.own_calls.clone()));
+            .push((owner.clone(), fa.own_calls.clone()));
     }
     map
 }
@@ -280,6 +283,7 @@ pub(super) fn apply_parameter_warnings(
             function_name: fa.qualified_name.clone(),
             file: fa.file.clone(),
             line: fa.line,
+            column: fa.column,
             parameter_count: fa.parameter_count,
             suppressed: false,
         })

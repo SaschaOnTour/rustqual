@@ -30,6 +30,7 @@ fn dry_common(line: usize) -> Finding {
 
 fn participant(name: &str, line: usize, arms: usize) -> RepeatedMatchParticipant {
     RepeatedMatchParticipant {
+        function_at: crate::domain::FunctionPlace::default(),
         function_name: name.into(),
         file: "lib.rs".into(),
         line,
@@ -37,13 +38,19 @@ fn participant(name: &str, line: usize, arms: usize) -> RepeatedMatchParticipant
     }
 }
 
-fn repeated_match(line: usize, participants: Vec<RepeatedMatchParticipant>) -> DryFinding {
+/// The finding for place `index` of repeated-match group `id`.
+fn repeated_match(
+    (id, index): (usize, usize),
+    line: usize,
+    participants: Vec<RepeatedMatchParticipant>,
+) -> DryFinding {
     DryFinding {
         common: dry_common(line),
         kind: DryFindingKind::RepeatedMatch,
         details: DryFindingDetails::RepeatedMatch {
+            member: crate::domain::findings::GroupMember { id, index },
             enum_name: "MyEnum".into(),
-            participants,
+            participants: participants.into(),
         },
     }
 }
@@ -52,7 +59,10 @@ fn repeated_match(line: usize, participants: Vec<RepeatedMatchParticipant>) -> D
 fn split_dry_findings_keeps_distinct_repeated_match_groups_over_same_enum() {
     let group_a = vec![participant("fa1", 10, 4), participant("fa2", 20, 4)];
     let group_b = vec![participant("fb1", 50, 3), participant("fb2", 60, 3)];
-    let findings = vec![repeated_match(10, group_a), repeated_match(50, group_b)];
+    let findings = vec![
+        repeated_match((0, 0), 10, group_a),
+        repeated_match((1, 0), 50, group_b),
+    ];
 
     let buckets = split_dry_findings(&findings);
 
@@ -78,10 +88,13 @@ fn split_dry_findings_keeps_distinct_repeated_match_groups_over_same_enum() {
 #[test]
 fn split_dry_findings_collapses_duplicate_repeated_match_group_emissions() {
     // The analyzer emits one finding per participant for repeated-match
-    // groups too; dedup by (enum_name, sorted locations) must collapse
-    // those into a single bucket entry.
+    // groups too; dedup by the group's number must collapse those into a
+    // single bucket entry.
     let group = vec![participant("fa1", 10, 4), participant("fa2", 20, 4)];
-    let findings = vec![repeated_match(10, group.clone()), repeated_match(20, group)];
+    let findings = vec![
+        repeated_match((0, 0), 10, group.clone()),
+        repeated_match((0, 1), 20, group),
+    ];
 
     let buckets = split_dry_findings(&findings);
 
@@ -117,6 +130,7 @@ fn dead_code_boilerplate_wildcard_buckets_built_and_drop_suppressed() {
             common: dry_common(2),
             kind: DryFindingKind::Boilerplate,
             details: DryFindingDetails::Boilerplate {
+                function: None,
                 pattern_id: "BP-001".into(),
                 struct_name: Some("Foo".into()),
                 suggestion: "derive".into(),
@@ -127,6 +141,7 @@ fn dead_code_boilerplate_wildcard_buckets_built_and_drop_suppressed() {
             kind: DryFindingKind::Wildcard,
             details: DryFindingDetails::Wildcard {
                 module_path: "foo::*".into(),
+                function: None,
             },
         },
     ];
@@ -151,7 +166,9 @@ fn duplicate_and_fragment_groups_carry_participants() {
             common: dry_common(1),
             kind: DryFindingKind::DuplicateExact,
             details: DryFindingDetails::Duplicate {
+                member: crate::domain::findings::GroupMember { id: 0, index: 0 },
                 participants: vec![DuplicateParticipant {
+                    function_at: crate::domain::FunctionPlace::default(),
                     function_name: "dup_a".into(),
                     file: "lib.rs".into(),
                     line: 5,
@@ -165,7 +182,9 @@ fn duplicate_and_fragment_groups_carry_participants() {
             common: dry_common(2),
             kind: DryFindingKind::Fragment,
             details: DryFindingDetails::Fragment {
+                member: crate::domain::findings::GroupMember { id: 0, index: 0 },
                 participants: vec![FragmentParticipant {
+                    function_at: crate::domain::FunctionPlace::default(),
                     function_name: "frag_a".into(),
                     file: "lib.rs".into(),
                     line: 10,

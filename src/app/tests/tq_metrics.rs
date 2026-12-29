@@ -6,6 +6,7 @@ use crate::report::Summary;
 
 fn warning(line: usize, kind: TqWarningKind, suppressed: bool) -> TqWarning {
     TqWarning {
+        column: 0,
         file: "test.rs".to_string(),
         line,
         function_name: "t".to_string(),

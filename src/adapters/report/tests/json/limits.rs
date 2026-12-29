@@ -22,6 +22,7 @@ fn finding(
         suppressed: false,
     };
     ComplexityFinding {
+        function_at: crate::domain::FunctionPlace::default(),
         function: String::new(),
         common,
         kind,

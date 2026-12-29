@@ -37,6 +37,7 @@ pub(crate) fn detect_no_sut_tests(
         .map(|test| TqWarning {
             file: test.file.clone(),
             line: test.line,
+            column: test.column,
             function_name: test.name.clone(),
             kind: TqWarningKind::NoSut,
             suppressed: false,

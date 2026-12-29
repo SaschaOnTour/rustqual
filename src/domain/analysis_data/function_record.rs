@@ -80,10 +80,11 @@ impl FunctionLimits {
 /// State record for a single analyzed function.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FunctionRecord {
-    /// Function identity.
+    /// Function identity: file, line and column of its name.
     pub name: String,
     pub file: String,
     pub line: usize,
+    pub column: usize,
     /// Pre-computed `MyStruct::method` or `free_fn` form.
     pub qualified_name: String,
     /// Parent impl type when the function is a method (e.g. `MyStruct`).
@@ -115,4 +116,11 @@ pub struct FunctionRecord {
     /// Whether `// qual:allow(iosp)` excuses the IOSP violation; it excuses
     /// nothing else.
     pub iosp_suppressed: bool,
+}
+
+impl FunctionRecord {
+    /// Where its name stands: what a finding about it names.
+    pub fn place(&self) -> crate::domain::FunctionPlace {
+        crate::domain::FunctionPlace::new(&self.file, self.line, self.column)
+    }
 }

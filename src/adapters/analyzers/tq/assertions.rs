@@ -40,6 +40,7 @@ pub(crate) fn detect_assertion_free_tests(
                 warnings.push(TqWarning {
                     file: path.clone(),
                     line: test_fn.line,
+                    column: test_fn.column,
                     function_name: test_fn.name.clone(),
                     kind: TqWarningKind::NoAssertion,
                     suppressed: false,
@@ -54,6 +55,7 @@ pub(crate) fn detect_assertion_free_tests(
 struct TestFnInfo {
     name: String,
     line: usize,
+    column: usize,
     body: syn::Block,
     should_panic: bool,
     /// Return type is `bool` — a quickcheck-style property whose boolean
@@ -80,10 +82,11 @@ impl<'ast> Visit<'ast> for TestFunctionCollector {
 
     fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
         if has_test_attr(&node.attrs) {
-            let line = node.sig.ident.span().start().line;
+            let start = node.sig.ident.span().start();
             self.test_fns.push(TestFnInfo {
                 name: node.sig.ident.to_string(),
-                line,
+                line: start.line,
+                column: start.column,
                 body: (*node.block).clone(),
                 should_panic: has_should_panic_attr(&node.attrs),
                 returns_bool: is_bool_return(&node.sig.output),

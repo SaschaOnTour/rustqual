@@ -92,6 +92,7 @@ fn coupling_split_buckets_cycles_always_sdp_and_structural_filtered() {
 
 fn srp(kind: SrpFindingKind, details: SrpFindingDetails) -> SrpFinding {
     SrpFinding {
+        function: None,
         common: common(Dimension::Srp, 1, false),
         kind,
         details,

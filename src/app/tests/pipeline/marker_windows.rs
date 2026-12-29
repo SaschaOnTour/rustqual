@@ -192,3 +192,92 @@ fn an_unsafe_allow_above_an_impl_covers_its_first_lines() {
     };
     assert_eq!(findings.complexity.iter().filter(is_unsafe).count(), 0);
 }
+
+/// A marker reaches the end of its item, not the end of the line: the next
+/// item on that line is another one (`b` is judged on its own).
+#[test]
+fn a_marker_does_not_reach_the_next_item_on_its_line() {
+    let api = [
+        "// qual:api\npub fn a() {} pub fn b() {}",
+        "// qual:api\npub fn a() {\n} pub fn b() {}",
+    ];
+    for code in api {
+        assert_eq!(dead_and_stale(code), (1, 0), "{code}");
+    }
+}
+
+#[test]
+fn a_pinned_marker_does_not_excuse_the_next_item_on_its_line() {
+    let allow = "// qual:allow(srp, max_parameters=2) reason: \"for a\"\n";
+    let mut one_param = crate::config::Config::default();
+    one_param.srp.max_parameters = 1;
+    for code in [
+        "pub fn a(x: u8, y: u8) {} pub fn b(x: u8, y: u8) {}",
+        "pub fn a(x: u8, y: u8) {\n} pub fn b(x: u8, y: u8) {}",
+    ] {
+        let code = format!("// qual:api\n{allow}{code}");
+        let found = super::open_findings(&code, one_param.clone());
+        let of_b = |(rule, name): &(String, String)| rule.contains("param") && name == "b";
+        assert!(found.iter().any(of_b), "{code}: {found:?}");
+        assert!(
+            !found.iter().any(|(_, name)| name == "a"),
+            "{code}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_marker_for_a_short_item_is_stale_beside_a_long_one() {
+    let mut two_lines = crate::config::Config::default();
+    two_lines.complexity.max_function_lines = 2;
+    let code = "// qual:api\n// qual:allow(complexity, max_function_lines=4) reason: \"for a\"\n\
+                pub fn a() {} pub fn b() {\n let x = 1;\n let _ = x;\n}";
+    let found = super::open_findings(code, two_lines);
+    let long_b =
+        |(rule, message): &(String, String)| rule.contains("length") && message.contains('b');
+    assert!(found.iter().any(long_b), "{found:?}");
+    assert!(found.iter().any(|(rule, _)| rule == "orphan"), "{found:?}");
+}
+
+/// A local `use`, `struct` or `const` in a body holds no function of its own:
+/// a marker above the function still reaches what follows it. An `fn` there
+/// is an item of its own, but what follows it is the outer function's again.
+#[test]
+fn only_a_local_item_with_functions_cuts_a_marker() {
+    let toml = r#"
+        [architecture]
+        enabled = true
+
+        [[architecture.pattern]]
+        name = "no_unwrap"
+        forbidden_in = ["src/**"]
+        forbid_method_call = ["unwrap"]
+        reason = "return errors"
+    "#;
+    let mut config: crate::config::Config = toml::from_str(toml).expect("config");
+    config.compile();
+    let open = |local: &str| {
+        let code = format!(
+            "// qual:api\n// qual:allow(architecture, pattern) reason: \"checked\"\n\
+             pub fn a(x: Option<u8>) -> u8 {{\n    {local}\n    x.unwrap()\n}}\n"
+        );
+        let files = super::parsed(&[("src/lib.rs", &code)]);
+        let findings = crate::app::pipeline::run_analysis(files, &config).findings;
+        let arch = findings
+            .architecture
+            .iter()
+            .filter(|f| !f.common.suppressed)
+            .count();
+        (arch, findings.orphan_suppressions.len())
+    };
+    for local in [
+        "use std::fmt as _;",
+        "#[allow(dead_code)] struct L;",
+        "const _: u8 = 1;",
+    ] {
+        assert_eq!(open(local), (0, 0), "{local}");
+    }
+    assert_eq!(open("fn b() {}"), (0, 0));
+    // What the inner function does is its own: the marker covers `a` alone.
+    assert_eq!(open("fn b(y: Option<u8>) -> u8 { y.unwrap() }"), (1, 0));
+}

@@ -1,5 +1,6 @@
 pub(crate) mod classify;
 mod fixed_value;
+mod nested;
 pub mod types;
 pub(crate) mod visitor;
 
@@ -59,6 +60,7 @@ struct FunctionParts {
     name: String,
     file: String,
     line: usize,
+    column: usize,
     classification: Classification,
     parent_type: Option<String>,
     complexity: Option<ComplexityMetrics>,
@@ -72,6 +74,7 @@ fn build_function_analysis(parts: FunctionParts) -> FunctionAnalysis {
         name,
         file,
         line,
+        column,
         classification,
         parent_type,
         complexity,
@@ -99,10 +102,12 @@ fn build_function_analysis(parts: FunctionParts) -> FunctionAnalysis {
         None
     };
     FunctionAnalysis {
+        enclosing: None,
         has_receiver: false,
         name,
         file,
         line,
+        column,
         classification,
         parent_type,
         iosp_suppressed: false,
@@ -152,11 +157,28 @@ impl<'a> Analyzer<'a> {
         self
     }
 
-    /// Analyze all functions in a parsed syn::File.
+    /// Analyze all functions in a parsed syn::File, those declared inside a
+    /// function's body too: each is a function of its own.
     /// Trivial: iterator chain with logic in closures (lenient).
     pub fn analyze_file(&self, file: &File, file_path: &str) -> Vec<FunctionAnalysis> {
         let file_in_test = self.cfg_test_files.is_some_and(|s| s.contains(file_path));
-        self.analyze_items(&file.items, file_path, file_in_test)
+        let nested = nested::items_in_blocks(file, file_in_test);
+        let in_blocks = nested.into_iter().flat_map(|found| {
+            let items = std::slice::from_ref(found.item);
+            let analysed = self.analyze_items(items, file_path, found.in_test);
+            analysed.into_iter().map(move |mut fa| {
+                let path = found.modules.iter().map(String::as_str);
+                fa.qualified_name = path
+                    .chain([fa.qualified_name.as_str()])
+                    .collect::<Vec<_>>()
+                    .join("::");
+                fa.enclosing = Some(found.owner.clone());
+                fa
+            })
+        });
+        let mut all = self.analyze_items(&file.items, file_path, file_in_test);
+        all.extend(in_blocks);
+        all
     }
 
     /// Analyze the functions among the items of a file or an inline module.
@@ -190,14 +212,18 @@ impl<'a> Analyzer<'a> {
         parent_type: Option<String>,
         sig: &syn::Signature,
     ) -> FunctionAnalysis {
-        let type_ctx = (parent_type.as_deref(), sig);
+        // Only a type a path names has methods the scope knows by it; for
+        // `<dyn T>` the receiver stays unresolved, as it was.
+        let resolvable = parent_type.as_deref().filter(|t| !t.starts_with('<'));
+        let type_ctx = (resolvable, sig);
         let (classification, complexity, own_calls) =
             classify_function(body, self.config, self.scope, &name, type_ctx);
-        let line = sig.ident.span().start().line;
+        let start = sig.ident.span().start();
         build_function_analysis(FunctionParts {
             name,
             file: file_path.to_string(),
-            line,
+            line: start.line,
+            column: start.column,
             classification,
             parent_type,
             complexity,
@@ -293,7 +319,9 @@ impl<'a> Analyzer<'a> {
             .collect()
     }
 
-    /// Recursively analyze inline modules.
+    /// Recursively analyze inline modules. A function in one is named with
+    /// the module (`a::go`), as the other checks name it: two `go` in two
+    /// modules are two functions.
     /// Trivial: iterator chain.
     fn analyze_mod(
         &self,
@@ -301,9 +329,14 @@ impl<'a> Analyzer<'a> {
         file_path: &str,
         in_test: bool,
     ) -> Vec<FunctionAnalysis> {
+        let module = item_mod.ident.to_string();
         let items = item_mod.content.iter();
         items
             .flat_map(|(_, items)| self.analyze_items(items, file_path, in_test))
+            .map(|mut fa| {
+                fa.qualified_name = format!("{module}::{}", fa.qualified_name);
+                fa
+            })
             .collect()
     }
 }

@@ -63,19 +63,18 @@ impl FileVisitor for DeclaredFnCollector {
 impl<'ast> Visit<'ast> for DeclaredFnCollector {
     fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
         let name = node.sig.ident.to_string();
-        let line = node.sig.ident.span().start().line;
+        let start = node.sig.ident.span().start();
         self.functions.push(DeclaredFunction {
             qualified_name: qualify_name(&self.parent_type, &name),
             is_main: name == "main",
             is_test: self.in_test || has_test_attr(&node.attrs) || has_cfg_test(&node.attrs),
-            is_trait_impl: false,
             is_pub: matches!(node.vis, syn::Visibility::Public(_)),
             dead_code_exempt: self.allow.covers(&node.attrs),
-            is_api: false,
-            is_test_helper: false,
             name,
             file: self.file.clone(),
-            line,
+            line: start.line,
+            column: start.column,
+            ..Default::default()
         });
         syn::visit::visit_item_fn(self, node);
     }
@@ -102,38 +101,38 @@ impl<'ast> Visit<'ast> for DeclaredFnCollector {
 
     fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
         let name = node.sig.ident.to_string();
-        let line = node.sig.ident.span().start().line;
+        let start = node.sig.ident.span().start();
         self.functions.push(DeclaredFunction {
             qualified_name: qualify_name(&self.parent_type, &name),
-            is_main: false,
             is_test: self.in_test || has_test_attr(&node.attrs) || has_cfg_test(&node.attrs),
             is_trait_impl: self.is_trait_impl,
+            is_method: true,
             is_pub: matches!(node.vis, syn::Visibility::Public(_)),
             dead_code_exempt: self.allow.covers(&node.attrs) || self.exported,
-            is_api: false,
-            is_test_helper: false,
             name,
             file: self.file.clone(),
-            line,
+            line: start.line,
+            column: start.column,
+            ..Default::default()
         });
     }
 
     fn visit_trait_item_fn(&mut self, node: &'ast syn::TraitItemFn) {
         if node.default.is_some() {
             let name = node.sig.ident.to_string();
-            let line = node.sig.ident.span().start().line;
+            let start = node.sig.ident.span().start();
             self.functions.push(DeclaredFunction {
                 qualified_name: qualify_name(&self.parent_type, &name),
-                is_main: false,
                 is_test: self.in_test,
                 is_trait_impl: true,
+                is_method: true,
                 is_pub: true,
                 dead_code_exempt: false,
-                is_api: false,
-                is_test_helper: false,
                 name,
                 file: self.file.clone(),
-                line,
+                line: start.line,
+                column: start.column,
+                ..Default::default()
             });
         }
     }
@@ -189,10 +188,11 @@ impl<'ast> Visit<'ast> for DeclaredFnCollector {
 /// A warning about a potentially dead (unused) function.
 #[derive(Debug, Clone)]
 pub struct DeadCodeWarning {
-    pub function_name: String,
     pub qualified_name: String,
     pub file: String,
     pub line: usize,
+    /// 0-based column of the name: with file and line its identity.
+    pub column: usize,
     pub kind: DeadCodeKind,
     pub suggestion: String,
     /// What to check first, also part of `suggestion`. Empty if nothing.
@@ -269,7 +269,7 @@ impl Callers<'_> {
     /// index rightly says.
     /// Operation: verdict dispatch, own calls in closures.
     fn are_only(&self, by: Verdict, d: &DeclaredFunction) -> bool {
-        let verdict = self.resolved.verdict((&d.file, d.line, &d.name));
+        let verdict = self.resolved.verdict((&d.file, d.place(), &d.name));
         let by_name = self.by_name(d, by);
         let called = verdict == Verdict::Production && !self.rings.contains(&d.name);
         !called && verdict.only(by, by_name)
@@ -357,10 +357,10 @@ fn warnings_where(
     let warning = |d: &DeclaredFunction| {
         let (suggestion, hint) = advice(d)?;
         Some(DeadCodeWarning {
-            function_name: d.name.clone(),
             qualified_name: d.qualified_name.clone(),
             file: d.file.clone(),
             line: d.line,
+            column: d.column,
             suggestion,
             hint,
             kind: kind.clone(),

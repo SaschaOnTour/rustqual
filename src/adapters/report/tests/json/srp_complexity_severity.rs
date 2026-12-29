@@ -17,6 +17,7 @@ fn srp_composite_analysis() -> AnalysisResult {
         suppressed: false,
     };
     let make_srp = |line: usize, kind: SrpFindingKind, details: SrpFindingDetails| SrpFinding {
+        function: None,
         common: common(line),
         kind,
         details,

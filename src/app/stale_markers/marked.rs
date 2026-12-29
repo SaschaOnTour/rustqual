@@ -16,6 +16,8 @@ use crate::domain::findings::MarkerKind;
 pub(super) struct Marked<'a> {
     pub(super) file: &'a str,
     pub(super) line: usize,
+    /// The 0-based column of the name: another item may share the line.
+    pub(super) column: usize,
     /// The name external reachability is keyed by.
     pub(super) name: &'a str,
     /// Whether it is visible itself: a field may be private in a public type. For
@@ -93,6 +95,7 @@ fn marked_fns<'a>(ctx: &'a MarkerContext<'a>, ambiguous: &HashSet<&str>) -> Vec<
         .map(|d| Marked {
             file: &d.file,
             line: d.line,
+            column: d.column,
             name: &d.name,
             display: &d.qualified_name,
             is_public: true,
@@ -105,7 +108,7 @@ fn marked_fns<'a>(ctx: &'a MarkerContext<'a>, ambiguous: &HashSet<&str>) -> Vec<
                  analysis (an #[allow(dead_code)] in force, or an entry point \
                  called from outside, such as #[no_mangle] or #[pymethods])",
             ),
-            used: production_use(ctx, (&d.file, d.line, &d.name), || {
+            used: production_use(ctx, (&d.file, (d.line, d.column), &d.name), || {
                 attributed_use(&d.qualified_name, &d.name, ctx.prod_calls, ambiguous)
             }),
             kind: FUNCTION,
@@ -122,12 +125,13 @@ fn marked_types<'a>(
     marker: MarkerKind,
 ) -> Vec<Marked<'a>> {
     let excused = excused_fields(ctx, marker);
-    let excuses = |d: &DeclaredType| excused.get(&(d.file.as_str(), d.line)).copied();
+    let excuses = |d: &DeclaredType| excused.get(&(d.file.as_str(), d.line, d.column)).copied();
     ctx.declared_types
         .iter()
         .map(|d| Marked {
             file: &d.file,
             line: d.line,
+            column: d.column,
             name: &d.name,
             display: &d.name,
             is_public: true,
@@ -139,7 +143,7 @@ fn marked_types<'a>(
                  #[allow(dead_code)] in force, or an export such as #[no_mangle] or #[wasm_bindgen]), \
                  or its name starts with `_`",
             ),
-            used: production_use(ctx, (&d.file, d.line, &d.name), || {
+            used: production_use(ctx, (&d.file, (d.line, d.column), &d.name), || {
                 attributed_use(&d.name, &d.name, ctx.prod_refs, ambiguous)
             })
             .filter(|used| !used || excuses(d) != Some(false))
@@ -156,7 +160,7 @@ fn marked_types<'a>(
 fn excused_fields<'a>(
     ctx: &MarkerContext<'a>,
     marker: MarkerKind,
-) -> HashMap<(&'a str, usize), bool> {
+) -> HashMap<(&'a str, usize, usize), bool> {
     let is_judged = |d: &&DeclaredField| !is_excused_unmarked(d);
     let readers = |d: &DeclaredField| (ctx.readers_of)(d);
     let mut excused = HashMap::new();
@@ -169,7 +173,8 @@ fn excused_fields<'a>(
             Verdict::Nobody | Verdict::Production => continue,
         };
         if is_reached {
-            let of_type = excused.entry((field.file.as_str(), field.type_line));
+            let of_type = (field.file.as_str(), field.type_line, field.type_column);
+            let of_type = excused.entry(of_type);
             *of_type.or_insert(false) |= is_certain;
         }
     }
@@ -186,6 +191,7 @@ fn marked_fields<'a>(ctx: &'a MarkerContext<'a>) -> Vec<Marked<'a>> {
         .map(|d| Marked {
             file: &d.file,
             line: d.line,
+            column: d.column,
             name: &d.type_name,
             display: &d.name,
             is_public: d.is_public,

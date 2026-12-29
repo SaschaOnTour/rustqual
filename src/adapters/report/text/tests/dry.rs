@@ -69,6 +69,7 @@ fn dry_dead_code_boilerplate_wildcard_render() {
     v.boilerplate = vec![BoilerplateRow {
         pattern_id: "BP-001".into(),
         struct_name: Some("Foo".into()),
+        function: None,
         file: "b.rs".into(),
         line: 4,
         message: "boilerplate msg".into(),

@@ -34,6 +34,7 @@ fn dry_section_total_and_every_category_table() {
         boilerplate: vec![BoilerplateRow {
             pattern_id: "BP-001".into(),
             struct_name: Some("Foo".into()),
+            function: None,
             file: "b.rs".into(),
             line: 3,
             message: "boiler".into(),

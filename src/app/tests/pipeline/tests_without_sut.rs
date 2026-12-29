@@ -188,7 +188,7 @@ fn a_function_a_macro_writes_for_production_is_contact() {
     // A helper only the tests have.
     let test = "#[cfg(test)] mod t { macro_rules! getter { ($n:ident) => { fn $n() -> u8 { 7 } } } getter!(foo); \
                 #[test] fn unit() { assert_eq!(foo(), 7); } }";
-    assert_eq!(without_sut(test), ["unit"]);
+    assert_eq!(without_sut(test), ["t::unit"]);
 }
 
 #[test]

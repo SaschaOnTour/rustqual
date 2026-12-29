@@ -3,6 +3,7 @@ pub(crate) mod allow_scope;
 pub(crate) mod attribute_refs;
 pub(crate) mod body_uses;
 pub mod boilerplate;
+pub(crate) mod call_kinds;
 pub(crate) mod call_rings;
 mod call_targets;
 pub(crate) mod comparisons;
@@ -57,6 +58,8 @@ pub struct FunctionHashEntry {
     pub qualified_name: String,
     pub file: String,
     pub line: usize,
+    /// 0-based column of the name: with file and line its identity.
+    pub column: usize,
     pub hash: u64,
     pub tokens: Vec<NormalizedToken>,
 }

@@ -6,6 +6,8 @@ use std::path::Path;
 pub struct LcovFileData {
     /// Function hit counts: function_name → execution count (from FNDA:count,name).
     pub function_hits: HashMap<String, u64>,
+    /// The line each function starts at: symbol → line (from FN:line,name).
+    pub function_lines: HashMap<String, usize>,
     /// Line hit counts: line_number → execution count (from DA:line,count).
     pub line_hits: HashMap<usize, u64>,
 }
@@ -24,6 +26,23 @@ fn insert_fnda(data: &str, file_data: &mut LcovFileData) {
         });
 }
 
+/// Parse and insert an FN record: "line,name", or "line,end_line,name" as
+/// lcov 2 writes it. The name is the rest, commas and all, as FNDA reads it:
+/// a demangled name may hold one (`<impl Foo<A, B>>::bar`).
+/// Operation: string splitting + number parsing.
+fn insert_fn(data: &str, file_data: &mut LcovFileData) {
+    let Some((line, rest)) = data.split_once(',') else {
+        return;
+    };
+    let after_end = rest
+        .split_once(',')
+        .filter(|(end, _)| end.parse::<usize>().is_ok());
+    let name = after_end.map_or(rest, |(_, name)| name);
+    if let Ok(line) = line.parse::<usize>() {
+        file_data.function_lines.insert(name.to_string(), line);
+    }
+}
+
 /// Parse and insert a DA record: "line_number,count[,checksum]".
 /// Operation: string splitting + number parsing.
 fn insert_da(data: &str, file_data: &mut LcovFileData) {
@@ -33,6 +52,18 @@ fn insert_da(data: &str, file_data: &mut LcovFileData) {
     line.zip(count).iter().for_each(|(l, c)| {
         file_data.line_hits.insert(*l, *c);
     });
+}
+
+/// Parse and insert a record about a function or a line of the current file;
+/// any other record says nothing the checks read.
+/// Integration: dispatch by the record's tag.
+fn insert_record(record: &str, file_data: &mut LcovFileData) {
+    match record.split_once(':') {
+        Some(("FNDA", data)) => insert_fnda(data, file_data),
+        Some(("FN", data)) => insert_fn(data, file_data),
+        Some(("DA", data)) => insert_da(data, file_data),
+        _ => {}
+    }
 }
 
 /// Parse an LCOV file into per-file coverage data.
@@ -53,15 +84,13 @@ pub(crate) fn parse_lcov(path: &Path) -> Result<HashMap<String, LcovFileData>, S
             if let Some(sf) = trimmed.strip_prefix("SF:") {
                 current_file = sf.to_string();
                 current_data = LcovFileData::default();
-            } else if let Some(fnda) = trimmed.strip_prefix("FNDA:") {
-                insert_fnda(fnda, &mut current_data);
-            } else if let Some(da) = trimmed.strip_prefix("DA:") {
-                insert_da(da, &mut current_data);
             } else if trimmed == "end_of_record" && !current_file.is_empty() {
                 result.insert(
                     std::mem::take(&mut current_file),
                     std::mem::take(&mut current_data),
                 );
+            } else {
+                insert_record(trimmed, &mut current_data);
             }
         });
 

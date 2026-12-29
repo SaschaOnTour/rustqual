@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
 
+use super::executions::Executions;
 use super::lcov::LcovFileData;
 use super::{TqWarning, TqWarningKind};
 
@@ -11,23 +12,30 @@ pub(crate) fn detect_uncovered_functions(
     all_results: &[FunctionAnalysis],
     lcov_data: &HashMap<String, LcovFileData>,
 ) -> Vec<TqWarning> {
-    // Keyed by function name: `llvm-cov` writes one mangled symbol per
-    // monomorphisation, so a raw lookup by name matches nothing and the check
-    // silently never fires. Aggregated once per file — inside the loop it would
-    // be re-derived for every function, which is quadratic in generic code.
-    let by_file: HashMap<&String, HashMap<String, u64>> = lcov_data
+    // `llvm-cov` writes one mangled symbol per monomorphisation, so a raw
+    // lookup by name matches nothing and the check silently never fires.
+    // Gathered once per file — inside the loop it would be re-derived for
+    // every function, which is quadratic in generic code.
+    let by_file: HashMap<&String, Executions> = lcov_data
         .iter()
-        .map(|(file, data)| (file, super::lcov::hits_by_function_name(data)))
+        .map(|(file, data)| (file, Executions::of(data)))
         .collect();
+    let owner = |fa: &FunctionAnalysis| {
+        fa.parent_type
+            .as_deref()
+            .map(|t| t.split('<').next().unwrap_or(t).to_string())
+    };
     all_results
         .iter()
         .filter(|fa| !fa.is_test)
         .filter_map(|fa| {
-            let hit_count = by_file.get(&fa.file)?.get(&fa.name)?;
-            if *hit_count == 0 {
+            let runs = by_file.get(&fa.file)?;
+            let hit_count = runs.of_function(&fa.name, fa.line, owner(fa).as_deref())?;
+            if hit_count == 0 {
                 Some(TqWarning {
                     file: fa.file.clone(),
                     line: fa.line,
+                    column: fa.column,
                     function_name: fa.name.clone(),
                     kind: TqWarningKind::Uncovered,
                     suppressed: false,
@@ -73,6 +81,7 @@ pub(crate) fn detect_untested_logic(
             Some(TqWarning {
                 file: fa.file.clone(),
                 line: fa.line,
+                column: fa.column,
                 function_name: fa.name.clone(),
                 kind: TqWarningKind::UntestedLogic {
                     uncovered_lines: uncovered,

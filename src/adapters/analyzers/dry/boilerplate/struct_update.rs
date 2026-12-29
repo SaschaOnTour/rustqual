@@ -42,10 +42,45 @@ impl<'ast> Visit<'ast> for Collector {
         }
         syn::visit::visit_expr_struct(self, node);
     }
+
+    /// A function declared in the body is a function of its own, and so are
+    /// those of an `impl`, a trait or a module there: `Bodies` hands each over
+    /// on its own.
+    fn visit_item_fn(&mut self, _: &'ast syn::ItemFn) {}
+    fn visit_item_impl(&mut self, _: &'ast syn::ItemImpl) {}
+    fn visit_item_trait(&mut self, _: &'ast syn::ItemTrait) {}
+    fn visit_item_mod(&mut self, _: &'ast syn::ItemMod) {}
 }
 
-/// Detect functions with multiple struct constructions sharing fields.
-/// Operation: block-level visitor + grouping + overlap analysis.
+/// Every function body of a file with where the function's name stands, at
+/// any depth: in a module, an `impl`, a trait's default method, a body.
+#[derive(Default)]
+struct Bodies<'ast> {
+    found: Vec<(&'ast syn::Block, proc_macro2::LineColumn)>,
+}
+
+impl<'ast> Visit<'ast> for Bodies<'ast> {
+    fn visit_item_fn(&mut self, f: &'ast syn::ItemFn) {
+        self.found.push((&f.block, f.sig.ident.span().start()));
+        syn::visit::visit_item_fn(self, f);
+    }
+
+    fn visit_impl_item_fn(&mut self, m: &'ast syn::ImplItemFn) {
+        self.found.push((&m.block, m.sig.ident.span().start()));
+        syn::visit::visit_impl_item_fn(self, m);
+    }
+
+    fn visit_trait_item_fn(&mut self, m: &'ast syn::TraitItemFn) {
+        if let Some(block) = &m.default {
+            self.found.push((block, m.sig.ident.span().start()));
+        }
+        syn::visit::visit_trait_item_fn(self, m);
+    }
+}
+
+/// Detect functions with multiple struct constructions sharing fields, every
+/// function on its own.
+/// Integration: hands every function body to `repetitive_in`.
 pub(super) fn check_repetitive_struct_update(
     parsed: &[(String, String, syn::File)],
     config: &BoilerplateConfig,
@@ -53,59 +88,55 @@ pub(super) fn check_repetitive_struct_update(
     pattern_guard!("BP-009", config);
 
     let mut findings = Vec::new();
-    let analyze = |block: &syn::Block, file: &str, fn_line: usize| -> Option<BoilerplateFind> {
-        let mut c = Collector {
-            entries: Vec::new(),
-        };
-        syn::visit::visit_block(&mut c, block);
-
-        let mut by_type: BTreeMap<&str, Vec<&[String]>> = BTreeMap::new();
-        c.entries
-            .iter()
-            .for_each(|(t, f, _)| by_type.entry(t.as_str()).or_default().push(f.as_slice()));
-
-        let found = by_type.into_iter().find_map(|(type_name, groups)| {
-            if groups.len() < MIN_CONSTRUCTIONS {
-                return None;
-            }
-            let a: std::collections::HashSet<&str> = groups[0].iter().map(|s| s.as_str()).collect();
-            let b: std::collections::HashSet<&str> = groups[1].iter().map(|s| s.as_str()).collect();
-            let overlap = a.intersection(&b).count();
-            let min_len = a.len().min(b.len()).max(1);
-            (overlap as f64 / min_len as f64 >= MIN_OVERLAP_RATIO).then(|| BoilerplateFind {
-                pattern_id: "BP-009".to_string(),
-                file: file.to_string(),
-                line: fn_line,
-                struct_name: Some(type_name.to_string()),
-                description: format!(
-                    "{} constructions of `{}` with overlapping fields",
-                    groups.len(),
-                    type_name
-                ),
-                suggestion: "Use struct update syntax: `Type { changed, ..base }`".to_string(),
-                suppressed: false,
-            })
-        });
-        found
-    };
-
     parsed.iter().for_each(|(file, _, syntax)| {
-        syntax.items.iter().for_each(|item| match item {
-            syn::Item::Fn(f) => {
-                if let Some(finding) = analyze(&f.block, file, f.sig.ident.span().start().line) {
-                    findings.push(finding);
-                }
-            }
-            syn::Item::Impl(imp) => imp.items.iter().for_each(|sub| {
-                if let syn::ImplItem::Fn(m) = sub {
-                    if let Some(finding) = analyze(&m.block, file, m.sig.ident.span().start().line)
-                    {
-                        findings.push(finding);
-                    }
-                }
-            }),
-            _ => {}
-        });
+        let mut bodies = Bodies::default();
+        bodies.visit_file(syntax);
+        let found = bodies.found.into_iter();
+        findings.extend(found.filter_map(|(block, at)| repetitive_in(block, file, at)));
     });
     findings
+}
+
+/// The finding for the function named at `fn_at`, if its body builds one
+/// type twice with mostly the same fields.
+/// Operation: block-level visitor + grouping + overlap analysis.
+fn repetitive_in(
+    block: &syn::Block,
+    file: &str,
+    fn_at: proc_macro2::LineColumn,
+) -> Option<BoilerplateFind> {
+    let mut c = Collector {
+        entries: Vec::new(),
+    };
+    syn::visit::visit_block(&mut c, block);
+
+    let mut by_type: BTreeMap<&str, Vec<&[String]>> = BTreeMap::new();
+    c.entries
+        .iter()
+        .for_each(|(t, f, _)| by_type.entry(t.as_str()).or_default().push(f.as_slice()));
+
+    let found = by_type.into_iter().find_map(|(type_name, groups)| {
+        if groups.len() < MIN_CONSTRUCTIONS {
+            return None;
+        }
+        let a: std::collections::HashSet<&str> = groups[0].iter().map(|s| s.as_str()).collect();
+        let b: std::collections::HashSet<&str> = groups[1].iter().map(|s| s.as_str()).collect();
+        let overlap = a.intersection(&b).count();
+        let min_len = a.len().min(b.len()).max(1);
+        (overlap as f64 / min_len as f64 >= MIN_OVERLAP_RATIO).then(|| BoilerplateFind {
+            pattern_id: "BP-009".to_string(),
+            file: file.to_string(),
+            line: fn_at.line,
+            function_column: Some(fn_at.column),
+            struct_name: Some(type_name.to_string()),
+            description: format!(
+                "{} constructions of `{}` with overlapping fields",
+                groups.len(),
+                type_name
+            ),
+            suggestion: "Use struct update syntax: `Type { changed, ..base }`".to_string(),
+            suppressed: false,
+        })
+    });
+    found
 }

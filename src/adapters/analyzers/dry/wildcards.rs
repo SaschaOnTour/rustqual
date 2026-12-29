@@ -14,6 +14,9 @@ pub struct WildcardImportWarning {
     pub line: usize,
     /// Full module path of the wildcard import (e.g. `crate::adapters::analyzers::iosp::*`).
     pub module_path: String,
+    /// Line and column of the name of the function whose body holds the
+    /// import; `None` at module level.
+    pub function_at: Option<(usize, usize)>,
     /// Whether this warning is suppressed via `// qual:allow(dry)`.
     pub suppressed: bool,
 }
@@ -31,6 +34,7 @@ pub fn detect_wildcard_imports(
         warnings: Vec::new(),
         in_test: false,
         file_is_test: false,
+        current_fn: None,
     };
     visit_all_files(parsed, &mut collector);
     collector.warnings
@@ -42,6 +46,8 @@ struct WildcardCollector {
     warnings: Vec<WildcardImportWarning>,
     in_test: bool,
     file_is_test: bool,
+    /// The function whose body the walk is in, by the place of its name.
+    current_fn: Option<(usize, usize)>,
 }
 
 impl FileVisitor for WildcardCollector {
@@ -53,6 +59,7 @@ impl FileVisitor for WildcardCollector {
         self.file_is_test = self.cfg_test_files.contains(file_path);
         self.file = file_path.replace('\\', "/");
         self.in_test = false;
+        self.current_fn = None;
     }
 }
 
@@ -78,8 +85,18 @@ impl WildcardCollector {
             file: self.file.clone(),
             line,
             module_path,
+            function_at: self.current_fn,
             suppressed: false,
         });
+    }
+
+    /// Walk the body of the function named by `ident` as its own.
+    /// Operation: scope bookkeeping around the walk.
+    fn in_function(&mut self, ident: &syn::Ident, walk: impl FnOnce(&mut Self)) {
+        let start = ident.span().start();
+        let prev = self.current_fn.replace((start.line, start.column));
+        walk(self);
+        self.current_fn = prev;
     }
 }
 
@@ -110,6 +127,20 @@ impl<'ast> Visit<'ast> for WildcardCollector {
                 _ => {}
             }
         }
+    }
+
+    fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
+        self.in_function(&node.sig.ident, |c| syn::visit::visit_item_fn(c, node));
+    }
+
+    fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
+        self.in_function(&node.sig.ident, |c| syn::visit::visit_impl_item_fn(c, node));
+    }
+
+    fn visit_trait_item_fn(&mut self, node: &'ast syn::TraitItemFn) {
+        self.in_function(&node.sig.ident, |c| {
+            syn::visit::visit_trait_item_fn(c, node)
+        });
     }
 
     fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {

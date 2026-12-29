@@ -43,6 +43,7 @@ fn project_function(f: &FunctionAnalysis, config: &Config) -> FunctionRecord {
         name: f.name.clone(),
         file: f.file.clone(),
         line: f.line,
+        column: f.column,
         qualified_name: f.qualified_name.clone(),
         parent_type: f.parent_type.clone(),
         classification: classify(&f.classification),

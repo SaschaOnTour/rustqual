@@ -106,12 +106,14 @@ fn test_duplicate_without_suppression_not_marked() {
     let mut groups = vec![DuplicateGroup {
         entries: vec![
             DuplicateEntry {
+                column: 0,
                 name: "foo".to_string(),
                 qualified_name: "foo".to_string(),
                 file: "test.rs".to_string(),
                 line: 5,
             },
             DuplicateEntry {
+                column: 0,
                 name: "bar".to_string(),
                 qualified_name: "bar".to_string(),
                 file: "test.rs".to_string(),
@@ -141,12 +143,14 @@ fn test_inverse_annotation_suppresses_duplicate() {
     let mut groups = vec![DuplicateGroup {
         entries: vec![
             DuplicateEntry {
+                column: 0,
                 name: "as_str".to_string(),
                 qualified_name: "Foo::as_str".to_string(),
                 file: "test.rs".to_string(),
                 line: 5,
             },
             DuplicateEntry {
+                column: 0,
                 name: "parse".to_string(),
                 qualified_name: "Foo::parse".to_string(),
                 file: "test.rs".to_string(),
@@ -188,6 +192,7 @@ fn dry_suppression_must_cover_the_dry_dimension() {
     };
     let mut groups = vec![DuplicateGroup {
         entries: vec![DuplicateEntry {
+            column: 0,
             name: "foo".into(),
             qualified_name: "foo".into(),
             file: "test.rs".into(),
@@ -223,12 +228,14 @@ fn inverse_suppressed(inv_line: usize, as_line: usize) -> bool {
     let mut groups = vec![DuplicateGroup {
         entries: vec![
             DuplicateEntry {
+                column: 0,
                 name: "as_str".into(),
                 qualified_name: "Foo::as_str".into(),
                 file: "test.rs".into(),
                 line: as_line,
             },
             DuplicateEntry {
+                column: 0,
                 name: "parse".into(),
                 qualified_name: "Foo::parse".into(),
                 file: "test.rs".into(),
@@ -281,12 +288,14 @@ fn test_inverse_annotation_must_target_group_member() {
     let mut groups = vec![DuplicateGroup {
         entries: vec![
             DuplicateEntry {
+                column: 0,
                 name: "foo".to_string(),
                 qualified_name: "foo".to_string(),
                 file: "test.rs".to_string(),
                 line: 5,
             },
             DuplicateEntry {
+                column: 0,
                 name: "bar".to_string(),
                 qualified_name: "bar".to_string(),
                 file: "test.rs".to_string(),

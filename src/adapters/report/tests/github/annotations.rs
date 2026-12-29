@@ -37,6 +37,7 @@ fn github_smoke_annotations() {
 fn iosp_finding_emits_warning_with_file_and_line() {
     use crate::domain::findings::{CallLocation, LogicLocation};
     let f = IospFinding {
+        function_at: crate::domain::FunctionPlace::default(),
         function: String::new(),
         common: Finding {
             file: "src/lib.rs".into(),
@@ -72,6 +73,7 @@ fn iosp_finding_emits_warning_with_file_and_line() {
 #[test]
 fn iosp_suppressed_finding_skipped() {
     let f = IospFinding {
+        function_at: crate::domain::FunctionPlace::default(),
         function: String::new(),
         common: Finding {
             file: "src/lib.rs".into(),

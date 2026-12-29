@@ -37,7 +37,6 @@ pub(super) fn build_ai_value(analysis: &AnalysisResult, config: &Config) -> Valu
         config,
         coverage_mode: analysis.summary.coverage_mode(),
         index_not_used: analysis.summary.index_not_used,
-        data: &analysis.data,
         summary: &analysis.summary,
         format: AiOutputFormat::Json,
     };
@@ -75,15 +74,11 @@ fn no_summary() -> &'static crate::report::Summary {
     &NONE
 }
 
-pub(super) fn make_reporter<'a>(
-    config: &'a Config,
-    data: &'a crate::domain::AnalysisData,
-) -> AiReporter<'a> {
+pub(super) fn make_reporter(config: &Config) -> AiReporter<'_> {
     AiReporter {
         config,
         coverage_mode: "call-graph-only",
         index_not_used: false,
-        data,
         summary: no_summary(),
         format: AiOutputFormat::Json,
     }
@@ -107,24 +102,15 @@ pub(super) fn finding_at(
     }
 }
 
-/// Build one dimension's rows with a default-config reporter over `data` and
-/// format each row into its AI entry.
-pub(super) fn entries_with_data<R>(
-    data: &crate::domain::AnalysisData,
-    build: impl FnOnce(&AiReporter) -> Vec<R>,
-    format: impl FnMut(R) -> Value,
-) -> Vec<Value> {
-    let config = Config::default();
-    let rows = build(&make_reporter(&config, data));
-    rows.into_iter().map(format).collect()
-}
-
-/// [`entries_with_data`] without any function records.
+/// Build one dimension's rows with a default-config reporter and format each
+/// row into its AI entry.
 pub(super) fn entries<R>(
     build: impl FnOnce(&AiReporter) -> Vec<R>,
     format: impl FnMut(R) -> Value,
 ) -> Vec<Value> {
-    entries_with_data(&crate::domain::AnalysisData::default(), build, format)
+    let config = Config::default();
+    let rows = build(&make_reporter(&config));
+    rows.into_iter().map(format).collect()
 }
 
 /// The `fn` field of the entry for an IOSP finding at `src/lib.rs:finding_line`,
@@ -133,10 +119,11 @@ pub(super) fn resolved_iosp_fn(finding_line: usize) -> Value {
     let mut data = crate::domain::AnalysisData::default();
     data.functions.push(violation_record("src/lib.rs", 40));
     let f = IospFinding {
+        function_at: crate::domain::FunctionPlace::default(),
         function: "Own::f".into(),
         ..iosp_finding("src/lib.rs", finding_line)
     };
-    let entries = entries_with_data(&data, |r| r.build_iosp(&[f]), format_iosp_entry);
+    let entries = entries(|r| r.build_iosp(&[f]), format_iosp_entry);
     entries[0]["fn"].clone()
 }
 
@@ -148,6 +135,7 @@ pub(super) fn violation_record(file: &str, line: usize) -> FunctionRecord {
         name: "bad_fn".into(),
         file: file.into(),
         line,
+        column: 0,
         qualified_name: "MyType::bad_fn".into(),
         parent_type: Some("MyType".into()),
         classification: FunctionClassification::Violation,
@@ -165,6 +153,7 @@ pub(super) fn violation_record(file: &str, line: usize) -> FunctionRecord {
 /// An IOSP violation `Finding` at `file:line` with no logic/call locations.
 pub(super) fn iosp_finding(file: &str, line: usize) -> IospFinding {
     IospFinding {
+        function_at: crate::domain::FunctionPlace::default(),
         function: String::new(),
         common: finding_at(
             crate::findings::Dimension::Iosp,
