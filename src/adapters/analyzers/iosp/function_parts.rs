@@ -73,7 +73,7 @@ pub(super) fn build_function_analysis(parts: FunctionParts) -> FunctionAnalysis 
         classification,
         parent_type,
         complexity,
-        own_calls: (own_calls, local_calls),
+        own_calls: (own_calls, local_calls, call_paths),
     } = parts;
     let qualified_name = parent_type
         .as_ref()
@@ -106,6 +106,8 @@ pub(super) fn build_function_analysis(parts: FunctionParts) -> FunctionAnalysis 
         error_handling_warning: false,
         own_calls,
         local_calls,
+        call_paths,
+        callees: Vec::new(),
         parameter_count: 0,
         is_trait_impl: false,
         is_test: false,

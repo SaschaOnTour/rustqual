@@ -284,9 +284,9 @@ impl<'ast> Visit<'ast> for GeneratedUses {
 // qual:recursive
 fn use_roots(tree: &syn::UseTree) -> Vec<String> {
     match tree {
-        syn::UseTree::Path(p) => vec![p.ident.to_string()],
-        syn::UseTree::Name(n) => vec![n.ident.to_string()],
-        syn::UseTree::Rename(r) => vec![r.ident.to_string()],
+        syn::UseTree::Path(p) => vec![syn::ext::IdentExt::unraw(&p.ident).to_string()],
+        syn::UseTree::Name(n) => vec![syn::ext::IdentExt::unraw(&n.ident).to_string()],
+        syn::UseTree::Rename(r) => vec![syn::ext::IdentExt::unraw(&r.ident).to_string()],
         syn::UseTree::Group(g) => g.items.iter().flat_map(use_roots).collect(),
         syn::UseTree::Glob(_) => Vec::new(),
     }

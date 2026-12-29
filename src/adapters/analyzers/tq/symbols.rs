@@ -33,6 +33,65 @@ pub(crate) fn function_of(symbol: &str) -> Option<(String, Vec<String>)> {
     Some((name, words.collect()))
 }
 
+/// The arguments of the type an `impl` symbol names, in order, each by its
+/// last name (`<crate::B<u8, a::C> as crate::T>::q` → `u8`, `C`). Empty for a
+/// symbol of no `impl` or of a type without arguments.
+/// Operation: path splitting, own calls in closures.
+pub(crate) fn impl_arguments(symbol: &str) -> Vec<String> {
+    let path = format!("{:#}", rustc_demangle::demangle(symbol));
+    let segments = top_level_segments(&path);
+    let Some(own) = segments.first().filter(|s| s.starts_with('<')) else {
+        return Vec::new();
+    };
+    let inner = own.strip_prefix('<').and_then(|s| s.strip_suffix('>'));
+    let ty = inner
+        .map(|inner| split_top(inner, " as ")[0])
+        .unwrap_or_default();
+    type_arguments(ty)
+}
+
+/// The arguments of a type as written (`B<u8, a::C<T>>` → `u8`, `C`), in
+/// order, each by its last name without its own arguments.
+/// Operation: bracket slicing, own calls in closures.
+pub(crate) fn type_arguments(ty: &str) -> Vec<String> {
+    let (Some(open), Some(close)) = (ty.find('<'), ty.rfind('>')) else {
+        return Vec::new();
+    };
+    let Some(inner) = ty.get(open + 1..close) else {
+        return Vec::new();
+    };
+    let last_name = |arg: &str| {
+        let segments = top_level_segments(arg.trim());
+        let last = segments.last().copied().unwrap_or_default();
+        last.split('<').next().unwrap_or(last).trim().to_string()
+    };
+    split_top(inner, ",").into_iter().map(last_name).collect()
+}
+
+/// `text` split at `separator` outside angle brackets.
+/// Operation: depth-tracking scan.
+fn split_top<'a>(text: &'a str, separator: &str) -> Vec<&'a str> {
+    let bytes = text.as_bytes();
+    let (mut depth, mut start, mut out) = (0usize, 0usize, Vec::new());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'<' => depth += 1,
+            b'>' if i == 0 || bytes[i - 1] != b'-' => depth = depth.saturating_sub(1),
+            _ if depth == 0 && text[i..].starts_with(separator) => {
+                out.push(&text[start..i]);
+                start = i + separator.len();
+                i = start;
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    out.push(&text[start..]);
+    out
+}
+
 /// The segments of a demangled path, split at `::` outside angle brackets.
 /// Operation: depth-tracking scan.
 fn top_level_segments(path: &str) -> Vec<&str> {

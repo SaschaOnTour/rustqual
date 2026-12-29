@@ -102,12 +102,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that never ran counts all of its logic as untested (TQ-005), whatever lines a
   namesake ran. Where the report has no run of a function, TQ-003 falls back to the
   call graph for it. A report merged from one with `FN` lines and one without
-  adds the runs without a line to those of the same symbol with one.
-- **The `dot` graph follows modules:** a call inside a module reaches that module's
-  function, a call through a module path (`m::B::mk()`, `crate::g()`, `super::g()`,
-  `Self::g()`) reaches what it names, a path through a type reaches no free function
-  of that name (`Ext::connect()` is no `connect()`), and a function declared in a
-  body is drawn as called from that body alone, shadowing a namesake outside.
+  adds the runs without a line to those of the same symbol with one. The
+  arguments of an `impl` are compared in their places (`B<u8, u16>` is not
+  `B<u16, u8>`), and two functions a symbol cannot tell apart (two local `q` of
+  one body on one line) get no runs at all, since a run of the one would count
+  for both.
+- **The `dot` graph draws what leaf reclassification and `qual:recursive` read:**
+  every call is resolved once, and all three follow the result, so the graph no
+  longer guesses on its own (it preferred the caller's file to the module a path
+  names). A call through a module path (`m::B::mk()`, `crate::g()`, `super::g()`)
+  reaches what that module declares, `Self::g()` the caller's own `impl`, a call
+  through an import or an alias (`use crate::m::a as invoke; invoke()`,
+  `use crate::m as alias; alias::a()`) what it names, a path through a type no free
+  function of that name (`Ext::connect()` is no `connect()`), and a function declared
+  in a body is drawn as called from that body alone, shadowing a namesake outside.
+  Where a call cannot be placed (a method call, a re-export), it reaches the
+  candidates of the caller's own type first, then those of its file.
 - **Column 1 is a column:** a name at the start of its line is shown in column 1;
   a finding without a column says so explicitly instead of meaning column 0.
 - **`--findings` and GitHub annotations show the column** (`src/lib.rs:3:8`,
@@ -137,8 +147,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a known limit, as does a module path in a 2015 crate. A method call
   `.new()` is not one of an associated `fn new()`
   without `self`, which no method call can reach. A `use` in a block hides a
-  function of that name declared further out, a glob `use` too, and the
-  functions of a module declared in a body call each other as in any module.
+  function of that name declared further out, a glob `use` from the workspace
+  too, but not one from `std`, `core` or `alloc` or one whose path starts with
+  a type (`use std::cmp::*;`, `use Kind::*;` hide no local `a`); one nearer
+  than an import of the name is not looked past either; the functions of a module declared in
+  a body call each other as in any module, `self::b()` and `m::n::b()` there
+  included. A call is read as it is written however it is written: through
+  parentheses or a reference (`(a)(x)`, `(&a)(x)`), through a qualified type
+  (`<S>::a()`), through a raw identifier (`r#a()`), and through an import or an
+  alias (`use crate::m::a as invoke; invoke()`). A parameter, a `let`, a
+  closure parameter or a pattern of `for`, `match` or `if let` of a function's
+  name (`a: fn(u8) -> u8`, `let a = |v| v;`, `for a in handlers`) is a value,
+  and a call of it is no own call; an `if let` binds in its own branch, not
+  in the `else`, and a `#[cfg(test)] let` not in the production code after
+  it. A type and its function are read as such
+  even where a module of the type's name exists elsewhere (`Config::from`
+  beside a `mod Config`). A call through a `type` alias
+  (`type Alias = S; Alias::a()`) is not followed, a known limit.
 - **A type the workspace only implements a trait for is not its own:**
   `Vec::new()`, `u64::from(x)`, `Arc::try_unwrap(a)` are no own calls because of
   an `impl Ext for Vec<u8>` somewhere; only the associated functions of a type the
@@ -149,25 +174,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   analysed function answers to it. Until now each of them made the function calling it a
   violation; with the module paths above, in a sample of 1,403 published crates
   this removes about 60% of all IOSP violations.
-- **IOSP leaf reclassification reads a call by what it names:** a path is matched
-  by its longest end some function answers to, cutting off modules only, never a
-  type: `crate::domain::Spot::at` is `Spot::at`, `m::g` with `m` a file is `g`, and
-  `Ext::connect` is no free `connect`. A call `Wrap::make` is excused by a safe
-  `Wrap<T>::make`, and `A::g` inside `m` by `m::A::g`. That removes many violations of functions
-  calling generic types' constructors, so the IOSP score can rise. Where a type of
-  that name and method violates somewhere else (another file, another impl), the
-  call is excused only if a safe function is spelled exactly `A::g` (a type of one
-  name in two files was always excused so). Which module a function stands in
-  comes from the module tree, crate by crate (`#[path]` included; an example
-  or a test is a crate of its own), and a path means first what the module it
-  names declares: `Parser::new` inside `mod toml` is `toml::Parser::new`, not
-  a violating one elsewhere, a bare `helper()` in one crate is not another
-  crate's, `crate::` in a binary is the binary's root. A module a `use` brings in
-  names its own function (`clip::render` after `use crate::clip;` is
-  `clip.rs`'s, also from a file a macro mounts). Where no module of that name
-  declares one (it re-exports it), any safe function of that spelling excuses
-  the call, as before. Generics are no part
-  of a name (`OT::Context::new` is `OT::Context<'a>::new`). A call of what a
+- **IOSP leaf reclassification reads a call by what it names:** a call is
+  resolved once, by one resolver that `qual:recursive` and `dot` read too
+  (`app/call_resolution.rs`): written as its imports write it, its path names a
+  module (`crate::`, `self::` and `super::` say where it starts) and the item
+  that module declares, a function's name or a type's and a function's
+  (`Spot::at` of `crate::domain::Spot::at`; `Ext::connect` is no free `connect`).
+  Which module a function stands in comes from the module tree, crate by crate
+  (`#[path]` included; an example or a test is a crate of its own), so
+  `Parser::new` inside `mod toml` is `toml::Parser::new`, not a violating one
+  elsewhere, a bare `helper()` in one crate is not another crate's, `crate::` in
+  a binary is the binary's root, `inner::a()` in `outer` is `outer::inner::a`,
+  not a crate-level `inner::a`, and a module in capitals (`mod Inner;`) is a
+  module. All that module declares under the name for one `impl` type must be
+  safe (`cfg` twins: each build has one of them; of `impl G<u8>` and
+  `impl G<u16>` a call reaches one, and `G::<u16>::mk()` that of `G<u16>`
+  alone, also where `G` is imported). A module
+  of that name in the caller's crate a `use` the path does not show may bring
+  in (`clip::render` after `use crate::clip;`, also from a file a macro mounts)
+  excuses the call with any safe function there. Only where no module of that
+  name declares one (a re-export, a method call) does any safe function of that
+  name excuse it, as before. `Self::new` in an `impl` of an imported type goes
+  through that import. A call in a `#[cfg(test)]` statement says nothing of
+  where a production call of that name goes. A call `Wrap::make` is excused
+  by a safe `Wrap<T>::make`; generics are no part of a name (`OT::Context::new`
+  is `OT::Context<'a>::new`). That removes many violations of functions calling
+  generic types' constructors, so the IOSP score can rise. A call of what a
   module gives from outside (an `extern` function, a re-export from `std`,
   `core` or `alloc` such as `pub use std::cmp::max`),
   of an `extern` function declared in a body, or one no analysed function
@@ -183,14 +215,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`qual:recursive` excuses a ring of marked functions:** a call to a marked
   function that leads back to the caller through marked functions alone is left
   out, as a self-call always was; a ring with one unmarked link stays a violation.
+  A call counts for a ring only where it certainly reaches its target (the
+  resolver above), so two rings of one name in two modules, each marked only in
+  part, do not excuse each other, and `crate::a()` from `m::a` is no self-call.
+  A call that may reach the marked function and spells its name is its own: a
+  `cfg` twin's, `G::<u8>::f`, `crate::S::f` through a re-export.
 - **BP-006 leaves a dispatch alone:** a `match` whose arms call functions
   (`A => handle_a(x)`, `A => Self::handle_a(x)`, `A => run_a()`) is no value mapping; one whose arms are
   values, constructors (`A => Kind::B(x)`), what a type makes (`Box::new(Add)`,
   `u32::from(LIMIT)`, `Level::fast()`) or values made of constants
-  (`A => make("0", -1)`) still is.
+  (`A => make("0", -1)`) still is. A macro is a constant only if it reads as
+  constants: `vec![1]` is, `vec![x]` with what the arm has is not, nor
+  `format!("{x}")` or a macro whose input reads as no expression (`json!`).
 - **TQ-003 reads a type imported under another name as a type:** after
   `use B as Alias;`, `Alias::q()` is a call through a type, not a module, so it
-  reaches `B::q` only and no free `q`.
+  reaches `B::q`; like any call through a type (`T::q`), it may mean a free `q`
+  too and counts for both. Until now it counted for a free `q` alone.
 - **A local function is a function of its own for DRY-002 and TQ-003 too:** two
   local functions of one name in different bodies are two functions, so calling
   one is no use or test of the other (two of one name in one block, variants
@@ -198,9 +238,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   still counts as production contact for TQ-002, as a helper beside it does), a `fn main` inside a function or an inline
   module is no entry point, and a function declared under a `#[cfg(test)]`
   statement, field, variant, `match` arm or expression is test code. A local function a test declares is
-  not tested by that test unless it calls it, and a name a test binds
-  (`let hidden = 0`, a closure or `match` parameter) is no mention of a local
-  function of that name for TQ-001.
+  not tested by that test unless it calls it, nor does what it calls say whether
+  the test's own call of that name is a method call or a free one; a name a test
+  binds (`let hidden = 0`, a closure or `match` parameter) is no mention of a
+  local function of that name for TQ-001. The functions of a module or an `impl`
+  declared in a body are that body's too (`inner::q()`, `S::q()` there, and
+  `q()`, `self::q()`, `Self::q()` inside them), unless a `use` nearer rebinds
+  the module's or type's name; `Self::` in an `impl` nested in another means
+  the inner type; a trait `impl` in a body is not the body's, since an
+  inherent function of the type outranks it, nor an `impl crate::a::S`, whose
+  `S` may be another type there. A raw identifier is its name
+  (`r#q()` calls `q`, `use m::r#match as pick` renames `match`, also in a
+  macro's own syntax) for DRY-002 and TQ-003 alike.
 - **GitHub Actions on Node.js 24:** `actions/checkout@v7` and
   `softprops/action-gh-release@v3`, which run on Node.js 24; the book's CI recipes name
   `actions/checkout@v7`, `actions/upload-artifact@v7` and

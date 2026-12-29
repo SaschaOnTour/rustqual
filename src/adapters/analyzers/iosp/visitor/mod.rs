@@ -1,3 +1,4 @@
+mod calls;
 mod counts;
 mod delegation;
 mod literals;
@@ -10,7 +11,9 @@ use std::collections::HashMap;
 use crate::adapters::shared::project_scope::ProjectScope;
 use crate::config::Config;
 
-use super::local_items::{import_root, module_in_scope, target_of, LocalFn};
+use super::import_paths::{import_root, module_in_scope};
+use super::local_items::LocalFn;
+use super::local_targets::target_of;
 use super::types::{CallOccurrence, ComplexityHotspot, LogicOccurrence, MagicNumberOccurrence};
 use crate::domain::analysis_data::LocalCall;
 
@@ -23,6 +26,8 @@ pub(crate) struct BodyVisitor<'a> {
     pub scope: &'a ProjectScope,
     pub logic: Vec<LogicOccurrence>,
     pub own_calls: Vec<CallOccurrence>,
+    /// For an own call its imports write otherwise, the call and that path.
+    pub call_paths: Vec<(String, String)>,
     /// Current nesting depth for closures (to optionally skip them)
     pub(super) closure_depth: usize,
     /// Whether we're inside a for-loop's iterator expression (skip logic there)
@@ -80,6 +85,7 @@ impl<'a> BodyVisitor<'a> {
             scope,
             logic: Vec::new(),
             own_calls: Vec::new(),
+            call_paths: Vec::new(),
             closure_depth: 0,
             in_for_iter: false,
             nesting_depth: 0,
@@ -130,17 +136,44 @@ impl<'a> BodyVisitor<'a> {
         extern_path || standard || foreign_module
     }
 
+    /// Whether `path`, a call as the `use`s in the outermost `within`
+    /// scopes write it, is a function of the workspace: its head means what
+    /// it means where the last of those `use`s stands (`png` after `use png
+    /// as helpers;` is a crate there, whatever a body declares later).
+    /// Operation: lookups.
+    pub(super) fn own_through(&self, path: &str, within: usize) -> bool {
+        let (head, rest) = path.split_once("::").unwrap_or((path, ""));
+        let scopes = &self.visible[..within.min(self.visible.len())];
+        let anchored = matches!(head, "crate" | "self" | "super");
+        let typed = head.starts_with(char::is_uppercase);
+        let reachable = anchored
+            || rest.is_empty()
+            || typed && !self.imported_from_outside(path, false)
+            || module_in_scope(scopes, &self.scope.modules, head);
+        let standard = matches!(head, "std" | "core" | "alloc");
+        reachable && !standard && self.scope.is_own_function(path)
+    }
+
     /// The functions declared in a body around it that `call` sees: looked
-    /// up as `S::b` for `Self::b` in an `impl S`.
+    /// up as `S::b` for `Self::b` in an `impl S`, and `self::b` as `b` among
+    /// what the module around declares (the outermost scope: a module sees
+    /// nothing of the blocks around it; outside a body it declares no local
+    /// function).
     /// Operation: spelling + lookup.
     pub(super) fn local_target(&self, call: &str) -> Option<LocalCall> {
         let own = self.parent_type.as_deref();
         let own = own.map(|t| t.split('<').next().unwrap_or(t).trim());
-        let spelled = match (call.strip_prefix("Self::"), own) {
-            (Some(rest), Some(own)) => format!("{own}::{rest}"),
+        let in_module = call.strip_prefix("self::");
+        let spelled = match (call.strip_prefix("Self::"), own, in_module) {
+            (Some(rest), Some(own), _) => format!("{own}::{rest}"),
+            (_, _, Some(rest)) => rest.to_string(),
             _ => call.to_string(),
         };
-        let found = target_of(&self.visible, &spelled);
+        let scopes = match in_module {
+            Some(_) => &self.visible[..self.visible.len().min(1)],
+            None => &self.visible[..],
+        };
+        let found = target_of(scopes, &spelled);
         found.map(|local| LocalCall {
             name: call.to_string(),
             ..local
@@ -196,17 +229,38 @@ impl<'a> BodyVisitor<'a> {
         });
     }
 
+    /// The path a call's function expression names, as written: through
+    /// parentheses and a reference (`(a)(x)`, `(&a)(x)`), with the type of a
+    /// qualified path in front (`S::a` for `<S>::a` and `<S as T>::a`), raw
+    /// identifiers as their names (`a` for `r#a`).
+    /// Operation: peel the wrappers, then join the segments.
     pub(super) fn extract_call_name(expr: &syn::Expr) -> Option<String> {
-        match expr {
-            syn::Expr::Path(syn::ExprPath { path, .. }) => Some(
-                path.segments
-                    .iter()
-                    .map(|s| s.ident.to_string())
-                    .collect::<Vec<_>>()
-                    .join("::"),
-            ),
-            _ => None,
+        use syn::ext::IdentExt;
+        let mut expr = expr;
+        loop {
+            expr = match expr {
+                syn::Expr::Paren(p) => &p.expr,
+                syn::Expr::Group(g) => &g.expr,
+                syn::Expr::Reference(r) => &r.expr,
+                _ => break,
+            };
         }
+        let syn::Expr::Path(syn::ExprPath { qself, path, .. }) = expr else {
+            return None;
+        };
+        let mut segments: Vec<String> = path
+            .segments
+            .iter()
+            .map(|s| s.ident.unraw().to_string())
+            .collect();
+        if let Some(q) = qself {
+            let syn::Type::Path(ty) = &*q.ty else {
+                return None;
+            };
+            let named = ty.path.segments.last()?.ident.unraw().to_string();
+            segments.splice(..q.position.min(segments.len()), [named]);
+        }
+        Some(segments.join("::"))
     }
 
     pub(super) fn is_iterator_method(method_name: &str) -> bool {

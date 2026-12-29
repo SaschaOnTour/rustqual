@@ -134,3 +134,111 @@ fn a_production_call_through_an_alias_asks_for_no_test_known_limit() {
                 fn main() { m::r(); }\n#[test] fn unrelated() { assert!(true); }\n";
     assert_eq!(untested(code), ["m::r"]);
 }
+
+/// A function of a module or an `impl` declared in a body is that body's,
+/// as a function the body declares is: of two bodies declaring one each,
+/// the one nobody calls is dead and the one no test reaches is untested
+/// (R4-04).
+#[test]
+fn a_local_module_or_impl_is_the_bodys_own() {
+    for (item, call) in [
+        ("mod inner { pub fn q() -> u8 { 1 } }", "inner::q()"),
+        ("struct S; impl S { fn q() -> u8 { 1 } }", "S::q()"),
+        (
+            "mod m { pub mod n { pub fn q() -> u8 { 1 } } }",
+            "m::n::q()",
+        ),
+    ] {
+        let dead = format!(
+            "// qual:api\npub fn left() -> u8 {{ {item} {call} }}\n\
+             // qual:api\npub fn right() -> u8 {{ {item} 1 }}\n"
+        );
+        assert_eq!(super::dead_and_stale(&dead), (1, 0), "{item}");
+        let tested = format!(
+            "pub fn left() -> u8 {{ {item} {call} }}\npub fn right() -> u8 {{ {item} {call} }}\n\
+             fn main() {{ let _ = left() + right(); }}\n#[test] fn t() {{ assert_eq!(left(), 1); }}\n"
+        );
+        let found = untested(&tested);
+        assert!(found.contains(&"right".to_string()), "{item}: {found:?}");
+        assert_eq!(
+            found.iter().filter(|f| f.ends_with('q')).count(),
+            1,
+            "{item}: {found:?}"
+        );
+    }
+}
+
+/// A function of a module or an `impl` in a body is reached however the
+/// code around it calls it: from its own module (`q()`, `self::q()`), its
+/// own `impl` (`Self::q()`, `S::q()`) or another item of the body.
+#[test]
+fn a_local_module_or_impl_function_is_reached_from_inside() {
+    for (items, call) in [
+        (
+            "mod inner { pub fn q()->u8{1} pub fn r()->u8{ q() } }",
+            "inner::r()",
+        ),
+        (
+            "mod inner { pub fn q()->u8{1} pub fn r()->u8{ self::q() } }",
+            "inner::r()",
+        ),
+        (
+            "mod inner { pub mod n { pub fn q()->u8{1} } pub fn r()->u8{ n::q() } }",
+            "inner::r()",
+        ),
+        (
+            "mod inner { pub fn q()->u8{1} } struct S; impl S { fn r()->u8{ inner::q() } }",
+            "S::r()",
+        ),
+        (
+            "struct S; impl S { fn q()->u8{1} fn r()->u8{ Self::q() } }",
+            "S::r()",
+        ),
+        (
+            "struct S; impl S { fn q()->u8{1} fn r()->u8{ S::q() } }",
+            "S::r()",
+        ),
+    ] {
+        let code = format!(
+            "pub fn run() -> u8 {{ {items} {call} }}\nfn main() {{ let _ = run(); }}\n\
+             #[test] fn t() {{ assert_eq!(run(), 1); }}\n"
+        );
+        assert_eq!(untested(&code), Vec::<String>::new(), "{items}");
+        assert_eq!(super::dead_and_stale(&code), (0, 0), "{items}");
+    }
+}
+
+/// The key of a body's module or type does not take a path the compiler
+/// resolves elsewhere: a `use` nearer that rebinds its head (`use crate::x as
+/// inner;`, `use crate::S;`), or a trait `impl` in the body, which an
+/// inherent function of the type's outranks.
+#[test]
+fn a_path_rebound_nearer_is_not_the_bodys_own() {
+    for code in [
+        "pub mod x { pub fn q() -> u8 { 1 } }\n// qual:api\npub fn run() -> u8 { mod inner { pub fn q() -> u8 { 2 } } let a = inner::q(); let b = { use crate::x as inner; inner::q() }; a + b }\n",
+        "pub struct S;\nimpl S { pub fn q() -> u8 { 1 } }\n// qual:api\npub fn run() -> u8 { struct S; impl S { fn q() -> u8 { 2 } } let a = S::q(); let b = { use crate::S; S::q() }; a + b }\n",
+        "pub struct S;\nimpl S { pub fn q() -> u8 { 1 } }\npub trait T { fn q() -> u8; }\n// qual:api\npub fn run() -> u8 { impl T for S { fn q() -> u8 { 2 } } S::q() }\n",
+    ] {
+        assert_eq!(super::dead_and_stale(code), (0, 0), "{code}");
+    }
+}
+
+/// `Self::` names the type of the `impl` it stands in: an outer `impl`'s
+/// `Self::label` does not answer in a nested one, inherent or trait; and an
+/// `impl crate::a::S` in a body is no `S::q` of the block, since `S` may be
+/// another type there.
+#[test]
+fn self_and_a_path_type_mean_what_the_compiler_says() {
+    for code in [
+        "use std::fmt;\n// qual:api\npub fn report() -> String { struct Report; impl Report { fn label() -> &'static str { \"report\" } fn render(&self) -> String { struct Line; impl Line { fn label() -> &'static str { \"line\" } } impl fmt::Display for Line { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(Self::label()) } } format!(\"{} {}\", Self::label(), Line) } } Report.render() }\n",
+        "// qual:api\npub fn f() -> u8 { struct S; impl S { fn q() -> u8 { 1 } fn r() -> u8 { struct U; impl U { fn w() -> u8 { Self::q() } } impl U { fn q() -> u8 { 5 } } U::w() } } S::r() + S::q() }\n",
+        "pub struct U;\nimpl U { pub fn q() -> u8 { 2 } }\n// qual:api\npub fn f() -> u8 { struct S; impl S { fn q() -> u8 { 1 } fn r() -> u8 { impl U { fn w() -> u8 { Self::q() } } U::w() } } S::r() + S::q() }\n",
+    ] {
+        assert_eq!(super::dead_and_stale(code), (0, 0), "{code}");
+    }
+    let path_type = "mod a { pub struct S; }\nmod b { pub struct S; impl S { pub fn q() -> u8 { 7 } } }\nuse crate::b::S;\n\
+                     // qual:api\npub fn run() -> u8 { impl crate::a::S { fn q() -> u8 { 1 } } let _ = crate::a::S; S::q() }\n";
+    let dead = super::analysed_as("src/lib.rs", path_type).findings.dry;
+    let names: Vec<String> = dead.iter().map(|f| f.common.message.clone()).collect();
+    assert!(!names.iter().any(|m| m.contains("b::S::q")), "{names:?}");
+}

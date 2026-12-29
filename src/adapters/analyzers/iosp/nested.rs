@@ -93,11 +93,8 @@ impl InBlocks<'_> {
         let outermost = self.owner.is_none();
         self.path.push(name.to_string());
         if outermost {
-            let at = name.span().start();
             self.owner = Some(Enclosing {
                 name: name.to_string(),
-                line: at.line,
-                column: at.column,
             });
         }
         inner(self);

@@ -28,6 +28,19 @@ fn at(line: usize, path: &[&str]) -> Declared {
     }
 }
 
+/// The runs of `name` for `a` beside `b`, and for `b` beside `a`.
+fn each_own(
+    runs: &Executions,
+    name: &str,
+    a: &Declared,
+    b: &Declared,
+) -> (Option<u64>, Option<u64>) {
+    (
+        runs.of_function(name, a, &[b]),
+        runs.of_function(name, b, &[a]),
+    )
+}
+
 #[test]
 fn a_free_function_of_a_crate_named_in_capitals_has_its_runs() {
     let runs = report(&[("_RNvCsaWf28xSKj6K_4Cov46render", 1, 1)]);
@@ -48,53 +61,6 @@ fn a_method_whose_symbol_names_another_owner_has_its_runs() {
     let by_ref = report(&[("<&probe::B as probe::Tr>::base", 7, 4)]);
     let method = at(7, &["B", "Tr"]);
     assert_eq!(by_ref.of_function("base", &method, &[]), Some(4));
-}
-
-#[test]
-fn namesakes_on_one_line_each_keep_their_own_runs() {
-    let runs = report(&[("probe::B::q", 2, 0), ("probe::q", 2, 5)]);
-    let (free, method) = (at(2, &[]), at(2, &["B"]));
-    assert_eq!(runs.of_function("q", &free, &[&method]), Some(5));
-    assert_eq!(runs.of_function("q", &method, &[&free]), Some(0));
-    // A run another line records says nothing.
-    assert_eq!(runs.of_function("q", &at(9, &[]), &[]), None);
-}
-
-/// What tells two namesakes on one line apart is any name the symbol has in
-/// front of theirs: a module, an outer function, a trait, the arguments of an
-/// `impl`, the trait of `impl dyn T` (#89 R3-06, R3-07).
-#[test]
-fn namesakes_on_one_line_are_told_apart_by_their_paths() {
-    let modules = report(&[("probe::m::q", 1, 1), ("probe::n::q", 1, 0)]);
-    let (m, n) = (at(1, &["m"]), at(1, &["n"]));
-    assert_eq!(modules.of_function("q", &m, &[&n]), Some(1));
-    assert_eq!(modules.of_function("q", &n, &[&m]), Some(0));
-
-    let locals = report(&[("probe::one::leaf", 1, 1), ("probe::two::leaf", 1, 0)]);
-    let (one, two) = (at(1, &["one"]), at(1, &["two"]));
-    assert_eq!(locals.of_function("leaf", &two, &[&one]), Some(0));
-
-    let traits = report(&[
-        ("<probe::B as probe::T>::q", 2, 1),
-        ("<probe::B as probe::U>::q", 2, 0),
-    ]);
-    let (t, u) = (at(2, &["B", "T"]), at(2, &["B", "U"]));
-    assert_eq!(traits.of_function("q", &t, &[&u]), Some(1));
-    assert_eq!(traits.of_function("q", &u, &[&t]), Some(0));
-
-    let generic = report(&[("<probe::B<u8>>::q", 2, 1), ("<probe::B<u16>>::q", 2, 0)]);
-    let typed = |argument: &str| Declared {
-        arguments: vec![argument.to_string()],
-        ..at(2, &["B"])
-    };
-    let (small, wide) = (typed("u8"), typed("u16"));
-    assert_eq!(generic.of_function("q", &small, &[&wide]), Some(1));
-    assert_eq!(generic.of_function("q", &wide, &[&small]), Some(0));
-
-    let dyn_method = report(&[("<dyn probe::T>::q", 2, 0), ("probe::q", 2, 1)]);
-    let (method, free) = (at(2, &["T"]), at(2, &[]));
-    assert_eq!(dyn_method.of_function("q", &method, &[&free]), Some(0));
-    assert_eq!(dyn_method.of_function("q", &free, &[&method]), Some(1));
 }
 
 /// rustc records the line a header starts on, `pub fn` included; the name
@@ -130,4 +96,105 @@ fn runs_of_a_symbol_without_a_line_add_to_those_with_one() {
         line_hits: HashMap::new(),
     });
     assert_eq!(runs.of_function("q", &at(1, &[]), &[]), Some(5));
+}
+
+/// Runs of `q` in a report, the paths of two namesakes `q` on the line of
+/// the first run with the arguments of their `impl`s, and the runs each
+/// keeps.
+type Pair = (
+    &'static [(&'static str, usize, u64)],
+    (&'static [&'static str], &'static [&'static str]),
+    (&'static [&'static str], &'static [&'static str]),
+    (Option<u64>, Option<u64>),
+);
+
+/// What tells two namesakes on one line apart is any name the symbol has in
+/// front of theirs: a type, a module, an outer function, a trait, the trait
+/// of `impl dyn T` (#89 R3-06, R3-07); the arguments of an `impl` in their
+/// places (`B<u8, u16>` is not `B<u16, u8>`, R4-05). Two a symbol cannot
+/// tell apart, two local `q` of one body, get no runs: a run of the one
+/// would count for both (R4-06).
+const PAIRS: &[Pair] = &[
+    (
+        &[("probe::B::q", 2, 0), ("probe::q", 2, 5)],
+        (&[], &[]),
+        (&["B"], &[]),
+        (Some(5), Some(0)),
+    ),
+    (
+        &[("probe::m::q", 1, 1), ("probe::n::q", 1, 0)],
+        (&["m"], &[]),
+        (&["n"], &[]),
+        (Some(1), Some(0)),
+    ),
+    (
+        &[("probe::one::q", 1, 1), ("probe::two::q", 1, 0)],
+        (&["one"], &[]),
+        (&["two"], &[]),
+        (Some(1), Some(0)),
+    ),
+    (
+        &[
+            ("<probe::B as probe::T>::q", 2, 1),
+            ("<probe::B as probe::U>::q", 2, 0),
+        ],
+        (&["B", "T"], &[]),
+        (&["B", "U"], &[]),
+        (Some(1), Some(0)),
+    ),
+    (
+        &[("<dyn probe::T>::q", 2, 0), ("probe::q", 2, 1)],
+        (&["T"], &[]),
+        (&[], &[]),
+        (Some(0), Some(1)),
+    ),
+    (
+        &[("<probe::B<u8>>::q", 2, 1), ("<probe::B<u16>>::q", 2, 0)],
+        (&["B"], &["u8"]),
+        (&["B"], &["u16"]),
+        (Some(1), Some(0)),
+    ),
+    (
+        &[
+            ("<probe::B<u8, u16>>::q", 2, 1),
+            ("<probe::B<u16, u8>>::q", 2, 0),
+        ],
+        (&["B"], &["u8", "u16"]),
+        (&["B"], &["u16", "u8"]),
+        (Some(1), Some(0)),
+    ),
+    (
+        &[
+            ("<probe::B<u8, u16>>::q", 2, 1),
+            ("<probe::B<u8, u8>>::q", 2, 0),
+        ],
+        (&["B"], &["u8", "u8"]),
+        (&["B"], &["u8", "u16"]),
+        (Some(0), Some(1)),
+    ),
+    (
+        &[
+            ("_RNvNvCs4q5wbpfGIrs_5probe3run1q", 2, 1),
+            ("_RNvNvCs4q5wbpfGIrs_5probe3runs_1q", 2, 0),
+        ],
+        (&["run"], &[]),
+        (&["run"], &[]),
+        (None, None),
+    ),
+];
+
+#[test]
+fn namesakes_on_one_line_each_keep_their_own_runs() {
+    let declared = |line: usize, (path, arguments): (&[&str], &[&str])| Declared {
+        arguments: arguments.iter().map(|a| a.to_string()).collect(),
+        ..at(line, path)
+    };
+    for (runs, a, b, expected) in PAIRS {
+        let line = runs[0].1;
+        let (a, b) = (declared(line, *a), declared(line, *b));
+        assert_eq!(each_own(&report(runs), "q", &a, &b), *expected, "{runs:?}");
+    }
+    // A run another line records says nothing.
+    let runs = report(&[("probe::q", 2, 5)]);
+    assert_eq!(runs.of_function("q", &at(9, &[]), &[]), None);
 }

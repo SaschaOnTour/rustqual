@@ -19,6 +19,23 @@ fn test_bp006_dispatch_to_functions_not_flagged() {
         findings.iter().any(|f| f.pattern_id == "BP-006")
     };
     assert!(!flagged(&arms("print_{v}")), "a call per arm is dispatch");
+    let in_macro = arms("print_{v}").replace("(report)", "(vec![report])");
+    assert!(
+        !flagged(&in_macro),
+        "what the arm has inside a macro too (R4-20)"
+    );
+    for held in [
+        "(format!(\"{report}\"))",
+        "(serde_json::json!({\"k\": report}))",
+    ] {
+        let in_macro = arms("print_{v}").replace("(report)", held);
+        assert!(
+            !flagged(&in_macro),
+            "a placeholder or unread syntax: {held}"
+        );
+    }
+    let constant = arms("print_{v}").replace("(report)", "(vec![1])");
+    assert!(flagged(&constant), "a macro of constants is a constant");
     assert!(!flagged(&arms("report::print_{v}")), "through a module too");
     let no_arguments = arms("print_{v}").replace("(report)", "()");
     assert!(!flagged(&no_arguments), "a call without arguments too");

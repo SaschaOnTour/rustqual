@@ -101,7 +101,7 @@ impl DeclaredFnCollector {
 
 impl<'ast> Visit<'ast> for DeclaredFnCollector {
     fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
-        let name = node.sig.ident.to_string();
+        let name = syn::ext::IdentExt::unraw(&node.sig.ident).to_string();
         let start = node.sig.ident.span().start();
         self.functions.push(DeclaredFunction {
             qualified_name: qualify_name(&self.parent_type, &name),
@@ -141,10 +141,12 @@ impl<'ast> Visit<'ast> for DeclaredFnCollector {
     }
 
     fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
-        let name = node.sig.ident.to_string();
+        let name = syn::ext::IdentExt::unraw(&node.sig.ident).to_string();
         let start = node.sig.ident.span().start();
         self.functions.push(DeclaredFunction {
             qualified_name: qualify_name(&self.parent_type, &name),
+            scope_key: (self.block_fns.contains(&(start.line, start.column)))
+                .then(|| scoped_key(&name, &self.file, (start.line, start.column))),
             is_test: self.in_test || has_test_attr(&node.attrs) || has_cfg_test(&node.attrs),
             is_trait_impl: self.is_trait_impl,
             call_form: CallForm::of_item(&node.sig),
@@ -161,7 +163,7 @@ impl<'ast> Visit<'ast> for DeclaredFnCollector {
 
     fn visit_trait_item_fn(&mut self, node: &'ast syn::TraitItemFn) {
         if node.default.is_some() {
-            let name = node.sig.ident.to_string();
+            let name = syn::ext::IdentExt::unraw(&node.sig.ident).to_string();
             let start = node.sig.ident.span().start();
             self.functions.push(DeclaredFunction {
                 qualified_name: qualify_name(&self.parent_type, &name),

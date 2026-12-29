@@ -9,6 +9,7 @@
 //! semantics consistent — a single fix applies everywhere.
 
 use std::collections::HashMap;
+use syn::ext::IdentExt;
 use syn::spanned::Spanned;
 use syn::UseTree;
 
@@ -98,17 +99,17 @@ pub fn collect_use_paths(
     match tree {
         UseTree::Path(p) => {
             let mut next = prefix.to_vec();
-            next.push(p.ident.to_string());
+            next.push(p.ident.unraw().to_string());
             collect_use_paths(&next, &p.tree, out);
         }
         UseTree::Name(n) => {
             let mut full = prefix.to_vec();
-            full.push(n.ident.to_string());
+            full.push(n.ident.unraw().to_string());
             out.push((full, n.ident.span()));
         }
         UseTree::Rename(r) => {
             let mut full = prefix.to_vec();
-            full.push(r.ident.to_string());
+            full.push(r.ident.unraw().to_string());
             out.push((full, r.ident.span()));
         }
         UseTree::Glob(g) => {
@@ -171,7 +172,7 @@ fn walk_scoped_aliases(items: &[syn::Item], mod_stack: &mut Vec<String>, out: &m
     for item in items {
         if let syn::Item::Mod(m) = item {
             if let Some((_, inner)) = m.content.as_ref() {
-                mod_stack.push(m.ident.to_string());
+                mod_stack.push(m.ident.unraw().to_string());
                 walk(inner, mod_stack, out);
                 mod_stack.pop();
             }
@@ -198,11 +199,11 @@ fn collect_alias_entries(
     match tree {
         UseTree::Path(p) => {
             let mut next = prefix.to_vec();
-            next.push(p.ident.to_string());
+            next.push(p.ident.unraw().to_string());
             collect_alias_entries(&next, &p.tree, absolute_root, out);
         }
         UseTree::Name(n) => {
-            let ident = n.ident.to_string();
+            let ident = n.ident.unraw().to_string();
             if ident == "self" {
                 if let Some(last) = prefix.last().cloned() {
                     store(out, last, prefix.to_vec());
@@ -225,14 +226,14 @@ fn collect_alias_entries(
             // file instead of silently dropping it.
             if r.ident == "self" {
                 if prefix.is_empty() {
-                    store(out, r.rename.to_string(), vec!["self".to_string()]);
+                    store(out, r.rename.unraw().to_string(), vec!["self".to_string()]);
                 } else {
-                    store(out, r.rename.to_string(), prefix.to_vec());
+                    store(out, r.rename.unraw().to_string(), prefix.to_vec());
                 }
             } else {
                 let mut full = prefix.to_vec();
-                full.push(r.ident.to_string());
-                store(out, r.rename.to_string(), full);
+                full.push(r.ident.unraw().to_string());
+                store(out, r.rename.unraw().to_string(), full);
             }
         }
         UseTree::Glob(_) => {
@@ -291,14 +292,14 @@ pub fn leaves(tree: &UseTree) -> UseLeaves {
 fn walk_leaves(tree: &UseTree, prefix: &mut Vec<String>, out: &mut UseLeaves) {
     match tree {
         UseTree::Path(p) => {
-            prefix.push(p.ident.to_string());
+            prefix.push(p.ident.unraw().to_string());
             walk_leaves(&p.tree, prefix, out);
             prefix.pop();
         }
         UseTree::Group(g) => g.items.iter().for_each(|t| walk_leaves(t, prefix, out)),
         UseTree::Rename(r) => {
-            let alias = r.rename.to_string();
-            match r.ident.to_string() {
+            let alias = r.rename.unraw().to_string();
+            match r.ident.unraw().to_string() {
                 original if original == "self" => {
                     out.renames
                         .extend(prefix.last().map(|p| (alias, p.clone())));
@@ -311,7 +312,7 @@ fn walk_leaves(tree: &UseTree, prefix: &mut Vec<String>, out: &mut UseLeaves) {
             }
         }
         UseTree::Name(n) => {
-            let name = n.ident.to_string();
+            let name = n.ident.unraw().to_string();
             if name != "self" {
                 out.members.extend(prefix.last().map(|p| (name, p.clone())));
             }

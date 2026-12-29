@@ -99,15 +99,11 @@ impl FunctionUses {
         graph.widen();
         let production = &self.calls.kinds.production;
         let called_keys = keyed(&self.calls.refs.production, production);
+        // What a function declared in a test calls is no test's own use: it
+        // says nothing about the kinds of the names the tests use (R4-03).
         let mut kinds = self.calls.kinds.clone();
         kinds.absorb(&self.values.kinds);
         kinds.absorb(&self.possible.kinds);
-        let inside = [
-            &self.inside_tests.calls,
-            &self.inside_tests.values,
-            &self.inside_tests.possible,
-        ];
-        inside.iter().for_each(|names| kinds.absorb(&names.kinds));
         kinds.carry_through(&self.calls.uses.renames());
         let reached_by_tests = self.used_by_tests();
         UsedFunctions {

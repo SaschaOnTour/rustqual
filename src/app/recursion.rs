@@ -2,33 +2,37 @@
 //! function's calls to itself are, and the calls around a ring of functions
 //! that are each marked (`file` → `items` → `module` → `file`). A call is
 //! resolved as leaf reclassification resolves it: by where it stands if it
-//! sees a function declared in a body, by its spelling otherwise.
+//! sees a function declared in a body, by `call_resolution` otherwise.
 
 use std::collections::{HashMap, HashSet};
 
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
 use crate::adapters::shared::marked_declaration::{marker_of, MarkerLines};
-use crate::app::leaf_reclassification::{as_spelled, call_spellings, known_spellings, resolved};
+use crate::app::call_resolution::{item_spellings, Resolver, Target};
+use crate::app::call_targets::CallTargets;
 use crate::domain::analysis_data::LocalCall;
 
 /// Remove the calls of a recursion from the functions marked with
-/// `// qual:recursive`: a call that sees the function itself, one written
-/// as the function's own kind is called (`b` for a free `b`, `.work()` or
-/// `Self::work` for a method), and a call to a marked function that leads
-/// back to the caller through marked functions alone. A free `b` calling
-/// `S.b()` calls another function.
+/// `// qual:recursive`: a call that reaches the function itself, and a call
+/// that reaches marked functions alone, which lead back to the caller
+/// through marked functions alone. A call reaches what the resolver
+/// resolves it to with certainty (`Target::certain`); a method call or a
+/// `Self::` call that may reach the caller among others is taken as the
+/// caller's own.
 /// Integration: the marked, the rings among them, then the calls left.
 pub(crate) fn apply_recursive_annotations(
     results: &mut [FunctionAnalysis],
     recursive_lines: &MarkerLines,
+    targets: &CallTargets<'_>,
 ) {
     let marked = |fa: &FunctionAnalysis| {
         marker_of(recursive_lines, &fa.file, (fa.line, Some(fa.column))).is_some()
     };
     let marked: Vec<bool> = results.iter().map(marked).collect();
-    let calls = Calls::of(results);
-    let rings = Rings::of(results, &marked, &calls);
-    let left = rings.calls_left(results, &calls);
+    let calls = Calls { targets };
+    let placed = Placed(&targets.resolver);
+    let rings = Rings::of(results, &marked, &calls, &placed);
+    let left = rings.calls_left(results, &calls, &placed);
     apply(results, left);
 }
 
@@ -42,51 +46,51 @@ fn apply(results: &mut [FunctionAnalysis], left: Vec<(usize, Vec<String>, Vec<Lo
 }
 
 /// Which functions a call can reach.
-struct Calls {
-    known: HashSet<String>,
-    /// Functions callable from anywhere, by each of their spellings.
-    by_spelling: HashMap<String, Vec<usize>>,
-    /// Every function by where its name stands.
-    by_place: HashMap<(String, usize, usize), usize>,
+struct Calls<'r> {
+    /// What each call of each function reaches.
+    targets: &'r CallTargets<'r>,
 }
 
-impl Calls {
-    /// Operation: two maps in one pass, own call in a closure.
-    fn of(results: &[FunctionAnalysis]) -> Self {
-        let spellings = |f: &FunctionAnalysis| call_spellings(f);
-        let mut by_spelling: HashMap<String, Vec<usize>> = HashMap::new();
-        let mut by_place = HashMap::new();
-        results.iter().enumerate().for_each(|(i, f)| {
-            by_place.insert((f.file.clone(), f.line, f.column), i);
-            if f.enclosing.is_none() {
-                spellings(f)
-                    .into_iter()
-                    .for_each(|s| by_spelling.entry(s).or_default().push(i));
-            }
-        });
-        Self {
-            known: known_spellings(results),
-            by_spelling,
-            by_place,
-        }
+impl Calls<'_> {
+    /// What the call `call` of function `i` reaches.
+    /// Operation: lookup.
+    fn target(&self, i: usize, call: &str) -> Option<&Target> {
+        self.targets.target(i, call)
     }
 
-    /// What `call`, as `caller` writes it, can be.
-    /// Operation: lookups.
-    fn spelled(&self, caller: &FunctionAnalysis, call: &str) -> &[usize] {
-        let spelled = as_spelled(call, caller);
-        let end = resolved(&spelled, &self.known);
-        let found = end.and_then(|end| self.by_spelling.get(end));
-        found.map_or(&[], Vec::as_slice)
+    /// What the call `call` of function `i` certainly reaches.
+    /// Operation: lookup.
+    fn certain(&self, i: usize, call: &str) -> &[usize] {
+        self.target(i, call).map_or(&[], Target::certain)
     }
 
+    /// Whether the call `call` of function `i` may reach `i` itself: it
+    /// reaches `i` among others and is written as a method of its own
+    /// (`.work()`, `Self::work`) or spells `i`'s own name (`walk` of a `cfg`
+    /// twin, `G::<u8>::f`, `crate::S::f` through a re-export). Which one it
+    /// means in a build is not known; taking it for the caller only leaves
+    /// a call out.
+    /// Operation: lookup + comparisons.
+    fn may_be_itself(&self, i: usize, f: &FunctionAnalysis, call: &str) -> bool {
+        let own_kind = call.starts_with('.') || call.starts_with("Self::");
+        let found = match self.target(i, call) {
+            Some(Target::Exact(found) | Target::Imported(found) | Target::Guess(found)) => found,
+            Some(Target::Nothing) | None => return false,
+        };
+        let item = self.targets.resolver.item_of(f, call);
+        let spells_itself = item_spellings(f).contains(&item);
+        found.contains(&i) && ((own_kind && f.parent_type.is_some()) || spells_itself)
+    }
+}
+
+/// The functions by where their names stand.
+struct Placed<'r>(&'r Resolver<'r>);
+
+impl Placed<'_> {
     /// The functions at `places` in `caller`'s file.
     /// Operation: lookups.
-    fn placed(&self, caller: &FunctionAnalysis, places: &[(usize, usize)]) -> Vec<usize> {
-        let at = |&(line, column): &(usize, usize)| {
-            let place = (caller.file.clone(), line, column);
-            self.by_place.get(&place).copied()
-        };
+    fn of(&self, caller: &FunctionAnalysis, places: &[(usize, usize)]) -> Vec<usize> {
+        let at = |place: &(usize, usize)| self.0.placed(&caller.file, *place);
         places.iter().filter_map(at).collect()
     }
 }
@@ -99,7 +103,12 @@ struct Rings {
 
 impl Rings {
     /// Operation: edges among the marked, then a walk from each.
-    fn of(results: &[FunctionAnalysis], marked: &[bool], calls: &Calls) -> Self {
+    fn of(
+        results: &[FunctionAnalysis],
+        marked: &[bool],
+        calls: &Calls<'_>,
+        placed: &Placed<'_>,
+    ) -> Self {
         let is_marked = |i: &usize| marked[*i];
         let edges: HashMap<usize, Vec<usize>> = (0..results.len())
             .filter(is_marked)
@@ -108,11 +117,8 @@ impl Rings {
                 let spelled = f
                     .own_calls
                     .iter()
-                    .flat_map(|c| calls.spelled(f, c).to_vec());
-                let local = f
-                    .local_calls
-                    .iter()
-                    .flat_map(|l| calls.placed(f, &l.places));
+                    .flat_map(|c| calls.certain(i, c).to_vec());
+                let local = f.local_calls.iter().flat_map(|l| placed.of(f, &l.places));
                 (i, spelled.chain(local).filter(is_marked).collect())
             })
             .collect();
@@ -139,22 +145,21 @@ impl Rings {
     fn calls_left(
         &self,
         results: &[FunctionAnalysis],
-        calls: &Calls,
+        calls: &Calls<'_>,
+        placed: &Placed<'_>,
     ) -> Vec<(usize, Vec<String>, Vec<LocalCall>)> {
         self.of
             .iter()
             .map(|(&i, ring)| {
                 let f = &results[i];
-                let own = call_spellings(f);
                 let in_ring = |j: &usize| ring.contains(j);
                 let itself = |call: &str| {
-                    let spelled = as_spelled(call, f);
-                    let end = resolved(&spelled, &calls.known);
-                    end.is_some_and(|end| own.iter().any(|o| o == end))
-                        || calls.spelled(f, call).iter().any(in_ring)
+                    let certain = calls.certain(i, call);
+                    (!certain.is_empty() && certain.iter().all(in_ring))
+                        || calls.may_be_itself(i, f, call)
                 };
                 let recursion = |l: &LocalCall| {
-                    let placed = calls.placed(f, &l.places);
+                    let placed = placed.of(f, &l.places);
                     !placed.is_empty()
                         && placed.len() == l.places.len()
                         && placed.iter().all(in_ring)

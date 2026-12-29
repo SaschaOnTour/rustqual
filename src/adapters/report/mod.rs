@@ -1,7 +1,6 @@
 mod ai;
 mod baseline;
 mod dot;
-mod dot_calls;
 mod dry_dedup;
 pub(crate) mod findings_list;
 mod github;

@@ -31,9 +31,10 @@ pub(super) fn parse_and_analyze(code: &str) -> Vec<FunctionAnalysis> {
     let mut results = analyzer.analyze_file(&syntax, "test.rs");
     let parsed = vec![("test.rs".to_string(), code.to_string(), syntax)];
     let recursive_lines = crate::adapters::source::markers::collect_recursive_lines(&parsed);
-    crate::app::recursion::apply_recursive_annotations(&mut results, &recursive_lines);
     let modules = crate::adapters::shared::reachability::module_places(&parsed);
-    crate::app::leaf_reclassification::apply_leaf_reclassification(&mut results, &modules);
+    let calls = crate::app::call_targets::CallTargets::of(&results, &modules);
+    crate::app::recursion::apply_recursive_annotations(&mut results, &recursive_lines, &calls);
+    crate::app::leaf_reclassification::apply_leaf_reclassification(&mut results, &calls);
     results
 }
 

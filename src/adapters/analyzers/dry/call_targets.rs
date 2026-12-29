@@ -132,8 +132,11 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
     }
 
     fn visit_pat_ident(&mut self, node: &'ast syn::PatIdent) {
-        self.locals
-            .bind(node.ident.to_string(), self.names.in_test, Named::Local);
+        self.locals.bind(
+            syn::ext::IdentExt::unraw(&node.ident).to_string(),
+            self.names.in_test,
+            Named::Local,
+        );
         syn::visit::visit_pat_ident(self, node);
     }
 
@@ -193,7 +196,10 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
     }
 
     fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
-        self.of_one_impl(node);
+        self.scoped(|v| {
+            v.locals.enter_impl(node);
+            v.of_one_impl(node);
+        });
     }
 
     /// Where there is a value of the type, there are its fields.
@@ -268,8 +274,11 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
     }
 
     /// A module sees nothing of the blocks around it, functions neither.
+    /// A module sees nothing of the body around it but its own functions.
     fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
-        let outer = std::mem::take(&mut self.locals);
+        let items = node.content.as_ref().map_or(&[][..], |(_, items)| items);
+        let own = self.locals.of_module(items);
+        let outer = std::mem::replace(&mut self.locals, own);
         syn::visit::visit_item_mod(self, node);
         self.locals = outer;
     }

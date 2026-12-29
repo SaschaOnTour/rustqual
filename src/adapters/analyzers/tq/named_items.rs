@@ -48,7 +48,7 @@ pub(super) fn item_name(item: &syn::Item) -> Option<String> {
         return None;
     }
     match item {
-        syn::Item::Fn(f) => Some(f.sig.ident.to_string()),
+        syn::Item::Fn(f) => Some(syn::ext::IdentExt::unraw(&f.sig.ident).to_string()),
         syn::Item::Trait(t) => Some(t.ident.to_string()),
         syn::Item::Mod(m) => Some(m.ident.to_string()),
         syn::Item::Impl(i) => match &*i.self_ty {
@@ -125,7 +125,7 @@ impl<'ast> Visit<'ast> for Mentions {
     /// A binding names a variable, no item.
     fn visit_pat_ident(&mut self, pat: &'ast syn::PatIdent) {
         if let Some(scope) = self.bound.last_mut() {
-            scope.insert(pat.ident.to_string());
+            scope.insert(syn::ext::IdentExt::unraw(&pat.ident).to_string());
         }
         if let Some((_, sub)) = &pat.subpat {
             self.visit_pat(sub);

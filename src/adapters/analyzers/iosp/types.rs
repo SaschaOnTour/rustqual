@@ -113,13 +113,10 @@ pub const EFFORT_CALL_WEIGHT: f64 = 1.5;
 pub const EFFORT_NESTING_WEIGHT: f64 = 2.0;
 
 /// The outermost function around a function declared in a body: its name as
-/// written, and where that name stands.
+/// written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Enclosing {
     pub name: String,
-    pub line: usize,
-    /// 0-based column of the name.
-    pub column: usize,
 }
 
 /// Result of analyzing a single function.
@@ -169,6 +166,12 @@ pub struct FunctionAnalysis {
     /// The own calls that see a function declared in a body around them,
     /// resolved by where they stand.
     pub local_calls: Vec<crate::domain::analysis_data::LocalCall>,
+    /// For an own call its imports write otherwise, that path, by the call
+    /// as written (`invoke` → `crate::m::a`): what it is resolved as.
+    pub call_paths: std::collections::BTreeMap<String, String>,
+    /// Where the functions its calls reach stand, as the call graph draws
+    /// them: filled once every call is resolved (`app::call_targets`).
+    pub callees: Vec<crate::domain::FunctionPlace>,
     /// Number of non-self parameters (for SRP-004 parameter count check).
     pub parameter_count: usize,
     /// Whether the function takes `self`: only such a one can be called as

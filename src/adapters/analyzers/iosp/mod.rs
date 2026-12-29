@@ -1,9 +1,12 @@
 pub(crate) mod classify;
 mod fixed_value;
 mod function_parts;
+pub(crate) mod import_paths;
 pub(crate) mod local_items;
+pub(crate) mod local_targets;
 mod nested;
 pub mod types;
+pub(crate) mod value_bindings;
 pub(crate) mod visitor;
 
 pub use classify::classify_function;

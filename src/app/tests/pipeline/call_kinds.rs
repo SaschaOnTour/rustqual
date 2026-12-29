@@ -37,6 +37,28 @@ fn a_method_call_a_test_reaches_through_a_helper_tests_the_method_only() {
     assert!(!found.contains(&"B::q".to_string()), "{found:?}");
 }
 
+/// What a function declared in a test calls tests nothing while no test
+/// calls that function: its method call does not turn the test's free call
+/// of the name into one that may mean either (R4-03).
+#[test]
+fn an_uncalled_helper_in_a_test_does_not_widen_its_kinds() {
+    for hidden in [
+        "fn hidden() { let _ = super::B(1).q(); }",
+        "fn hidden() { let _ = super::B::q; }",
+    ] {
+        let found = untested(&namesakes(&format!("{hidden} assert_eq!(super::q(), 1);")));
+        assert!(found.contains(&"B::q".to_string()), "{hidden}: {found:?}");
+    }
+    let found = untested(&namesakes(
+        "fn hidden() -> u8 { super::q() } assert_eq!(super::B(1).q(), 1);",
+    ));
+    assert!(found.contains(&"q".to_string()), "{found:?}");
+    let called = "fn hidden() -> u8 { super::B(1).q() } assert_eq!(super::q() + hidden(), 2);";
+    assert!(untested(&namesakes(called))
+        .iter()
+        .all(|f| !f.ends_with('q')));
+}
+
 /// A name a macro spells, or one behind a type, may mean either.
 #[test]
 fn what_cannot_say_which_it_runs_tests_both() {

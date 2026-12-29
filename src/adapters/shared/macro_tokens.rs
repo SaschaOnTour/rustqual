@@ -25,6 +25,7 @@
 use std::collections::HashSet;
 
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
+use syn::ext::IdentExt;
 
 use super::text_names::placeholder_names;
 
@@ -121,7 +122,7 @@ pub fn idents_in_call_position(tokens: &TokenStream) -> impl Iterator<Item = Str
                         && !is_declared_at(&trees, i)
                         && !is_shorthand_tag_at(&trees, i) =>
                 {
-                    out.push(id.to_string());
+                    out.push(id.unraw().to_string());
                 }
                 TokenTree::Group(g) => stack.push(g.stream()),
                 _ => {}
@@ -158,7 +159,9 @@ pub fn tag_names(tokens: &TokenStream) -> Vec<String> {
                 at += PATH_STEP;
             }
             match trees.get(at) {
-                Some(TokenTree::Ident(id)) if is_component_name(id) => out.push(id.to_string()),
+                Some(TokenTree::Ident(id)) if is_component_name(id) => {
+                    out.push(id.unraw().to_string())
+                }
                 _ => {}
             }
         }
@@ -262,7 +265,9 @@ pub fn all_idents(tokens: &TokenStream) -> impl Iterator<Item = String> {
         let trees: Vec<TokenTree> = stream.into_iter().collect();
         for (i, tt) in trees.iter().enumerate() {
             match tt {
-                TokenTree::Ident(id) if !is_metavariable_at(&trees, i) => out.push(id.to_string()),
+                TokenTree::Ident(id) if !is_metavariable_at(&trees, i) => {
+                    out.push(id.unraw().to_string())
+                }
                 TokenTree::Group(g) => stack.push(g.stream()),
                 TokenTree::Literal(lit) => out.extend(placeholder_names(&lit.to_string())),
                 _ => {}

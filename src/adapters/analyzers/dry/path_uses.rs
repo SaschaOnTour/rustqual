@@ -36,7 +36,11 @@ fn record_expr_path(
     path: &syn::Path,
     kind: CallKind,
 ) {
-    let segments: Vec<_> = path.segments.iter().map(|s| s.ident.to_string()).collect();
+    let segments: Vec<_> = path
+        .segments
+        .iter()
+        .map(|s| syn::ext::IdentExt::unraw(&s.ident).to_string())
+        .collect();
     let Some(last) = segments.last() else {
         return;
     };
@@ -73,7 +77,8 @@ impl CallTargetCollector {
         if matches!(position, Position::Method) {
             return Named::Function;
         }
-        let lookup = |name: &syn::Ident| self.named_bare(&name.to_string());
+        let lookup =
+            |name: &syn::Ident| self.named_bare(&syn::ext::IdentExt::unraw(name).to_string());
         let in_std = || self.declared.leads_to_std(path);
         let through_type = || {
             let qualifier = path.segments.iter().rev().nth(1);
@@ -141,13 +146,21 @@ impl CallTargetCollector {
     }
 
     /// The key of the function a block declares that `path` means here, if
-    /// it is one (see `scoped_key`). Generated code does not see it.
+    /// it is one (see `scoped_key`): `q`, or `inner::q` and `S::q` for a
+    /// function of a module or an `impl` the block declares. Generated code
+    /// does not see it.
     /// Operation: lookup, no own calls.
     pub(super) fn block_function(&self, path: &syn::Path) -> Option<String> {
-        let name = path.get_ident()?.to_string();
+        let segments: Vec<String> = path
+            .segments
+            .iter()
+            .map(|s| syn::ext::IdentExt::unraw(&s.ident).to_string())
+            .collect();
+        let name = segments.last().filter(|_| path.leading_colon.is_none())?;
         let quoted = self.surroundings.is_quotation();
-        let at = (!quoted).then(|| self.locals.function_at(&name, self.names.in_test));
-        at.flatten().map(|at| scoped_key(&name, &self.file, at))
+        let spelled = segments.join("::");
+        let at = (!quoted).then(|| self.locals.function_at(&spelled, self.names.in_test));
+        at.flatten().map(|at| scoped_key(name, &self.file, at))
     }
 
     /// What a use of `path` in `position` says about what it runs: a method
@@ -162,7 +175,11 @@ impl CallTargetCollector {
     /// Operation: shape checks, no own calls.
     fn kind_of(&self, path: &syn::Path, position: Position) -> CallKind {
         let as_written = self.surroundings == Surroundings::Code;
-        let segments: Vec<String> = path.segments.iter().map(|s| s.ident.to_string()).collect();
+        let segments: Vec<String> = path
+            .segments
+            .iter()
+            .map(|s| syn::ext::IdentExt::unraw(&s.ident).to_string())
+            .collect();
         let declared = &self.declared;
         let is_type = |name: &String| {
             declared.structs.contains(name)

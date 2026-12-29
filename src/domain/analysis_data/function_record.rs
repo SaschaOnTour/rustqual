@@ -105,19 +105,9 @@ pub struct FunctionRecord {
 
     /// Function shape.
     pub parameter_count: usize,
-    /// Whether the function takes `self`: only such a one can be called as
-    /// a method (`x.f()`).
-    pub has_receiver: bool,
-    /// The own calls a declaration in a body does not answer alone, as
-    /// written (`b`, `.b()`, `A::g`): resolved by their spelling.
-    pub own_calls: Vec<String>,
-    /// The own calls that see a function declared in a body, resolved by
-    /// where they stand.
-    pub local_calls: Vec<LocalCall>,
-    /// For a function declared in a body, where the name of the outermost
-    /// function around it stands (line, column, in the same file): the
-    /// only body a call to it can stand in.
-    pub enclosing: Option<(usize, usize)>,
+    /// Where the functions its calls reach stand, resolved once for every
+    /// reader: what the call graph draws.
+    pub callees: Vec<crate::domain::FunctionPlace>,
     pub is_trait_impl: bool,
     /// Refactoring effort estimate, populated for violations only.
     pub effort_score: Option<f64>,

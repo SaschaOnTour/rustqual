@@ -1,3 +1,4 @@
+use crate::adapters::shared::text_names::placeholder_names;
 use crate::config::sections::BoilerplateConfig;
 
 // ── Result type ────────────────────────────────────────────────
@@ -212,12 +213,7 @@ fn is_mapped_value(body: &syn::Expr) -> bool {
         let last = names.next().is_some_and(|last| is_type(&last));
         (last, names.next().is_some_and(|q| is_type(&q)))
     };
-    let constant = |arg: &syn::Expr| match arg {
-        syn::Expr::Lit(_) | syn::Expr::Macro(_) => true,
-        syn::Expr::Unary(u) => matches!(&*u.expr, syn::Expr::Lit(_)),
-        syn::Expr::Path(p) => shape(&p.path).0,
-        _ => false,
-    };
+    let constant = |arg: &syn::Expr| is_constant(arg, &|p| shape(p).0);
     match body {
         syn::Expr::Path(_) => true,
         syn::Expr::Call(call) => {
@@ -228,6 +224,36 @@ fn is_mapped_value(body: &syn::Expr) -> bool {
             let of_constants = call.args.iter().all(constant);
             builds || of_constants && (typed || !call.args.is_empty())
         }
+        _ => false,
+    }
+}
+
+/// Whether `arg` is a constant: a literal, a negated one, a path whose last
+/// name is a type's (`type_named`), or a macro whose input reads as constants
+/// alone (`vec![1, 2]`, `include_bytes!("x")`); `vec![x]`, `format!("{x}")`
+/// and a macro whose input reads as no expression may hold what the arm has.
+/// Operation: recursion over macro inputs.
+// qual:recursive
+fn is_constant(arg: &syn::Expr, type_named: &dyn Fn(&syn::Path) -> bool) -> bool {
+    match arg {
+        syn::Expr::Lit(_) => true,
+        // A macro is a constant if it reads as constants alone, none of them
+        // a format string with a named placeholder (`format!("{report}")`).
+        syn::Expr::Macro(m) => {
+            let inner = crate::adapters::shared::macro_tokens::recover_exprs(&m.mac.tokens);
+            let names = |e: &syn::Expr| match e {
+                syn::Expr::Lit(syn::ExprLit {
+                    lit: syn::Lit::Str(text),
+                    ..
+                }) => !placeholder_names(&text.value()).is_empty(),
+                _ => false,
+            };
+            !inner.is_empty()
+                && !inner.iter().any(names)
+                && inner.iter().all(|e| is_constant(e, type_named))
+        }
+        syn::Expr::Unary(u) => matches!(&*u.expr, syn::Expr::Lit(_)),
+        syn::Expr::Path(p) => type_named(&p.path),
         _ => false,
     }
 }

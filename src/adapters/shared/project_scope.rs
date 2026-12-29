@@ -122,16 +122,17 @@ impl ProjectScope {
             let root = front.first().copied().unwrap_or_default();
             !matches!(root, "std" | "core" | "alloc") && front.iter().all(module)
         };
+        let of_own_type = |front: &[&str], owner: &str, method: &str| {
+            self.own_types.contains(owner) && from_workspace(front) && associated(method)
+        };
         match segments.as_slice() {
             [single] => self.functions.contains(*single),
             ["Self", method] => {
                 self.methods.contains(*method) && !self.trait_only_methods.contains(*method)
             }
-            [front @ .., owner, method]
-                if self.own_types.contains(*owner) && from_workspace(front) =>
-            {
-                associated(method)
-            }
+            // A type and a module may share a name (`struct m` somewhere,
+            // `mod m` here): either reading makes the call the workspace's.
+            [front @ .., owner, method] if of_own_type(front, owner, method) => true,
             [front @ .., function] => from_workspace(front) && self.functions.contains(*function),
             [] => false,
         }
@@ -249,7 +250,7 @@ impl ScopeCollector {
         owner: Option<&(String, Specialisation)>,
         is_trait_impl: bool,
     ) {
-        let name = method.sig.ident.to_string();
+        let name = syn::ext::IdentExt::unraw(&method.sig.ident).to_string();
         self.methods.insert(name.clone());
         if method.sig.receiver().is_some() {
             self.takes_self.insert(name.clone());
@@ -275,7 +276,8 @@ impl ScopeCollector {
 
 impl<'ast> Visit<'ast> for ScopeCollector {
     fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
-        self.functions.insert(node.sig.ident.to_string());
+        self.functions
+            .insert(syn::ext::IdentExt::unraw(&node.sig.ident).to_string());
         syn::visit::visit_item_fn(self, node);
     }
 
@@ -315,7 +317,7 @@ impl<'ast> Visit<'ast> for ScopeCollector {
         self.declare(&node.ident);
         for item in &node.items {
             if let TraitItem::Fn(method) = item {
-                let name = method.sig.ident.to_string();
+                let name = syn::ext::IdentExt::unraw(&method.sig.ident).to_string();
                 self.methods.insert(name.clone());
                 if method.sig.receiver().is_some() {
                     self.takes_self.insert(name.clone());
@@ -342,7 +344,8 @@ impl<'ast> Visit<'ast> for ScopeCollector {
     }
 
     fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
-        self.modules.insert(node.ident.to_string());
+        self.modules
+            .insert(syn::ext::IdentExt::unraw(&node.ident).to_string());
         // Recurse into inline modules to collect their declarations too
         syn::visit::visit_item_mod(self, node);
     }

@@ -8,8 +8,9 @@
 //! does.
 
 use super::call_kinds::item_owners;
-use crate::adapters::shared::declared_function::CallForm;
+use crate::adapters::shared::declared_function::{scoped_key, CallForm};
 use proc_macro2::TokenStream;
+use syn::ext::IdentExt;
 use syn::visit::Visit;
 
 use super::body_uses::{invocation_of, TEST_CODE, WRITTEN_ITEM};
@@ -216,6 +217,12 @@ impl CallTargetCollector {
     ) {
         let mut owners = self.implementing.clone();
         owners.extend(item_owners(name, form));
+        // A function of an `impl` a block declares is also reached by its key.
+        let start = name.span().start();
+        let at = (start.line, start.column);
+        if self.locals.declares(at) {
+            owners.push(scoped_key(&name.unraw().to_string(), &self.file, at));
+        }
         self.of_one_function(owners, inner);
     }
 

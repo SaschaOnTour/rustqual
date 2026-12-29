@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
 
 use super::lcov::LcovFileData;
-use super::symbols::function_of;
+use super::symbols::{function_of, impl_arguments, type_arguments};
 
 /// One function of a report: where it starts, the names its symbol has in
 /// front of its own, and how often it ran.
@@ -16,6 +16,8 @@ struct Run {
     symbol: String,
     line: Option<usize>,
     path: Vec<String>,
+    /// The arguments of its `impl`'s type, in order (`impl_arguments`).
+    arguments: Vec<String>,
     hits: u64,
 }
 
@@ -31,14 +33,16 @@ pub(crate) struct Declared {
     /// The names rustc writes in front of its own, in order: inline modules,
     /// outer functions, the type and the trait of its `impl`.
     pub(crate) path: Vec<String>,
-    /// The words of the type arguments of its `impl` (`u8` of `impl B<u8>`).
+    /// The arguments of its `impl`'s type, in order, by their last names
+    /// (`u8`, `u16` of `impl B<u8, u16>`).
     pub(crate) arguments: Vec<String>,
 }
 
 impl Declared {
     /// How closely `run` names this function: `None` if its line is outside
     /// the header or a name of the path is missing from the symbol, in order;
-    /// otherwise the number of names, then of type arguments, it shares. A
+    /// otherwise the number of names, then of type arguments in their
+    /// places, it shares. A
     /// symbol of a bare name (`#[no_mangle]`, a hand-written report) names
     /// every function of that name alike.
     /// Operation: subsequence scan.
@@ -52,8 +56,9 @@ impl Declared {
         }
         let mut words = run.path.iter();
         let ordered = self.path.iter().all(|name| words.any(|w| w == name));
-        let shared = self.arguments.iter().filter(|a| run.path.contains(a));
-        ordered.then(|| (self.path.len(), shared.count()))
+        let pairs = self.arguments.iter().zip(&run.arguments);
+        let shared = pairs.filter(|(own, theirs)| own == theirs).count();
+        ordered.then_some((self.path.len(), shared))
     }
 }
 
@@ -76,6 +81,7 @@ impl Executions {
                     symbol: symbol.clone(),
                     line: *line,
                     path,
+                    arguments: impl_arguments(symbol),
                     hits: *hits,
                 };
                 by_name.entry(name).or_default().push(run);
@@ -87,11 +93,12 @@ impl Executions {
     /// How often the function `name`, declared as `me`, ran. `rivals` are the
     /// other analysed functions of that name in the file. A run is this
     /// one's if it lies in its header and its symbol names this one's path,
-    /// and no rival's path closer: a free `q` and a method `B::q` on one line
-    /// both fit `<B>::q`, which is the method's; `m::q` and `n::q` tell
-    /// themselves apart. Where no run gives a line, every run without one is
-    /// asked. `None` where no run can be this function's: no measurement is
-    /// invented for it.
+    /// and no rival's path as closely: a free `q` and a method `B::q` on one
+    /// line both fit `<B>::q`, which is the method's; `m::q` and `n::q` tell
+    /// themselves apart; two local `q` of one body on one line do not, and
+    /// neither gets a run. Where no run gives a line, every run without one
+    /// is asked. `None` where no run can be this function's: no measurement
+    /// is invented for it.
     /// Operation: filtering and comparison.
     pub(crate) fn of_function(
         &self,
@@ -115,23 +122,11 @@ impl Executions {
         let mine = |run: &&Run| {
             let closest = rivals.iter().filter_map(|rival| rival.names(run)).max();
             me.names(run)
-                .is_some_and(|own| closest.is_none_or(|theirs| own >= theirs))
+                .is_some_and(|own| closest.is_none_or(|theirs| own > theirs))
         };
         let fitting: Vec<&Run> = candidates.into_iter().filter(mine).collect();
         (!fitting.is_empty()).then(|| fitting.iter().map(|r| r.hits).sum())
     }
-}
-
-/// The words of the type arguments of a type as the analysis spells it
-/// (`B<u8, T>` → `u8`, `T`).
-/// Operation: string slicing.
-fn arguments_of(parent: &str) -> Vec<String> {
-    let inner = parent.split_once('<').map_or("", |(_, rest)| rest);
-    let words = inner.split(|c: char| !(c.is_alphanumeric() || c == '_'));
-    words
-        .filter(|w| !w.is_empty())
-        .map(str::to_string)
-        .collect()
 }
 
 /// How each analysed function can be named by a symbol.
@@ -142,7 +137,7 @@ fn declared(fa: &FunctionAnalysis) -> Declared {
     Declared {
         lines: (fa.line.saturating_sub(fa.header_above), fa.line),
         path: fa.symbol_path.iter().map(plain).collect(),
-        arguments: parent.map(arguments_of).unwrap_or_default(),
+        arguments: parent.map(type_arguments).unwrap_or_default(),
     }
 }
 

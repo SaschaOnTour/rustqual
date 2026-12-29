@@ -30,6 +30,8 @@ pub(crate) fn make_result(name: &str, classification: Classification) -> Functio
         error_handling_warning: false,
         own_calls: vec![],
         local_calls: vec![],
+        call_paths: Default::default(),
+        callees: Vec::new(),
         parameter_count: 0,
         parent_type: None,
         is_trait_impl: false,

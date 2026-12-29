@@ -9,6 +9,7 @@ use super::fixed_value::is_fixed_value;
 use super::local_items::{declared_in, LocalFn};
 use super::nested::lines_of_items;
 use super::types::{CallOccurrence, Classification, ComplexityMetrics, LogicOccurrence};
+use super::value_bindings::parameters_of;
 use super::visitor::BodyVisitor;
 
 /// Deduplicate call occurrences, keeping only the first occurrence per name.
@@ -41,8 +42,14 @@ pub(crate) fn classify_from_findings(
 }
 
 /// A function's own calls: those its spelling resolves, as written once
-/// each, and those that see a function declared in a body around them.
-pub(crate) type OwnCalls = (Vec<String>, Vec<LocalCall>);
+/// each, those that see a function declared in a body around them, and for
+/// a call its imports write otherwise, that path (`invoke` →
+/// `crate::m::a`).
+pub(crate) type OwnCalls = (
+    Vec<String>,
+    Vec<LocalCall>,
+    std::collections::BTreeMap<String, String>,
+);
 
 /// Build classification result from a BodyVisitor's collected data. A call
 /// a local declaration answers alone is no call by spelling.
@@ -64,7 +71,8 @@ pub(crate) fn build_classification_result(
     });
     let local: Vec<LocalCall> = deduped.iter().filter_map(|c| c.local.clone()).collect();
     let classification = classify_from_findings(logic, deduped);
-    (classification, Some(metrics), (names, local))
+    let paths = std::collections::BTreeMap::new();
+    (classification, Some(metrics), (names, local, paths))
 }
 
 /// What a function body is classified against: its name, the type its
@@ -89,11 +97,21 @@ pub fn classify_function(
     let (name, parent) = (Some(declared.name), declared.parent_type);
     let mut visitor = BodyVisitor::new(config, scope, name, parent, param_types);
     visitor.visible = declared.outer.to_vec();
+    visitor.visible.push(parameters_of(declared.sig));
     visitor.visible.push(declared_in(body));
     body.stmts.iter().for_each(|stmt| visitor.visit_stmt(stmt));
     let fixed = is_fixed_value(declared.sig, body);
+    let mut paths = std::mem::take(&mut visitor.call_paths);
     let (logic, own_calls, metrics) = measured(visitor, body, fixed);
-    build_classification_result(logic, own_calls, metrics)
+    let (classification, metrics, mut own) = build_classification_result(logic, own_calls, metrics);
+    // The first path a name is written as stands for it, as the first call
+    // of a name does.
+    paths.reverse();
+    own.2 = paths
+        .into_iter()
+        .filter(|(name, _)| own.0.contains(name))
+        .collect();
+    (classification, metrics, own)
 }
 
 /// What the walk found, as metrics. A trivial function that gives back a `fixed`

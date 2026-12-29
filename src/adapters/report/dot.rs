@@ -12,10 +12,8 @@
 //! syntax. Each node shows what its function measures against its limits,
 //! and the nodes of a file stand in a cluster labelled with its length.
 
-use std::collections::BTreeMap;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use super::dot_calls::Index;
 use crate::adapters::report::measured_rows::{against, measured_line};
 use crate::domain::analysis_data::{
     FileRecord, FunctionClassification, FunctionRecord, ModuleCouplingRecord,
@@ -152,9 +150,9 @@ impl ReporterImpl for DotReporter {
     }
 }
 
-/// Nodes and edges of `functions`. A call is resolved by where it stands or
-/// by its spelling, nearest first (see `dot_calls`). A call to nothing the
-/// graph knows draws no edge.
+/// Nodes and edges of `functions`. An edge leads to each function a call
+/// reaches, as the analysis resolved it (`FunctionRecord.callees`); a call
+/// to nothing the graph knows draws none.
 fn graph_of(functions: &[FunctionRecord]) -> DotIospDataView {
     let id = |i: usize| format!("n{i}");
     let nodes = functions
@@ -169,13 +167,26 @@ fn graph_of(functions: &[FunctionRecord]) -> DotIospDataView {
             iosp_allowed: f.iosp_suppressed,
         })
         .collect();
-    let index = Index::of(functions);
+    let by_place: HashMap<(&str, usize, usize), usize> = functions
+        .iter()
+        .enumerate()
+        .map(|(i, f)| ((f.file.as_str(), f.line, f.column), i))
+        .collect();
+    let index_of = |p: &crate::domain::FunctionPlace| {
+        by_place.get(&(p.file.as_str(), p.line, p.column)).copied()
+    };
     // Two spellings of one call (`G::mk`, `Self::mk`) draw one edge.
     let mut drawn = HashSet::new();
     let edges = functions
         .iter()
         .enumerate()
-        .flat_map(|(i, caller)| index.callees_of(caller).into_iter().map(move |to| (i, to)))
+        .flat_map(|(i, caller)| {
+            caller
+                .callees
+                .iter()
+                .filter_map(index_of)
+                .map(move |to| (i, to))
+        })
         .filter(|&pair| drawn.insert(pair))
         .map(|(from, to)| DotEdge {
             from: id(from),

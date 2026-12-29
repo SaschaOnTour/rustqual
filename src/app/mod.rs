@@ -9,6 +9,8 @@
 pub mod analyze_codebase;
 mod architecture;
 pub(crate) mod call_modules;
+pub(crate) mod call_resolution;
+pub(crate) mod call_targets;
 pub(crate) mod complexity_suppressions;
 pub(crate) mod coupling_metrics;
 pub(crate) mod coupling_suppressions;

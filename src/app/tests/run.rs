@@ -224,6 +224,8 @@ fn test_extract_init_metrics_with_complexity() {
         error_handling_warning: false,
         own_calls: vec![],
         local_calls: vec![],
+        call_paths: Default::default(),
+        callees: Vec::new(),
         parameter_count: 0,
         is_trait_impl: false,
         is_test: false,

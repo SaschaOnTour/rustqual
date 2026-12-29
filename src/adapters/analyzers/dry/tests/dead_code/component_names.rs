@@ -176,20 +176,17 @@ fn a_component_is_found_wherever_it_is_declared() {
 }
 
 #[test]
-fn a_renamed_attribute_or_a_raw_name_is_not_followed_known_limit() {
-    for (code, expected) in [
-        (
-            "use yew::function_component as fc;\n#[fc(Comp)]\nfn build() {}\n\
-             fn main() { html! { <Comp /> }; }",
-            "build",
-        ),
-        (
-            "#[function_component]\nfn r#Comp() {}\nfn main() { html! { <Comp /> }; }",
-            "r#Comp",
-        ),
-    ] {
-        assert_eq!(dead(code), [expected], "{code}");
-    }
+fn a_renamed_attribute_is_not_followed_known_limit() {
+    let code = "use yew::function_component as fc;\n#[fc(Comp)]\nfn build() {}\n\
+                fn main() { html! { <Comp /> }; }";
+    assert_eq!(dead(code), ["build"], "{code}");
+}
+
+/// A raw identifier names the function without its `r#` (R4-14).
+#[test]
+fn a_raw_name_is_its_name() {
+    let code = "#[function_component]\nfn r#Comp() {}\nfn main() { html! { <Comp /> }; }";
+    assert_eq!(dead(code), Vec::<String>::new(), "{code}");
 }
 
 #[test]

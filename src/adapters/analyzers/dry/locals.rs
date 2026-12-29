@@ -73,7 +73,14 @@ impl Locals {
             !bound.test_only || in_test
         })?;
         let found = &self.bound[*bound];
-        let shadowed = glob.is_some_and(|glob| glob > bound);
+        // `inner::q` is the body's only while nothing nearer rebinds `inner`
+        // (`use crate::x as inner;`).
+        let head = name.split_once("::").map(|(head, _)| head);
+        let rebound = head
+            .and_then(|head| self.places.get(head))
+            .and_then(|places| places.last())
+            .is_some_and(|place| place > bound);
+        let shadowed = rebound || glob.is_some_and(|glob| glob > bound);
         (found.names == Named::Function && !shadowed).then_some(found.at)?
     }
 
@@ -82,8 +89,21 @@ impl Locals {
     /// Operation: one filtered copy.
     pub(super) fn items(&self) -> Self {
         let mut items = Self::default();
-        let functions = self.bound.iter().filter(|b| b.names == Named::Function);
-        functions.for_each(|b| items.bind_at(b.name.clone(), b.test_only, b.names, b.at));
+        // A `Self::q` an inner `impl` shadowed stays shadowed.
+        let shadowed = |at: usize, b: &Bound| {
+            b.name.starts_with("Self::")
+                && self
+                    .places
+                    .get(&b.name)
+                    .and_then(|places| places.last())
+                    .is_some_and(|last| *last > at)
+        };
+        let functions = self
+            .bound
+            .iter()
+            .enumerate()
+            .filter(|(at, b)| b.names == Named::Function && !shadowed(*at, b));
+        functions.for_each(|(_, b)| items.bind_at(b.name.clone(), b.test_only, b.names, b.at));
         items
     }
 
@@ -97,6 +117,70 @@ impl Locals {
         if attrs.iter().any(is_unsure) {
             let since = self.bound.iter_mut().skip(depth);
             since.for_each(|bound| bound.names = Named::Unclear);
+        }
+    }
+
+    /// Whether a block around declares a function whose name stands at `at`.
+    /// Operation: scan, no own calls.
+    pub(super) fn declares(&self, at: (usize, usize)) -> bool {
+        self.bound.iter().any(|b| b.at == Some(at))
+    }
+
+    /// The places of the functions the blocks around declare.
+    /// Operation: filter over the bindings, no own calls.
+    fn known_places(&self) -> HashSet<(usize, usize)> {
+        self.bound.iter().filter_map(|b| b.at).collect()
+    }
+
+    /// What a module declared in a body sees of its own: its functions as its
+    /// code spells them (`q`, `self::q`, `n::q`, `S::q`), each a function of
+    /// the body around it, nothing else of that body.
+    /// Operation: filter over the module's functions, no own calls.
+    pub(super) fn of_module(&self, items: &[Item]) -> Self {
+        let known = self.known_places();
+        let items: Vec<&Item> = items.iter().collect();
+        let mut own = Self::default();
+        for (spelling, start) in spelled_functions(&items, "") {
+            let at = (start.line, start.column);
+            if known.contains(&at) {
+                own.bind_at(
+                    format!("self::{spelling}"),
+                    false,
+                    Named::Function,
+                    Some(at),
+                );
+                own.bind_at(spelling, false, Named::Function, Some(at));
+            }
+        }
+        own
+    }
+
+    /// The functions of an `impl` declared in a body, as its own code spells
+    /// them too: `Self::q`.
+    /// Operation: filter over the impl's functions, no own calls.
+    pub(super) fn enter_impl(&mut self, node: &syn::ItemImpl) {
+        // `Self` is this `impl`'s type now: no outer `impl`'s `Self::q`.
+        let outer: Vec<String> = self
+            .places
+            .iter()
+            .filter(|(name, places)| name.starts_with("Self::") && !places.is_empty())
+            .map(|(name, _)| name.clone())
+            .collect();
+        outer
+            .into_iter()
+            .for_each(|name| self.bind(name, false, Named::Local));
+        let known = self.known_places();
+        let functions = node.items.iter().filter_map(|item| match item {
+            syn::ImplItem::Fn(f) => Some(&f.sig.ident),
+            _ => None,
+        });
+        for ident in functions {
+            let start = ident.span().start();
+            let at = (start.line, start.column);
+            if known.contains(&at) {
+                let name = syn::ext::IdentExt::unraw(ident);
+                self.bind_at(format!("Self::{name}"), false, Named::Function, Some(at));
+            }
         }
     }
 
@@ -138,10 +222,16 @@ impl Locals {
             renamed.chain(members).chain(globs).collect()
         };
         let places = block_functions(block);
+        // A module's or a type's function, as the block spells it.
+        let through = places
+            .iter()
+            .filter(|(spelling, _)| spelling.contains("::"));
+        through
+            .for_each(|(spelling, at)| self.bind_at(spelling.clone(), false, Named::Function, *at));
         for stmt in &block.stmts {
             let (names, at): (Vec<String>, _) = match stmt {
                 Stmt::Item(Item::Fn(node)) => {
-                    let name = node.sig.ident.to_string();
+                    let name = syn::ext::IdentExt::unraw(&node.sig.ident).to_string();
                     let at = places.get(&name).copied().flatten();
                     (vec![name], at)
                 }
@@ -189,15 +279,65 @@ impl Locals {
 /// Operation: one fold over the statements.
 pub(super) fn block_functions(block: &Block) -> HashMap<String, Option<(usize, usize)>> {
     let mut places = HashMap::new();
-    for stmt in &block.stmts {
-        if let Stmt::Item(Item::Fn(node)) = stmt {
-            let start = node.sig.ident.span().start();
-            let place = Some((start.line, start.column));
-            let entry = places.entry(node.sig.ident.to_string());
-            entry.and_modify(|at| *at = None).or_insert(place);
-        }
+    let items = block.stmts.iter().filter_map(|stmt| match stmt {
+        Stmt::Item(item) => Some(item),
+        _ => None,
+    });
+    for (spelling, start) in spelled_functions(&items.collect::<Vec<_>>(), "") {
+        let place = Some((start.line, start.column));
+        let entry = places.entry(spelling);
+        entry.and_modify(|at| *at = None).or_insert(place);
     }
     places
+}
+
+/// The functions `items` declare, each as a call there spells it, behind
+/// `prefix`: `q` for `fn q`, `inner::q` for one of `mod inner`, `S::q` for
+/// one of an inherent `impl S`, with where its name starts.
+/// Operation: item dispatch, recursion on inline modules.
+// qual:recursive
+fn spelled_functions(items: &[&Item], prefix: &str) -> Vec<(String, proc_macro2::LineColumn)> {
+    use syn::ext::IdentExt;
+    let spelled = |ident: &syn::Ident| (format!("{prefix}{}", ident.unraw()), ident.span().start());
+    let mut found = Vec::new();
+    for item in items {
+        match *item {
+            Item::Fn(node) => found.push(spelled(&node.sig.ident)),
+            Item::Mod(node) => {
+                let inner = format!("{prefix}{}::", node.ident.unraw());
+                let content: Vec<&Item> =
+                    node.content.iter().flat_map(|(_, items)| items).collect();
+                found.extend(spelled_functions(&content, &inner));
+            }
+            // A trait's function in a body is outranked by an inherent one
+            // of the type: `S::q` may mean either.
+            Item::Impl(node) if node.trait_.is_none() => {
+                let syn::Type::Path(own) = &*node.self_ty else {
+                    continue;
+                };
+                // `impl crate::a::S` may not be the `S` the block names.
+                if own.qself.is_some() || own.path.leading_colon.is_some() {
+                    continue;
+                }
+                let [own] = own.path.segments.iter().collect::<Vec<_>>()[..] else {
+                    continue;
+                };
+                let functions = node.items.iter().filter_map(|item| match item {
+                    syn::ImplItem::Fn(f) => Some(&f.sig.ident),
+                    _ => None,
+                });
+                let typed = |f: &syn::Ident| {
+                    (
+                        format!("{prefix}{}::{}", own.ident.unraw(), f.unraw()),
+                        f.span().start(),
+                    )
+                };
+                found.extend(functions.map(typed));
+            }
+            _ => {}
+        }
+    }
+    found
 }
 
 /// The parameters a test framework fills by name: `#[rstest] fn t(store: Db)`
@@ -211,7 +351,7 @@ pub(super) fn injected_fixtures(node: &syn::ItemFn) -> Vec<String> {
     let injected = cfg_test::has_test_attr(&node.attrs) || node.attrs.iter().any(is_fixture);
     let params = node.sig.inputs.iter().filter_map(|arg| match arg {
         syn::FnArg::Typed(param) => match &*param.pat {
-            syn::Pat::Ident(pat) => Some(pat.ident.to_string()),
+            syn::Pat::Ident(pat) => Some(syn::ext::IdentExt::unraw(&pat.ident).to_string()),
             _ => None,
         },
         syn::FnArg::Receiver(_) => None,
