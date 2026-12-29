@@ -235,3 +235,44 @@ fn an_inner_function_is_named_with_its_module() {
     let names: Vec<String> = classes(code).into_iter().map(|(name, _)| name).collect();
     assert_eq!(names, ["m::a", "m::b"]);
 }
+
+/// The lines of a function declared in a body are its own: the function
+/// around it is as long as what is left, so one long inner function is one
+/// LONG_FN, not two over the same lines. A line the outer function shares
+/// with it (`{ fn inner() {} inner() }`) stays the outer one's too.
+#[test]
+fn a_nested_function_s_lines_are_its_own() {
+    let lines = |code: &str| -> Vec<(String, usize)> {
+        let result = analysed_as("src/lib.rs", code);
+        let mut found: Vec<_> = result
+            .results
+            .iter()
+            .filter_map(|f| {
+                Some((
+                    f.qualified_name.clone(),
+                    f.complexity.as_ref()?.function_lines,
+                ))
+            })
+            .collect();
+        found.sort();
+        found
+    };
+    let body = "        let a = x;\n".repeat(5);
+    let code = format!(
+        "pub fn outer(x: u8) -> u8 {{\n    fn inner(x: u8) -> u8 {{\n{body}        a\n    }}\n    \
+         struct S;\n    impl S {{ fn s() {{}} }}\n    mod m {{}}\n    inner(x)\n}}\n"
+    );
+    assert_eq!(
+        lines(&code),
+        [
+            ("S::s".to_string(), 1),
+            ("inner".to_string(), 8),
+            ("outer".to_string(), 4)
+        ]
+    );
+    let one_line = "pub fn outer(x: u8) -> u8 { fn inner(x: u8) -> u8 { x } inner(x) }\n";
+    assert_eq!(
+        lines(one_line),
+        [("inner".to_string(), 1), ("outer".to_string(), 1)]
+    );
+}

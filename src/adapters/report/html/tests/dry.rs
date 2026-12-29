@@ -37,6 +37,7 @@ fn dry_section_total_and_every_category_table() {
             function: None,
             file: "b.rs".into(),
             line: 3,
+            column: None,
             message: "boiler".into(),
             suggestion: "derive".into(),
         }],

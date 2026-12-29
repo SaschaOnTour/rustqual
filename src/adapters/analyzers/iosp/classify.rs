@@ -7,6 +7,7 @@ use crate::domain::analysis_data::LocalCall;
 
 use super::fixed_value::is_fixed_value;
 use super::local_items::{declared_in, LocalFn};
+use super::nested::lines_of_items;
 use super::types::{CallOccurrence, Classification, ComplexityMetrics, LogicOccurrence};
 use super::visitor::BodyVisitor;
 
@@ -112,7 +113,13 @@ fn measured(
     };
     let open_line = body.brace_token.span.open().start().line;
     let close_line = body.brace_token.span.close().end().line;
-    let function_lines = close_line.saturating_sub(open_line) + 1;
+    // What a function declared in the body takes is its own, but not a line
+    // this function's braces stand on too.
+    let items_of = |body: &syn::Block| lines_of_items(body);
+    let items = items_of(body);
+    let inside = |line: &&usize| (open_line + 1..close_line).contains(*line);
+    let theirs = items.iter().filter(inside).count();
+    let function_lines = close_line.saturating_sub(open_line) + 1 - theirs;
     let logic_occurrences: Vec<LogicOccurrence> = logic
         .iter()
         .map(|lo| LogicOccurrence {

@@ -2,6 +2,9 @@
 //! inside a function. Each of their functions is a function of its own, measured
 //! on its own; the body around them is measured without them (#76).
 
+use std::collections::BTreeSet;
+
+use syn::spanned::Spanned;
 use syn::visit::Visit;
 
 use super::local_items::{declared_in, imported_among, LocalFn};
@@ -223,4 +226,29 @@ impl<'ast> Visit<'ast> for InBlocks<'ast> {
         syn::visit::visit_stmt(self, stmt);
         self.test.pop();
     }
+}
+
+/// The lines the functions, `impl`s, traits and modules declared in `body`
+/// take, at any depth: they are measured on their own (`items_in_blocks`), so
+/// the function around them is as long as what is left. A local `struct`,
+/// `const` or `use` stays the body's.
+/// Operation: a walk that stops at each such item.
+pub(super) fn lines_of_items(body: &syn::Block) -> BTreeSet<usize> {
+    struct Items(BTreeSet<usize>);
+    impl<'ast> Visit<'ast> for Items {
+        fn visit_item(&mut self, item: &'ast syn::Item) {
+            let own = matches!(
+                item,
+                syn::Item::Fn(_) | syn::Item::Impl(_) | syn::Item::Trait(_) | syn::Item::Mod(_)
+            );
+            let span = item.span();
+            match own {
+                true => self.0.extend(span.start().line..=span.end().line),
+                false => syn::visit::visit_item(self, item),
+            }
+        }
+    }
+    let mut items = Items(BTreeSet::new());
+    items.visit_block(body);
+    items.0
 }

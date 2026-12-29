@@ -220,3 +220,36 @@ fn sarif_puts_a_function_finding_at_its_name() {
         .collect();
     assert_eq!(columns, names, "{sarif}");
 }
+
+/// `json`'s `boilerplate[]` and `dead_types[]` say the column of what they
+/// are about, as every other format does: findings on one line are told
+/// apart by place, not by name.
+#[test]
+fn json_boilerplate_and_dead_types_carry_their_column() {
+    let code = format!("{GETTERS}struct Unused; struct Spare;\n");
+    let dir = project(&code, PLAIN);
+    let json: serde_json::Value =
+        serde_json::from_str(&run(dir.path(), &["--format", "json"])).unwrap();
+    let places = |section: &str| -> Vec<(u64, Option<u64>)> {
+        let entries = json[section].as_array().unwrap().iter();
+        let mut places: Vec<(u64, Option<u64>)> = entries
+            .map(|b| (b["line"].as_u64().unwrap(), b["column"].as_u64()))
+            .collect();
+        places.sort();
+        places
+    };
+    let getters: Vec<(u64, Option<u64>)> = places("boilerplate")
+        .into_iter()
+        .filter(|p| p.0 == 3)
+        .collect();
+    assert_eq!(
+        getters,
+        [(3, Some(17)), (3, Some(54)), (3, Some(91))],
+        "{json}"
+    );
+    let spares: Vec<(u64, Option<u64>)> = places("dead_types")
+        .into_iter()
+        .filter(|p| p.0 == 7)
+        .collect();
+    assert_eq!(spares, [(7, Some(8)), (7, Some(23))], "{json}");
+}

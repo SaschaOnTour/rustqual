@@ -56,7 +56,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A function inside a function is a function of its own (part of #76):** it is
   measured, reported and suppressed on its own (IOSP, complexity, magic numbers,
   parameters, TQ), as are the methods of an `impl`, a trait or a module declared in
-  a body, and the function around it is measured without them. Calling it is still
+  a body, and the function around it is measured without them, its length too
+  (one long inner function is one LONG_FN, not two over the same lines; a line
+  the two share stays the outer one's). Calling it is still
   an own call. Its name carries the inline modules around it (`m::inner`), and for
   the module-cohesion check (SRP) what it calls is called by the function around
   it. A marker above the outer function no longer covers a finding of the inner
@@ -140,7 +142,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Vec::new()`, `u64::from(x)`, `Arc::try_unwrap(a)` are no own calls because of
   an `impl Ext for Vec<u8>` somewhere; only the associated functions of a type the
   workspace declares, or writes an inherent `impl` for (one a macro declares, an
-  alias such as `type Small = Gen<u8>`), are. Until now each of them made the function calling it a
+  alias such as `type Small = Gen<u8>`), are, and only those it writes: what a
+  derive or a macro adds (`Config::default()` of a `#[derive(Default)]`,
+  `Args::parse()` of clap, `Options::empty()` of `bitflags!`) is none, since no
+  analysed function answers to it and nothing could excuse it. Until now each of them made the function calling it a
   violation; with the module paths above, in a sample of 1,403 published crates
   this removes about 60% of all IOSP violations.
 - **IOSP leaf reclassification reads a call by what it names:** a path is matched
@@ -158,7 +163,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   function that leads back to the caller through marked functions alone is left
   out, as a self-call always was; a ring with one unmarked link stays a violation.
 - **BP-006 leaves a dispatch alone:** a `match` whose arms call functions
-  (`A => handle_a(x)`, `A => run_a()`) is no value mapping; one whose arms are
+  (`A => handle_a(x)`, `A => Self::handle_a(x)`, `A => run_a()`) is no value mapping; one whose arms are
   values, constructors (`A => Kind::B(x)`), what a type makes (`Box::new(Add)`,
   `u32::from(LIMIT)`, `Level::fast()`) or values made of constants
   (`A => make("0", -1)`) still is.
@@ -183,7 +188,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Columns:** `json` gives the 1-based column of the function's name with every
   function and with each finding about one (`functions[].column`, `column` on dead
-  code, duplicates, parameters, TQ and structural findings; `function_line` and
+  code, dead types and unread fields, boilerplate, duplicates, parameters, TQ and
+  structural findings; `function_line` and
   `function_column` on complexity findings, fragments and repeated matches), and
   `functions[].qualified_name`. `sarif` gives `startColumn` where a result stands at
   a function's name, with `columnKind: unicodeCodePoints`.

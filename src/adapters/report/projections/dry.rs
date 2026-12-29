@@ -48,6 +48,8 @@ pub(crate) struct BoilerplateRow {
     pub function: Option<String>,
     pub file: String,
     pub line: usize,
+    /// 1-based column of what the finding is about, as `Finding::shown_column`.
+    pub column: Option<usize>,
     pub message: String,
     pub suggestion: String,
 }
@@ -224,6 +226,7 @@ pub(crate) fn boilerplate_rows(findings: &[DryFinding]) -> Vec<BoilerplateRow> {
                 function: function.clone(),
                 file: f.common.file.clone(),
                 line: f.common.line,
+                column: f.common.shown_column(),
                 message: f.common.message.clone(),
                 suggestion: suggestion.clone(),
             }),

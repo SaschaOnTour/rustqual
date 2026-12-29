@@ -97,9 +97,9 @@ impl ProjectScope {
     ///
     /// - Single segment (`classify_function`): checks `functions`
     /// - `Self::method`: checks `methods` excluding trait-only
-    /// - `Type::func`: an associated function of an own type (`own_types`),
-    ///   not a variant (PascalCase) nor a trait-only method, alone or behind a
-    ///   path from the workspace
+    /// - `Type::func`: an associated function of an own type (`own_types`)
+    ///   that the workspace writes (not a derive's `default`) and that is no
+    ///   trait-only method, alone or behind a path from the workspace
     /// - `m::func`: a free function, behind modules of the workspace only
     ///   (`crate`/`self`/`super` or a declared module). A path through `std`,
     ///   `core` or `alloc` is none, whatever the workspace calls a module.
@@ -107,8 +107,9 @@ impl ProjectScope {
     /// Operation: segment matching, no own calls.
     pub fn is_own_function(&self, name: &str) -> bool {
         let segments: Vec<&str> = name.split("::").collect();
+        // A function the workspace writes, not one a derive does (`default`).
         let associated = |method: &str| {
-            !method.starts_with(char::is_uppercase) && !self.trait_only_methods.contains(method)
+            self.methods.contains(method) && !self.trait_only_methods.contains(method)
         };
         let module = |segment: &&str| {
             matches!(*segment, "crate" | "self" | "super") || self.modules.contains(*segment)

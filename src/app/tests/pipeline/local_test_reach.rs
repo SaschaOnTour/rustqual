@@ -93,6 +93,15 @@ fn variants_of_a_local_function_are_both_called() {
     assert_eq!(super::dead_and_stale(code), (0, 0));
 }
 
+/// A glob in a nearer block may bring in a namesake of a local function, so
+/// a call there may mean either: the outer `leaf` is no dead code.
+#[test]
+fn a_nearer_glob_may_call_what_a_local_function_hides() {
+    let code = "pub mod other { pub fn leaf() -> u8 { 2 } }\n\
+                // qual:api\npub fn run() -> u8 { fn leaf() -> u8 { 1 } let a = leaf(); { use crate::other::*; a + leaf() } }\n";
+    assert_eq!(super::dead_and_stale(code), (0, 0));
+}
+
 /// A method call never means a local function: `S.leaf()` beside a local
 /// `fn leaf` calls the method.
 #[test]

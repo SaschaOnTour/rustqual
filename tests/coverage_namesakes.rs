@@ -112,3 +112,35 @@ fn a_record_of_another_line_says_nothing_about_a_function() {
     let expected = pairs(&[("uncovered", "q"), ("untested", "B::q")]);
     assert_eq!(found, expected);
 }
+
+/// Functions only a run vouches for, no test calling them: the report's
+/// runs decide, matched at the line the record names (a `pub(crate)` on
+/// the line above the name included). Run, they are tested; never run,
+/// they are untested.
+#[test]
+fn a_run_alone_says_whether_a_function_is_tested() {
+    let lib = "pub fn helper() -> u8 { 1 }\npub mod m {\n    pub struct B;\n    impl B {\n        pub(crate)\n        \
+               fn work(&self) -> u8 { 2 }\n    }\n}\n// qual:api\npub fn run() -> u8 { helper() + m::B.work() }\n\
+               #[cfg(test)]\nmod tests {\n    #[test]\n    fn t() { assert!(true); }\n}\n";
+    let report = |helper: u32, work: u32| {
+        format!(
+            "SF:src/lib.rs\nFN:1,_ZN6sample6helper17h0123456789abcdefE\n\
+             FN:5,_ZN6sample1m1B4work17h0123456789abcdefE\n\
+             FNDA:{helper},_ZN6sample6helper17h0123456789abcdefE\n\
+             FNDA:{work},_ZN6sample1m1B4work17h0123456789abcdefE\n\
+             DA:1,{helper}\nDA:6,{work}\nend_of_record\n"
+        )
+    };
+    let untested = |found: Vec<(String, String)>| -> Vec<String> {
+        let names = found.into_iter().filter(|(kind, _)| kind == "untested");
+        names.map(|(_, name)| name).collect()
+    };
+    assert_eq!(
+        untested(tq_findings(lib, &report(3, 2))),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        untested(tq_findings(lib, &report(0, 0))),
+        ["helper", "m::B::work"]
+    );
+}

@@ -72,6 +72,7 @@ fn dry_dead_code_boilerplate_wildcard_render() {
         function: None,
         file: "b.rs".into(),
         line: 4,
+        column: None,
         message: "boilerplate msg".into(),
         suggestion: "sug".into(),
     }];

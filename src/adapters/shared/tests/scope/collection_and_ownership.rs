@@ -40,10 +40,11 @@ fn test_collect_enum_names() {
 #[test]
 fn test_collect_own_types() {
     let scope = build_scope(
-        "union U { a: u8 }\ntype Small = Vec<u16>; impl Small { fn tiny() -> Self { Vec::new() } }\n\
+        "union U { a: u8 } impl U { fn mk() -> Self { U { a: 0 } } }\ntype Small = Vec<u16>; impl Small { fn tiny() -> Self { Vec::new() } }\n\
          trait T { fn t(&self); } impl T for Vec<u8> { fn t(&self) {} }",
     );
     assert!(scope.is_own_function("U::mk"));
+    assert!(!scope.is_own_function("U::default"), "a derive's function");
     assert!(scope.is_own_function("Small::tiny"));
     assert!(scope.types.contains("Vec"));
     assert!(!scope.is_own_function("Vec::new"));

@@ -185,6 +185,9 @@ pub(crate) struct JsonDeadTypeWarning {
     pub(crate) item: String,
     pub(crate) file: String,
     pub(crate) line: usize,
+    /// Column of the declaration's name, 1-based.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) column: Option<usize>,
     pub(crate) kind: String,
     pub(crate) suggestion: String,
 }
@@ -212,6 +215,9 @@ pub(crate) struct JsonBoilerplateFind {
     pub(crate) pattern_id: String,
     pub(crate) file: String,
     pub(crate) line: usize,
+    /// Column of what the finding is about, 1-based.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) column: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) struct_name: Option<String>,
     /// The method it is about, as every finding about it names it.

@@ -109,6 +109,7 @@ flat array. Top-level keys:
   "complexity_findings": [
     { "file": "src/order.rs", "line": 48,
       "message": "cognitive complexity 16 in process_payment",
+      "function": "process_payment", "function_line": 48, "function_column": 8,
       "kind": "cognitive_complexity", "value": 16, "max": 15 }
   ],
   "coupling": {
