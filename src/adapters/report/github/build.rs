@@ -19,6 +19,7 @@ pub(crate) fn build_iosp_view(findings: &[IospFinding]) -> GithubIospView {
             .map(|f| GithubIospRow {
                 file: f.common.file.clone(),
                 line: f.common.line,
+                column: f.common.shown_column(),
                 severity: f.common.severity.clone(),
                 logic_locations: f
                     .logic_locations
@@ -44,6 +45,7 @@ pub(crate) fn build_complexity_view(findings: &[ComplexityFinding]) -> GithubCom
             .map(|f| GithubComplexityRow {
                 file: f.common.file.clone(),
                 line: f.common.line,
+                column: f.common.shown_column(),
                 kind: f.kind,
                 message: f.common.message.clone(),
             })
@@ -85,6 +87,7 @@ fn build_detail_view<F, D>(
                 GithubDetailRow {
                     file: c.file.clone(),
                     line: c.line,
+                    column: c.shown_column(),
                     severity: c.severity.clone(),
                     details: details(f),
                     fallback_message: c.message.clone(),

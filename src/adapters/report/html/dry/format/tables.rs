@@ -62,10 +62,13 @@ pub(super) fn format_boilerplate_table(rows: &[BoilerplateRow]) -> String {
 
 pub(super) fn format_wildcard_table(rows: &[WildcardRow]) -> String {
     let esc = |s: &str| html_escape(s);
-    render_table("Wildcard Imports", &["Module", "File", "Line"], rows, |r| {
+    let headers = ["Module", "Function", "File", "Line"];
+    render_table("Wildcard Imports", &headers, rows, |r| {
+        let owner = r.function.as_ref().map_or("", |(name, _)| name.as_str());
         format!(
-            "<tr><td>{}</td><td>{}</td><td>{}</td></tr>\n",
+            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>\n",
             esc(&r.module_path),
+            esc(owner),
             esc(&r.file),
             r.line,
         )

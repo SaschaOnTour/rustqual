@@ -119,7 +119,7 @@ fn inspect_anchor(anchor: &str, info: &AnchorInfo, ctx: &TargetCtx<'_>) -> Optio
     Some(MatchLocation {
         file: location.file.clone(),
         line: location.line,
-        column: location.column,
+        column: Some(location.column),
         kind: ViolationKind::CallParityMissingAdapter {
             target_fn: anchor.to_string(),
             missing_adapters: missing,
@@ -224,7 +224,7 @@ fn build_finding(info: &PubFnInfo, canonical: String, missing: Vec<String>) -> M
     MatchLocation {
         file: info.file.clone(),
         line: info.line,
-        column: 0,
+        column: None,
         kind: ViolationKind::CallParityMissingAdapter {
             target_fn: canonical,
             missing_adapters: missing,

@@ -39,7 +39,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `x.q()` tests a method `q`, a call `q()` or `m::q()` a free function `q`; only a
   name that could be either (`Self::q`, `T::q`, `<T>::q`, a name handed on) still
   counts for both. Until now a test calling a free `q` vouched for every method `q` of the
-  workspace.
+  workspace. An associated function without `self` (`C::q()`) is reached through
+  its type only, never by a method call `.q()`; a call through an alias
+  (`use super::q as free; free()`) keeps its kind; and a qualifier is a module only
+  if no type, trait, enum, union or type alias of the workspace has its name,
+  whatever its case.
 - **With a SCIP index, two items of the same name on one line are told apart:** the
   index's verdict is looked up by line and column, so `impl A { pub fn f() }` and
   `impl B { pub fn f() }` on one line get one verdict each (DRY-002, DRY-006,
@@ -47,7 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A marker reaches the end of its item, not the end of its line:** a `qual:allow`,
   `qual:api` or `qual:test_helper` above `pub fn a() {} pub fn b() {}` is about `a`
   only, so `b` is judged on its own, and a marker whose own item has no such finding
-  is reported stale.
+  is reported stale. That holds for a DRY marker too: a wildcard import, a repeated
+  match or a fragment standing behind the item on the same line is not excused.
 - **A function inside a function is a function of its own (part of #76):** it is
   measured, reported and suppressed on its own (IOSP, complexity, magic numbers,
   parameters, TQ), as are the methods of an `impl`, a trait or a module declared in
@@ -57,14 +62,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it. A marker above the outer function no longer covers a finding of the inner
   one; such a marker is reported stale, and belongs above the inner function.
   BP-009 counts the constructions of each function apart and now looks at every
-  function: in inline modules, trait default methods and bodies too.
+  function: in inline modules, trait default methods and bodies too. A marker above
+  the outer function covers none of the inner functions, wherever they stand in the
+  body. A function inside a method or a trait's default method is judged dead or
+  untested like one inside a free function. A local function is visible in its body
+  alone: a safe one there excuses no IOSP call elsewhere, and a function in a module
+  is still called through its type (`A::g` for `m::A::g`, also for
+  `qual:recursive`), as long as no `A::g` of another inline module is a violation.
+  In its body a local function hides a namesake outside: a safe outer `helper`
+  excuses no call to a local `helper` that violates (a method call `.helper()`
+  still goes to the method). What a function declared in a body uses is not used by the body
+  around it unless that calls it: a test whose only assertion stands in a local
+  function nobody calls is assertion-free (TQ-001) and touches no production code
+  (TQ-002), and a function only such an uncalled local function calls is untested
+  (TQ-003). What the test names counts: a local function it calls or hands to a
+  macro, a local type whose value it makes (its `Drop` runs). The header of a local
+  inherent `impl` names its type but uses nothing, so such an `impl` nobody uses
+  is no production contact; a trait it implements is used. A function under a `#[cfg(test)]` item, field or variant (a
+  `const`, a `static`, an array length, a discriminant) is test code.
 - **A coverage report is matched to the analysed files by path:** absolute paths and
   paths relative to the working directory are read relative to the analysed
   directory, so `rustqual sub --coverage lcov.info` finds the functions of `sub`. A
   report that names none of the analysed files is not taken as measured coverage,
-  and a warning says so. Its runs are told apart by line and owning type, so
-  TQ-004 and TQ-005 no longer let a free function's runs count for a method of the
-  same name.
+  and a warning says so. Records of one file named twice add up. Its runs are told
+  apart by line, and on one line by the owner the symbol names, read with the
+  `rustc-demangle` crate (`v0` and legacy manglings, generic functions included),
+  so TQ-003, TQ-004 and TQ-005 no longer let a free function's runs count for a
+  method of the same name, and a record of another line says nothing about a
+  function. A record no namesake can claim counts whatever owner it names: a
+  trait's default method is recorded under the implementing type. A function
+  that never ran counts all of its logic as untested (TQ-005), whatever lines a
+  namesake ran. Where the report has no run of a function, TQ-003 falls back to the
+  call graph for it.
+- **The `dot` graph follows modules:** a call inside a module reaches that module's
+  function, a call through a module path (`m::B::mk()`) reaches it, and a function
+  declared in a body is drawn as called from that body alone, shadowing a namesake
+  outside.
+- **Column 1 is a column:** a name at the start of its line is shown in column 1;
+  a finding without a column says so explicitly instead of meaning column 0.
+- **`--findings` and GitHub annotations show the column** (`src/lib.rs:3:8`,
+  `col=8`), and `ai` gives each entry a `column`, so two functions of one name on
+  one line stay two; `ai` names a partner with its column. Dead types, unread
+  fields, wildcard imports, repeated matches and fragments carry their own column.
+- **A wildcard import names its function in every format:** `json` gives
+  `function`, `function_line` and `function_column`, `html` a Function column,
+  `sarif` and `github` "in run" in the message. An import in a module declared in a
+  function belongs to that module, not the function.
 - **GitHub Actions on Node.js 24:** `actions/checkout@v7` and
   `softprops/action-gh-release@v3`, which run on Node.js 24; the book's CI recipes name
   `actions/checkout@v7`, `actions/upload-artifact@v7` and

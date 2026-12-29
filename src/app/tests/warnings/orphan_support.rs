@@ -23,7 +23,7 @@ pub(crate) fn make_finding(
     crate::domain::Finding {
         file: file.into(),
         line,
-        column: 0,
+        column: None,
         rule_id: rule_id.into(),
         message: String::new(),
         severity: crate::domain::Severity::Medium,
@@ -153,6 +153,7 @@ pub(crate) fn make_dry_wildcard_finding(
         details: crate::domain::findings::DryFindingDetails::Wildcard {
             module_path: "foo::*".into(),
             function: None,
+            function_at: None,
         },
     }
 }

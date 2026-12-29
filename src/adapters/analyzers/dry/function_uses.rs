@@ -61,6 +61,7 @@ impl FunctionUses {
         let mut kinds = self.calls.kinds.clone();
         kinds.absorb(&self.values.kinds);
         kinds.absorb(&self.possible.kinds);
+        kinds.carry_through(&self.calls.uses.renames());
         UsedFunctions {
             called_keys,
             test_kinds: kinds.tests,

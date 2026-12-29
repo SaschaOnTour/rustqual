@@ -3,7 +3,6 @@
 //!
 //! One walk fills the three sets of `FunctionUses`.
 
-use super::call_kinds::method_owners;
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -11,6 +10,7 @@ use syn::visit::Visit;
 
 use super::attribute_refs::attribute_refs;
 use super::body_uses::{BodyRecord, Definition, Sets};
+use super::call_kinds::signature_owners;
 use super::call_rings::ByFunction;
 use super::components::{collect_components, Components};
 use super::expr_shape::{bare_expr_path, is_named_place};
@@ -22,7 +22,7 @@ use super::own_macros::OwnMacros;
 use super::path_uses::Position;
 use super::split_names::{collect_split, test_scoped_visits, SplitNames};
 use super::use_bindings::{self, DeclaredNames};
-use crate::adapters::shared::{cfg_test, macro_tokens, use_tree};
+use crate::adapters::shared::{cfg_test, declared_function::CallForm, macro_tokens, use_tree};
 
 /// Collect every use of a function from all parsed files, separated into
 /// production and test contexts.
@@ -72,8 +72,8 @@ pub(super) struct CallTargetCollector {
     pub(super) by_function: ByFunction,
     /// The `macro_rules!` definitions walked so far.
     pub(super) definitions: Vec<Definition>,
-    /// Inside a test: the sets of the tests nested in it, added to the rest
-    /// when the outermost ends.
+    /// Inside a body: the sets of the bodies declared in it, added to the
+    /// rest when the outermost ends.
     pub(super) nested: Option<Vec<Sets>>,
     /// The types the current body names.
     pub(super) types: HashSet<String>,
@@ -213,8 +213,8 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
 
     fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
         let walk = |v: &mut Self| v.in_own_scope(|v| syn::visit::visit_impl_item_fn(v, node));
-        let name = &node.sig.ident;
-        self.of_function(name, |v| v.of_impl_item(name, walk));
+        let (name, form) = (&node.sig.ident, CallForm::of_item(&node.sig));
+        self.of_function(name, |v| v.of_impl_item(name, form, walk));
     }
 
     fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
@@ -239,7 +239,7 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
     fn visit_trait_item_fn(&mut self, node: &'ast syn::TraitItemFn) {
         self.by_function.share_with(node);
         let walk = |v: &mut Self| v.in_own_scope(|v| syn::visit::visit_trait_item_fn(v, node));
-        self.of_one_function(method_owners(&node.sig.ident), walk);
+        self.of_one_function(signature_owners(&node.sig), walk);
     }
 
     /// Whoever names a `static` or a `const` uses what initialises it.
@@ -255,12 +255,12 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
     }
 
     fn visit_impl_item_const(&mut self, node: &'ast syn::ImplItemConst) {
-        self.of_impl_item(&node.ident, |v| syn::visit::visit_impl_item_const(v, node));
+        self.of_associated(&node.ident, |v| syn::visit::visit_impl_item_const(v, node));
     }
 
     /// `type Err = E;` leads to `E`, whose `From` a `?` runs.
     fn visit_impl_item_type(&mut self, node: &'ast syn::ImplItemType) {
-        self.of_impl_item(&node.ident, |v| syn::visit::visit_impl_item_type(v, node));
+        self.of_associated(&node.ident, |v| syn::visit::visit_impl_item_type(v, node));
     }
 
     fn visit_trait_item_const(&mut self, node: &'ast syn::TraitItemConst) {

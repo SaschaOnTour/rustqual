@@ -22,7 +22,7 @@ fn build_ai_value_includes_architecture_finding() {
         common: Finding {
             file: "src/cli/handlers.rs".into(),
             line: 17,
-            column: 0,
+            column: None,
             rule_id: "architecture/call_parity/no_delegation".into(),
             message: "cli pub fn delegates to no application function".into(),
             severity: crate::domain::Severity::Medium,
@@ -94,7 +94,7 @@ fn every_entry_has_the_same_keys() {
         common: Finding {
             file: "src/a.rs".into(),
             line: 17,
-            column: 0,
+            column: None,
             rule_id: "architecture/call_parity/no_delegation".into(),
             message: "m".into(),
             severity: crate::domain::Severity::Medium,

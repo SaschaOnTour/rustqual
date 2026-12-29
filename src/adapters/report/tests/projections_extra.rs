@@ -14,7 +14,7 @@ fn common(_dim: Dimension, line: usize, suppressed: bool) -> Finding {
     Finding {
         file: "lib.rs".into(),
         line,
-        column: 0,
+        column: None,
         rule_id: "r".into(),
         message: "m".into(),
         severity: Severity::Medium,

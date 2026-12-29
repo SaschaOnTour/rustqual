@@ -220,7 +220,7 @@ fn layer_violation() -> MatchLocation {
     MatchLocation {
         file: "src/x.rs".into(),
         line: 5,
-        column: 0,
+        column: None,
         kind: ViolationKind::LayerViolation {
             from_layer: "application".into(),
             to_layer: "domain".into(),
@@ -262,7 +262,7 @@ fn forbidden_violation_line_rendered() {
     r.forbidden_violations = vec![MatchLocation {
         file: "src/x.rs".into(),
         line: 9,
-        column: 0,
+        column: None,
         kind: ViolationKind::ForbiddenEdge {
             reason: "no outward imports".into(),
             imported_path: "crate::app::Z".into(),

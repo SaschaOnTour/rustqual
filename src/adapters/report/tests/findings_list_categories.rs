@@ -14,7 +14,7 @@ fn common(_dim: Dimension) -> Finding {
     Finding {
         file: "lib.rs".into(),
         line: 3,
-        column: 0,
+        column: None,
         rule_id: "r".into(),
         message: "the magic number here".into(),
         severity: Severity::Medium,
@@ -139,6 +139,7 @@ fn other_dry_cases() -> Vec<DryCase> {
             DryFindingDetails::Wildcard {
                 module_path: "m::*".into(),
                 function: None,
+                function_at: None,
             },
             "WILDCARD",
             "m::*",

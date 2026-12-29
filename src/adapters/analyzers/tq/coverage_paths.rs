@@ -20,7 +20,8 @@ pub(crate) fn read_report(
     Some(keyed_by_analysed_file(report, root, analysed))
 }
 
-/// The report's files renamed by `seen_from_root`, those not analysed left out.
+/// The report's files renamed by `seen_from_root`, those not analysed left
+/// out. Two spellings of one file become one entry, their runs added up.
 /// Operation: one pass over the files.
 fn keyed_by_analysed_file(
     report: HashMap<String, LcovFileData>,
@@ -35,11 +36,13 @@ fn keyed_by_analysed_file(
     let base = root.canonicalize().ok();
     let cwd = std::env::current_dir().ok();
     let rename = |file: &str| seen_from_root(file, root, base.as_deref(), cwd.as_deref());
+    let mut out: HashMap<String, LcovFileData> = HashMap::new();
     report
         .into_iter()
         .map(|(file, data)| (rename(&file), data))
         .filter(|(file, _)| analysed.contains(file.as_str()))
-        .collect()
+        .for_each(|(file, data)| out.entry(file).or_default().absorb(data));
+    out
 }
 
 /// A report's path as the analysis names the file: relative to the root

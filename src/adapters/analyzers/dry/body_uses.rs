@@ -2,7 +2,7 @@
 //! same walk that answers for the whole workspace, kept apart per body. From
 //! that come TQ-002's answer for each test and the call graph TQ-003 follows.
 
-use super::call_kinds::{answering_both, declaration_key, key, CallKind, ContextKinds};
+use super::call_kinds::{answering_both, carry, free_key, key, CallKind, ContextKinds};
 use std::collections::{HashMap, HashSet};
 
 use super::call_targets::CallTargetCollector;
@@ -95,7 +95,7 @@ pub(super) struct Sets {
     /// What an own macro is handed by name. It may run these, which keeps no
     /// function nothing calls; but one in a ring has a caller (see `call_rings`).
     pub(super) handed: SplitNames,
-    types: HashSet<String>,
+    pub(super) types: HashSet<String>,
     leads: HashSet<String>,
 }
 
@@ -166,49 +166,75 @@ impl CallTargetCollector {
         if has_test_attr(&node.attrs) && self.surroundings == Surroundings::Code {
             self.of_one_test(name, inner);
         } else {
-            let owners = vec![name.to_string(), declaration_key(&name.to_string(), false)];
+            let owners = vec![name.to_string(), free_key(&name.to_string())];
             self.of_function(name, |v| v.of_one_function(owners, inner));
         }
     }
 
-    /// Walk a body, its uses also being those of the code around it. What
-    /// it belongs to is no function, so a use of either kind leads there.
-    /// Integration: the keys, then the walk.
+    /// Walk a body, its uses also being those of the code around it: a
+    /// `const` or `static` there is evaluated where it is named. What it
+    /// belongs to is no function, so a use of either kind leads there.
+    /// Operation: the keys, then the walk; own calls in closures.
     pub(super) fn of_one_body(&mut self, owners: Vec<String>, inner: impl FnOnce(&mut Self)) {
-        self.of_one_function(answering_both(owners), inner);
+        let mut owners = answering_both(owners);
+        owners.extend(self.names.in_test.then(|| TEST_CODE.to_string()));
+        self.within(inner, |own| own.record(owners, None));
     }
 
     /// Walk a body that belongs to what `owners` name, the keys of a
     /// function's kind among them (see `call_kinds`).
-    /// Operation: the recorded walk, then a union; own calls in closures.
+    /// Operation: the keys, then the walk; own calls in closures.
     pub(super) fn of_one_function(
         &mut self,
         mut owners: Vec<String>,
         inner: impl FnOnce(&mut Self),
     ) {
         owners.extend(self.names.in_test.then(|| TEST_CODE.to_string()));
-        let record = |v: &mut Self, sets: &Sets| v.bodies.push(sets.record(owners, None));
-        let own = self.in_own_sets(inner);
-        record(self, &own);
-        self.absorb_sets(own);
+        let record = |own: &Sets| own.record(owners, None);
+        // What a macro writes may run where it stands, a function too.
+        match self.surroundings {
+            Surroundings::Code => self.on_its_own(inner, record),
+            _ => self.within(inner, record),
+        }
     }
 
-    /// Walk the test `name` into sets of its own, then add them to the rest —
-    /// not to a test around it, which does not run what it declares.
-    /// Operation: the recorded walk, own calls in closures.
+    /// Walk the test `name` into sets of its own.
+    /// Operation: the site, then the walk; own calls in closures.
     fn of_one_test(&mut self, name: &syn::Ident, inner: impl FnOnce(&mut Self)) {
-        let outer = self.nested.replace(Vec::new());
-        let walk = |v: &mut Self| v.in_own_sets(inner);
-        let own = walk(self);
-        let mut done = std::mem::replace(&mut self.nested, outer).unwrap_or_default();
         let site = TestSite {
             file: self.file.clone(),
             line: name.span().start().line,
             column: name.span().start().column,
             name: name.to_string(),
         };
-        let record = |own: &Sets| own.record(vec![TEST_CODE.to_string()], Some(site));
+        let owners = vec![TEST_CODE.to_string()];
+        self.on_its_own(inner, |own| own.record(owners, Some(site)));
+    }
+
+    /// Walk a body into sets of its own and record them; they are also those
+    /// of the body around it.
+    /// Operation: the recorded walk, then a union; own calls in closures.
+    fn within(&mut self, inner: impl FnOnce(&mut Self), record: impl FnOnce(&Sets) -> BodyRecord) {
+        let own = self.in_own_sets(inner);
         self.bodies.push(record(&own));
+        self.absorb_sets(own);
+    }
+
+    /// Walk a body into sets of its own and record them, then add them to the
+    /// rest once the outermost body ends: not to the body around it, which
+    /// does not run what it declares unless it calls it, and a call is an
+    /// edge of its own.
+    /// Operation: sets swapped around the walk, own calls in closures.
+    fn on_its_own(
+        &mut self,
+        inner: impl FnOnce(&mut Self),
+        record: impl FnOnce(&Sets) -> BodyRecord,
+    ) {
+        let outer = self.nested.replace(Vec::new());
+        let walk = |v: &mut Self| v.in_own_sets(inner);
+        let own = walk(self);
+        self.bodies.push(record(&own));
+        let mut done = std::mem::replace(&mut self.nested, outer).unwrap_or_default();
         done.push(own);
         match &mut self.nested {
             Some(nested) => nested.extend(done),
@@ -342,7 +368,12 @@ impl FunctionUses {
         let is_real = |name: &String| !name.contains(SUBSTITUTE);
         let mut graph = CallGraph::new();
         let mut tests = Vec::new();
-        for (at, body) in std::mem::take(&mut self.bodies).into_iter().enumerate() {
+        let renames: Vec<(String, String)> = behind
+            .iter()
+            .flat_map(|(name, implied)| implied.iter().map(move |i| (name.clone(), i.clone())))
+            .collect();
+        let renames: Vec<&(String, String)> = renames.iter().collect();
+        for (at, mut body) in std::mem::take(&mut self.bodies).into_iter().enumerate() {
             let named = body.heads.iter().chain(&body.types);
             let mut open: Vec<&String> = named.chain(&body.leads).collect();
             let mut reached = HashSet::new();
@@ -350,6 +381,8 @@ impl FunctionUses {
                 let next = behind.get(name).into_iter().flatten();
                 open.extend(next.filter(|name| reached.insert(*name)));
             }
+            // Called as an alias, the original is called the same way.
+            carry(&mut body.kinds, &renames);
             let mut functions = body.functions;
             functions.extend(reached.into_iter().cloned());
             // `R` and `R(1)` build a type and stand where a function would.

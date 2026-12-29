@@ -15,7 +15,7 @@ fn finding(
     let common = Finding {
         file: "lib.rs".into(),
         line: 2,
-        column: 0,
+        column: None,
         rule_id: kind.meta().rule_id.into(),
         message: format!("{} {metric_value} in f", kind.meta().description),
         severity: Severity::Medium,

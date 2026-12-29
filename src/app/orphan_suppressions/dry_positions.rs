@@ -31,23 +31,20 @@ pub(super) fn collect_dry_positions<F>(
     // at the declaration-collection layer. Including them here
     // would let an unrelated `qual:allow(dry)` marker falsely mask
     // a stale suppression as non-orphan.
-    use crate::domain::findings::{DryFindingDetails, DryFindingKind};
+    use crate::domain::findings::DryFindingDetails;
     let mut seen: std::collections::HashSet<usize> = Default::default();
     analysis.findings.dry.iter().for_each(|f| {
         let Some((m, target)) = suppressible(f.kind) else {
             return;
         };
-        // A duplicate stands at its function's name; the line of the others
-        // is inside a body, where the column says nothing about the item.
-        let at_name = matches!(
-            f.kind,
-            DryFindingKind::DuplicateExact | DryFindingKind::DuplicateSimilar
-        );
+        // Each stands where its column says: a duplicate at its function's
+        // name, a fragment at its first statement, a match at its `match`, an
+        // import at its `use`.
         push(
             &f.common.file,
             FindingPosition {
                 line: f.common.line,
-                column: f.common.known_column().filter(|_| at_name),
+                column: f.common.known_column(),
                 dim: Dimension::Dry,
                 mode: m,
                 target: Some(target),

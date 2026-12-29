@@ -37,7 +37,7 @@ pub(super) fn structural_pieces(
         common: Finding {
             file: w.file.clone(),
             line: w.line,
-            column: w.function_column.unwrap_or(0),
+            column: w.function_column,
             rule_id: format!("{}/structural/{}", dim_prefix, code.to_lowercase()),
             message: format!("{}: '{}' \u{2014} {}", code, name, detail),
             severity: Severity::Medium,

@@ -135,17 +135,26 @@ impl CallTargetCollector {
     /// function — no method can be named so. That holds for plain Rust and
     /// the input of the standard library's macros; any other macro may make
     /// of a name what it likes (`check!(q)` may call `x.q()`). What may be a
-    /// type in front of the name may mean either.
+    /// type in front of the name may mean either: a qualifier is a module
+    /// only where a module of that name is declared and no type, whatever
+    /// its case (`M::q()` on a `mod M`; `b::q` on a `struct b` may be either,
+    /// even with a `mod b` somewhere else).
     /// Operation: shape checks, no own calls.
     fn kind_of(&self, path: &syn::Path, position: Position) -> CallKind {
         let as_written = self.surroundings == Surroundings::Code;
         let segments: Vec<String> = path.segments.iter().map(|s| s.ident.to_string()).collect();
+        let declared = &self.declared;
+        let is_type = |name: &String| {
+            declared.structs.contains(name)
+                || declared.traits.contains(name)
+                || declared.enums.contains_key(name)
+                || declared.other_types.contains(name)
+        };
         let through_module = match segments.as_slice() {
             [_] => true,
             [.., qualifier, _] => {
                 matches!(qualifier.as_str(), "crate" | "self" | "super")
-                    || (self.declared.modules.contains(qualifier)
-                        && qualifier.starts_with(char::is_lowercase))
+                    || (declared.modules.contains(qualifier) && !is_type(qualifier))
             }
             [] => false,
         };

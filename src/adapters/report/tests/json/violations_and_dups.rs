@@ -104,7 +104,7 @@ fn test_print_json_carries_near_duplicate_similarity() {
         common: Finding {
             file: "lib.rs".into(),
             line: 10,
-            column: 0,
+            column: None,
             rule_id: "dry/duplicate/similar".into(),
             message: "near duplicate".into(),
             severity: Severity::Medium,
@@ -139,7 +139,7 @@ fn test_print_json_carries_repeated_match_arm_count_and_distinct_groups() {
     let common = |line: usize| Finding {
         file: "lib.rs".into(),
         line,
-        column: 0,
+        column: None,
         rule_id: "dry/repeated_match".into(),
         message: "repeated match".into(),
         severity: Severity::Medium,

@@ -18,6 +18,7 @@ fn record(name: &str, iosp_suppressed: bool) -> FunctionRecord {
         limits: Default::default(),
         parameter_count: 0,
         own_calls: vec![],
+        enclosing: None,
         is_trait_impl: false,
         effort_score: None,
         iosp_suppressed,

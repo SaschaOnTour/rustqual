@@ -155,10 +155,10 @@ Plus the structural binary check `BTC` (broken trait contract) flags impls that 
 In `--findings` (one-line) output, real findings look like:
 
 ```
-src/domain/order.rs:5  ARCHITECTURE  layer rank 0 ↛ rank 2 via crate::adapters::source::io: layer rule
-src/adapters/analyzers/iosp/visitor.rs:3  ARCHITECTURE  forbidden import crate::adapters::analyzers::dry::mod: forbidden edge
-src/auth/session.rs:88  ARCHITECTURE  shared method call unwrap: Production propagates errors typed instead of panicking
-src/ports/storage.rs:42  ARCHITECTURE  trait Storage [forbidden_return_type_contains]: anyhow::: trait contract
+src/domain/order.rs:5:5  ARCHITECTURE  layer rank 0 ↛ rank 2 via crate::adapters::source::io: layer rule
+src/adapters/analyzers/iosp/visitor.rs:3:5  ARCHITECTURE  forbidden import crate::adapters::analyzers::dry::mod: forbidden edge
+src/auth/session.rs:88:31  ARCHITECTURE  shared method call unwrap: Production propagates errors typed instead of panicking
+src/ports/storage.rs:42:11  ARCHITECTURE  trait Storage [forbidden_return_type_contains]: anyhow::: trait contract
 ```
 
 JSON / SARIF / `--format github` use machine-readable rule IDs:

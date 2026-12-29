@@ -31,7 +31,7 @@ pub(super) fn parse_and_analyze(code: &str) -> Vec<FunctionAnalysis> {
     let parsed = vec![("test.rs".to_string(), code.to_string(), syntax)];
     let recursive_lines = crate::adapters::source::markers::collect_recursive_lines(&parsed);
     crate::app::warnings::apply_recursive_annotations(&mut results, &recursive_lines);
-    crate::app::warnings::apply_leaf_reclassification(&mut results);
+    crate::app::leaf_reclassification::apply_leaf_reclassification(&mut results);
     results
 }
 

@@ -13,7 +13,7 @@ fn common(_dim: Dimension) -> Finding {
     Finding {
         file: "lib.rs".into(),
         line: 3,
-        column: 0,
+        column: None,
         rule_id: "r".into(),
         message: "m".into(),
         severity: Severity::Medium,
@@ -142,6 +142,7 @@ fn a_fragment_inside_a_body_is_named_by_its_participant() {
                 function_name: "fn_a".into(),
                 file: "lib.rs".into(),
                 line: 3,
+                column: 0,
                 end_line: 5,
                 used_markers: vec![],
             }]

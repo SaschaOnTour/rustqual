@@ -44,6 +44,8 @@ fn dry_section_total_and_every_category_table() {
             module_path: "m::*".into(),
             file: "w.rs".into(),
             line: 5,
+            column: None,
+            function: None,
         }],
     };
     let html = format_dry_section(&view);

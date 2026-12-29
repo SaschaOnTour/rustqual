@@ -58,7 +58,7 @@ impl DrySuppressible for crate::adapters::analyzers::dry::match_patterns::Repeat
     fn entry_locations(&self) -> Vec<(&str, usize, Option<usize>)> {
         self.entries
             .iter()
-            .map(|e| (e.file.as_str(), e.line, None))
+            .map(|e| (e.file.as_str(), e.line, Some(e.column)))
             .collect()
     }
 }
@@ -72,7 +72,7 @@ impl DrySuppressible for crate::adapters::analyzers::dry::fragments::FragmentGro
     fn entry_locations(&self) -> Vec<(&str, usize, Option<usize>)> {
         self.entries
             .iter()
-            .map(|e| (e.file.as_str(), e.start_line, None))
+            .map(|e| (e.file.as_str(), e.start_line, Some(e.start_column)))
             .collect()
     }
 }
@@ -146,8 +146,9 @@ pub(crate) fn mark_dry_suppressions<T: DrySuppressible>(
 ) {
     let allowed = |file: &str, at| is_allowed(suppression_lines, T::TARGET, file, at);
     let anywhere = |file: &str| has_marker(suppression_lines, T::TARGET, file);
-    let at =
-        |file: &str, line: usize| marker_line(suppression_lines, T::TARGET, file, (line, None));
+    let at = |file: &str, (line, column): (usize, usize)| {
+        marker_line(suppression_lines, T::TARGET, file, (line, Some(column)))
+    };
     let marks = Marks::new(&at, &anywhere);
     groups.iter_mut().for_each(|g| {
         let marked: Vec<bool> = g

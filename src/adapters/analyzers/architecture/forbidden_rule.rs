@@ -82,7 +82,7 @@ fn evaluate_import(
     Some(MatchLocation {
         file: path.to_string(),
         line: start.line,
-        column: start.column,
+        column: Some(start.column),
         kind: ViolationKind::ForbiddenEdge {
             reason: rule.reason.clone(),
             imported_path: segments.join("::"),

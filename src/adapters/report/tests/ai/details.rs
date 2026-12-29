@@ -14,7 +14,7 @@ fn dry_common() -> Finding {
     Finding {
         file: "src/a.rs".into(),
         line: 10,
-        column: 0,
+        column: None,
         rule_id: "r".into(),
         message: "x".into(),
         severity: crate::domain::Severity::Medium,
@@ -45,6 +45,7 @@ fn frag_participant(file: &str, line: usize) -> crate::domain::findings::Fragmen
         function_name: "p".into(),
         file: file.into(),
         line,
+        column: 0,
         end_line: line + 3,
         used_markers: vec![],
     }
@@ -85,7 +86,7 @@ fn duplicate_keeps_a_partner_on_its_own_line() {
             similarity: None,
         },
     });
-    assert_eq!(detail, "exact with p (src/a.rs:10)", "{detail}");
+    assert_eq!(detail, "exact with p (src/a.rs:10:41)", "{detail}");
 }
 
 #[test]
@@ -103,7 +104,7 @@ fn fragment_keeps_a_partner_in_its_own_function() {
             statement_count: 4,
         },
     });
-    assert_eq!(detail, "4 stmts also in p (src/a.rs:30)", "{detail}");
+    assert_eq!(detail, "4 stmts also in p (src/a.rs:30:1)", "{detail}");
 }
 
 #[test]
@@ -147,7 +148,7 @@ fn srp_module_cluster_clause_pins_greater_than_max() {
         common: Finding {
             file: "m.rs".into(),
             line: 1,
-            column: 0,
+            column: None,
             rule_id: "srp/module".into(),
             message: "x".into(),
             severity: crate::domain::Severity::Medium,

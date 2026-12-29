@@ -6,7 +6,7 @@ fn default_finding_is_unsuppressed_and_zero_position() {
     let f = Finding::default();
     assert!(f.file.is_empty());
     assert_eq!(f.line, 0);
-    assert_eq!(f.column, 0);
+    assert_eq!(f.column, None);
     assert_eq!(f.severity, Severity::Medium);
     assert!(!f.suppressed);
 }

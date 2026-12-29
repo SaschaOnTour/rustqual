@@ -90,6 +90,24 @@ fn a_report_with_paths_relative_to_where_it_was_made_is_read() {
     assert_eq!(found, expected());
 }
 
+/// A merged report naming the file once relative and once absolute: the
+/// two records are one file, and what ran in either ran. Before they were
+/// merged, the one kept was the last a hash map gave, run by run.
+#[test]
+fn a_file_named_twice_in_a_report_adds_up() {
+    let dir = project(|_| "src/lib.rs".into());
+    let proj = dir.path().join("proj");
+    let absolute = proj.canonicalize().unwrap().join("src/lib.rs");
+    let idle = "SF:src/lib.rs\nFN:1,_ZN6sample1f17h0123456789abcdefE\n\
+                FNDA:0,_ZN6sample1f17h0123456789abcdefE\nDA:1,0\nDA:5,0\nend_of_record\n";
+    let report = format!("{idle}{}", lcov(&absolute.display().to_string()));
+    std::fs::write(dir.path().join("lcov.info"), report).unwrap();
+    for _ in 0..8 {
+        let (found, _) = coverage_findings(dir.path(), &proj, ".");
+        assert_eq!(found, expected());
+    }
+}
+
 /// A report about other files says so, and nothing is measured.
 #[test]
 fn a_report_naming_none_of_the_files_is_reported() {

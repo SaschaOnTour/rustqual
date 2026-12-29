@@ -7,7 +7,8 @@
 //! argument of an own macro is not followed, so it leads wherever the macro
 //! does.
 
-use super::call_kinds::declaration_key;
+use super::call_kinds::item_owners;
+use crate::adapters::shared::declared_function::CallForm;
 use proc_macro2::TokenStream;
 use syn::visit::Visit;
 
@@ -161,13 +162,41 @@ impl CallTargetCollector {
         record(self);
     }
 
-    /// Walk an `impl` block, knowing what leads to its methods.
+    /// Walk an `impl` block, knowing what leads to its methods. Inside a
+    /// body the header of an inherent `impl` names its type, which the body
+    /// does not use by that: that name is dropped (`items_alone`), so the
+    /// methods are reached where they are called. A trait `impl` is kept as
+    /// it is: implementing a trait is using it.
     /// Integration: one field swapped around the walk.
     pub(super) fn of_one_impl(&mut self, node: &syn::ItemImpl) {
         let implementing = self.implementors(node);
         let outer = std::mem::replace(&mut self.implementing, implementing);
-        syn::visit::visit_item_impl(self, node);
+        match self.in_body && node.trait_.is_none() {
+            true => self.items_alone(node),
+            false => syn::visit::visit_item_impl(self, node),
+        }
         self.implementing = outer;
+    }
+
+    /// An inherent `impl` block in a body without the use of its own type:
+    /// the rest of its header (a const generic argument, a generic bound) is
+    /// used as anywhere.
+    /// Operation: the header walked into sets, the type's name forgotten.
+    fn items_alone(&mut self, node: &syn::ItemImpl) {
+        let header = |v: &mut Self| {
+            node.attrs.iter().for_each(|a| v.visit_attribute(a));
+            v.visit_generics(&node.generics);
+            v.visit_type(&node.self_ty);
+        };
+        let mut used = self.in_own_sets(header);
+        if let syn::Type::Path(own) = &*node.self_ty {
+            let segments = own.path.segments.iter().rev().take(2);
+            let own: Vec<String> = segments.map(|s| s.ident.to_string()).collect();
+            used.types.retain(|t| !own.contains(t));
+        }
+        self.absorb_sets(used);
+        let items = node.items.iter();
+        items.for_each(|item| self.visit_impl_item(item));
     }
 
     /// Walk the declaration of a type: using it leads to what it is made of.
@@ -179,11 +208,21 @@ impl CallTargetCollector {
     /// Walk an item of an `impl` block: its name leads there, and so does what
     /// leads to the block.
     /// Integration: one walk.
-    pub(super) fn of_impl_item(&mut self, name: &syn::Ident, inner: impl FnOnce(&mut Self)) {
+    pub(super) fn of_impl_item(
+        &mut self,
+        name: &syn::Ident,
+        form: CallForm,
+        inner: impl FnOnce(&mut Self),
+    ) {
         let mut owners = self.implementing.clone();
-        owners.push(name.to_string());
-        owners.push(declaration_key(&name.to_string(), true));
+        owners.extend(item_owners(name, form));
         self.of_one_function(owners, inner);
+    }
+
+    /// Walk an associated `const` or `type`: what names its type leads there.
+    /// Trivial: one walk.
+    pub(super) fn of_associated(&mut self, name: &syn::Ident, inner: impl FnOnce(&mut Self)) {
+        self.of_impl_item(name, CallForm::Associated, inner);
     }
 
     /// Walk a macro invocation that stands for items. What it declares leads to

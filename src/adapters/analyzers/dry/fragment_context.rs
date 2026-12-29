@@ -6,7 +6,7 @@
 pub struct FragmentContext {
     /// Window hashes: where a run of matching windows begins and ends.
     pub windows: WindowIndex,
-    /// The lines of every statement.
+    /// Where every statement stands.
     pub lines: StmtLines,
     /// Where each fragment spreads.
     pub regions: Regions,
@@ -40,15 +40,24 @@ impl WindowIndex {
     }
 }
 
-/// First and last line of each statement of each function.
+/// Where a statement stands: the line and 0-based column it starts at, and
+/// the line it ends on. Another item may stand before it on its first line.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct StmtSpan {
+    pub start: (usize, usize),
+    pub end_line: usize,
+}
+
+/// Where each statement of each function stands.
 #[derive(Debug, Default)]
-pub struct StmtLines(pub(super) Vec<Vec<(usize, usize)>>);
+pub struct StmtLines(pub(super) Vec<Vec<StmtSpan>>);
 
 impl StmtLines {
-    /// First and last line of statements `from..=to` of function `function`.
-    pub fn span(&self, function: usize, from: usize, to: usize) -> Option<(usize, usize)> {
-        let lines = self.0.get(function)?;
-        Some((lines.get(from)?.0, lines.get(to)?.1))
+    /// Where statements `from..=to` of function `function` start, and the
+    /// line they end on.
+    pub fn span(&self, function: usize, from: usize, to: usize) -> Option<((usize, usize), usize)> {
+        let spans = self.0.get(function)?;
+        Some((spans.get(from)?.start, spans.get(to)?.end_line))
     }
 
     /// How many statements function `function` has.
@@ -56,9 +65,9 @@ impl StmtLines {
         self.0.get(function).map_or(0, Vec::len)
     }
 
-    /// First line of statement `stmt` of function `function`.
-    pub fn line(&self, function: usize, stmt: usize) -> Option<usize> {
-        self.0.get(function)?.get(stmt).map(|l| l.0)
+    /// Line and column statement `stmt` of function `function` starts at.
+    pub fn start(&self, function: usize, stmt: usize) -> Option<(usize, usize)> {
+        self.0.get(function)?.get(stmt).map(|s| s.start)
     }
 }
 

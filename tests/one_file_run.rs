@@ -59,7 +59,7 @@ fn one_file_finds_the_long_functions_its_package_run_finds() {
     }
     let package = long_functions(dir.path(), ".");
     assert_eq!(package.len(), 1, "the package run finds it: {package:?}");
-    assert!(package[0].starts_with("src/caller.rs:3 "), "{package:?}");
+    assert!(package[0].starts_with("src/caller.rs:3:8 "), "{package:?}");
     assert!(package[0].ends_with("in long_caller"), "{package:?}");
     assert_eq!(long_functions(dir.path(), "src/caller.rs"), package);
     assert_eq!(long_functions(dir.path(), "./src/caller.rs"), package);

@@ -206,15 +206,17 @@ fn last_segment(callee: &str) -> &str {
 }
 
 /// Which of `named` (the functions of the call's name) `callee` reaches,
-/// nearest first: the caller's own impl (for a method call or `Self::f`;
-/// not for `G::f`, which is recorded without the arguments it may name, as
-/// in `G::<u16>::f()`), then its type in any impl (for a method
-/// call), then the caller's file, then all. Within the first of these that
-/// is not empty, those in the caller's file, if there are any: two types of
-/// one name in two modules are not one type. A method call (`x.f()`)
-/// reaches only what takes `self`. A call is recorded without generic
+/// nearest first: a function declared in the caller's body (it shadows any
+/// other), the caller's own impl (for a method call or `Self::f`; not for
+/// `G::f`, which is recorded without the arguments it may name, as in
+/// `G::<u16>::f()`), then its type in any impl (for a method call), then
+/// the caller's module, then the caller's file, then all. Within the first
+/// of these that is not empty, those in the caller's file, if there are
+/// any: two types of one name in two modules are not one type. A method
+/// call (`x.f()`) reaches only what takes `self`; a function declared in a
+/// body is reached from that body alone. A call is recorded without generic
 /// arguments (`G::mk` for `G<T>::mk`), and is compared that way.
-/// Operation: candidate filtering.
+/// Operation: candidate filtering, own calls in closures.
 fn callees(
     functions: &[FunctionRecord],
     named: &[usize],
@@ -228,17 +230,16 @@ fn callees(
         _ => (callee.to_string(), false),
     };
     let method = callee.strip_prefix('.');
-    let reached = |f: &FunctionRecord| match method {
-        Some(name) => f.has_receiver && f.name == name,
-        None => match f.parent_type.as_deref() {
-            Some(parent) => format!("{}::{}", type_name(parent), f.name) == callee,
-            None => f.qualified_name == callee,
-        },
+    let path = without_roots(&callee);
+    let body = |f: &FunctionRecord| f.enclosing.unwrap_or((f.line, f.column));
+    let visible = |f: &FunctionRecord| {
+        f.enclosing
+            .is_none_or(|at| f.file == caller.file && at == body(caller))
     };
     let all: Vec<usize> = named
         .iter()
         .copied()
-        .filter(|&i| reached(&functions[i]))
+        .filter(|&i| visible(&functions[i]) && reaches(&functions[i], path, method))
         .collect();
     let nearest = |near: &dyn Fn(&FunctionRecord) -> bool| -> Vec<usize> {
         all.iter()
@@ -249,14 +250,19 @@ fn callees(
     fn type_of(f: &FunctionRecord) -> Option<&str> {
         f.parent_type.as_deref().map(type_name)
     }
-    let own_impl =
-        nearest(&|f| (method.is_some() || through_self) && f.parent_type == caller.parent_type);
-    let same_type = nearest(&|f| method.is_some() && type_of(f) == type_of(caller));
-    let same_file = nearest(&|f| f.file == caller.file);
-    let found = [own_impl, same_type, same_file, all.clone()]
-        .into_iter()
-        .find(|found| !found.is_empty())
-        .unwrap_or_default();
+    let in_module = join(module_of(caller), path);
+    // Local first (it shadows), then own impl, same type, same module, same
+    // file, anywhere.
+    let tiers: &[&dyn Fn(&FunctionRecord) -> bool] = &[
+        &|f| f.enclosing.is_some(),
+        &|f| (method.is_some() || through_self) && f.parent_type == caller.parent_type,
+        &|f| method.is_some() && type_of(f) == type_of(caller),
+        &|f| f.parent_type.is_none() && f.qualified_name == in_module,
+        &|f| f.file == caller.file,
+        &|_| true,
+    ];
+    let mut found = tiers.iter().map(|near| nearest(*near));
+    let found = found.find(|t| !t.is_empty()).unwrap_or_default();
     let here: Vec<usize> = found
         .iter()
         .copied()
@@ -266,6 +272,61 @@ fn callees(
         found
     } else {
         here
+    }
+}
+
+/// Whether the call written `path` (or the method call of `method`) can be
+/// one of `f`: a method call of a method, a path ending in its type and name
+/// for an item of an `impl`, a path ending in its qualified name, or a part
+/// of it, for a free function — `g` for `m::g` called inside `m`.
+/// Operation: string comparisons.
+fn reaches(f: &FunctionRecord, path: &str, method: Option<&str>) -> bool {
+    let ends_in = |whole: &str, tail: &str| {
+        whole == tail
+            || whole.ends_with(&format!("::{tail}"))
+            || tail.ends_with(&format!("::{whole}"))
+    };
+    match (method, f.parent_type.as_deref()) {
+        (Some(name), _) => f.has_receiver && f.name == name,
+        (None, Some(parent)) => ends_in(path, &format!("{}::{}", type_name(parent), f.name)),
+        (None, None) => ends_in(&f.qualified_name, path),
+    }
+}
+
+/// A call's path without the roots it starts from: `crate::m::g` → `m::g`,
+/// `super::g` → `g`.
+/// Operation: prefix stripping.
+fn without_roots(path: &str) -> &str {
+    let mut rest = path;
+    while let Some(next) = ["crate::", "self::", "super::"]
+        .iter()
+        .find_map(|root| rest.strip_prefix(root))
+    {
+        rest = next;
+    }
+    rest
+}
+
+/// The inline modules a function is declared in, as its qualified name
+/// spells them: `m` for `m::A::run` and for `m::run`.
+/// Operation: suffix stripping.
+fn module_of(f: &FunctionRecord) -> &str {
+    let own = match f.parent_type.as_deref() {
+        Some(parent) => format!("{}::{}", parent, f.name),
+        None => f.name.clone(),
+    };
+    let qualified = f.qualified_name.as_str();
+    qualified
+        .strip_suffix(own.as_str())
+        .map_or("", |rest| rest.trim_end_matches("::"))
+}
+
+/// `path` inside `module`.
+/// Trivial: one format.
+fn join(module: &str, path: &str) -> String {
+    match module.is_empty() {
+        true => path.to_string(),
+        false => format!("{module}::{path}"),
     }
 }
 

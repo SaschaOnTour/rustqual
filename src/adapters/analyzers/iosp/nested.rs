@@ -4,6 +4,7 @@
 
 use syn::visit::Visit;
 
+use super::types::Enclosing;
 use crate::adapters::shared::cfg_test::{has_cfg_test, is_test_scope};
 use crate::adapters::shared::item_shape::{item_attrs, stmt_attrs};
 
@@ -14,8 +15,9 @@ pub(super) struct InBody<'ast> {
     pub(super) in_test: bool,
     /// The inline modules around it, outermost first.
     pub(super) modules: Vec<String>,
-    /// The outermost function whose body holds it.
-    pub(super) owner: String,
+    /// The outermost function whose body holds it; none for the body of a
+    /// `const` or `static` outside any function.
+    pub(super) owner: Option<Enclosing>,
 }
 
 /// Every item of a file that a block declares, at any depth. An item nested in
@@ -39,13 +41,23 @@ struct InBlocks<'ast> {
     test: Vec<bool>,
     modules: Vec<String>,
     /// The outermost function the walk is in.
-    owner: Option<String>,
+    owner: Option<Enclosing>,
 }
 
 impl InBlocks<'_> {
     /// Trivial: the top of the stack.
     fn in_test(&self) -> bool {
         self.test.last().copied().unwrap_or(false)
+    }
+
+    /// Walk a node under its test scope: a function in it is test code
+    /// where only a test build has the node.
+    /// Operation: stack bookkeeping around the walk in `inner`.
+    fn under(&mut self, attrs: &[syn::Attribute], inner: impl FnOnce(&mut Self)) {
+        let test = self.in_test() || is_test_scope(attrs, false);
+        self.test.push(test);
+        inner(self);
+        self.test.pop();
     }
 
     /// Walk a function's body under its test scope, as its owner if it is the
@@ -61,7 +73,12 @@ impl InBlocks<'_> {
         self.test.push(test);
         let outermost = self.owner.is_none();
         if outermost {
-            self.owner = Some(name.to_string());
+            let at = name.span().start();
+            self.owner = Some(Enclosing {
+                name: name.to_string(),
+                line: at.line,
+                column: at.column,
+            });
         }
         inner(self);
         if outermost {
@@ -74,7 +91,7 @@ impl InBlocks<'_> {
 impl<'ast> Visit<'ast> for InBlocks<'ast> {
     fn visit_block(&mut self, block: &'ast syn::Block) {
         let in_test = self.in_test();
-        let owner = self.owner.clone().unwrap_or_default();
+        let owner = self.owner.clone();
         let items = block.stmts.iter().filter_map(|stmt| match stmt {
             syn::Stmt::Item(item) => Some(item),
             _ => None,
@@ -108,26 +125,32 @@ impl<'ast> Visit<'ast> for InBlocks<'ast> {
     }
 
     fn visit_item_mod(&mut self, m: &'ast syn::ItemMod) {
-        let test = self.in_test() || is_test_scope(&m.attrs, false);
-        self.test.push(test);
         self.modules.push(m.ident.to_string());
         syn::visit::visit_item_mod(self, m);
         self.modules.pop();
-        self.test.pop();
     }
 
-    fn visit_item_impl(&mut self, i: &'ast syn::ItemImpl) {
-        let test = self.in_test() || is_test_scope(&i.attrs, false);
-        self.test.push(test);
-        syn::visit::visit_item_impl(self, i);
-        self.test.pop();
+    /// Every item only a test build has is test code, whatever it is: a
+    /// function in a `const`, a `static`, an array length or a discriminant
+    /// of it is too.
+    fn visit_item(&mut self, item: &'ast syn::Item) {
+        self.under(item_attrs(item), |walk| syn::visit::visit_item(walk, item));
     }
 
-    fn visit_item_trait(&mut self, t: &'ast syn::ItemTrait) {
-        let test = self.in_test() || is_test_scope(&t.attrs, false);
-        self.test.push(test);
-        syn::visit::visit_item_trait(self, t);
-        self.test.pop();
+    fn visit_variant(&mut self, v: &'ast syn::Variant) {
+        self.under(&v.attrs, |walk| syn::visit::visit_variant(walk, v));
+    }
+
+    fn visit_field(&mut self, f: &'ast syn::Field) {
+        self.under(&f.attrs, |walk| syn::visit::visit_field(walk, f));
+    }
+
+    fn visit_impl_item_const(&mut self, c: &'ast syn::ImplItemConst) {
+        self.under(&c.attrs, |walk| syn::visit::visit_impl_item_const(walk, c));
+    }
+
+    fn visit_trait_item_const(&mut self, c: &'ast syn::TraitItemConst) {
+        self.under(&c.attrs, |walk| syn::visit::visit_trait_item_const(walk, c));
     }
 
     /// A statement only a test build has is test code; an item is decided by

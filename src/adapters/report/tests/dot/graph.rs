@@ -163,16 +163,17 @@ fn a_const_block_or_a_lifetime_is_cut_too_and_a_method_call_keeps_to_its_impl() 
     );
 }
 
-/// A call through a module path (`a::B::mk()`) is recorded with it, the
-/// method's type without: no edge. Known limit of a graph by names.
+/// A call through a module path (`a::B::mk()`) ends in the method's type
+/// and name: it reaches the method.
 #[test]
-fn a_call_through_a_module_path_draws_no_edge_known_limit() {
+fn a_call_through_a_module_path_reaches_its_function() {
     let mut mk = make_record("B<T>::mk", FunctionClassification::Operation);
     mk.name = "mk".into();
     mk.parent_type = Some("B<T>".into());
     let mut caller = make_record("outside", FunctionClassification::Operation);
     caller.own_calls = vec!["a::B::mk".into()];
-    assert!(labelled_edges(&render(vec![caller, mk])).is_empty());
+    let edges = labelled_edges(&render(vec![caller, mk]));
+    assert_eq!(edges, ["outside -> B<T>::mk"]);
 }
 
 /// `self.f()` is recorded as `.f()`: it reaches the method `f` of the

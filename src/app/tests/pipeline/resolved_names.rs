@@ -139,7 +139,7 @@ fn namesakes_on_one_line_are_told_apart_by_the_index() {
         let mut config = Config::default();
         config.index = Some(Arc::new(code.index));
         let result = run_analysis(code.parsed, &config);
-        let dead: Vec<(usize, usize, String)> = result
+        let dead: Vec<(usize, Option<usize>, String)> = result
             .findings
             .dry
             .iter()

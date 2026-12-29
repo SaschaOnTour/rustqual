@@ -15,7 +15,7 @@ fn common(_dim: Dimension) -> Finding {
     Finding {
         file: "lib.rs".into(),
         line: 3,
-        column: 0,
+        column: None,
         rule_id: "r".into(),
         message: "m".into(),
         severity: Severity::Medium,
@@ -57,6 +57,18 @@ pub(super) fn analysis_with(findings: AnalysisFindings, data: AnalysisData) -> A
     }
 }
 
+fn fragment_participant() -> FragmentParticipant {
+    FragmentParticipant {
+        function_at: crate::domain::FunctionPlace::default(),
+        function_name: "frag".into(),
+        file: "lib.rs".into(),
+        line: 2,
+        column: 0,
+        end_line: 6,
+        used_markers: vec![],
+    }
+}
+
 fn all_dry() -> Vec<DryFinding> {
     vec![
         dry(
@@ -87,6 +99,7 @@ fn all_dry() -> Vec<DryFinding> {
             DryFindingDetails::Wildcard {
                 module_path: "m::*".into(),
                 function: None,
+                function_at: None,
             },
         ),
         dry(
@@ -102,15 +115,7 @@ fn all_dry() -> Vec<DryFinding> {
             DryFindingKind::Fragment,
             DryFindingDetails::Fragment {
                 member: crate::domain::findings::GroupMember { id: 0, index: 0 },
-                participants: vec![FragmentParticipant {
-                    function_at: crate::domain::FunctionPlace::default(),
-                    function_name: "frag".into(),
-                    file: "lib.rs".into(),
-                    line: 2,
-                    end_line: 6,
-                    used_markers: vec![],
-                }]
-                .into(),
+                participants: vec![fragment_participant()].into(),
                 statement_count: 4,
             },
         ),

@@ -1,7 +1,7 @@
 //! `qual:allow(dry, fragment)` markers as the whole pipeline sees them: a
 //! marker that is needed must never be reported as stale.
 
-use std::process::Command;
+mod common;
 
 const MARKER: &str = "    // qual:allow(dry, fragment) reason: \"intended\"\n";
 
@@ -24,21 +24,12 @@ fn function(name: &str, calls: usize, marks: &[usize], above: bool) -> String {
     format!("{head}fn {name}(s: &mut Vec<u8>) {{\n{body}}}\n")
 }
 
+const CONFIG: &str = "max_suppression_ratio = 1.0\n[duplicates]\nmin_lines = 100\n\
+                      detect_dead_code = false\n[srp]\nenabled = false\n";
+
 /// The `(fragments, orphan_suppressions)` reported for `code`.
 fn report(code: &str) -> (usize, usize) {
-    let dir = tempfile::Builder::new().prefix("test_").tempdir().unwrap();
-    std::fs::write(dir.path().join("lib.rs"), code).unwrap();
-    std::fs::write(
-        dir.path().join("rustqual.toml"),
-        "max_suppression_ratio = 1.0\n[duplicates]\nmin_lines = 100\ndetect_dead_code = false\n[srp]\nenabled = false\n",
-    )
-    .unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_rustqual"))
-        .args([".", "--no-fail", "--format", "json"])
-        .current_dir(dir.path())
-        .output()
-        .expect("rustqual runs");
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let json = json_of(code, "");
     let count = |key: &str| json[key].as_array().map_or(0, Vec::len);
     (count("fragments"), count("orphan_suppressions"))
 }
@@ -112,22 +103,10 @@ fn a_third_copy_whose_pairs_are_all_excused_changes_nothing() {
 
 /// The JSON report for `lib.rs` plus an optional `other.rs`.
 fn json_of(code: &str, other: &str) -> serde_json::Value {
-    let dir = tempfile::Builder::new().prefix("test_").tempdir().unwrap();
-    std::fs::write(dir.path().join("lib.rs"), code).unwrap();
-    if !other.is_empty() {
-        std::fs::write(dir.path().join("other.rs"), other).unwrap();
-    }
-    std::fs::write(
-        dir.path().join("rustqual.toml"),
-        "max_suppression_ratio = 1.0\n[duplicates]\nmin_lines = 100\ndetect_dead_code = false\n[srp]\nenabled = false\n",
-    )
-    .unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_rustqual"))
-        .args([".", "--no-fail", "--format", "json"])
-        .current_dir(dir.path())
-        .output()
-        .expect("rustqual runs");
-    serde_json::from_slice(&output.stdout).unwrap()
+    let mut files = vec![("lib.rs", code), ("rustqual.toml", CONFIG)];
+    files.extend((!other.is_empty()).then_some(("other.rs", other)));
+    let out = common::run_over(&files, &["--no-fail", "--format", "json"]);
+    serde_json::from_str(&out).unwrap()
 }
 
 fn lengths(json: &serde_json::Value) -> Vec<u64> {

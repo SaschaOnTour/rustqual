@@ -58,7 +58,7 @@ fn ai_value_includes_complexity_finding_metric_and_location() {
         common: Finding {
             file: "test.rs".into(),
             line: 4,
-            column: 0,
+            column: None,
             rule_id: "complexity/magic_number".into(),
             message: "magic number 42 in f".into(),
             severity: crate::domain::Severity::Medium,

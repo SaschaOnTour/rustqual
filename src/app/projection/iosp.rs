@@ -38,7 +38,7 @@ fn build(
         common: Finding {
             file: f.file.clone(),
             line: f.line,
-            column: f.column,
+            column: Some(f.column),
             rule_id: RULE_ID.into(),
             message: format!(
                 "IOSP violation in {}: logic + calls mixed",

@@ -29,6 +29,8 @@ pub struct UnreadFieldWarning {
     pub name: String,
     pub file: String,
     pub line: usize,
+    /// 0-based column of the field's name.
+    pub column: usize,
     pub kind: UnreadFieldKind,
     pub suggestion: String,
     /// What to check first, also part of `suggestion`. Empty if nothing.
@@ -188,6 +190,7 @@ fn warning(field: &DeclaredField, (kind, hint): Unread) -> UnreadFieldWarning {
         name: name(),
         file: field.file.clone(),
         line: field.line,
+        column: field.column,
         kind,
         suggestion,
         hint,

@@ -10,7 +10,7 @@ fn srp_composite_analysis() -> AnalysisResult {
     let common = |line: usize| Finding {
         file: "lib.rs".into(),
         line,
-        column: 0,
+        column: None,
         rule_id: "srp/cohesion".into(),
         message: "low cohesion".into(),
         severity: Severity::Medium,

@@ -43,7 +43,7 @@ fn arch_finding(file: &str, suppressed: bool) -> ArchitectureFinding {
         common: Finding {
             file: file.into(),
             line: 5,
-            column: 0,
+            column: None,
             rule_id: "architecture/layer".into(),
             message: "layer violation".into(),
             severity: Severity::Medium,
@@ -97,6 +97,7 @@ fn findings_list_heading_pluralizes_and_lists_entries() {
         FindingEntry {
             file: "a.rs".into(),
             line: 1,
+            column: None,
             category: "COGNITIVE",
             detail: String::new(),
             function_name: "fa".into(),
@@ -104,6 +105,7 @@ fn findings_list_heading_pluralizes_and_lists_entries() {
         FindingEntry {
             file: "b.rs".into(),
             line: 2,
+            column: None,
             category: "DUPLICATE",
             detail: String::new(),
             function_name: "fb".into(),

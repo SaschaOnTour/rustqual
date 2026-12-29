@@ -64,7 +64,7 @@ fn make_arch_finding(rule_id: &str, severity: crate::domain::Severity) -> crate:
     crate::domain::Finding {
         file: "src/cli/handlers.rs".to_string(),
         line: 17,
-        column: 0,
+        column: None,
         rule_id: rule_id.to_string(),
         severity,
         message: format!("test message for {rule_id}"),

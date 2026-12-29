@@ -125,9 +125,14 @@ fn push_boilerplate_entries(out: &mut String, rows: &[BoilerplateRow]) {
 
 fn push_wildcard_entries(out: &mut String, rows: &[WildcardRow]) {
     rows.iter().for_each(|r| {
+        let owner = r
+            .function
+            .as_ref()
+            .map(|(name, _)| format!(" in {name}"))
+            .unwrap_or_default();
         let _ = writeln!(
             out,
-            "  {} Wildcard import: {} ({}:{})",
+            "  {} Wildcard import: {}{owner} ({}:{})",
             "⚠".yellow(),
             r.module_path,
             r.file,

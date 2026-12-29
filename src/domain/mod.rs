@@ -25,7 +25,7 @@ pub use dimension::Dimension;
 pub use finding::Finding;
 pub use findings::AnalysisFindings;
 pub use function_place::FunctionPlace;
-pub use marker_spot::MarkerSpot;
+pub use marker_spot::{InnerItem, MarkerSpot};
 pub use score::PERCENTAGE_MULTIPLIER;
 pub use severity::Severity;
 pub use suppression::Suppression;

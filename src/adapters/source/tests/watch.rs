@@ -41,3 +41,12 @@ fn test_create_file_watcher_returns_result() {
     // Verify we get the receiver back
     assert!(rx.try_recv().is_err()); // no events yet
 }
+
+#[test]
+fn watch_mode_on_a_missing_path_fails_without_running_the_handler() {
+    let mut ran = false;
+    let missing = std::path::Path::new("/nonexistent/rustqual-watch-probe");
+    let result = crate::adapters::source::watch::run_watch_mode(missing, || ran = true);
+    assert_eq!(result, Err(1));
+    assert!(!ran);
+}

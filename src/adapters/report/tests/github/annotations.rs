@@ -42,7 +42,7 @@ fn iosp_finding_emits_warning_with_file_and_line() {
         common: Finding {
             file: "src/lib.rs".into(),
             line: 42,
-            column: 0,
+            column: None,
             rule_id: "iosp/violation".into(),
             message: "ignored".into(),
             severity: crate::domain::Severity::Medium,
@@ -78,7 +78,7 @@ fn iosp_suppressed_finding_skipped() {
         common: Finding {
             file: "src/lib.rs".into(),
             line: 42,
-            column: 0,
+            column: None,
             rule_id: "iosp/violation".into(),
             message: "ignored".into(),
             severity: crate::domain::Severity::Medium,
@@ -98,7 +98,7 @@ fn arch_finding(rule_id: &str, severity: crate::domain::Severity) -> Architectur
         common: Finding {
             file: "src/foo.rs".into(),
             line: 17,
-            column: 0,
+            column: None,
             rule_id: rule_id.into(),
             message: "msg".into(),
             severity,

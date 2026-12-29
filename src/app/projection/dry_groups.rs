@@ -64,7 +64,7 @@ pub(super) fn project_duplicate_group(
             common: Finding {
                 file: e.file.clone(),
                 line: e.line,
-                column: e.column,
+                column: Some(e.column),
                 rule_id: rule_id.into(),
                 message: format!("duplicate of {} other function(s)", participants.len() - 1),
                 severity: SEV,
@@ -114,6 +114,7 @@ pub(super) fn project_fragment_group(
             function_at,
             file: e.file.clone(),
             line: e.start_line,
+            column: e.start_column,
             end_line: e.end_line,
             used_markers,
         })
@@ -126,7 +127,7 @@ pub(super) fn project_fragment_group(
             common: Finding {
                 file: e.file.clone(),
                 line: e.start_line,
-                column: 0,
+                column: Some(e.start_column),
                 rule_id: "dry/fragment".into(),
                 message: format!(
                     "duplicate {}-statement fragment shared with {} other location(s)",
@@ -179,7 +180,7 @@ pub(super) fn project_repeated_match_group(
             common: Finding {
                 file: e.file.clone(),
                 line: e.line,
-                column: 0,
+                column: Some(e.column),
                 rule_id: "dry/repeated_match".into(),
                 message: format!(
                     "repeated match on {} ({} occurrences)",

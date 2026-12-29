@@ -33,9 +33,9 @@ $ rustqual .
 
 ═══ 4 Findings ═══
   src/order.rs:9  MAGIC_NUMBER  10
-  src/order.rs:12  ERROR_HANDLING  2 calls  in charge
-  src/order.rs:17  TQ_UNTESTED  refund  in refund
-  src/order.rs:21  DEAD_CODE  audit  in audit
+  src/order.rs:12:8  ERROR_HANDLING  2 calls  in charge
+  src/order.rs:17:8  TQ_UNTESTED  refund  in refund
+  src/order.rs:21:4  DEAD_CODE  audit  in audit
 ```
 
 Exit code `1` on findings — drop it into CI without ceremony.

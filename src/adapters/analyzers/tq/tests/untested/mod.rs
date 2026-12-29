@@ -44,7 +44,7 @@ fn untested_via_graph(
         .map(|(f, t)| (f.to_string(), vec![t.to_string()]))
         .collect();
     let tested = build_transitive_tested_set(&test_calls, &call_graph);
-    detect_untested_functions(&declared, &prod_calls, &tested, &[], &HashSet::new())
+    detect_untested_functions(&declared, &prod_calls, &tested, &[], &HashMap::new())
 }
 
 /// TQ-003 warnings for a single declaration that production calls by name,
@@ -52,7 +52,7 @@ fn untested_via_graph(
 fn untested_when_prod_called(declared: DeclaredFunction, tested: &[&str]) -> Vec<TqWarning> {
     let prod_calls = HashSet::from([declared.name.clone()]);
     let tested: HashSet<String> = tested.iter().map(|s| s.to_string()).collect();
-    detect_untested_functions(&[declared], &prod_calls, &tested, &[], &HashSet::new())
+    detect_untested_functions(&[declared], &prod_calls, &tested, &[], &HashMap::new())
 }
 
 #[test]
@@ -61,7 +61,7 @@ fn test_untested_prod_fn_emits_warning() {
     let prod_calls: HashSet<String> = ["process".to_string()].into();
     let tested = HashSet::new();
 
-    let warnings = detect_untested_functions(&declared, &prod_calls, &tested, &[], &HashSet::new());
+    let warnings = detect_untested_functions(&declared, &prod_calls, &tested, &[], &HashMap::new());
     assert_eq!(warnings.len(), 1);
     assert_eq!(
         warnings[0].kind,
@@ -82,7 +82,7 @@ fn test_uncalled_fn_no_warning() {
     let prod_calls: HashSet<String> = HashSet::new();
     let tested = HashSet::new();
 
-    let warnings = detect_untested_functions(&declared, &prod_calls, &tested, &[], &HashSet::new());
+    let warnings = detect_untested_functions(&declared, &prod_calls, &tested, &[], &HashMap::new());
     assert!(
         warnings.is_empty(),
         "functions not called from prod are not TQ-003"
@@ -151,7 +151,7 @@ fn test_dead_code_excluded() {
     ];
 
     let warnings =
-        detect_untested_functions(&declared, &prod_calls, &tested, &dead, &HashSet::new());
+        detect_untested_functions(&declared, &prod_calls, &tested, &dead, &HashMap::new());
     assert!(warnings.is_empty());
 }
 
@@ -177,7 +177,7 @@ fn a_dead_function_hides_only_itself_on_a_shared_line() {
         &prod_calls,
         &HashSet::new(),
         &dead,
-        &HashSet::new(),
+        &HashMap::new(),
     );
     let columns: Vec<usize> = warnings.iter().map(|w| w.column).collect();
     assert_eq!(columns, [30]);
@@ -198,7 +198,7 @@ fn a_reexport_alone_is_not_a_production_call() {
         &HashSet::new(),
         &HashSet::new(),
         &[] as &[DeadCodeWarning],
-        &HashSet::new(),
+        &HashMap::new(),
     );
     assert!(out.is_empty(), "no production call, no TQ-003: {out:?}");
 }

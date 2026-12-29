@@ -74,7 +74,7 @@ fn common((file, line): (&str, usize), rule_id: &str, message: String) -> Findin
     Finding {
         file: file.to_string(),
         line,
-        column: 0,
+        column: None,
         rule_id: rule_id.into(),
         message,
         severity: SEV,
@@ -91,7 +91,7 @@ fn project_dead_code(warning: &DeadCodeWarning, names: &FunctionNames) -> DryFin
     let qualified_name = names.of(&owner, &warning.qualified_name);
     DryFinding {
         common: Finding {
-            column: warning.column,
+            column: Some(warning.column),
             ..common(
                 (&warning.file, warning.line),
                 rule_id,
@@ -110,39 +110,50 @@ fn project_dead_code(warning: &DeadCodeWarning, names: &FunctionNames) -> DryFin
 /// DRY-006 findings carry their own detail shape: they name a declaration
 /// rather than a function, and the kind of declaration is part of the message.
 fn project_dead_type(warning: &DeadTypeWarning) -> DryFinding {
-    let (rule_id, kind) = match warning.kind {
+    let rule = match warning.kind {
         DeadTypeKind::Unused => ("dry/dead_type/unused", DryFindingKind::DeadTypeUnused),
         DeadTypeKind::TestOnly => ("dry/dead_type/testonly", DryFindingKind::DeadTypeTestOnly),
     };
     let item = warning.item.label();
     let message = format!("dead {item}: {} — {}", warning.name, warning.suggestion);
-    DryFinding {
-        common: common((&warning.file, warning.line), rule_id, message),
-        kind,
-        details: DryFindingDetails::DeadType {
-            name: warning.name.clone(),
-            item,
-            suggestion: warning.suggestion.clone(),
-            hint: warning.hint,
-        },
-    }
+    let at = (warning.file.as_str(), warning.line, warning.column);
+    let what = (warning.name.as_str(), item);
+    declaration_finding(at, rule, what, (&warning.suggestion, warning.hint), message)
 }
 
 /// DRY-007 shares the shape of DRY-006.
 fn project_unread_field(warning: &UnreadFieldWarning) -> DryFinding {
-    let (rule_id, kind) = match warning.kind {
+    let rule = match warning.kind {
         UnreadFieldKind::Unread => ("dry/unread_field/unread", DryFindingKind::FieldUnread),
         UnreadFieldKind::TestOnly => ("dry/unread_field/testonly", DryFindingKind::FieldTestOnly),
     };
     let message = format!("unread field: {} — {}", warning.name, warning.suggestion);
+    let at = (warning.file.as_str(), warning.line, warning.column);
+    let what = (warning.name.as_str(), "field");
+    declaration_finding(at, rule, what, (&warning.suggestion, warning.hint), message)
+}
+
+/// A finding about the declaration of `name`, an `item`, at `(file, line,
+/// column)`.
+/// Operation: struct construction, own call in a struct update.
+fn declaration_finding(
+    (file, line, column): (&str, usize, usize),
+    (rule_id, kind): (&str, DryFindingKind),
+    (name, item): (&str, &'static str),
+    (suggestion, hint): (&str, &'static str),
+    message: String,
+) -> DryFinding {
     DryFinding {
-        common: common((&warning.file, warning.line), rule_id, message),
+        common: Finding {
+            column: Some(column),
+            ..common((file, line), rule_id, message)
+        },
         kind,
         details: DryFindingDetails::DeadType {
-            name: warning.name.clone(),
-            item: "field",
-            suggestion: warning.suggestion.clone(),
-            hint: warning.hint,
+            name: name.to_string(),
+            item,
+            suggestion: suggestion.to_string(),
+            hint,
         },
     }
 }
@@ -151,20 +162,26 @@ fn project_wildcard(warning: &WildcardImportWarning, names: &FunctionNames) -> D
     let owner = warning
         .function_at
         .map(|(line, column)| FunctionPlace::new(&warning.file, line, column));
+    let function = owner.as_ref().and_then(|at| names.find(at));
+    let message = match &function {
+        Some(name) => format!("wildcard import: {} in {name}", warning.module_path),
+        None => format!("wildcard import: {}", warning.module_path),
+    };
     DryFinding {
         common: Finding {
             file: warning.file.clone(),
             line: warning.line,
-            column: 0,
+            column: Some(warning.column),
             rule_id: "dry/wildcard".into(),
-            message: format!("wildcard import: {}", warning.module_path),
+            message,
             severity: SEV,
             suppressed: warning.suppressed,
         },
         kind: DryFindingKind::Wildcard,
         details: DryFindingDetails::Wildcard {
             module_path: warning.module_path.clone(),
-            function: owner.as_ref().and_then(|at| names.find(at)),
+            function,
+            function_at: owner,
         },
     }
 }
@@ -182,7 +199,7 @@ fn project_boilerplate(find: &BoilerplateFind, names: &FunctionNames) -> DryFind
         common: Finding {
             file: find.file.clone(),
             line: find.line,
-            column: 0,
+            column: find.function_column,
             rule_id: format!("dry/boilerplate/{}", find.pattern_id),
             message,
             severity: SEV,

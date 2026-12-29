@@ -45,6 +45,9 @@
 
 A value without a limit (a trait method's parameters, a switched-off check) stands
 alone. `--findings` collapses to one finding per line for piping, and shows no values.
+Each line starts with `file:line:column` where the finding has a column (the
+function's name, an import's `use`, a fragment's first statement), as rustc
+writes it, so two functions of one name on one line stay two lines.
 
 ## Measured values, in every format
 
@@ -136,6 +139,9 @@ flat array. Top-level keys:
 }
 ```
 
+A wildcard import in a function's body names that function (`function`,
+`function_line`, `function_column` in `wildcard_warnings`).
+
 A function is identified by where its name stands: `line` and `column` (both
 1-based) of the `fn`'s name. Two functions can share a line, never that place.
 Every finding about a function names it the same way, with the inline modules
@@ -158,12 +164,13 @@ rustqual --format json | jq '.architecture_findings[] | select(.severity == "hig
 GitHub Actions workflow-command annotations. Inline on the PR diff:
 
 ```
-::error file=src/order.rs,line=48::IOSP violation: logic=[if (line 50)], calls=[helper (line 53)]
+::error file=src/order.rs,line=48,col=8::IOSP violation: logic=[if (line 50)], calls=[helper (line 53)]
 ::warning file=src/utils/legacy.rs,line=12::Dead code detected: legacy::unused
 ::warning file=src/payment.rs,line=88::Stale qual:allow(complexity, max_cyclomatic=20) marker — no finding in window.
 ```
 
-The annotation format is `::{level} file=<path>,line=<n>::{message}` —
+The annotation format is `::{level} file=<path>,line=<n>[,col=<n>]::{message}`,
+with the 1-based column where the finding has one —
 GitHub does not show a structured rule-code title for these formats,
 so the rule context is folded into the message text. The trailing
 summary annotation (`::error::Quality analysis: N finding(s)…` or
@@ -264,12 +271,12 @@ writes it, a `functions` table (each function's values with their limits,
     "findings": 2,
     "findings_by_file": {
       "src/order.rs": [
-        { "category": "violation", "line": 48,
+        { "category": "violation", "line": 48, "column": 8,
           "fn": "order::process_payment",
           "detail": "logic + calls (logic lines 50, call lines 53)" }
       ],
       "<workspace>": [
-        { "category": "cycle", "line": 0, "fn": "",
+        { "category": "cycle", "line": 0, "column": null, "fn": "",
           "detail": "a -> b -> a" }
       ]
     }
@@ -279,7 +286,8 @@ writes it, a `functions` table (each function's values with their limits,
   The grouping key is the file path (`<workspace>` for findings
   without a file location). Each entry has `category` (a stable
   per-dim slug like `violation`, `cognitive_complexity`, `cycle`,
-  `architecture`, `orphan_suppression`), `line`, `fn` (qualified
+  `architecture`, `orphan_suppression`), `line`, `column` (1-based, `null`
+  where the finding has none), `fn` (qualified
   function name such as `Cache<K>::get`, the same in every format; empty for a
   finding about no function, such as a struct, a module or a cycle), and `detail`
   (one-line description of the finding). Same content as `ai`,

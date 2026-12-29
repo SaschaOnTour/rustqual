@@ -6,6 +6,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::use_bindings::Implications;
+use crate::adapters::shared::declared_function::CallForm;
+
 /// What the calls of a name in one context say about what it runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CallKind {
@@ -58,6 +61,18 @@ impl ContextKinds {
         merge(&mut self.tests, &other.tests);
     }
 
+    /// What an alias is called as, its original is: after `use q as free`,
+    /// `free()` is a free call of `q`, not a use that may mean either. A
+    /// production rename serves tests too, a test rename only tests.
+    /// Operation: one carry per context, own calls.
+    pub(crate) fn carry_through(&mut self, renames: &Implications) {
+        let production: Vec<&(String, String)> = renames.production.iter().collect();
+        let both: Vec<&(String, String)> =
+            renames.production.iter().chain(&renames.tests).collect();
+        carry(&mut self.production, &production);
+        carry(&mut self.tests, &both);
+    }
+
     /// Both contexts as one.
     /// Operation: merges, own call in the closure.
     pub(crate) fn both(&self) -> HashMap<String, CallKind> {
@@ -66,6 +81,25 @@ impl ContextKinds {
             .iter()
             .for_each(|(name, kind)| note_into(&mut all, name, *kind));
         all
+    }
+}
+
+/// Each original of `renames` (alias, original) noted with its alias's kind,
+/// through chains of aliases: kinds only ever move towards `Either`, so the
+/// loop ends.
+/// Operation: fixpoint over the pairs, own call in the closure.
+pub(crate) fn carry(map: &mut HashMap<String, CallKind>, renames: &[&(String, String)]) {
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for (alias, original) in renames {
+            let Some(kind) = map.get(alias).copied() else {
+                continue;
+            };
+            let before = map.get(original).copied();
+            note_into(map, original, kind);
+            changed |= map.get(original).copied() != before;
+        }
     }
 }
 
@@ -120,19 +154,29 @@ pub(crate) fn answering_both(mut owners: Vec<String>) -> Vec<String> {
     owners
 }
 
-/// What leads to the body of the method `name`: its name, and method calls.
+/// What leads to the body of an item of an `impl` or a trait: its name, and
+/// for a method with a receiver method calls.
 /// Trivial: one list.
-pub(crate) fn method_owners(name: &syn::Ident) -> Vec<String> {
-    vec![name.to_string(), method_key(&name.to_string())]
+pub(crate) fn item_owners(name: &syn::Ident, form: CallForm) -> Vec<String> {
+    let name = name.to_string();
+    let keyed = declaration_key(&name, form);
+    std::iter::once(name).chain(keyed).collect()
 }
 
-/// The key a declaration answers to besides its name: a method, an item of
-/// an `impl` or a trait, answers to method calls, a free function to free
-/// calls.
-/// Trivial: one branch.
-pub(crate) fn declaration_key(name: &str, in_impl: bool) -> String {
-    match in_impl {
-        true => method_key(name),
-        false => free_key(name),
+/// What leads to the body of the method or function `sig` declares.
+/// Trivial: one call.
+pub(crate) fn signature_owners(sig: &syn::Signature) -> Vec<String> {
+    item_owners(&sig.ident, CallForm::of_item(sig))
+}
+
+/// The key a declaration answers to besides its name: a method with a
+/// receiver to method calls, a free function to free calls; an associated
+/// function without a receiver to neither, only to what names its type.
+/// Trivial: one match.
+pub(crate) fn declaration_key(name: &str, form: CallForm) -> Option<String> {
+    match form {
+        CallForm::Method => Some(method_key(name)),
+        CallForm::Free => Some(free_key(name)),
+        CallForm::Associated => None,
     }
 }

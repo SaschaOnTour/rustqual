@@ -207,7 +207,7 @@ pub(super) fn mark_wildcard_suppressions(
     warnings.iter_mut().for_each(|w| {
         if let Some(sups) = suppression_lines.get(&w.file) {
             w.suppressed = sups.iter().any(|sup| {
-                sup.spot.reaches(w.line, None, window)
+                sup.spot.reaches(w.line, Some(w.column), window)
                     && sup.suppresses(dry_dim, "wildcard_imports", None)
             });
         }
@@ -223,7 +223,7 @@ pub(super) fn build_file_call_graph(
     // A function inside another one is reached through it alone, so what
     // it calls ties the outer function to that.
     for fa in results {
-        let owner = fa.enclosing.as_ref().unwrap_or(&fa.name);
+        let owner = fa.enclosing.as_ref().map_or(&fa.name, |e| &e.name);
         map.entry(fa.file.clone())
             .or_default()
             .push((owner.clone(), fa.own_calls.clone()));

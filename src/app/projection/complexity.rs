@@ -114,7 +114,7 @@ fn push_magic_number_findings(out: &mut Vec<ComplexityFinding>, f: &FunctionAnal
             common: Finding {
                 file: f.file.clone(),
                 line: mn.line,
-                column: 0,
+                column: None,
                 rule_id: meta.rule_id.into(),
                 message: format!("{} {} in {}", meta.description, mn.value, f.qualified_name),
                 severity: SEV,
@@ -140,7 +140,7 @@ fn threshold(
         common: Finding {
             file: f.file.clone(),
             line: f.line,
-            column: f.column,
+            column: Some(f.column),
             rule_id: meta.rule_id.into(),
             message: format!(
                 "{} {metric_value} in {}",

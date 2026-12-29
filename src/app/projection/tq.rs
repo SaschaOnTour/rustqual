@@ -63,7 +63,7 @@ fn project_warning(w: &TqWarning, names: &FunctionNames) -> TqFinding {
         common: Finding {
             file: w.file.clone(),
             line: w.line,
-            column: w.column,
+            column: Some(w.column),
             rule_id: rule_id.into(),
             message: format!("{rule_id}: {function_name}"),
             severity: SEV,

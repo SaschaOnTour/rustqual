@@ -13,7 +13,7 @@ fn common(_dim: Dimension) -> Finding {
     Finding {
         file: "x.rs".into(),
         line: 1,
-        column: 0,
+        column: None,
         rule_id: "r".into(),
         message: "m".into(),
         severity: Severity::Medium,

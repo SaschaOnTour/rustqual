@@ -91,6 +91,8 @@ pub struct FragmentParticipant {
     pub function_at: FunctionPlace,
     pub file: String,
     pub line: usize,
+    /// 0-based column of the fragment's first statement.
+    pub column: usize,
     pub end_line: usize,
     /// Lines of the markers in this file that excused a pair of the group:
     /// they are in use, whichever place they sit above.
@@ -155,6 +157,8 @@ pub enum DryFindingDetails {
         /// The function whose body holds the import, as the analysis names
         /// it; `None` at module level.
         function: Option<String>,
+        /// Where that function's name stands: it may be on another line.
+        function_at: Option<FunctionPlace>,
     },
     Boilerplate {
         pattern_id: String,

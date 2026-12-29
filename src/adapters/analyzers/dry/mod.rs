@@ -11,6 +11,7 @@ mod components;
 pub mod dead_code;
 pub mod dead_types;
 pub(crate) mod declared_fields;
+pub(crate) mod declared_functions;
 pub(crate) mod declared_types;
 pub(crate) mod doc_scan;
 pub(crate) mod expr_shape;
@@ -84,7 +85,7 @@ pub(crate) fn collect_declared_functions(
     parsed: &[(String, String, syn::File)],
 ) -> Vec<DeclaredFunction> {
     let mut collector =
-        dead_code::DeclaredFnCollector::new(inherited_allow::inherited_levels(parsed));
+        declared_functions::DeclaredFnCollector::new(inherited_allow::inherited_levels(parsed));
     visit_all_files(parsed, &mut collector);
     collector.functions
 }

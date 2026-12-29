@@ -4,7 +4,9 @@ pub(crate) mod coverage_paths;
 pub(crate) mod dispatch;
 pub(crate) mod executions;
 pub(crate) mod lcov;
+mod named_items;
 pub(crate) mod sut;
+pub(crate) mod symbols;
 pub(crate) mod untested;
 
 use crate::adapters::analyzers::dry::call_kinds::declaration_key;
@@ -92,7 +94,10 @@ pub(crate) fn build_reaches_prod_set(
         }
     }
     // Seed: all production functions, by name and by what calls them.
-    let keys = |f: &DeclaredFunction| [f.name.clone(), declaration_key(&f.name, f.is_method)];
+    let keys = |f: &DeclaredFunction| {
+        let keyed = declaration_key(&f.name, f.call_form);
+        std::iter::once(f.name.clone()).chain(keyed)
+    };
     let mut reaches: HashSet<String> = declared_fns
         .iter()
         .filter(|f| !f.is_test)
@@ -148,16 +153,18 @@ pub(crate) fn analyze_test_quality(ctx: &TqContext<'_>) -> TqAnalysis {
     let coverage = ctx
         .coverage_path
         .and_then(|p| coverage_paths::read_report(p, &ctx.config.root, &analysed));
-    let mut seed: HashSet<String> = ctx.test_calls.iter().cloned().collect();
-    seed.extend(executed_under_test(coverage.as_ref()));
-    let transitive_tested = untested::build_transitive_tested_set(&seed, &full_graph);
+    let runs = runs_of(ctx.all_results, coverage.as_ref());
+    let seed: HashSet<String> = ctx.test_calls.iter().cloned().collect();
+    let mut transitive_tested = untested::build_transitive_tested_set(&seed, &full_graph);
+    let ran = executed_under_test(ctx.declared_fns, &runs);
+    transitive_tested.extend(untested::reached_beyond(&ran, &full_graph));
 
     let untested_fns = untested::detect_untested_functions(
         ctx.declared_fns,
         ctx.prod_calls,
         &transitive_tested,
         ctx.dead_code,
-        &named_in_report(coverage.as_ref()),
+        &runs,
     );
     warnings.extend(untested_fns);
 
@@ -171,21 +178,14 @@ pub(crate) fn analyze_test_quality(ctx: &TqContext<'_>) -> TqAnalysis {
     TqAnalysis { warnings }
 }
 
-/// The functions a coverage report knows about at all, executed or not.
-///
-/// The complement of `executed_under_test`: a name in here that is *not* in
-/// that set is a function the run measured and found unexecuted, which is a
-/// measured answer to TQ-003. A name in neither is one the report never saw.
-/// Operation: key collection over the aggregated report, own call in the closure.
-fn named_in_report(
-    coverage: Option<&std::collections::HashMap<String, lcov::LcovFileData>>,
-) -> HashSet<String> {
-    coverage
-        .into_iter()
-        .flat_map(|files| files.values())
-        .flat_map(lcov::hits_by_function_name)
-        .map(|(name, _)| name)
-        .collect()
+/// How often each analysed function ran, by place; empty without a report.
+/// Operation: option handling, own call in the closure.
+fn runs_of(
+    all_results: &[FunctionAnalysis],
+    coverage: Option<&HashMap<String, lcov::LcovFileData>>,
+) -> HashMap<executions::Place, u64> {
+    let by_place = |report| executions::runs_by_place(all_results, report);
+    coverage.map(by_place).unwrap_or_default()
 }
 
 /// Whether a coverage report at `path` answered anything.
@@ -195,40 +195,42 @@ fn named_in_report(
 /// `"coverage": "measured"` while the analysis had fallen back to the call
 /// graph entirely — the belief the flag exists to prevent.
 ///
-/// Asked of `named_in_report`, the very set that decides each finding's
-/// evidence, so the two cannot contradict each other: a finding is `Measured`
-/// only when the report names its function, which makes this set non-empty.
-/// Asking for a *positive* hit instead looked stricter and was wrong —
+/// A finding is `Measured` only when the report has a run of its function,
+/// which needs a function record in its file; so asking whether the report
+/// records any function of an analysed file cannot contradict it. Asking
+/// for a *positive* hit instead looked stricter and was wrong —
 /// `FNDA:0,target` is an answer, not a silence, and the run-level flag then
 /// said "call-graph-only" about a finding it had itself marked measured.
-/// Trivial: delegates to the parser and the report's name set.
+/// Operation: parse, then one emptiness check.
 pub(crate) fn coverage_is_measured(
     path: &std::path::Path,
     root: &std::path::Path,
     analysed: &HashSet<&str>,
 ) -> bool {
-    !named_in_report(coverage_paths::read_report(path, root, analysed).as_ref()).is_empty()
+    coverage_paths::read_report(path, root, analysed)
+        .is_some_and(|files| files.values().any(|data| !data.function_hits.is_empty()))
 }
 
-/// The functions the coverage run actually executed. When a report is present
-/// this is measurement rather than inference: `FNDA` says a test ran the
-/// function, whatever the call graph could or could not follow — a generic
-/// helper reached only through a macro, a trait object, a build-time-generated
-/// caller. It only ever adds to the tested set, so a missing or stale report
-/// leaves the call-graph answer untouched.
-///
-/// Reads the same per-name aggregation TQ-004 uses, so the two cannot disagree
-/// about which function a mangled symbol belongs to.
-/// Operation: filter over the aggregated report, own call in the closure.
+/// The functions the coverage run actually executed, as the keys their
+/// bodies are reached by: a free function's or a method's own key, an
+/// associated function's name. When a report is present this is
+/// measurement rather than inference — whatever the call graph could or
+/// could not follow, a generic helper reached only through a macro, a trait
+/// object, a build-time-generated caller. Keyed by the function that ran,
+/// not its name: a run of the free `q` says nothing about the method `q`.
+/// Operation: filter over the declared functions, own call in the closure.
 fn executed_under_test(
-    coverage: Option<&std::collections::HashMap<String, lcov::LcovFileData>>,
-) -> Vec<String> {
-    coverage
-        .into_iter()
-        .flat_map(|files| files.values())
-        .flat_map(lcov::hits_by_function_name)
-        .filter(|(_, hits)| *hits > 0)
-        .map(|(name, _)| name)
+    declared_fns: &[DeclaredFunction],
+    runs: &HashMap<executions::Place, u64>,
+) -> HashSet<String> {
+    let key = |f: &DeclaredFunction| declaration_key(&f.name, f.call_form);
+    declared_fns
+        .iter()
+        .filter(|f| {
+            runs.get(&(f.file.clone(), f.line, f.column))
+                .is_some_and(|h| *h > 0)
+        })
+        .map(|f| key(f).unwrap_or_else(|| f.name.clone()))
         .collect()
 }
 

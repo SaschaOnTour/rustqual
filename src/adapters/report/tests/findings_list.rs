@@ -26,7 +26,7 @@ fn common(file: &str, line: usize, _dim: crate::findings::Dimension) -> Finding 
     Finding {
         file: file.into(),
         line,
-        column: 0,
+        column: None,
         rule_id: "test".into(),
         message: "test".into(),
         severity: crate::domain::Severity::Medium,
@@ -247,8 +247,7 @@ fn test_format_findings_empty_yields_empty_string() {
 #[test]
 fn test_format_findings_emits_file_line_category_and_function_name() {
     let entries = vec![FindingEntry::new(
-        "src/foo.rs",
-        10,
+        ("src/foo.rs", 10, None),
         "VIOLATION",
         "logic + calls".into(),
         "fn_x".into(),
@@ -290,4 +289,20 @@ fn api_marker_orphan_renders_as_qual_api_not_qual_allow() {
         "must not claim it is a qual:allow: {}",
         entry.detail
     );
+}
+
+#[test]
+fn an_entry_with_a_column_shows_it_after_the_line() {
+    let at = |column| {
+        FindingEntry::new(
+            ("src/a.rs", 1, column),
+            "VIOLATION",
+            String::new(),
+            "A::f".into(),
+        )
+    };
+    let s = crate::report::findings_list::format_findings(&[at(Some(17)), at(Some(58)), at(None)]);
+    assert!(s.contains("src/a.rs:1:17  VIOLATION"), "{s}");
+    assert!(s.contains("src/a.rs:1:58  VIOLATION"), "{s}");
+    assert!(s.contains("src/a.rs:1  VIOLATION"), "{s}");
 }

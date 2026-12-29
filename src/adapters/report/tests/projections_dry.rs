@@ -142,6 +142,7 @@ fn dead_code_boilerplate_wildcard_buckets_built_and_drop_suppressed() {
             details: DryFindingDetails::Wildcard {
                 module_path: "foo::*".into(),
                 function: None,
+                function_at: None,
             },
         },
     ];
@@ -188,6 +189,7 @@ fn duplicate_and_fragment_groups_carry_participants() {
                     function_name: "frag_a".into(),
                     file: "lib.rs".into(),
                     line: 10,
+                    column: 0,
                     end_line: 14,
                     used_markers: vec![],
                 }]

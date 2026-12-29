@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 
-use syn::spanned::Spanned;
 use syn::visit::Visit;
 
 use crate::adapters::shared::file_visitor::{visit_all_files, FileVisitor};
@@ -12,6 +11,8 @@ pub struct WildcardImportWarning {
     pub file: String,
     /// Line number of the `use` statement.
     pub line: usize,
+    /// 0-based column of its `use`: another item may stand on the line.
+    pub column: usize,
     /// Full module path of the wildcard import (e.g. `crate::adapters::analyzers::iosp::*`).
     pub module_path: String,
     /// Line and column of the name of the function whose body holds the
@@ -73,9 +74,9 @@ impl WildcardCollector {
             || prefix.iter().any(|p| p == "prelude")
     }
 
-    /// Record a wildcard-import warning for `prefix` at `line`.
+    /// Record a wildcard-import warning for `prefix` at `(line, column)`.
     /// Operation: path formatting + push, no own calls.
-    fn push_glob_warning(&mut self, prefix: &[String], line: usize) {
+    fn push_glob_warning(&mut self, prefix: &[String], (line, column): (usize, usize)) {
         let module_path = if prefix.is_empty() {
             "*".to_string()
         } else {
@@ -84,6 +85,7 @@ impl WildcardCollector {
         self.warnings.push(WildcardImportWarning {
             file: self.file.clone(),
             line,
+            column,
             module_path,
             function_at: self.current_fn,
             suppressed: false,
@@ -116,7 +118,8 @@ impl<'ast> Visit<'ast> for WildcardCollector {
                     stack.push((new_prefix, &p.tree));
                 }
                 syn::UseTree::Glob(_) if !self.skip_glob(&prefix) => {
-                    self.push_glob_warning(&prefix, node.span().start().line);
+                    let at = node.use_token.span.start();
+                    self.push_glob_warning(&prefix, (at.line, at.column));
                 }
                 syn::UseTree::Group(g) => {
                     for item in &g.items {
@@ -143,12 +146,16 @@ impl<'ast> Visit<'ast> for WildcardCollector {
         });
     }
 
+    /// A module declared in a function's body owns its imports: no function
+    /// does.
     fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
         let prev = self.in_test;
         if super::has_cfg_test(&node.attrs) {
             self.in_test = true;
         }
+        let outer_fn = self.current_fn.take();
         syn::visit::visit_item_mod(self, node);
+        self.current_fn = outer_fn;
         self.in_test = prev;
     }
 }

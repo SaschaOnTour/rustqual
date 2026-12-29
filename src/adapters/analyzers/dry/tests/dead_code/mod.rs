@@ -6,6 +6,7 @@ mod called_positions;
 mod component_contexts;
 mod component_names;
 mod components;
+mod forwarded_positions;
 mod indirect_calls;
 mod lint_exemptions;
 mod macro_bodies;

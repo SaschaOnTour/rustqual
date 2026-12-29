@@ -2,6 +2,7 @@
 //! a line, and whatever order `--sort-by-effort` puts them in. The formats
 //! used to look the name up by file and line and took the first match.
 
+use super::identity::on_line;
 use super::run;
 
 /// `z` has too many parameters and `b` mixes logic and calls, on one line
@@ -35,7 +36,7 @@ fn a_finding_names_its_own_function() {
         let owner = |category: &str, line: &str| {
             listed
                 .lines()
-                .filter(|l| l.contains(category) && l.contains(&format!("lib.rs:{line} ")))
+                .filter(|l| l.contains(category) && on_line(l, line.parse().unwrap()))
                 .map(|l| l.rsplit(" in ").next().unwrap_or("").trim().to_string())
                 .collect::<Vec<_>>()
         };
@@ -193,7 +194,7 @@ fn findings_of_one_method_name_it_alike() {
     let listed = run(dir.path(), &["--findings"]);
     let owners: std::collections::BTreeSet<&str> = listed
         .lines()
-        .filter(|l| l.contains("lib.rs:3 "))
+        .filter(|l| on_line(l, 3))
         .filter_map(|l| l.rsplit_once(" in ").map(|(_, name)| name.trim()))
         .collect();
     assert!(listed.contains("DEAD_CODE"), "{listed}");

@@ -2,7 +2,7 @@ use syn::spanned::Spanned;
 use syn::visit::Visit;
 
 use super::fragment_context::Region;
-pub use super::fragment_context::{FragmentContext, Regions, StmtLines, WindowIndex};
+pub use super::fragment_context::{FragmentContext, Regions, StmtLines, StmtSpan, WindowIndex};
 use super::fragment_groups::{
     index_windows, shared_fragments, stretches, SharedFragment, WindowEntry,
 };
@@ -39,6 +39,9 @@ pub struct FragmentEntry {
     /// for every reader after the analysis.
     pub function_at: (usize, usize),
     pub start_line: usize,
+    /// 0-based column of its first statement: another item may stand on
+    /// that line.
+    pub start_column: usize,
     pub end_line: usize,
     /// Index of the statement the place begins at.
     pub first_stmt: usize,
@@ -56,7 +59,7 @@ pub(crate) struct FnInfo {
     /// Line and 0-based column of the function's name.
     name_at: (usize, usize),
     /// (start_line, end_line) for each top-level statement in the body.
-    stmt_lines: Vec<(usize, usize)>,
+    stmt_lines: Vec<StmtSpan>,
 }
 
 // ── Detection API ───────────────────────────────────────────────
@@ -122,7 +125,7 @@ fn build_groups(
                 .zip(&fragment.absorbed)
                 .map(|(&(fn_idx, start), absorbed)| {
                     let info = &fn_infos[fn_idx];
-                    let (start_line, end_line) =
+                    let ((start_line, start_column), end_line) =
                         span(info, start, start + fragment.statement_count - 1);
                     FragmentEntry {
                         function: fn_idx,
@@ -130,6 +133,7 @@ fn build_groups(
                         file: info.file.clone(),
                         function_at: info.name_at,
                         start_line,
+                        start_column,
                         end_line,
                         first_stmt: start,
                         overlap_stmt: *absorbed,
@@ -175,10 +179,10 @@ fn context_of(
 
 /// Source `(start_line, end_line)` for statements `start..=end` of `info`.
 /// Operation: two indexed lookups, no own calls.
-fn stmt_line_span(info: &FnInfo, start: usize, end: usize) -> (usize, usize) {
-    let line_start = info.stmt_lines.get(start).map_or(0, |l| l.0);
-    let line_end = info.stmt_lines.get(end).map_or(line_start, |l| l.1);
-    (line_start, line_end)
+fn stmt_line_span(info: &FnInfo, start: usize, end: usize) -> ((usize, usize), usize) {
+    let first = info.stmt_lines.get(start).map_or((0, 0), |s| s.start);
+    let line_end = info.stmt_lines.get(end).map_or(first.0, |s| s.end_line);
+    (first, line_end)
 }
 
 // ── FragmentCollector (AST visitor) ─────────────────────────────
@@ -216,10 +220,16 @@ impl FragmentCollector<'_> {
             return;
         }
 
-        let stmt_lines: Vec<(usize, usize)> = body
+        let stmt_lines: Vec<StmtSpan> = body
             .stmts
             .iter()
-            .map(|s| (s.span().start().line, s.span().end().line))
+            .map(|s| {
+                let (start, end) = (s.span().start(), s.span().end());
+                StmtSpan {
+                    start: (start.line, start.column),
+                    end_line: end.line,
+                }
+            })
             .collect();
 
         let name = ident.to_string();

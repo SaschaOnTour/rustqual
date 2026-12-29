@@ -196,8 +196,7 @@ fn footer_with_findings_points_at_rule_cards_and_allow_guide() {
     use crate::ports::Reporter;
     use crate::report::findings_list::FindingEntry;
     let entries = [FindingEntry::new(
-        "src/x.rs",
-        1,
+        ("src/x.rs", 1, None),
         "BOILERPLATE",
         "BP-009".into(),
         "build_thing".into(),

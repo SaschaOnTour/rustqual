@@ -13,7 +13,7 @@ fn common(_dim: Dimension, file: &str, suppressed: bool) -> Finding {
     Finding {
         file: file.into(),
         line: 5,
-        column: 0,
+        column: None,
         rule_id: "r".into(),
         message: "fallback".into(),
         severity: Severity::Medium,
@@ -55,6 +55,7 @@ fn dry_messages_per_kind_and_suppressed_dropped() {
                 function_name: "fragfn".into(),
                 file: "f.rs".into(),
                 line: 2,
+                column: 0,
                 end_line: 6,
                 used_markers: vec![],
             }]

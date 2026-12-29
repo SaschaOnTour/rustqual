@@ -34,7 +34,7 @@ impl<'ast> Visit<'ast> for MacroCallVisitor<'_> {
                 self.hits.push(MatchLocation {
                     file: self.file.to_string(),
                     line: start.line,
-                    column: start.column,
+                    column: Some(start.column),
                     kind: ViolationKind::MacroCall { name },
                 });
             }

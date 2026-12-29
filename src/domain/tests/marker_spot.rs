@@ -8,7 +8,7 @@ const SPOT: MarkerSpot = MarkerSpot {
     header_column: None,
     last: 20,
     end_column: None,
-    inner_item: None,
+    inner_items: Vec::new(),
 };
 
 #[test]
@@ -74,7 +74,7 @@ fn a_column_tells_two_items_on_one_line_apart() {
         header_column: Some(7),
         last: 2,
         end_column: Some(13),
-        inner_item: None,
+        inner_items: Vec::new(),
     };
     assert!(spot.names(2, Some(7), 3));
     assert!(!spot.names(2, Some(21), 3));

@@ -109,6 +109,10 @@ pub struct FunctionRecord {
     /// a method (`x.f()`).
     pub has_receiver: bool,
     pub own_calls: Vec<String>,
+    /// For a function declared in a body, where the name of the outermost
+    /// function around it stands (line, column, in the same file): the
+    /// only body a call to it can stand in.
+    pub enclosing: Option<(usize, usize)>,
     pub is_trait_impl: bool,
     /// Refactoring effort estimate, populated for violations only.
     pub effort_score: Option<f64>,

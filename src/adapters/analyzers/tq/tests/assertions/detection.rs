@@ -163,3 +163,38 @@ fn method_call_only_no_warning() {
     );
     assert!(warnings.is_empty());
 }
+
+/// An item the test declares is not the test: what it asserts or calls counts
+/// only through a call from the test, and that call counts already.
+#[test]
+fn an_item_declared_in_a_test_lends_it_no_assertion() {
+    for item in [
+        "fn hidden() { assert!(true); }",
+        "struct H; impl H { fn check() { assert!(true); } }",
+        "trait T { fn check() { assert!(true); } }",
+        "mod m { fn check() { assert!(true); } }",
+        "fn hidden() { run(); }",
+    ] {
+        let code = format!("#[test]\nfn t() {{ {item} }}\n");
+        let warnings = parse_and_detect(&code);
+        assert_eq!(warnings.len(), 1, "{item}");
+    }
+    let called = "#[test]\nfn t() { fn check() { assert!(true); } check(); }\n";
+    assert!(parse_and_detect(called).is_empty());
+}
+
+#[test]
+fn an_item_the_test_names_lends_it_what_it_asserts() {
+    // A value of a local type runs its `Drop`; a function handed to a macro
+    // by name may be called there; one local function may call another.
+    for code in [
+        "struct G; impl Drop for G { fn drop(&mut self) { assert!(true); } } let _g = G;",
+        "fn go() -> u8 { run() } check!(go);",
+        "const C: () = assert!(true);",
+        "fn outer() { inner() } fn inner() { assert!(true); } outer();",
+        "mod m { pub fn check() { assert!(true); } } m::check();",
+    ] {
+        let code = format!("#[test]\nfn t() {{ {code} }}\n");
+        assert!(parse_and_detect(&code).is_empty(), "{code}");
+    }
+}

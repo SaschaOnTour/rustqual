@@ -51,7 +51,7 @@ fn test_empty_call_graph_falls_back_to_direct() {
     let prod_calls: HashSet<String> = ["a", "b"].iter().map(|s| s.to_string()).collect();
     let tested: HashSet<String> = ["a".to_string()].into();
 
-    let warnings = detect_untested_functions(&declared, &prod_calls, &tested, &[], &HashSet::new());
+    let warnings = detect_untested_functions(&declared, &prod_calls, &tested, &[], &HashMap::new());
     assert_eq!(warnings.len(), 1);
     assert_eq!(warnings[0].function_name, "b");
 }

@@ -1,7 +1,9 @@
 mod assertions;
 mod coverage;
 mod dispatch;
+mod executions;
 mod lcov;
 mod root;
 mod sut;
+mod symbols;
 mod untested;

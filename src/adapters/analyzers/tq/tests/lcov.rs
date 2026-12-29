@@ -162,3 +162,18 @@ fn a_function_record_names_its_first_line() {
     let hits = &report["src/lib.rs"].function_hits;
     assert!(hits.contains_key("<impl Foo<A, B>>::bar"));
 }
+
+/// A merged report can name one file twice; its runs add up, in either
+/// order, as `lcov` merges them.
+#[test]
+fn records_of_one_file_add_up() {
+    let ran = "SF:src/lib.rs\nFN:2,r\nFNDA:1,r\nDA:2,1\nend_of_record\n";
+    let idle = "SF:src/lib.rs\nFN:2,r\nFNDA:0,r\nDA:2,0\nDA:3,0\nend_of_record\n";
+    for report in [format!("{ran}{idle}"), format!("{idle}{ran}")] {
+        let data = &parse_content(&report)["src/lib.rs"];
+        assert_eq!(data.function_hits.get("r"), Some(&1), "{report}");
+        assert_eq!(data.line_hits.get(&2), Some(&1), "{report}");
+        assert_eq!(data.line_hits.get(&3), Some(&0), "{report}");
+        assert_eq!(data.function_lines.get("r"), Some(&2), "{report}");
+    }
+}

@@ -35,11 +35,12 @@ pub(super) fn tq_category_detail(f: &TqFinding) -> (&'static str, String) {
     (f.kind.meta().ai_category, detail)
 }
 
-/// A partner as the detail names it: its function, and where it stands, so
-/// that two partners on one line are told apart.
+/// A partner as the detail names it: its function, and where it stands, the
+/// column 0-based as given and shown 1-based, so that two partners on one
+/// line are told apart.
 /// Operation: formatting.
-fn partner(function: &str, file: &str, line: usize) -> String {
-    format!("{function} ({file}:{line})")
+fn partner(function: &str, (file, line, column): (&str, usize, usize)) -> String {
+    format!("{function} ({file}:{line}:{})", column + 1)
 }
 
 /// What a duplicate finding says about its partners. In a near-duplicate
@@ -61,7 +62,10 @@ fn duplicate_detail(
             .iter()
             .enumerate()
             .filter(|(index, p)| !f.is_own(*index) && (p.side == own_side) == same_side)
-            .map(|(_, p)| partner(&p.function_name, &p.file, p.line))
+            .map(|(_, p)| {
+                let at = &p.function_at;
+                partner(&p.function_name, (&p.file, at.line, at.column))
+            })
             .collect();
         locations.join(", ")
     };
@@ -94,7 +98,7 @@ fn fragment_detail(
         .iter()
         .enumerate()
         .filter(|(index, _)| !f.is_own(*index))
-        .map(|(_, p)| partner(&p.function_name, &p.file, p.line))
+        .map(|(_, p)| partner(&p.function_name, (&p.file, p.line, p.column)))
         .collect();
     match partners.is_empty() {
         true => format!("{statements} stmts"),

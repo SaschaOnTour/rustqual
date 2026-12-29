@@ -21,6 +21,8 @@ pub struct GithubIospView {
 pub struct GithubIospRow {
     pub(crate) file: String,
     pub(crate) line: usize,
+    /// 1-based, `None` where the finding carries none.
+    pub(crate) column: Option<usize>,
     pub(crate) severity: Severity,
     pub(crate) logic_locations: Vec<(String, usize)>,
     pub(crate) call_locations: Vec<(String, usize)>,
@@ -34,6 +36,8 @@ pub struct GithubComplexityView {
 pub struct GithubComplexityRow {
     pub(crate) file: String,
     pub(crate) line: usize,
+    /// 1-based, `None` where the finding carries none.
+    pub(crate) column: Option<usize>,
     pub(crate) kind: ComplexityFindingKind,
     pub(crate) message: String,
 }
@@ -41,6 +45,8 @@ pub struct GithubComplexityRow {
 pub struct GithubDetailRow<D> {
     pub(crate) file: String,
     pub(crate) line: usize,
+    /// 1-based, `None` where the finding carries none.
+    pub(crate) column: Option<usize>,
     pub(crate) severity: Severity,
     pub(crate) details: D,
     pub(crate) fallback_message: String,

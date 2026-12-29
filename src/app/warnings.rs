@@ -1,8 +1,9 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::adapters::analyzers::iosp::{Classification, FunctionAnalysis};
 use crate::adapters::shared::marked_declaration::{marker_of, MarkerLines};
 use crate::app::complexity_suppressions::{bool_warns, metric_warns};
+use crate::app::leaf_reclassification::call_spellings;
 use crate::app::limits::function_limits;
 use crate::config::Config;
 use crate::domain::analysis_data::FunctionLimits;
@@ -15,52 +16,14 @@ pub(crate) fn apply_recursive_annotations(
     results: &mut [FunctionAnalysis],
     recursive_lines: &MarkerLines,
 ) {
+    let spellings = |fa: &FunctionAnalysis| call_spellings(fa);
     results.iter_mut().for_each(|fa| {
         let is_marked = marker_of(recursive_lines, &fa.file, (fa.line, Some(fa.column))).is_some();
         if is_marked {
-            let self_name = &fa.name;
-            let qualified = &fa.qualified_name;
-            fa.own_calls
-                .retain(|call| call != self_name && call != qualified);
+            let own = spellings(fa);
+            fa.own_calls.retain(|call| !own.contains(call));
         }
     });
-}
-
-/// Reclassify Violations whose own calls all target safe functions.
-/// Safe = any non-Violation (Operations, Trivials, and Integrations).
-/// Iterates until stable to handle cascading reclassification.
-/// Operation: loop + set operations, no own calls.
-pub(crate) fn apply_leaf_reclassification(results: &mut [FunctionAnalysis]) {
-    loop {
-        let safe_names: HashSet<String> = results
-            .iter()
-            .filter(|f| !matches!(f.classification, Classification::Violation { .. }))
-            .flat_map(|f| {
-                [
-                    f.name.clone(),
-                    f.qualified_name.clone(),
-                    format!(".{}()", f.name),
-                ]
-            })
-            .collect();
-
-        let mut changed = false;
-        results.iter_mut().for_each(|fa| {
-            if matches!(fa.classification, Classification::Violation { .. })
-                && fa.own_calls.iter().all(|call| safe_names.contains(call))
-            {
-                fa.classification = Classification::Operation;
-                fa.own_calls.clear();
-                fa.severity = None;
-                fa.effort_score = None;
-                changed = true;
-            }
-        });
-
-        if !changed {
-            break;
-        }
-    }
 }
 
 /// Reclassify IOSP violations in test functions as Trivial.

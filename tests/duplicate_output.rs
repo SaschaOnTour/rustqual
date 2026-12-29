@@ -120,7 +120,7 @@ fn ai_tells_a_twin_which_partner_is_identical_and_which_is_similar() {
         similar.contains("lib.rs:39") && !similar.contains("lib.rs:20"),
         "{near}"
     );
-    assert_eq!(identical, "beta (lib.rs:20)");
+    assert_eq!(identical, "beta (lib.rs:20:8)");
 }
 
 #[test]

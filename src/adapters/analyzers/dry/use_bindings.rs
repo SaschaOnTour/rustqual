@@ -54,6 +54,9 @@ pub(crate) struct DeclaredNames {
     pub(crate) traits: HashSet<String>,
     /// The structs of the workspace.
     pub(crate) structs: HashSet<String>,
+    /// Its unions and type aliases: types too, for whether a qualifier is a
+    /// module (`path_uses`).
+    pub(crate) other_types: HashSet<String>,
     /// Every `use … as`, (alias, original).
     pub(crate) renames: Vec<(String, String)>,
 }
@@ -177,6 +180,18 @@ impl<'ast> Visit<'ast> for DeclaredNamesCollector {
     fn visit_item_struct(&mut self, node: &'ast syn::ItemStruct) {
         self.names.structs.insert(node.ident.to_string());
         syn::visit::visit_item_struct(self, node);
+    }
+
+    /// Operation: one set insert, then the default walk.
+    fn visit_item_union(&mut self, node: &'ast syn::ItemUnion) {
+        self.names.other_types.insert(node.ident.to_string());
+        syn::visit::visit_item_union(self, node);
+    }
+
+    /// Operation: one set insert, then the default walk.
+    fn visit_item_type(&mut self, node: &'ast syn::ItemType) {
+        self.names.other_types.insert(node.ident.to_string());
+        syn::visit::visit_item_type(self, node);
     }
 
     /// Operation: one set insert, then the default walk.

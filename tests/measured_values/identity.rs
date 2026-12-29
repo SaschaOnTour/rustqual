@@ -13,12 +13,19 @@ pub(super) fn project(lib: &str, config: &str) -> tempfile::TempDir {
     dir
 }
 
+/// Whether a `--findings` row stands on `line` of `src/lib.rs`, whatever its
+/// column.
+pub(super) fn on_line(row: &str, line: usize) -> bool {
+    let rest = row.trim_start().strip_prefix(&format!("src/lib.rs:{line}"));
+    rest.is_some_and(|r| r.starts_with(':') || r.starts_with(' '))
+}
+
 /// The functions `--findings` names for `category` at `line`, sorted; an
 /// empty string for a finding that names none.
 pub(super) fn owners(listed: &str, category: &str, line: usize) -> Vec<String> {
     let mut found: Vec<String> = listed
         .lines()
-        .filter(|l| l.contains(&format!("lib.rs:{line} ")))
+        .filter(|l| on_line(l, line))
         .filter(|l| l.split_whitespace().nth(1) == Some(category))
         .map(|l| match l.rsplit_once("  in ") {
             Some((_, name)) => name.trim().to_string(),
@@ -86,7 +93,7 @@ fn twins_on_one_line_are_each_named_after_themselves() {
     let fragments = ai_entries(dir.path(), "fragment", 2);
     assert_eq!(fragments.len(), 2, "{fragments:?}");
     assert!(
-        fragments.iter().all(|(_, d)| d.ends_with("(src/lib.rs:2)")),
+        fragments.iter().all(|(_, d)| d.contains("(src/lib.rs:2:")),
         "each fragment names its partner on the same line: {fragments:?}"
     );
 }

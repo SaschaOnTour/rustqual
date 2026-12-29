@@ -52,8 +52,12 @@ fn a_fragment_twice_on_one_line_is_its_own_partner() {
         .filter(|(f, _)| f == "left")
         .map(|(_, d)| d.as_str())
         .collect();
-    let expected = "4 stmts also in left (src/lib.rs:1), right (src/lib.rs:2)";
-    assert_eq!(left, [expected, expected], "{found:?}");
+    // Each names the other place on line 1, told apart by its column.
+    let expected = [
+        "4 stmts also in left (src/lib.rs:1:106), right (src/lib.rs:2:31)",
+        "4 stmts also in left (src/lib.rs:1:30), right (src/lib.rs:2:31)",
+    ];
+    assert_eq!(left, expected, "{found:?}");
 }
 
 /// Partners on one line are told apart by their names.
@@ -66,8 +70,11 @@ fn a_partner_is_named_by_its_function() {
     let dir = project(&lib, FRAGMENTS);
     let found = ai_entries(dir.path(), "duplicate", 1);
     let expected = [
-        ("a".to_string(), "exact with b (src/lib.rs:2)".to_string()),
-        ("c".to_string(), "exact with d (src/lib.rs:2)".to_string()),
+        ("a".to_string(), "exact with b (src/lib.rs:2:8)".to_string()),
+        (
+            "c".to_string(),
+            "exact with d (src/lib.rs:2:102)".to_string(),
+        ),
     ];
     assert_eq!(found, expected);
 }

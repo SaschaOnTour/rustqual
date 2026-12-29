@@ -21,6 +21,8 @@ pub struct RepeatedMatchGroup {
 pub struct RepeatedMatchEntry {
     pub file: String,
     pub line: usize,
+    /// 0-based column of its `match`: another item may stand on the line.
+    pub column: usize,
     pub function_name: String,
     /// Line and 0-based column of the function's name: which function the
     /// match stands in.
@@ -32,6 +34,7 @@ pub struct RepeatedMatchEntry {
 pub(crate) struct CollectedMatch {
     pub(crate) file: String,
     pub(crate) line: usize,
+    pub(crate) column: usize,
     pub(crate) function_name: String,
     pub(crate) function_at: (usize, usize),
     pub(crate) arm_count: usize,
@@ -174,11 +177,12 @@ impl<'ast> Visit<'ast> for MatchPatternCollector {
             };
             let hash = normalize(node);
             let enum_name = extract_enum_name(node);
-            let line = node.match_token.span.start().line;
+            let at = node.match_token.span.start();
 
             self.collected.push(CollectedMatch {
                 file: self.file.clone(),
-                line,
+                line: at.line,
+                column: at.column,
                 function_name: self.current_fn.clone(),
                 function_at: self.current_fn_at,
                 arm_count: node.arms.len(),
@@ -220,6 +224,7 @@ fn project_group(entries: Vec<CollectedMatch>) -> RepeatedMatchGroup {
         .map(|e| RepeatedMatchEntry {
             file: e.file,
             line: e.line,
+            column: e.column,
             function_name: e.function_name,
             function_at: e.function_at,
             arm_count: e.arm_count,

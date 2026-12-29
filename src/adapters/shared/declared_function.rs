@@ -3,6 +3,29 @@
 //! type with no analyzer dependency, so it lives in `shared/` rather than
 //! inside one analyzer that others reach into.
 
+/// How a call can run a function: a free function by a bare or module path
+/// (`q()`, `m::q()`), a method with a receiver also by a method call
+/// (`x.q()`), an associated function without one only through its type
+/// (`B::q()`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CallForm {
+    #[default]
+    Free,
+    Method,
+    Associated,
+}
+
+impl CallForm {
+    /// The form of an item of an `impl` or a trait with this signature.
+    /// Trivial: one branch.
+    pub fn of_item(sig: &syn::Signature) -> Self {
+        match sig.receiver() {
+            Some(_) => CallForm::Method,
+            None => CallForm::Associated,
+        }
+    }
+}
+
 /// A declared function with metadata for dead-code / test-quality analysis.
 #[derive(Default)]
 pub struct DeclaredFunction {
@@ -15,9 +38,9 @@ pub struct DeclaredFunction {
     pub is_test: bool,
     pub is_main: bool,
     pub is_trait_impl: bool,
-    /// Declared in an `impl` or a trait: called as a method or through a
-    /// type, never by a bare name (see `call_kinds`).
-    pub is_method: bool,
+    /// How a call can mean it: by a bare or module path, as a method, or
+    /// only through its type (see `call_kinds`).
+    pub call_form: CallForm,
     /// Declared `pub`, not merely `pub(crate)`.
     pub is_pub: bool,
     /// Excused from the dead-code question by an attribute: an

@@ -167,6 +167,7 @@ fn wildcard_suppressed(w_line: usize, sup_line: usize, dim: Dimension) -> bool {
     let mut warnings = vec![WildcardImportWarning {
         file: "test.rs".to_string(),
         line: w_line,
+        column: 0,
         module_path: "crate::x::*".to_string(),
         function_at: None,
         suppressed: false,
@@ -232,6 +233,7 @@ fn one_entry_frag(suppressed: bool) -> FragmentGroup {
             qualified_name: "f".into(),
             file: "test.rs".into(),
             start_line: 1,
+            start_column: 0,
             end_line: 3,
             first_stmt: 0,
             overlap_stmt: None,
@@ -260,6 +262,7 @@ fn one_wildcard(suppressed: bool) -> WildcardImportWarning {
     WildcardImportWarning {
         file: "test.rs".into(),
         line: 1,
+        column: 0,
         module_path: "crate::x::*".into(),
         function_at: None,
         suppressed,
@@ -273,6 +276,7 @@ fn one_entry_rep(suppressed: bool) -> RepeatedMatchGroup {
             function_at: (0, 0),
             file: "test.rs".into(),
             line: 1,
+            column: 0,
             function_name: "h".into(),
             arm_count: 4,
         }],

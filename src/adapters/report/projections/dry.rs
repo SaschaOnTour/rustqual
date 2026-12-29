@@ -57,6 +57,11 @@ pub(crate) struct WildcardRow {
     pub module_path: String,
     pub file: String,
     pub line: usize,
+    /// 1-based column of the `use`.
+    pub column: Option<usize>,
+    /// The function whose body holds the import, and where its name stands;
+    /// `None` at module level.
+    pub function: Option<(String, crate::domain::FunctionPlace)>,
 }
 
 /// The DRY buckets, reporter-agnostic. Dead functions and dead types share
@@ -232,10 +237,16 @@ pub(crate) fn wildcard_rows(findings: &[DryFinding]) -> Vec<WildcardRow> {
         .iter()
         .filter(|f| !f.common.suppressed)
         .filter_map(|f| match &f.details {
-            DryFindingDetails::Wildcard { module_path, .. } => Some(WildcardRow {
+            DryFindingDetails::Wildcard {
+                module_path,
+                function,
+                function_at,
+            } => Some(WildcardRow {
                 module_path: module_path.clone(),
                 file: f.common.file.clone(),
                 line: f.common.line,
+                column: f.common.shown_column(),
+                function: function.clone().zip(function_at.clone()),
             }),
             _ => None,
         })

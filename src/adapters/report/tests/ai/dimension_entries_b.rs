@@ -7,7 +7,7 @@ fn build_srp_emit_dimension_specific_categories() {
         common: Finding {
             file: "src/a.rs".into(),
             line: 10,
-            column: 0,
+            column: None,
             rule_id: "srp/struct_cohesion".into(),
             message: "x".into(),
             severity: crate::domain::Severity::Medium,
@@ -86,7 +86,7 @@ fn build_test_quality_emit_correct_categories() {
         common: Finding {
             file: "src/test.rs".into(),
             line: 1,
-            column: 0,
+            column: None,
             rule_id: "tq/no_assertion".into(),
             message: "test fn has no asserts".into(),
             severity: crate::domain::Severity::Medium,

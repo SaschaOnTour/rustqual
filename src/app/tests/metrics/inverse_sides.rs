@@ -222,6 +222,7 @@ fn fragment_in(functions: &[&str], marked: &[usize]) -> bool {
                 qualified_name: name.to_string(),
                 file: "codec.rs".to_string(),
                 start_line: line_of(i),
+                start_column: 0,
                 end_line: line_of(i) + 3,
                 first_stmt: 0,
                 overlap_stmt: None,

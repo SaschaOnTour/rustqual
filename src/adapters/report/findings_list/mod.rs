@@ -33,6 +33,9 @@ use crate::report::AnalysisResult;
 pub struct FindingEntry {
     pub file: String,
     pub line: usize,
+    /// 1-based, `None` where the finding carries none: two functions can
+    /// share a line, never a column.
+    pub column: Option<usize>,
     pub category: &'static str,
     pub detail: String,
     pub function_name: String,
@@ -40,8 +43,7 @@ pub struct FindingEntry {
 
 impl FindingEntry {
     pub(crate) fn new(
-        file: &str,
-        line: usize,
+        (file, line, column): (&str, usize, Option<usize>),
         category: &'static str,
         detail: String,
         function_name: String,
@@ -49,6 +51,7 @@ impl FindingEntry {
         Self {
             file: file.to_string(),
             line,
+            column,
             category,
             detail,
             function_name,
@@ -85,6 +88,7 @@ impl ReporterImpl for FindingsListReporter {
             .map(|f| ListIospRow {
                 file: f.common.file.clone(),
                 line: f.common.line,
+                column: f.common.shown_column(),
                 function_name: f.function.clone(),
             })
             .collect()
@@ -97,6 +101,7 @@ impl ReporterImpl for FindingsListReporter {
             .map(|f| ListComplexityRow {
                 file: f.common.file.clone(),
                 line: f.common.line,
+                column: f.common.shown_column(),
                 function_name: f.function.clone(),
                 finding: f.clone(),
             })
@@ -110,6 +115,7 @@ impl ReporterImpl for FindingsListReporter {
             .map(|f| ListDryRow {
                 file: f.common.file.clone(),
                 line: f.common.line,
+                column: f.common.shown_column(),
                 function_name: f.function().unwrap_or_default().to_string(),
                 finding: f.clone(),
             })
@@ -123,6 +129,7 @@ impl ReporterImpl for FindingsListReporter {
             .map(|f| ListSrpRow {
                 file: f.common.file.clone(),
                 line: f.common.line,
+                column: f.common.shown_column(),
                 function_name: f.function.clone().unwrap_or_default(),
                 finding: f.clone(),
             })
@@ -136,6 +143,7 @@ impl ReporterImpl for FindingsListReporter {
             .map(|f| ListCouplingRow {
                 file: f.common.file.clone(),
                 line: f.common.line,
+                column: f.common.shown_column(),
                 function_name: String::new(),
                 finding: f.clone(),
             })
@@ -149,6 +157,7 @@ impl ReporterImpl for FindingsListReporter {
             .map(|f| ListTqRow {
                 file: f.common.file.clone(),
                 line: f.common.line,
+                column: f.common.shown_column(),
                 function_name: f.function_name.clone(),
                 kind: f.kind,
             })
@@ -162,6 +171,7 @@ impl ReporterImpl for FindingsListReporter {
             .map(|f| ListArchRow {
                 file: f.common.file.clone(),
                 line: f.common.line,
+                column: f.common.shown_column(),
                 message: f.common.message.clone(),
             })
             .collect()
@@ -236,7 +246,12 @@ pub(crate) fn orphan_to_finding_entry(w: &OrphanSuppression) -> FindingEntry {
         Some(r) => format!("{word} {spec} — {r}"),
         None => format!("{word} {spec}"),
     };
-    FindingEntry::new(&w.file, w.line, "ORPHAN_SUPPRESSION", detail, String::new())
+    FindingEntry::new(
+        (&w.file, w.line, None),
+        "ORPHAN_SUPPRESSION",
+        detail,
+        String::new(),
+    )
 }
 
 /// Format findings as a one-line-per-finding string with heading.
@@ -263,8 +278,9 @@ pub(crate) fn format_findings(entries: &[FindingEntry]) -> String {
         if e.file.is_empty() {
             out.push_str(&format!("  {}  {}\n", e.category, detail));
         } else {
+            let column = e.column.map(|c| format!(":{c}")).unwrap_or_default();
             out.push_str(&format!(
-                "  {}:{}  {}  {}\n",
+                "  {}:{}{column}  {}  {}\n",
                 e.file, e.line, e.category, detail
             ));
         }

@@ -2,7 +2,7 @@
 
 /// The place of one annotation. It belongs to the item directly below its
 /// comment block and reaches none after it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MarkerSpot {
     /// The last line of the comment block the annotation is in.
     pub line: usize,
@@ -20,10 +20,29 @@ pub struct MarkerSpot {
     /// The column on `last` where the item ends: what stands behind it on the
     /// same line is another item.
     pub end_column: Option<usize>,
-    /// The first and last line of the first item with functions of its own
-    /// declared in a body inside it, a function in a function: that one is an
-    /// item of its own. What follows it is the marked item's again.
-    pub inner_item: Option<(usize, usize)>,
+    /// Where each item with functions of its own declared in a body inside
+    /// it begins and ends, line and 0-based column: a function in a function
+    /// is an item of its own. What stands between and after them is the
+    /// marked item's again.
+    pub inner_items: Vec<InnerItem>,
+}
+
+/// Where an item declared in a body begins and ends: (line, 0-based column).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InnerItem {
+    pub start: (usize, usize),
+    pub end: (usize, usize),
+}
+
+impl InnerItem {
+    /// Whether it holds `line`, at `column` if that is known.
+    /// Operation: comparisons.
+    pub fn holds(&self, line: usize, column: Option<usize>) -> bool {
+        match column {
+            Some(column) => (self.start..=self.end).contains(&(line, column)),
+            None => (self.start.0..=self.end.0).contains(&line),
+        }
+    }
 }
 
 impl MarkerSpot {
@@ -36,7 +55,7 @@ impl MarkerSpot {
             header_column: None,
             last: usize::MAX,
             end_column: None,
-            inner_item: None,
+            inner_items: Vec::new(),
         }
     }
 
@@ -53,9 +72,7 @@ impl MarkerSpot {
             (Some(column), Some(end)) => target == self.last && column >= end,
             _ => false,
         };
-        let inside_another = self
-            .inner_item
-            .is_some_and(|(first, last)| (first..=last).contains(&target));
+        let inside_another = self.inner_items.iter().any(|i| i.holds(target, column));
         (self.line..=self.last).contains(&target)
             && distance <= window
             && !behind

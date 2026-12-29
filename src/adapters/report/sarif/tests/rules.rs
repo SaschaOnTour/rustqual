@@ -34,7 +34,7 @@ fn finding_with_rule_id(rule_id: &str) -> Finding {
     Finding {
         file: "src/test.rs".into(),
         line: 1,
-        column: 0,
+        column: None,
         rule_id: rule_id.into(),
         message: "x".into(),
         severity: Severity::Medium,
@@ -71,6 +71,7 @@ fn registry_dry_findings() -> Vec<DryFinding> {
             details: DryFindingDetails::Wildcard {
                 module_path: "foo".into(),
                 function: None,
+                function_at: None,
             },
         },
         DryFinding {

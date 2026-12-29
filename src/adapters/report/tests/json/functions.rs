@@ -12,7 +12,7 @@ fn finding_at(file: &str, line: usize) -> Finding {
     Finding {
         file: file.into(),
         line,
-        column: 0,
+        column: None,
         rule_id: "iosp/violation".into(),
         message: "m".into(),
         severity: Severity::High,

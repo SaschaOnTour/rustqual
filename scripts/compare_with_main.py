@@ -295,6 +295,37 @@ def corpus():
         "#[test] fn t() { let w = <W<u8>>::make(3); assert_eq!(<W<u8>>::get(&w), 3); }\n",
         WITH_TESTS,
     )
+
+    # Round two of the review: what a marker, an import and a local function
+    # reach, columns where names share a line, call kinds through aliases.
+    add("glob_two", '// qual:allow(dry, wildcard_imports) reason: "one"\nuse std::cmp::*; use std::collections::*;\n'
+        "// qual:api\npub fn run() -> VecDeque<u8> { VecDeque::from([max(1, 2)]) }\n", PLAIN)
+    add("glob_line", '// qual:allow(dry, wildcard_imports) reason: "first"\n// qual:api\npub fn a() {} use std::cmp::*;\n'
+        "// qual:api\npub fn run() -> u8 { max(1, 2) }\n", PLAIN)
+    add("glob_in_fn", "// qual:api\npub fn run() -> u8 {\n    use std::cmp::*;\n    max(1, 2)\n}\n", PLAIN)
+    add("glob_local_mod", "// qual:api\npub fn outer() { mod local { use std::cmp::*; pub fn m() -> u8 { max(1, 2) } } }\n", PLAIN)
+    add("match_beside", ENUM + '// qual:allow(dry, repeated_matches) reason: "first"\n'
+        + "pub fn g() {} " + three(MATCH_ONE), GROUPS)
+    add("column_one", "pub fn\nf(x: u8, y: u8) {}\n", ONE_PARAM)
+    add("namesakes_one_line", "pub mod m { pub struct A; impl A { pub fn f(x: u8, y: u8) {} } } "
+        "pub mod n { pub struct A; impl A { pub fn f(x: u8, y: u8) {} } }\n", ONE_PARAM)
+    b_and_q = ("pub struct B(pub u8);\nimpl B { pub fn q(&self) -> u8 { self.0 } }\npub fn q() -> u8 { 1 }\n"
+               "// qual:api\npub fn run() -> u8 { B(1).q() + q() }\n")
+    add("alias_kind", b_and_q + "#[cfg(test)] mod tests { use super::q as free; #[test] fn check() { assert_eq!(free(), 1); } }\n",
+        WITH_TESTS)
+    add("associated_kind", "pub struct B(pub u8);\nimpl B { pub fn q(&self) -> u8 { self.0 } }\n"
+        "pub struct C; impl C { pub fn q() -> u8 { 1 } }\n// qual:api\npub fn run() -> u8 { B(1).q() + C::q() }\n"
+        "#[test] fn check() { assert_eq!(B(1).q(), 1); }\n", WITH_TESTS)
+    add("local_in_method", "pub struct B(pub u8);\nimpl B {\n    // qual:api\n    "
+        "pub fn run(&self) -> u8 { fn leaf() -> u8 { 1 } self.0 + leaf() }\n}\n"
+        "// qual:api\npub fn other() -> u8 { 1 }\n#[test] fn unrelated() { assert_eq!(other(), 1); }\n", WITH_TESTS)
+    add("local_uncalled", b_and_q + "// qual:api\npub fn via() -> u8 { fn unused() { B(1).q(); } q() }\n"
+        "#[test] fn t() { assert_eq!(via(), 1); }\n", WITH_TESTS)
+    add("test_local_assert", "// qual:api\npub fn run() -> u8 { 1 }\n#[test] fn t() { fn hidden() { assert_eq!(run(), 1); } }\n",
+        WITH_TESTS)
+    add("marker_outer_second", '// qual:allow(complexity, magic_numbers) reason: "local"\n'
+        "pub fn outer(x: i32) -> i32 { fn a(x: i32) -> i32 { x + 42 } fn b(x: i32) -> i32 { x * 4096 } a(x) + b(x) }\n")
+    add("test_only_const", "pub fn run() { #[cfg(test)] const C: () = { fn h() -> u8 { Some(1).unwrap() } }; }\n")
     return c
 
 

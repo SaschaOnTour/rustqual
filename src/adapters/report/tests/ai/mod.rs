@@ -57,7 +57,7 @@ pub(super) fn arch_common(file: &str, line: usize, severity: crate::domain::Seve
     Finding {
         file: file.into(),
         line,
-        column: 0,
+        column: None,
         rule_id: "architecture/test".into(),
         message: "test".into(),
         severity,
@@ -94,7 +94,7 @@ pub(super) fn finding_at(
     Finding {
         file: file.into(),
         line,
-        column: 0,
+        column: None,
         rule_id: rule_id.into(),
         message: "x".into(),
         severity: crate::domain::Severity::Medium,
@@ -144,6 +144,7 @@ pub(super) fn violation_record(file: &str, line: usize) -> FunctionRecord {
         limits: Default::default(),
         parameter_count: 0,
         own_calls: vec![],
+        enclosing: None,
         is_trait_impl: false,
         effort_score: None,
         iosp_suppressed: false,

@@ -33,9 +33,10 @@ pub struct Finding {
     pub file: String,
     /// 1-based line number, or 0 for project-wide findings.
     pub line: usize,
-    /// 0-based column, or 0 when the source position carries no column. A
-    /// finding about a function stands at its name, never at column 0.
-    pub column: usize,
+    /// 0-based column, `None` when the source position carries no column. A
+    /// finding about a function stands at its name; column 0 is a column like
+    /// any other (`pub fn\nf()` puts the name there).
+    pub column: Option<usize>,
     /// Stable identifier for the specific rule, used in suppression strings
     /// and SARIF output. Convention: `"<dimension>/<rule>"` (snake_case),
     /// e.g. `"iosp/violation"`, `"dry/duplicate"`,
@@ -55,15 +56,15 @@ pub struct Finding {
 impl Finding {
     /// The column as the outputs show it, 1-based like the line; `None` when
     /// the finding carries none.
-    /// Operation: comparison.
+    /// Operation: one shift.
     pub fn shown_column(&self) -> Option<usize> {
         self.known_column().map(|column| column + 1)
     }
 
     /// The 0-based column, `None` when the finding carries none.
-    /// Operation: comparison.
+    /// Trivial: field access.
     pub fn known_column(&self) -> Option<usize> {
-        (self.column > 0).then_some(self.column)
+        self.column
     }
 }
 
@@ -72,7 +73,7 @@ impl Default for Finding {
         Self {
             file: String::new(),
             line: 0,
-            column: 0,
+            column: None,
             rule_id: String::new(),
             message: String::new(),
             severity: Severity::Medium,

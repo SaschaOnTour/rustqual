@@ -136,10 +136,17 @@ pub(super) fn build_fragments(findings: &[DryFinding]) -> Vec<JsonFragmentGroup>
 pub(super) fn build_wildcards(findings: &[DryFinding]) -> Vec<JsonWildcardWarning> {
     wildcard_rows(findings)
         .into_iter()
-        .map(|r| JsonWildcardWarning {
-            file: r.file,
-            line: r.line,
-            module_path: r.module_path,
+        .map(|r| {
+            let at = r.function.as_ref().map(|(_, at)| (at.line, at.column + 1));
+            JsonWildcardWarning {
+                file: r.file,
+                line: r.line,
+                column: r.column,
+                module_path: r.module_path,
+                function_line: at.map(|a| a.0),
+                function_column: at.map(|a| a.1),
+                function: r.function.map(|(name, _)| name),
+            }
         })
         .collect()
 }

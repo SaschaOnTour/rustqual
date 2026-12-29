@@ -229,3 +229,22 @@ fn test_detects_wildcard_inside_module() {
         "a wildcard import inside a module must be detected"
     );
 }
+
+#[test]
+fn an_import_in_a_module_of_a_body_belongs_to_no_function() {
+    let parsed = parse("fn outer() { mod inner { use std::cmp::*; } use std::fmt::*; }");
+    let warnings = detect_wildcard_imports(&parsed);
+    let owner = |path: &str| {
+        let w = warnings.iter().find(|w| w.module_path == path).unwrap();
+        w.function_at
+    };
+    assert_eq!(owner("std::cmp::*"), None);
+    assert_eq!(owner("std::fmt::*"), Some((1, 3)));
+}
+
+#[test]
+fn an_import_stands_at_its_use() {
+    let parsed = parse("fn a() {} use std::cmp::*;");
+    let warnings = detect_wildcard_imports(&parsed);
+    assert_eq!((warnings[0].line, warnings[0].column), (1, 10));
+}

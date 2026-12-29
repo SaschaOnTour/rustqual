@@ -6,12 +6,13 @@ use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 
 use crate::adapters::shared::item_shape::item_ident;
-use crate::domain::MarkerSpot;
+use crate::domain::{InnerItem, MarkerSpot};
 
 /// The lines of one item.
 struct ItemLines {
-    /// Where it begins, attributes and doc comments included.
+    /// Where it begins, attributes and doc comments included: line and column.
     start: usize,
+    start_column: usize,
     /// Where its name is, or what stands for one: line and column.
     header: usize,
     header_column: usize,
@@ -71,18 +72,21 @@ impl<'a> Places<'a> {
             let next = self.items.iter().find(|item| item.start > start);
             next.map_or(end, |item| end.min(item.start - 1))
         };
-        let inner_item = |of: &ItemLines| {
+        let inner_items = |of: &ItemLines| {
+            let (from, to) = ((of.header, of.header_column), (of.end, of.end_column));
             let in_body = |item: &&ItemLines| {
-                let inside = item.start > of.start && item.start <= of.end;
+                let inside =
+                    (item.start, item.start_column) > from && (item.end, item.end_column) <= to;
                 inside && item.depth > of.depth && item.holds_functions
             };
-            self.items
-                .iter()
-                .find(in_body)
-                .map(|item| (item.start, item.end))
+            let region = |item: &ItemLines| InnerItem {
+                start: (item.start, item.start_column),
+                end: (item.end, item.end_column),
+            };
+            self.items.iter().filter(in_body).map(region).collect()
         };
         MarkerSpot {
-            inner_item: below.and_then(inner_item),
+            inner_items: below.map(inner_items).unwrap_or_default(),
             line,
             start: below.map_or(start, |item| item.start.max(line + 1)),
             header,
@@ -160,6 +164,7 @@ impl ItemWalk<'_> {
         let span = node.span();
         self.0.push(ItemLines {
             start: span.start().line,
+            start_column: span.start().column,
             header: header.start().line,
             header_column: header.start().column,
             end: span.end().line,

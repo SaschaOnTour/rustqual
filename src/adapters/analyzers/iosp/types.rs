@@ -110,6 +110,16 @@ pub const EFFORT_CALL_WEIGHT: f64 = 1.5;
 /// Weight for nesting depth in effort score.
 pub const EFFORT_NESTING_WEIGHT: f64 = 2.0;
 
+/// The outermost function around a function declared in a body: its name as
+/// written, and where that name stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Enclosing {
+    pub name: String,
+    pub line: usize,
+    /// 0-based column of the name.
+    pub column: usize,
+}
+
 /// Result of analyzing a single function.
 #[derive(Debug, Clone)]
 pub struct FunctionAnalysis {
@@ -154,9 +164,9 @@ pub struct FunctionAnalysis {
     /// Whether this function is inside a trait impl (trait impls can't change their signature).
     pub is_trait_impl: bool,
     /// For a function declared inside another one, the outermost function
-    /// around it, as it is named in its file: what the module-cohesion graph
-    /// attributes its calls to, since no other function can call it.
-    pub enclosing: Option<String>,
+    /// around it: what the module-cohesion graph attributes its calls to, and
+    /// the only place a call to it can stand.
+    pub enclosing: Option<Enclosing>,
     /// Whether this function is a test (`#[test]` or inside `#[cfg(test)]`).
     pub is_test: bool,
     /// Estimated refactoring effort for violations (None for non-violations).
