@@ -10,6 +10,7 @@ use syn::spanned::Spanned;
 use syn::visit::Visit;
 use syn::Expr;
 
+use super::asks::{asks, of_loop};
 use super::calls::{walk_call, walk_method_call};
 use super::counts::{count_panic, walk_test_only};
 use super::literals::walk_literal;
@@ -170,7 +171,7 @@ fn walk_branch(v: &mut BodyVisitor<'_>, expr: &Expr) {
             v.cyclomatic_complexity += 1;
             v.record_hotspot("if", expr_if.if_token.span);
             // IOSP: respects closure leniency
-            v.record_logic("if", expr_if.if_token.span, evaluated(&expr_if.cond));
+            v.record_logic("if", expr_if.if_token.span, asks(&expr_if.cond));
             v.enter_nesting();
             // What an `if let` binds holds in its condition and the branch
             // it guards, not in the `else`.
@@ -194,7 +195,7 @@ fn walk_branch(v: &mut BodyVisitor<'_>, expr: &Expr) {
             v.cyclomatic_complexity += non_trivial.saturating_sub(1);
             v.record_hotspot("match", expr_match.match_token.span);
             if !is_match_dispatch(&expr_match.arms) {
-                let scrutinee = evaluated(&expr_match.expr);
+                let scrutinee = asks(&expr_match.expr);
                 v.record_logic("match", expr_match.match_token.span, scrutinee);
             }
             v.enter_nesting();
@@ -214,7 +215,7 @@ fn walk_loop(v: &mut BodyVisitor<'_>, expr: &Expr) {
             v.cyclomatic_complexity += 1;
             v.record_hotspot("for", expr_for.for_token.span);
             if !is_delegation_only_body(&expr_for.body.stmts) {
-                let iterator = evaluated(&expr_for.expr);
+                let iterator = asks(&expr_for.expr);
                 v.record_logic("for", expr_for.for_token.span, iterator);
             }
             // Skip logic detection in the iterator expression (range, .len(), etc.)
@@ -232,7 +233,7 @@ fn walk_loop(v: &mut BodyVisitor<'_>, expr: &Expr) {
             v.cognitive_complexity += 1 + v.nesting_depth;
             v.cyclomatic_complexity += 1;
             v.record_hotspot("while", expr_while.while_token.span);
-            let condition = evaluated(&expr_while.cond);
+            let condition = asks(&expr_while.cond);
             v.record_logic("while", expr_while.while_token.span, condition);
             v.enter_nesting();
             v.visible.push(Vec::new());
@@ -244,10 +245,7 @@ fn walk_loop(v: &mut BodyVisitor<'_>, expr: &Expr) {
             v.cognitive_complexity += 1 + v.nesting_depth;
             v.cyclomatic_complexity += 1;
             v.record_hotspot("loop", expr_loop.loop_token.span);
-            // A function it declares runs when called, counted on its own.
-            let stmts = &expr_loop.body.stmts;
-            let first = stmts.iter().find(|s| !matches!(s, syn::Stmt::Item(_)));
-            let body = first.map_or(expr_loop.loop_token.span, Spanned::span);
+            let body = of_loop(&expr_loop.body.stmts, expr_loop.loop_token.span);
             v.record_logic("loop", expr_loop.loop_token.span, body);
             v.enter_nesting();
             syn::visit::visit_expr(v, expr);
@@ -262,7 +260,7 @@ fn walk_loop(v: &mut BodyVisitor<'_>, expr: &Expr) {
 fn walk_try(v: &mut BodyVisitor<'_>, expr: &Expr) {
     if let Expr::Try(expr_try) = expr {
         if v.config.strict_error_propagation {
-            let operand = evaluated(&expr_try.expr);
+            let operand = asks(&expr_try.expr);
             v.record_logic("?", expr_try.question_token.span(), operand);
         }
     }
@@ -275,7 +273,7 @@ fn walk_try(v: &mut BodyVisitor<'_>, expr: &Expr) {
 fn walk_binary(v: &mut BodyVisitor<'_>, expr: &Expr) {
     if let Expr::Binary(expr_bin) = expr {
         if let Some(kind) = binary_logic_kind(&expr_bin.op) {
-            v.record_logic(kind, expr_bin.op.span(), evaluated(&expr_bin.left));
+            v.record_logic(kind, expr_bin.op.span(), asks(expr));
         }
         track_boolean_op(v, &expr_bin.op);
     }
@@ -352,15 +350,5 @@ fn binary_logic_kind(op: &syn::BinOp) -> Option<&'static str> {
             Some("bitwise")
         }
         _ => None,
-    }
-}
-
-/// Where `expr` starts being evaluated: the scrutinee of an `if let`/
-/// `while let` condition (`let` itself is in no region of `llvm-cov`).
-/// Operation: a shape test.
-fn evaluated(expr: &Expr) -> proc_macro2::Span {
-    match expr {
-        Expr::Let(binding) => binding.expr.span(),
-        other => other.span(),
     }
 }

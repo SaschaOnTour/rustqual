@@ -8,6 +8,7 @@
 //! about the names in it, if the user hands that over, and `protobuf` is the
 //! format that comes in.
 
+pub mod coverage_file;
 pub mod filesystem;
 mod literal_spans;
 mod marker_spots;

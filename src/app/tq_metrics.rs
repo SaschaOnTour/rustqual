@@ -55,11 +55,6 @@ fn analyze_tq(
     // Each under its key: a test of the free `q` tests no method `q` (#91).
     let mut test_calls = keyed(&uses.reached_by_tests, &uses.test_kinds);
     test_calls.insert(TEST_CODE.to_string());
-    let coverage_path = config
-        .test_quality
-        .coverage_file
-        .as_ref()
-        .map(std::path::Path::new);
     let ctx = crate::adapters::analyzers::tq::TqContext {
         parsed,
         scope: &scope,
@@ -71,7 +66,7 @@ fn analyze_tq(
         call_graph: &uses.call_graph,
         all_results,
         dead_code,
-        coverage_path,
+        coverage: config.coverage.as_deref(),
     };
     let analysis = crate::adapters::analyzers::tq::analyze_test_quality(&ctx);
     (analysis, detect_stale_markers(usage))

@@ -5,14 +5,15 @@
 use std::collections::HashMap;
 
 use crate::adapters::analyzers::tq::executions::{Declared, Executions};
-use crate::adapters::analyzers::tq::llvm_json::FileCoverage;
+use crate::adapters::analyzers::tq::llvm_json::{add, FileCoverage};
 
 /// A report of `(line, 1-based column, hits)`, runs at one place added up
 /// as the reader adds them.
 fn report(runs: &[(usize, usize, u64)]) -> Executions {
     let mut functions = HashMap::new();
     runs.iter().for_each(|(line, column, hits)| {
-        *functions.entry((*line, *column)).or_insert(0) += hits;
+        let sum = functions.entry((*line, *column)).or_insert(Some(0));
+        add(sum, Some(*hits));
     });
     Executions::of(&FileCoverage {
         functions,
@@ -136,4 +137,17 @@ fn each_run_goes_to_the_innermost_span_holding_it() {
         let functions: Vec<Declared> = spans.iter().map(|(s, b)| spanning(*s, *b)).collect();
         assert_eq!(report(runs).runs_of(&functions), *expected, "{case}");
     }
+}
+
+/// A run of unknown count in a function's span makes its runs unknown,
+/// whatever another run there counts: no zero is made up, and no run.
+#[test]
+fn a_run_of_unknown_count_leaves_the_function_unmeasured() {
+    let functions = HashMap::from([((1, 1), Some(0)), ((1, 5), None)]);
+    let runs = Executions::of(&FileCoverage {
+        functions,
+        line_hits: HashMap::new(),
+        places: Vec::new(),
+    });
+    assert_eq!(runs.runs_of(&[at(1, 0)]), [None]);
 }

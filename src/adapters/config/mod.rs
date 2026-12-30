@@ -7,6 +7,7 @@ use serde::Deserialize;
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::adapters::source::coverage_file::CoverageFile;
 use crate::adapters::source::filesystem::collect_filtered_files;
 use crate::adapters::source::scip::ScipIndex;
 
@@ -86,6 +87,12 @@ pub struct Config {
     #[serde(skip)]
     pub index: Option<Arc<ScipIndex>>,
 
+    /// The coverage report `test_quality.coverage_file` names, once it is
+    /// read: read once, so a report that arrives through a pipe is seen
+    /// whole by every reader.
+    #[serde(skip)]
+    pub coverage: Option<Arc<CoverageFile>>,
+
     /// The directory or file under analysis, as given; a coverage report's
     /// paths are read against it. Empty where none was given (tests): the
     /// report's paths are then taken as they are.
@@ -120,6 +127,7 @@ impl Default for Config {
             weights: WeightsConfig::default(),
             scip_index: Vec::new(),
             index: None,
+            coverage: None,
             root: std::path::PathBuf::new(),
             compiled_exclude_files: None,
         }
@@ -272,6 +280,15 @@ impl Config {
         };
         self.index = index;
         Ok(())
+    }
+
+    /// Read the coverage report `test_quality.coverage_file` names, if any,
+    /// unless the one read before is still as it was.
+    /// Operation: option mapping, the read delegated.
+    pub fn read_coverage(&mut self) {
+        let earlier = self.coverage.take();
+        let read = |path: &String| CoverageFile::current(path, earlier.as_ref());
+        self.coverage = self.test_quality.coverage_file.as_ref().map(read);
     }
 
     /// Check if a file path matches any exclude_files pattern.

@@ -113,8 +113,8 @@ Part of SRP (BTC, SLM, NMS) and Coupling (OI, SIT, DEH, IET).
 | `TQ-001` | Test function has no assertions |
 | `TQ-002` | Test function does not call any production function |
 | `TQ-003` | Production function is untested (no test calls it) |
-| `TQ-004` | Production function has no coverage (requires `--coverage`) |
-| `TQ-005` | Untested logic branches — logic that never ran in a function that did |
+| `TQ-004` | Production function, public or not, that never ran (requires `--coverage`) |
+| `TQ-005` | Untested logic: all logic of a function that never ran, and logic that never ran in one that did (requires `--coverage`) |
 
 ## Architecture
 

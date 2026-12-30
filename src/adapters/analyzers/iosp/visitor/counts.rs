@@ -2,7 +2,7 @@
 //! it leaves out.
 
 use super::BodyVisitor;
-use crate::adapters::analyzers::iosp::types::LogicOccurrence;
+use crate::adapters::analyzers::iosp::types::{Ask, LogicOccurrence};
 
 /// A part for tests alone (a statement, an expression, an arm, a field): what the
 /// rules for tests exempt is not counted, `unwrap` and magic numbers, and neither
@@ -43,13 +43,8 @@ pub(super) fn count_panic(v: &mut BodyVisitor<'_>, mac: &syn::Macro) {
 impl BodyVisitor<'_> {
     /// Record a logic occurrence, respecting closure depth in lenient mode.
     /// Operation: contains logic (if, &&) but no own calls.
-    /// `evaluated` is where its evaluation starts, `span` where it is shown.
-    pub(super) fn record_logic(
-        &mut self,
-        kind: &str,
-        span: proc_macro2::Span,
-        evaluated: proc_macro2::Span,
-    ) {
+    /// `asks` are where to ask whether it ran, `span` where it is shown.
+    pub(super) fn record_logic(&mut self, kind: &str, span: proc_macro2::Span, asks: Vec<Ask>) {
         if !self.config.strict_closures && self.closure_depth > 0 {
             return;
         }
@@ -64,7 +59,6 @@ impl BodyVisitor<'_> {
             kind: kind.to_string(),
             line: span.start().line,
         });
-        let at = evaluated.start();
-        self.logic_at.push((at.line, at.column));
+        self.logic_at.push(asks);
     }
 }

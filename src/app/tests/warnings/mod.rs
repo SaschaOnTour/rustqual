@@ -21,6 +21,7 @@ mod extended_warnings;
 mod flag_application;
 mod orphan_basics_and_suppression;
 mod orphan_complexity_thresholds;
+mod orphan_coverage;
 mod orphan_dry_and_disabled;
 mod orphan_mod_internals;
 mod orphan_module_tq_arch;

@@ -102,24 +102,26 @@ fn own_as_written(s: &BodyVisitor<'_>, func: &Expr, name: &str) -> bool {
     s.scope.is_own_function(name) && !s.imported_from_outside(name, extern_path)
 }
 
-/// The name a call through a trait calls (`a` of `<S as T>::r#a`), where
-/// the walk counts calls. It is an own call only as the same call written
-/// without the trait would be (`<u64 as From<u8>>::from` is no more one
-/// than `u64::from`); the name is kept apart as a link of a ring.
-/// Operation: shape tests, own calls in closures.
+/// The name a call through a trait calls (`a` of `<&S as T>::r#a`), where
+/// the walk counts calls, read off the path's last segment: whatever the
+/// type, a reference or a tuple, the name is enough to link a ring (#89
+/// R11-04). It is an own call only as the same call written without the
+/// trait would be (`<u64 as From<u8>>::from` is no more one than
+/// `u64::from`); the name is kept apart as a link of a ring.
+/// Operation: shape match, unrawed name.
 fn trait_call(s: &BodyVisitor<'_>, func: &Expr) -> Option<String> {
-    let name = BodyVisitor::extract_call_name(func)?;
-    let traced = !s.in_lenient_nested_context() && through_trait(func);
-    let last = |name: &str| last_segment(name);
-    traced.then(|| last(&name))
-}
-
-/// The function a path names: `a` of `S::a` (`extract_call_name` has
-/// unrawed it).
-/// Operation: string slicing.
-fn last_segment(name: &str) -> String {
-    let segments = path_segments::segments(name);
-    segments.last().map_or("", |s| s).to_string()
+    let traced = !s.in_lenient_nested_context();
+    match BodyVisitor::peeled(func) {
+        Expr::Path(syn::ExprPath {
+            qself: Some(q),
+            path,
+            ..
+        }) if traced && q.position > 0 => {
+            let last = path.segments.last()?;
+            Some(syn::ext::IdentExt::unraw(&last.ident).to_string())
+        }
+        _ => None,
+    }
 }
 
 /// Whether a qualified path names a trait (`<S as T>::a`, not `<S>::a`),

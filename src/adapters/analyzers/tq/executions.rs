@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
 
-use super::llvm_json::FileCoverage;
+use super::llvm_json::{add, FileCoverage};
 
 /// Where a function's name stands: file, line, 0-based column.
 pub(crate) type Place = (String, usize, usize);
@@ -29,7 +29,8 @@ pub(crate) struct Declared {
 /// up there).
 #[derive(Debug, Default)]
 pub(crate) struct Executions {
-    placed: Vec<(Position, u64)>,
+    /// `None` where the count cannot be read.
+    placed: Vec<(Position, Option<u64>)>,
 }
 
 impl Executions {
@@ -47,17 +48,19 @@ impl Executions {
     /// ran, in their order. A run is the function's whose header-to-`{`
     /// span holds where it starts, the innermost one where spans nest (an
     /// `impl` in a signature's `const` block). `None` where no run is a
-    /// function's: no measurement is invented for it.
+    /// function's, or one of its runs has a count that cannot be read: no
+    /// measurement is invented for it.
     /// Operation: placement, own calls in the closure.
     pub(crate) fn runs_of(&self, functions: &[Declared]) -> Vec<Option<u64>> {
-        let mut runs: Vec<Option<u64>> = vec![None; functions.len()];
+        // Outer `None`: no run yet; inner `None`: a run of unknown count.
+        let mut runs: Vec<Option<Option<u64>>> = vec![None; functions.len()];
         let spans = Spans::of(functions);
         self.placed.iter().for_each(|(at, hits)| {
             if let Some(i) = spans.innermost(*at) {
-                *runs[i].get_or_insert(0) += hits;
+                add(runs[i].get_or_insert(Some(0)), *hits);
             }
         });
-        runs
+        runs.into_iter().map(Option::flatten).collect()
     }
 }
 

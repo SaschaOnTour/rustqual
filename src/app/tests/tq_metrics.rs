@@ -17,6 +17,7 @@ fn warning(line: usize, kind: TqWarningKind, suppressed: bool) -> TqWarning {
 
 fn tq_suppressed(w_line: usize, sup_line: usize, dim: Dimension) -> bool {
     let mut tq = TqAnalysis {
+        coverage: None,
         warnings: vec![warning(w_line, TqWarningKind::NoAssertion, false)],
     };
     let sups = super::one_suppression(sup_line, dim, "no_assertion");
@@ -37,6 +38,7 @@ fn tq_suppression_window_and_dimension() {
 
 fn tq_targeted(w_line: usize, kind: TqWarningKind, target: &str) -> bool {
     let mut tq = TqAnalysis {
+        coverage: None,
         warnings: vec![warning(w_line, kind, false)],
     };
     let sups: std::collections::HashMap<String, Vec<crate::findings::Suppression>> = [(
@@ -73,6 +75,7 @@ fn count_tq_warnings_splits_by_kind() {
     // One unsuppressed warning of each kind → each summary counter is 1. Pins
     // the per-kind `+= 1` (a `*=`/`-=` would give 0) and the no-op mutant.
     let tq = TqAnalysis {
+        coverage: None,
         warnings: vec![
             warning(1, TqWarningKind::NoAssertion, false),
             warning(2, TqWarningKind::NoSut, false),

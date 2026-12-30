@@ -154,7 +154,7 @@ fn test_record_logic_normal() {
     let scope = empty_scope();
     let mut visitor = BodyVisitor::new(&config, &scope, None, None, HashMap::new());
     let site = proc_macro2::Span::call_site();
-    visitor.record_logic("if", site, site);
+    visitor.record_logic("if", site, Vec::new());
     assert_eq!(visitor.logic.len(), 1);
     assert_eq!(visitor.logic[0].kind, "if");
 }
@@ -167,7 +167,7 @@ fn assert_logic_not_recorded(kind: &str, enter: fn(&mut BodyVisitor<'_>)) {
     let mut visitor = BodyVisitor::new(&config, &scope, None, None, HashMap::new());
     enter(&mut visitor);
     let site = proc_macro2::Span::call_site();
-    visitor.record_logic(kind, site, site);
+    visitor.record_logic(kind, site, Vec::new());
     assert!(visitor.logic.is_empty());
 }
 

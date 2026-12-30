@@ -18,22 +18,28 @@ pub(crate) fn setup_config(cli: &Cli) -> Result<Config, i32> {
     config.compile();
     apply_cli_overrides(&mut config, cli);
     validate_config(&config)?;
-    check_coverage_report(&config, cli)?;
+    read_coverage_report(&mut config, cli)?;
     config.read_index(&cli.path).map_err(report_config_error)?;
     config.root = cli.path.clone();
     Ok(config)
 }
 
-/// `config` with the index as it is now. Watch mode runs for as long as the code
-/// changes, and the index is judged by its age.
+/// `config` with the index and the coverage report as they are now. Watch
+/// mode runs for as long as the code changes; the index is judged by its
+/// age, and a coverage report written meanwhile is read again and checked
+/// as at the start: one that is no JSON export skips the run with the
+/// error (`None`) instead of a run without its measurement.
 /// Operation: clone and read, errors are only reported.
-pub(crate) fn with_current_index(config: &Config, path: &Path) -> Config {
+pub(crate) fn with_current_inputs(config: &Config, path: &Path) -> Option<Config> {
     let mut config = config.clone();
     let read = |config: &mut Config| config.read_index(path);
     if let Err(error) = read(&mut config) {
         eprintln!("Warning: {error}");
     }
-    config
+    config.read_coverage();
+    let checked = check_coverage(&config);
+    checked.map_err(|error| eprintln!("Error: {error}")).ok()?;
+    Some(config)
 }
 
 /// Load configuration from CLI args or auto-discovery.
@@ -74,16 +80,27 @@ fn validate_config(config: &Config) -> Result<(), i32> {
         .map_err(report_config_error)
 }
 
-/// A coverage report that was asked for and is no JSON export (LCOV, which
-/// is no longer read) stops the run, as an index does; `--explain` reads no
-/// report and is not stopped by one.
-/// Operation: a mode test, the check delegated in a closure.
-fn check_coverage_report(config: &Config, cli: &Cli) -> Result<(), i32> {
-    use crate::adapters::analyzers::tq::llvm_json::check_export;
-    let check = |path: &String| check_export(Path::new(path));
-    let read = config.test_quality.coverage_file.iter();
-    let mut analysed = read.filter(|_| cli.explain.is_none());
-    analysed.try_for_each(check).map_err(report_config_error)
+/// Read the coverage report asked for, once: a report that is no JSON
+/// export (LCOV, which is no longer read) stops the run, as an index does;
+/// `--explain` reads no report and is not stopped by one.
+/// Operation: a mode test, the read and the check delegated.
+fn read_coverage_report(config: &mut Config, cli: &Cli) -> Result<(), i32> {
+    if cli.explain.is_some() {
+        return Ok(());
+    }
+    config.read_coverage();
+    check_coverage(config).map_err(report_config_error)
+}
+
+/// Whether the coverage report read, where it could be read, can be a JSON
+/// export. One that cannot be read passes: the analysis warns and does
+/// without it (a `coverage_file` a CI job writes, missing locally).
+/// Operation: option handling, the check delegated.
+fn check_coverage(config: &Config) -> Result<(), String> {
+    use crate::adapters::analyzers::tq::llvm_json::check_text;
+    let read = config.coverage.iter();
+    let mut texts = read.filter_map(|file| Some((&file.path, file.text.as_ref().ok()?)));
+    texts.try_for_each(|(path, text)| check_text(path, text))
 }
 
 /// Apply CLI flag overrides to config.

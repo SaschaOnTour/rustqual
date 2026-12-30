@@ -14,7 +14,7 @@ mod call_limits;
 mod call_resolution;
 mod components;
 mod coupling;
-mod coverage_warning;
+mod coverage_warnings;
 mod dry_marker_columns;
 mod entry_points;
 mod file_collection;

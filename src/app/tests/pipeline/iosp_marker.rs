@@ -25,6 +25,7 @@ fn analysed_with(first_line: &str) -> AnalysisResult {
     std::fs::write(&report, REPORT).unwrap();
     let mut config = Config::default();
     config.test_quality.coverage_file = Some(report.display().to_string());
+    config.read_coverage();
     let code = CODE.replace("MARK", first_line);
     let parsed = vec![(
         "src/lib.rs".to_string(),

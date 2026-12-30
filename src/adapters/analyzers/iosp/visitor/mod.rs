@@ -1,3 +1,4 @@
+mod asks;
 mod calls;
 mod counts;
 mod delegation;
@@ -25,8 +26,8 @@ pub(crate) struct BodyVisitor<'a> {
     pub config: &'a Config,
     pub scope: &'a ProjectScope,
     pub logic: Vec<LogicOccurrence>,
-    /// Where each of `logic` is evaluated: line, 0-based column.
-    pub logic_at: Vec<(usize, usize)>,
+    /// Where to ask whether each of `logic` ran.
+    pub logic_at: Vec<Vec<crate::adapters::analyzers::iosp::types::Ask>>,
     pub own_calls: Vec<CallOccurrence>,
     /// For an own call its imports write otherwise, the call and that path.
     pub call_paths: Vec<(String, crate::adapters::analyzers::iosp::types::WrittenCall)>,

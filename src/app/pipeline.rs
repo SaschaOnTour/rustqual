@@ -107,7 +107,13 @@ pub(crate) fn run_analysis(
     let mut secondary = run_secondary_analysis(&secondary_ctx, &mut summary);
     let architecture_findings =
         collect_architecture_findings(parsed, config, &suppression_lines, &mut summary);
-    finalize_summary(&mut summary, config, &suppression_lines, parsed);
+    finalize_summary(
+        &mut summary,
+        config,
+        &suppression_lines,
+        parsed,
+        secondary.tq.as_ref(),
+    );
     // Taken before `secondary` is moved into the result: stale `qual:api` /
     // `qual:test_helper` markers are found during the TQ pass (that is where
     // the marked declarations and the production-call set already exist) and
@@ -177,53 +183,56 @@ fn build_result(
     }
 }
 
-/// Compute quality score and suppression ratio for the final summary.
-/// Operation: arithmetic + threshold checks on summary fields.
-/// Say so if a coverage report was given and says nothing about the code
-/// under analysis: it is missing, unreadable, or about other files.
-/// Operation: conditional I/O.
-/// The warning for a coverage report at `path` that measured nothing, with
-/// the reason where it cannot be read (a truncated export is no report
-/// about other files).
+/// The warnings about a coverage report: it cannot be read, or it measures
+/// none of the analysed functions, and the analysed files written after it,
+/// whose data is left out.
 /// Operation: message formatting.
-pub(crate) fn coverage_warning(path: &str, answer: &Result<bool, String>) -> Option<String> {
-    let reason = match answer {
-        Ok(true) => return None,
-        Ok(false) => "says nothing about the analysed files".to_string(),
-        Err(why) => format!("is no coverage report ({why})"),
+pub(crate) fn coverage_warnings(used: &crate::adapters::analyzers::tq::CoverageUse) -> Vec<String> {
+    let path = &used.path;
+    let left_out = match used.stale.is_empty() {
+        true => "",
+        false => " as they are now",
     };
-    Some(format!(
-        "Warning: the coverage report {path} {reason}; \
-         TQ-003 falls back to the call graph, TQ-004 and TQ-005 do not run"
-    ))
+    let reason = match &used.answer {
+        Ok(true) => None,
+        Ok(false) => Some(format!("measures none of the analysed functions{left_out}")),
+        Err(why) => Some(format!("is no coverage report ({why})")),
+    };
+    let unused = reason.map(|reason| {
+        format!(
+            "Warning: the coverage report {path} {reason}; \
+             TQ-003 falls back to the call graph, TQ-004 and TQ-005 do not run"
+        )
+    });
+    let changed = (!used.stale.is_empty()).then(|| {
+        format!(
+            "Warning: {} changed after the coverage report {path} was written; \
+             its data for them is left out: run the coverage again",
+            used.stale.join(", ")
+        )
+    });
+    unused.into_iter().chain(changed).collect()
 }
 
+/// Compute quality score and suppression ratio for the final summary, and
+/// say what the coverage report measured.
+/// Operation: arithmetic + threshold checks on summary fields.
 fn finalize_summary(
     summary: &mut Summary,
     config: &Config,
     suppression_lines: &std::collections::HashMap<String, Vec<crate::findings::Suppression>>,
     parsed: &[(String, String, syn::File)],
+    tq: Option<&crate::adapters::analyzers::tq::TqAnalysis>,
 ) {
-    // Not `is_some()`, and not "does it parse" either: a path that is missing,
-    // unreadable, or an export that names none of the analysed files leaves
-    // the analysis on the call graph, and claiming "measured" there is the
-    // belief this field exists to prevent.
-    let analysed: std::collections::HashMap<&str, &str> = parsed
-        .iter()
-        .map(|(path, source, _)| (path.as_str(), source.as_str()))
-        .collect();
-    let measured = |p: &String| {
-        let answer = crate::adapters::analyzers::tq::coverage_is_measured(
-            Path::new(p),
-            &config.root,
-            &analysed,
-        );
-        (p.clone(), answer)
-    };
-    let answer = config.test_quality.coverage_file.as_ref().map(measured);
-    summary.coverage_measured = matches!(answer, Some((_, Ok(true))));
-    let warning = answer.and_then(|(path, answer)| coverage_warning(&path, &answer));
-    warning.iter().for_each(|w| eprintln!("{w}"));
+    // What the TQ pass placed, not what a second read finds: a report that
+    // parses may measure none of the analysed functions (other files,
+    // another version of these), and claiming "measured" there is the belief
+    // this field exists to prevent. Without the TQ pass nothing is measured.
+    let used = tq.and_then(|tq| tq.coverage.as_ref());
+    summary.coverage_measured = used.is_some_and(|used| used.answer == Ok(true));
+    summary.measured_functions = used.map(|used| used.measured.clone()).unwrap_or_default();
+    let warnings = used.map(coverage_warnings).unwrap_or_default();
+    warnings.iter().for_each(|w| eprintln!("{w}"));
     summary.compute_quality_score(&config.weights.as_array());
     summary.all_suppressions = count_all_suppressions(suppression_lines, parsed);
     summary.suppression_ratio_exceeded = check_suppression_ratio(

@@ -8,7 +8,6 @@
 //! so it is no longer read.
 
 use std::collections::HashMap;
-use std::path::Path;
 
 use serde_json::Value;
 
@@ -18,8 +17,9 @@ pub struct FileCoverage {
     /// How often a function ran, by where it starts: line and 1-based column
     /// (in bytes as read, in characters once `coverage_paths` has the
     /// source). The instances of a generic function start at one place and
-    /// add up.
-    pub functions: HashMap<(usize, usize), u64>,
+    /// add up; `None` where one of them has a count that cannot be read,
+    /// since the sum is unknown then and no zero is made up.
+    pub functions: HashMap<(usize, usize), Option<u64>>,
     /// How often each line ran.
     pub line_hits: HashMap<usize, u64>,
     /// How often the code from each place on ran, up to the next place:
@@ -32,13 +32,19 @@ pub struct FileCoverage {
 /// A place (line, 1-based column) and the count of the code from there on.
 pub type Counted = ((usize, usize), Option<u64>);
 
+/// Adds `count` to `sum`; unknown once either is.
+/// Operation: option arithmetic.
+pub(crate) fn add(sum: &mut Option<u64>, count: Option<u64>) {
+    *sum = sum.zip(count).map(|(a, b)| a.saturating_add(b));
+}
+
 impl FileCoverage {
     /// Adds another record of the same file: runs add up, so what ran in
     /// either record ran, whatever the order.
     /// Operation: two folds, no own calls.
     pub(crate) fn absorb(&mut self, other: FileCoverage) {
         other.functions.into_iter().for_each(|(start, hits)| {
-            *self.functions.entry(start).or_insert(0) += hits;
+            add(self.functions.entry(start).or_insert(Some(0)), hits);
         });
         other.line_hits.into_iter().for_each(|(line, hits)| {
             *self.line_hits.entry(line).or_insert(0) += hits;
@@ -64,7 +70,7 @@ impl FileCoverage {
         let functions = std::mem::take(&mut self.functions);
         for (start, hits) in functions {
             if let Some(start) = counted(start) {
-                *self.functions.entry(start).or_insert(0) += hits;
+                add(self.functions.entry(start).or_insert(Some(0)), hits);
             }
         }
         let places: Option<Vec<_>> = self
@@ -73,6 +79,16 @@ impl FileCoverage {
             .map(|(place, count)| Some((counted(*place)?, *count)))
             .collect();
         self.places = places.unwrap_or_default();
+    }
+
+    /// Whether code from `from` up to `to` (lines, 1-based columns) ran: a
+    /// region starting there with a count above 0.
+    /// Operation: a range search.
+    pub(crate) fn runs_within(&self, from: (usize, usize), to: (usize, usize)) -> bool {
+        let start = self.places.partition_point(|(place, _)| *place < from);
+        let mut inside = self.places[start..].iter();
+        let mut inside = inside.by_ref().take_while(|(place, _)| *place < to);
+        inside.any(|(_, count)| count.is_some_and(|c| c > 0))
     }
 
     /// How often the code at `at` (line, 1-based column) ran: the count of
@@ -109,35 +125,17 @@ const AN_EXPORT: &str = "write llvm-cov's JSON export instead: \
     `cargo llvm-cov --json --output-path coverage.json`, or \
     `llvm-cov export` of the profile; LCOV is no longer read";
 
-/// Whether the report at `path`, where it can be read, can be a JSON
-/// export: its text starts an object. Checked before the analysis, so a run
-/// handed an LCOV file stops instead of losing its measurement to a warning
-/// nobody reads. A report that cannot be read (a `coverage_file` a CI job
-/// writes, missing locally) passes: the analysis warns and does without it,
-/// as with any other report it cannot read.
-/// Operation: reads up to the first byte that is no blank.
-pub(crate) fn check_export(path: &Path) -> Result<(), String> {
-    use std::io::Read;
-    let Ok(file) = std::fs::File::open(path) else {
-        return Ok(());
-    };
-    let first = std::io::BufReader::new(file)
-        .bytes()
-        .find(|b| !b.as_ref().is_ok_and(u8::is_ascii_whitespace));
-    match first {
-        Some(Ok(b'{')) | Some(Err(_)) => Ok(()),
-        _ => Err(format!(
-            "the coverage report {} is no JSON export; {AN_EXPORT}",
-            path.display()
+/// Whether the report `path` holds as `text` can be a JSON export: its text
+/// starts an object. Checked before the analysis, so a run handed an LCOV
+/// file stops instead of losing its measurement to a warning nobody reads.
+/// Operation: a test of the first character that is no blank.
+pub(crate) fn check_text(path: &str, text: &str) -> Result<(), String> {
+    match text.trim_start().starts_with('{') {
+        true => Ok(()),
+        false => Err(format!(
+            "the coverage report {path} is no JSON export; {AN_EXPORT}"
         )),
     }
-}
-
-/// The export at `path`, by file.
-/// Integration: read, then parse.
-pub(crate) fn read_export(path: &Path) -> Result<HashMap<String, FileCoverage>, String> {
-    let content = std::fs::read_to_string(path).map_err(|e| format!("it cannot be read: {e}"))?;
-    parse_export(&content)
 }
 
 /// The fields of a region: start line, start column, end line, end column,
@@ -207,9 +205,11 @@ pub(crate) fn parse_export(content: &str) -> Result<HashMap<String, FileCoverage
             if !reported.contains(&file) {
                 continue;
             }
-            let count = function["count"].as_u64().unwrap_or(0);
+            // A count that cannot be read is no zero: it makes the sum at
+            // its place unknown, whatever another instance there counts.
+            let count = function["count"].as_u64();
             let entry = result.entry(file).or_default();
-            *entry.functions.entry(start).or_insert(0) += count;
+            add(entry.functions.entry(start).or_insert(Some(0)), count);
         }
     }
     Ok(result)

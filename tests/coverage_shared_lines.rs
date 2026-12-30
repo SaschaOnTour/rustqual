@@ -3,6 +3,7 @@
 //! where they start, whatever their symbols say, and what the report holds
 //! no run of is not judged.
 
+mod coverage_evaluation;
 mod coverage_support;
 mod json_export;
 

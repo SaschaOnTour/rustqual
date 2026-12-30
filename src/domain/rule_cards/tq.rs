@@ -69,14 +69,15 @@ pub(super) const CARDS: &[RuleCard] = &[
     RuleCard {
         id: "TQ-005",
         title: "Untested logic branches",
-        detects: "A production function that ran but holds logic that never \
-            did — a condition, scrutinee or operand the suite never \
-            evaluates (requires --coverage).",
+        detects: "Logic the suite never ran (requires --coverage): all \
+            logic of a function that never ran, and in one that did each \
+            condition, scrutinee or operand never evaluated, judged where \
+            the code it waits for runs.",
         why: "The uncovered branches are usually the error paths and edge \
             cases — exactly where defects live.",
         fix: "Add cases for the uncovered branches: error returns, else \
-            arms, early exits, the logic behind `&&`/`||`. The finding \
-            lists the lines of the logic that never ran.",
+            arms, early exits, the logic behind `&&`/`||`. --verbose and \
+            the HTML report list the logic that never ran by line.",
         suppress: "// qual:allow(test_quality, untested_logic) reason: \"…\".",
         config: "--coverage <llvm-cov JSON export> enables the check; \
             [test_quality] coverage_file sets a default path.",

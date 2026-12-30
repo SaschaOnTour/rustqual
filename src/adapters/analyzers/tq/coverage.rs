@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::adapters::analyzers::iosp::{EvaluatedLogic, FunctionAnalysis};
+use crate::adapters::analyzers::iosp::{Ask, EvaluatedLogic, FunctionAnalysis};
 
 use super::executions::Place;
 use super::llvm_json::FileCoverage;
@@ -50,12 +50,11 @@ pub(crate) fn detect_untested_logic(
             let ran = runs.get(&(fa.file.clone(), fa.line, fa.column))?;
             let never_ran = *ran == 0;
 
-            // Logic is untested where the place it is evaluated at never
-            // ran (a branch on a line that did); where the report counts
-            // no region there, where its line never ran; a line the report
-            // has not says nothing.
-            let never = |lo: &&EvaluatedLogic| match file_data.count_at((lo.at.0, lo.at.1 + 1)) {
-                Some(count) => count == 0,
+            // Logic is untested where the code it waits for never ran (a
+            // branch on a line that did); where no place says, where its
+            // line never ran; a line the report has not says nothing.
+            let never = |lo: &&EvaluatedLogic| match ran_by_places(file_data, &lo.asks) {
+                Some(ran) => !ran,
                 None => file_data.line_hits.get(&lo.line) == Some(&0),
             };
             let uncovered: Vec<(String, usize)> = complexity
@@ -81,4 +80,18 @@ pub(crate) fn detect_untested_logic(
             })
         })
         .collect()
+}
+
+/// Whether a piece of logic ran, by the first of its places the report
+/// counts (`asks` hold 0-based columns, the report 1-based ones); `None`
+/// where none of them says. Inside a macro only a run counts: what its
+/// expansion does with the code there is not seen.
+/// Operation: a search over the places.
+fn ran_by_places(file: &FileCoverage, asks: &[Ask]) -> Option<bool> {
+    asks.iter().find_map(|ask| match *ask {
+        Ask::At((line, column)) => file.count_at((line, column + 1)).map(|count| count > 0),
+        Ask::Within((line, column), (to_line, to_column)) => file
+            .runs_within((line, column + 1), (to_line, to_column + 1))
+            .then_some(true),
+    })
 }

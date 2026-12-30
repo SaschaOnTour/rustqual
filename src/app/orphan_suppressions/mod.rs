@@ -50,10 +50,12 @@ pub(crate) fn detect_orphan_suppressions(
 ) -> Vec<OrphanSuppression> {
     let positions = enumerate_finding_positions(analysis, config);
     let headroom = config.suppression.pin_headroom;
+    let measured = &analysis.summary.measured_functions;
     let mut orphans: Vec<OrphanSuppression> = suppression_lines
         .iter()
         .flat_map(|(file, sups)| {
             sups.iter()
+                .filter(|sup| measurable(file, sup, measured))
                 .filter_map(|sup| classify_marker(file, sup, &positions, headroom))
                 .collect::<Vec<_>>()
         })
@@ -177,6 +179,24 @@ fn invalid_marker_orphans(
             })
         })
         .collect()
+}
+
+/// Whether a finding the marker excuses could have been found: a marker for a
+/// coverage finding (`uncovered`, `untested_logic`) only where it reaches a
+/// function the report measured. Without a report, or where the file was
+/// left out of it, nothing could find one, and calling the marker stale
+/// would be a finding made of missing data.
+/// Operation: a membership test over the measured functions.
+fn measurable(file: &str, sup: &Suppression, measured: &[crate::domain::FunctionPlace]) -> bool {
+    let coverage = sup
+        .target
+        .as_ref()
+        .is_some_and(|t| matches!(t.name(), "uncovered" | "untested_logic"));
+    let window = crate::app::suppression_windows::TQ;
+    let reached = |f: &&crate::domain::FunctionPlace| {
+        f.file == file && sup.spot.reaches(f.line, Some(f.column), window)
+    };
+    !coverage || measured.iter().any(|f| reached(&f))
 }
 
 /// True if the suppression can be verified against line-anchored findings:

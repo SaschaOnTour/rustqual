@@ -126,17 +126,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   placed once per analysis and shared by TQ-003, TQ-004 and TQ-005. Reading
   the owner and the arguments out of the symbol was tried first and took one
   function for another in every way the reviews tried (escapes, lifetimes, raw
-  names, modules, aliases). **TQ-005 judges logic by where it is evaluated**,
-  no longer by its line: the condition of an `if`/`while`, the scrutinee of a
-  `match`, the iterator of a `for`, the first statement of a `loop`, the
-  expression in front of a `?`, the left operand of an operator, read at the
-  count the export gives that place. A branch that never ran on a line that
-  did (`if a && b > 1` where `b > 1` never ran, a `match` in a branch that
-  never ran, `x - 1` in an `else` that never ran) was
-  tested logic by its line; on rustqual's own run it found two such gaps.
-  `llvm-cov` counts no `if` or `match` keyword and counts the `?` itself on
-  the way out, hence the start of the expression. Where the export counts no
-  region at that place, the line decides as before (its count as `llvm-cov`'s
+  names, modules, aliases). **TQ-005 judges logic where the code it waits
+  for runs**, no longer by its line: each piece of logic is asked at places in
+  turn, and the first one the export counts decides: the condition of an
+  `if`/`while`, the scrutinee of a `match`, the iterator of a `for`, the
+  first statement of a `loop` that is no item (then its keyword), the operand
+  of a `?`, the right operand of an operator that needs both (then the left
+  one), the left operand alone of `&&`/`||`. Each place is read the same way:
+  a call at its last argument, then where it starts, a block at its first
+  statement, a closure never, a macro where it stands and then for a run
+  anywhere inside it (nothing in a macro has a place of its own). A branch
+  that never ran on a line that did (`if a && b > 1` where `b > 1` never ran,
+  a `match` in a branch that never ran, `x - 1` in an `else` that never ran,
+  `x? + 1` and `x?.checked_add(1)?` where `x` was always `None`, `if {b}` in
+  a branch never taken) was tested logic by its line; on rustqual's own run it
+  found two such gaps. `llvm-cov` counts no `if` or `match` keyword, counts
+  the `?` itself on the way out and starts the next region after an early
+  exit at a later expression, hence these places: asked at the start of the
+  expression, the right operand of `x? + 1` read as run where only `x` did.
+  Known limits, missed findings only: a zero inside a macro is not taken for
+  one, and a method call without arguments or with a closure last is asked
+  where the call starts. Where no place is counted, the line decides as
+  before (its count as `llvm-cov`'s
   `LineCoverageStats` gives it; on rustqual's test run 31,166 lines read the
   same as `llvm-cov`'s own lcov), and a report of another version of the file
   (a place that is none in the source) leaves only the lines. The line shown
@@ -145,7 +156,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   report has no run of a function, TQ-003 falls back to the call graph for it
   and TQ-005 says nothing: its lines may hold another function's zero. A known
   limit: a closure in a function declared inside another function's signature
-  starts in no span but the outer one's, and its run counts for it.
+  starts in no span but the outer one's, and its run counts for it. A function
+  whose count cannot be read (missing, negative, a string) gets no run, and an
+  instance beside it does not make up for it: no zero is made up. **The report
+  is read once per run**: one arriving through a pipe (`--coverage
+  /dev/stdin`) was used up by the format check and measured nothing; watch
+  mode reads it again when it has been written since and stops a run handed
+  LCOV as the first run does, where it took it without a word. **A file
+  written after the report is left out of it**, with a warning naming the file:
+  its lines and columns may have moved, and a zero at a moved place is a
+  finding about other code; a `qual:allow(test_quality, uncovered |
+  untested_logic)` marker is judged stale only at a function the report
+  measured (also without a report, where it was so judged before). The
+  report's time is that of its file, so a report copied or piped in counts as
+  written then. The summary says `measured` only where some
+  analysed function got a run from the report, as the checks read it, never
+  for a report that merely parses or with `[test_quality]` disabled.
 - **The `dot` graph draws what leaf reclassification and `qual:recursive` read:**
   every call is resolved once, and all three follow the result, so the graph no
   longer guesses on its own (it preferred the caller's file to the module a path
@@ -226,8 +252,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ring is missed (`Self::a()` answered by a trait's default method beside
   another module's `S::a`), and `G::<u8>::a()` reaches the `impl`s of the
   module the path names alone, not `mod ext { impl crate::G<u8> { … } }`
-  (as on main). A call through a trait (`<S as T>::a()`, however written)
-  may reach every function of its name: which `impl` or default answers it is
+  (as on main). A call through a trait (`<S as T>::a()`, however written,
+  for a type of any form: `<&S as T>`, `<(S, S) as T>`, `<[u8] as T>`,
+  `<*const S as T>`, `<fn(u8) -> u8 as T>`; its name is read off the path,
+  the type not parsed) may reach every function of its name: which `impl` or default answers it is
   the compiler's choice, and every rule by name picked a wrong one in review (a
   blanket or an empty `impl`, an alias of the trait at the call or at the
   `impl`, a macro's `impl`, a derive). It is read in the direction that only

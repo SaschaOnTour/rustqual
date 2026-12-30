@@ -1,5 +1,6 @@
 use crate::adapters::analyzers::iosp::{
-    test_support::make_result, Classification, ComplexityMetrics, EvaluatedLogic, FunctionAnalysis,
+    test_support::make_result, Ask, Classification, ComplexityMetrics, EvaluatedLogic,
+    FunctionAnalysis,
 };
 use crate::adapters::analyzers::tq::coverage;
 use crate::adapters::analyzers::tq::executions::runs_by_place;
@@ -38,7 +39,10 @@ fn make_func(name: &str, file: &str, line: usize) -> FunctionAnalysis {
 /// names, as `make_func` places a function there.
 fn file_data(runs: &[(usize, u64)], line_hits: &[(usize, u64)]) -> FileCoverage {
     FileCoverage {
-        functions: runs.iter().map(|(line, c)| ((*line, 1), *c)).collect(),
+        functions: runs
+            .iter()
+            .map(|(line, c)| ((*line, 1), Some(*c)))
+            .collect(),
         line_hits: line_hits.iter().copied().collect(),
         places: Vec::new(),
     }
@@ -61,7 +65,7 @@ pub(super) fn func_with_logic(name: &str, logic: &[(&str, usize)]) -> FunctionAn
             .map(|(kind, line)| EvaluatedLogic {
                 kind: kind.to_string(),
                 line: *line,
-                at: (*line, 0),
+                asks: vec![Ask::At((*line, 0))],
             })
             .collect(),
         ..Default::default()
@@ -132,7 +136,7 @@ fn cfg_excluded_fn_present_in_results_but_absent_from_the_report_not_flagged() {
         logic_occurrences: vec![EvaluatedLogic {
             kind: "if".to_string(),
             line: 13,
-            at: (13, 4),
+            asks: vec![Ask::At((13, 4))],
         }],
         ..Default::default()
     });

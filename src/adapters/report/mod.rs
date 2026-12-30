@@ -94,6 +94,10 @@ pub struct Summary {
     pub unread_field_warnings: usize,
     /// Whether a coverage report contributed anything at all.
     pub coverage_measured: bool,
+    /// The functions the coverage report gave a run, where their names
+    /// stand: a marker for a coverage finding reaching none of them cannot
+    /// be judged, as nothing could have found the finding.
+    pub measured_functions: Vec<crate::domain::FunctionPlace>,
     /// How many `untested` findings the report did not cover, so the call graph
     /// answered them alone. Partial coverage is the normal case, and a report
     /// naming some other function proves nothing about this one — without this,

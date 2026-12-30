@@ -9,8 +9,9 @@ pub(crate) mod sut;
 pub(crate) mod untested;
 
 use crate::adapters::analyzers::dry::call_kinds::declaration_key;
+use crate::adapters::source::coverage_file::CoverageFile;
+use crate::domain::FunctionPlace;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::Path;
 
 use crate::adapters::analyzers::dry::body_uses::{CallGraph, TestUses, WRITTEN_ITEM};
 use crate::adapters::analyzers::dry::dead_code::DeadCodeWarning;
@@ -59,6 +60,24 @@ pub enum TqWarningKind {
 #[derive(Debug, Clone, Default)]
 pub struct TqAnalysis {
     pub warnings: Vec<TqWarning>,
+    /// What the coverage report given measured; `None` without one.
+    pub coverage: Option<CoverageUse>,
+}
+
+/// What a coverage report measured of the analysed code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoverageUse {
+    pub path: String,
+    /// Whether any analysed function got a run from it (a run of 0 is a
+    /// measurement too), or why it cannot be read. Not "does it parse": a
+    /// report of other files, or of another version of these, measures
+    /// nothing, and the summary must not say "measured" then.
+    pub answer: Result<bool, String>,
+    /// The analysed files written after the report, left out of it.
+    pub stale: Vec<String>,
+    /// The analysed functions the report gave a run, each where its name
+    /// stands, sorted: only for these could TQ-004 or TQ-005 find anything.
+    pub measured: Vec<FunctionPlace>,
 }
 
 /// Input context for test quality analysis (bundles many params to stay under SRP threshold).
@@ -74,7 +93,8 @@ pub(crate) struct TqContext<'a> {
     pub call_graph: &'a CallGraph,
     pub all_results: &'a [FunctionAnalysis],
     pub dead_code: &'a [DeadCodeWarning],
-    pub coverage_path: Option<&'a Path>,
+    /// The coverage report, as read once for the analysis.
+    pub coverage: Option<&'a CoverageFile>,
 }
 
 /// Build the set of function names that transitively reach production code.
@@ -142,18 +162,12 @@ pub(crate) fn analyze_test_quality(ctx: &TqContext<'_>) -> TqAnalysis {
         sut::detect_no_sut_tests(ctx.test_uses, ctx.scope, ctx.declared_fns, &reaches_prod);
     warnings.extend(no_sut);
 
+    let report = read_coverage(ctx);
+    let coverage = report.as_ref().and_then(|(_, r)| r.as_ref().ok());
+    let runs = runs_of(ctx.all_results, coverage.map(|r| &r.files));
     // Seed the tested set from test-reached calls only. Visitor `visit_*`
     // overrides and their helpers become reachable through the real dispatch
     // edges added above — no blanket "visitors are implicitly tested" seed.
-    let analysed: HashMap<&str, &str> = ctx
-        .parsed
-        .iter()
-        .map(|(path, source, _)| (path.as_str(), source.as_str()))
-        .collect();
-    let coverage = ctx
-        .coverage_path
-        .and_then(|p| coverage_paths::read_report(p, &ctx.config.root, &analysed).ok());
-    let runs = runs_of(ctx.all_results, coverage.as_ref());
     let seed: HashSet<String> = ctx.test_calls.iter().cloned().collect();
     let mut transitive_tested = untested::build_transitive_tested_set(&seed, &full_graph);
     let ran = executed_under_test(ctx.declared_fns, &runs);
@@ -170,12 +184,53 @@ pub(crate) fn analyze_test_quality(ctx: &TqContext<'_>) -> TqAnalysis {
 
     coverage.iter().for_each(|report| {
         let uncovered = coverage::detect_uncovered_functions(ctx.all_results, &runs);
-        let untested_logic = coverage::detect_untested_logic(ctx.all_results, report, &runs);
+        let files = &report.files;
+        let untested_logic = coverage::detect_untested_logic(ctx.all_results, files, &runs);
         warnings.extend(uncovered);
         warnings.extend(untested_logic);
     });
 
-    TqAnalysis { warnings }
+    let mut measured: Vec<FunctionPlace> = runs
+        .keys()
+        .map(|(file, line, column)| FunctionPlace::new(file, *line, *column))
+        .collect();
+    measured.sort();
+    let coverage = report.map(|(file, report)| used_coverage(file, report, measured));
+    TqAnalysis { warnings, coverage }
+}
+
+/// The coverage report of the context, read against the analysed sources.
+/// Operation: a lookup table, the read delegated.
+fn read_coverage<'a>(
+    ctx: &TqContext<'a>,
+) -> Option<(&'a CoverageFile, Result<coverage_paths::Report, String>)> {
+    let analysed: HashMap<&str, &str> = ctx
+        .parsed
+        .iter()
+        .map(|(path, source, _)| (path.as_str(), source.as_str()))
+        .collect();
+    let read = |file| coverage_paths::read_report(file, &ctx.config.root, &analysed);
+    ctx.coverage.map(|file| (file, read(file)))
+}
+
+/// What `file` measured, `report` as read from it, `measured` the analysed
+/// functions that got a run from it.
+/// Operation: result mapping.
+fn used_coverage(
+    file: &CoverageFile,
+    report: Result<coverage_paths::Report, String>,
+    measured: Vec<FunctionPlace>,
+) -> CoverageUse {
+    let (answer, stale) = match report {
+        Ok(report) => (Ok(!measured.is_empty()), report.stale),
+        Err(why) => (Err(why), Vec::new()),
+    };
+    CoverageUse {
+        path: file.path.clone(),
+        answer,
+        stale,
+        measured,
+    }
 }
 
 /// How often each analysed function ran, by place; empty without a report.
@@ -186,30 +241,6 @@ fn runs_of(
 ) -> HashMap<executions::Place, u64> {
     let by_place = |report| executions::runs_by_place(all_results, report);
     coverage.map(by_place).unwrap_or_default()
-}
-
-/// Whether a coverage report at `path` answered anything.
-///
-/// Not "can it be read": an export that parses may still name none of the
-/// analysed files (a stale artefact, another project's), and claiming
-/// `"coverage": "measured"` while the analysis has fallen back to the call
-/// graph entirely is the belief the flag exists to prevent.
-///
-/// A finding is `Measured` only when the report has a run of its function,
-/// which needs a function record in its file; so asking whether the report
-/// records any function of an analysed file cannot contradict it. Asking
-/// for a *positive* hit instead looked stricter and was wrong —
-/// a run of 0 is an answer, not a silence, and the run-level flag then
-/// said "call-graph-only" about a finding it had itself marked measured.
-/// Why not, where the report cannot be read.
-/// Operation: parse, then one emptiness check.
-pub(crate) fn coverage_is_measured(
-    path: &std::path::Path,
-    root: &std::path::Path,
-    analysed: &HashMap<&str, &str>,
-) -> Result<bool, String> {
-    coverage_paths::read_report(path, root, analysed)
-        .map(|files| files.values().any(|data| !data.functions.is_empty()))
 }
 
 /// The functions the coverage run actually executed, as the keys their

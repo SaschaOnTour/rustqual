@@ -18,8 +18,8 @@ rustqual's Test Quality dimension measures both. It runs static checks on every 
 | `TQ-001` | Test function has no assertions |
 | `TQ-002` | Test function does not call any production function |
 | `TQ-003` | Production function is untested (no test anywhere calls it) |
-| `TQ-004` | Production function has no coverage (requires `--coverage`) |
-| `TQ-005` | Untested logic branches — logic that never ran in a function that did |
+| `TQ-004` | Production function, public or not, that never ran (requires `--coverage`) |
+| `TQ-005` | Untested logic: all logic of a function that never ran, and logic that never ran in one that did (requires `--coverage`) |
 
 `TQ-001`, `TQ-002`, `TQ-003` are static and run on every analysis. `TQ-004` and `TQ-005` need coverage data.
 
@@ -82,7 +82,9 @@ rustqual --coverage coverage.json
 ```
 
 
-The report's file paths are read relative to the working directory, or as given if absolute, and matched against the analysed files, so a report made at the workspace root serves `rustqual crates/core` too. A report that names none of the analysed files is no measurement: rustqual warns, TQ-003 falls back to the call graph and TQ-004/TQ-005 do not run. Functions are matched by where they start, never by what their symbols spell: the export gives each function's line and column (where its header starts, `pub` or `fn`, attributes left out), so a function gets its own runs, also beside a namesake on the same line (`impl T<u8> for B` and `impl T<u16> for B`, a free `q` and a method `q`, two instances of one generic function, whose runs add up), and `#[no_mangle]`, `#[export_name]` or a `cfg` change nothing. A run belongs to the function whose header, from `pub` or `fn` to the body's `{`, holds where the run starts (`#[async_trait]` and attribute macros that wrap the body start it at the `{`), the innermost one where such spans nest (an `impl` in a `const` block of a signature); a run that starts in no header belongs to no function, and the functions of a file the export leaves out (`--ignore-filename-regex`) are not read. Columns are counted in characters, a byte-order mark left out, as rustc counts them. Records of one file named twice add up. A function the report has no run for is judged by the call graph (TQ-003) and left out of TQ-004 and TQ-005, since its lines may hold another function's zero; one that never ran counts all its logic as untested, whatever a namesake on the same line ran.
+The report's file paths are read relative to the working directory, or as given if absolute, and matched against the analysed files, so a report made at the workspace root serves `rustqual crates/core` too. A report that gives none of the analysed functions a run is no measurement: rustqual warns, TQ-003 falls back to the call graph and TQ-004/TQ-005 do not run. Functions are matched by where they start, never by what their symbols spell: the export gives each function's line and column (where its header starts, `pub` or `fn`, attributes left out), so a function gets its own runs, also beside a namesake on the same line (`impl T<u8> for B` and `impl T<u16> for B`, a free `q` and a method `q`, two instances of one generic function, whose runs add up), and `#[no_mangle]`, `#[export_name]` or a `cfg` change nothing. A run belongs to the function whose header, from `pub` or `fn` to the body's `{`, holds where the run starts (`#[async_trait]` and attribute macros that wrap the body start it at the `{`), the innermost one where such spans nest (an `impl` in a `const` block of a signature); a run that starts in no header belongs to no function, and the functions of a file the export leaves out (`--ignore-filename-regex`) are not read. Columns are counted in characters, a byte-order mark left out, as rustc counts them. Records of one file named twice add up. A function the report has no run for is judged by the call graph (TQ-003) and left out of TQ-004 and TQ-005, since its lines may hold another function's zero; one that never ran counts all its logic as untested, whatever a namesake on the same line ran.
+
+The report is read once per run, so one arriving through a pipe (`--coverage /dev/stdin`) is measured like a file; watch mode reads it again when it has been written since, and stops a run handed LCOV as the first run does. A source file written after the report has lines and columns the report does not know: its data is left out, with a warning that names the file and says to run the coverage again, so a zero of code that has moved is no finding. A `qual:allow(test_quality, uncovered)` or `untested_logic` marker is judged stale only where it stands at a function the report measured: without a report, or in a file left out of it, nothing could have found the finding it excuses. The report's time is the time its file was last written, so a report copied, downloaded or piped in counts as written then; an old one handed over that way is read against the code as it is, and only a place the source no longer has drops its data. The summary says `measured` only where some analysed function got a run from the report (a run of 0 included), never just because the report parses.
 
 A known limit: a closure in the body of a function declared inside another function's signature (`fn q(_: [u8; { impl S { fn z() { let f = || 2; … } } 1 }])`) starts in no span but `q`'s, so its run counts for `q`. That can only hide a finding.
 
@@ -102,18 +104,43 @@ cargo llvm-cov report --lcov --output-path lcov.info       # for other tools
 
 ### TQ-004 — uncovered production functions
 
-A `pub fn` whose lines never executed during tests. Differs from `TQ-003` in that it considers *runtime* coverage, not just static call graph: a function might be statically referenced from a test but the test path never executes its body.
+A production function, public or not, that the report says never ran (its run count is 0). Differs from `TQ-003` in that it considers *runtime* coverage, not just static call graph: a function might be statically referenced from a test but the test path never executes its body. Only the function's own count decides: another function on the same line that ran changes nothing.
 
 ### TQ-005 — uncovered logic branches
 
-The most surgical of the test-quality checks. For functions that *did* run, find the **logic that never ran** and report it as "untested logic". This is where coverage gaps actually hurt: a 95%-covered function whose 5% is the error-handling branch is one production incident away from a regression.
+The most surgical of the test-quality checks: the **logic that never ran**, reported as "untested logic". In a function that never ran, that is all of its logic (TQ-004 reports the function as well); in one that ran, each piece is judged on its own. This is where coverage gaps actually hurt: a 95%-covered function whose 5% is the error-handling branch is one production incident away from a regression.
 
-Each piece of logic is judged where it is evaluated, at the count the export gives that place: the condition of an `if` or `while`, the scrutinee of a `match`, the iterator of a `for`, the first statement of a `loop`, the expression in front of a `?`, the left operand of an operator. So `if method == "fmt" && args.len() == 1` is untested logic when `method` was never `"fmt"`, although its line ran. Where the export counts no region at that place, the line's count decides. The finding names the line of the keyword or operator.
+`llvm-cov` counts code, not keywords, and a `?` in the region of its way out, so a piece of logic is asked where the code it waits for runs, at the places below in turn; the first place the export counts decides, a count of 0 untested:
+
+| Logic | Asked at |
+|---|---|
+| `if`, `while` | the condition |
+| `match` | the scrutinee |
+| `for` | the iterator |
+| `loop` | its first statement that is no item, then the keyword |
+| `?` | its operand |
+| an operator that needs both operands (`+`, `==`, …) | the right operand, then the left one |
+| `&&`, `\|\|` | the left operand only, since the right one may not run |
+
+Each of these places is read the same way: a call at its last argument, then where it starts (`x?.checked_add(1)` runs the `1` only once `x` was `Some`); a block at its first statement; parentheses and `let`, `if`, `match` and `?` expressions inside; a closure never, since it counts its calls; a macro where it stands, then, as nothing in a macro has a place of its own, only a run anywhere inside it counts. So `if method == "fmt" && args.len() == 1` is untested logic when `method` was never `"fmt"`, although its line ran, and `x? + 1` is when `x` was always `None`. Where no place is counted, the line's count decides. The finding names the line of the keyword or operator.
+
+Known limits, each a missed finding only: a zero inside a macro (`if id!(flag)`) is not taken for one, a method call without arguments and a closure as the last argument are asked where the call starts, which may have run when the call did not.
 
 ```
-⚠ TQ-005  src/auth/login.rs::authenticate (line 48)
-            covered: 22/26 lines (84.6%)
-            uncovered branches at: 51, 52, 67, 88
+$ rustqual . --coverage coverage.json
+  Test Quality: 84.0%  (1 uncovered, 3 untested logic)
+  src/lib.rs:105  TQ_UNTESTED_LOGIC  partial_and  in partial_and
+  src/lib.rs:113  TQ_UNCOVERED  never  in never
+  src/lib.rs:115  TQ_UNTESTED_LOGIC  partial_match  in partial_match
+  src/lib.rs:120  TQ_UNTESTED_LOGIC  ternary_like  in ternary_like
+```
+
+Every format names the function; which logic never ran is listed by `--verbose` and the HTML report:
+
+```
+$ rustqual . --coverage coverage.json --verbose
+  ⚠ partial_and (src/lib.rs:105) — TQ-005 Untested logic
+    comparison at line 106
 ```
 
 ## Configure
@@ -129,12 +156,16 @@ For projects with custom assertion DSLs (`mockall`, `proptest`, in-house framewo
 ## What you'll see
 
 ```
-✗ TQ-001  tests/auth_test.rs::test_login (line 12) — no assertions
-✗ TQ-002  tests/parser_test.rs::test_ast (line 38) — does not call any production fn
-✗ TQ-003  src/api/handlers.rs::cmd_admin_purge (line 89) — untested
-⚠ TQ-004  src/utils/format.rs::pad_left (line 22) — no coverage
-⚠ TQ-005  src/auth/login.rs::authenticate (line 48) — 4 uncovered branches
+$ rustqual . --coverage coverage.json
+  Test Quality: 82.1%  (1 no SUT, 1 uncovered, 3 untested logic)
+  src/lib.rs:105  TQ_UNTESTED_LOGIC  partial_and  in partial_and
+  src/lib.rs:113  TQ_UNCOVERED  never  in never
+  src/lib.rs:115  TQ_UNTESTED_LOGIC  partial_match  in partial_match
+  src/lib.rs:120  TQ_UNTESTED_LOGIC  ternary_like  in ternary_like
+  src/lib.rs:129  TQ_NO_SUT  more::calls_nothing  in more::calls_nothing
 ```
+
+`--explain <RULE-ID>` says what each rule means, `--findings` adds the column to each place.
 
 ## Strategy
 

@@ -129,6 +129,23 @@ fn a_ring_through_a_call_through_a_trait_is_a_recursion() {
     }
 }
 
+/// A call through a trait of any type, a reference, a tuple, an array, a
+/// slice, a pointer or a function pointer as well, is a link of the ring:
+/// the type needs no reading to name the function (#89 R11-04).
+#[test]
+fn a_ring_through_a_trait_of_any_type_is_a_recursion() {
+    let ring = |ty: &str| {
+        format!("pub struct S;\npub trait T{{fn a(x:u8)->u8;}}\nimpl T for {ty}{{\n// qual:recursive\nfn a(x:u8)->u8{{if x>1{{run(x-1)}}else{{x}}}}\n}}\n// qual:recursive\npub fn run(x:u8)->u8{{if x>1{{<{ty} as T>::a(x-1)}}else{{bad(x)}}}}\npub fn bad(x:u8)->u8{{if x>1{{worse(x-1)}}else{{x}}}}\npub fn worse(x:u8)->u8{{if x>1{{bad(x-1)}}else{{x}}}}\n")
+    };
+    for ty in ["&S", "(S,S)", "[u8;2]", "[u8]", "*const S", "fn(u8)->u8"] {
+        assert_eq!(
+            violations_in(&[("src/lib.rs", &ring(ty))]),
+            ["bad", "run", "worse"],
+            "{ty}"
+        );
+    }
+}
+
 /// `bad` and `worse` close a ring of their own that nothing marks.
 const UNMARKED: &str = "pub fn bad(x:u8)->u8{if x>1{worse(x-1)}else{x}}\npub fn worse(x:u8)->u8{if x>1{bad(x-1)}else{x}}\n";
 
@@ -175,4 +192,13 @@ fn a_ring_through_a_trait_impl_in_a_body_is_a_recursion() {
         violations_in(&[("src/lib.rs", &code)]),
         ["bad", "run", "worse"]
     );
+}
+
+/// `<S>::a` names no trait: it is the call `S::a`, not one that may reach
+/// every `a`, so a marked trait method `a` elsewhere closes no ring with it.
+#[test]
+fn a_qualified_type_without_a_trait_is_no_call_through_a_trait() {
+    let code = "pub struct S;\npub struct U;\npub trait T{fn a(x:u8)->u8;}\nimpl S{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\nimpl T for U{\n// qual:recursive\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\n// qual:recursive\npub fn run(x:u8)->u8{if x>1{<S>::a(x-1)}else{x}}\n";
+    let found = violations_in(&[("src/lib.rs", code)]);
+    assert_eq!(found, ["S::a", "U::a", "run"]);
 }

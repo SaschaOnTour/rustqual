@@ -3,29 +3,76 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use super::llvm_json::{read_export, FileCoverage};
+use std::time::SystemTime;
 
-/// The report at `path`, with each file named as the analysis of `root`
+use super::llvm_json::{parse_export, FileCoverage};
+use crate::adapters::source::coverage_file::CoverageFile;
+
+/// A coverage report as the analysis reads it: each analysed file's data,
+/// and the analysed files written after the report, whose data is left out.
+#[derive(Debug, Default)]
+pub(crate) struct Report {
+    pub files: HashMap<String, FileCoverage>,
+    pub stale: Vec<String>,
+}
+
+/// The report `file` holds, with each file named as the analysis of `root`
 /// names it, and only the files under analysis. `cargo llvm-cov` writes
 /// absolute paths, a merged or hand-made export may hold paths relative to
 /// where it was made; looked up as written, they matched nothing and the
-/// checks never fired. Why not, if
-/// the report cannot be read. `analysed` holds each file's source, which
-/// turns a JSON export's byte columns into the analysis's character ones.
-/// Integration: parse, then re-key, then count columns in characters.
+/// checks never fired. Why not, if the report cannot be read. `analysed`
+/// holds each file's source, which turns a JSON export's byte columns into
+/// the analysis's character ones. A file written after the report is left
+/// out: its lines and columns may have moved, and a zero at a place that
+/// moved is a finding about other code.
+/// Integration: parse, re-key, leave out what changed, count columns in
+/// characters.
 pub(crate) fn read_report(
-    path: &Path,
+    file: &CoverageFile,
     root: &Path,
     analysed: &HashMap<&str, &str>,
-) -> Result<HashMap<String, FileCoverage>, String> {
-    let report = read_export(path)?;
-    let mut keyed = keyed_by_analysed_file(report, root, analysed);
-    keyed.iter_mut().for_each(|(file, data)| {
+) -> Result<Report, String> {
+    let text = file.text.as_ref().map_err(Clone::clone)?;
+    let mut files = keyed_by_analysed_file(parse_export(text)?, root, analysed);
+    let stale = written_after(&mut files, root, file.written);
+    files.iter_mut().for_each(|(file, data)| {
         if let Some(source) = analysed.get(file.as_str()) {
             data.in_characters(source);
         }
     });
-    Ok(keyed)
+    Ok(Report { files, stale })
+}
+
+/// The files of `files` written after `report` was, taken out of `files`,
+/// sorted. Without a time for the report or for a file, nothing is known
+/// about it, and it stays.
+/// Operation: a filter over the files, file times read in closures.
+fn written_after(
+    files: &mut HashMap<String, FileCoverage>,
+    root: &Path,
+    report: Option<SystemTime>,
+) -> Vec<String> {
+    let root = match root.as_os_str().is_empty() {
+        true => Path::new("."),
+        false => root,
+    };
+    // A file analysed alone is the root itself.
+    let on_disk = |file: &str| match root.is_file() {
+        true => root.to_path_buf(),
+        false => root.join(file),
+    };
+    let written = |file: &str| {
+        std::fs::metadata(on_disk(file))
+            .and_then(|m| m.modified())
+            .ok()
+    };
+    let newer = |file: &&String| report.is_some() && written(file) > report;
+    let mut stale: Vec<String> = files.keys().filter(newer).cloned().collect();
+    stale.sort();
+    stale.iter().for_each(|file| {
+        files.remove(file);
+    });
+    stale
 }
 
 /// The report's files renamed by `seen_from_root`, those not analysed left

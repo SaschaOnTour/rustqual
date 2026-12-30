@@ -12,6 +12,7 @@ mod stale_markers;
 mod structural_metrics;
 mod tq_metrics;
 mod warnings;
+mod watch_inputs;
 
 /// One `test.rs` suppression at `line` covering `dim`. Shared by the per-pass
 /// suppression-window tests (each pass's `mark_*_suppressions` is itself a

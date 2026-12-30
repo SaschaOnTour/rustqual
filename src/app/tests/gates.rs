@@ -7,7 +7,7 @@ use crate::app::exit_gates::{
     apply_exit_gates, check_default_fail, check_fail_on_warnings, check_min_quality_score,
     check_quality_gates, suppression_ratio_warning,
 };
-use crate::app::setup::with_current_index;
+use crate::app::setup::with_current_inputs;
 use crate::cli::Cli;
 use crate::config::Config;
 use clap::Parser;
@@ -275,10 +275,10 @@ fn a_changed_index_is_read_again() {
     config.read_index(dir.path()).expect("an index");
     assert_eq!(knows(&config, "b.rs"), Some(false));
     write("b.rs");
-    let config = with_current_index(&config, dir.path());
+    let config = with_current_inputs(&config, dir.path()).unwrap();
     assert_eq!(knows(&config, "b.rs"), Some(true));
     std::fs::remove_file(&path).unwrap();
-    let config = with_current_index(&config, dir.path());
+    let config = with_current_inputs(&config, dir.path()).unwrap();
     assert_eq!(knows(&config, "b.rs"), None);
 }
 

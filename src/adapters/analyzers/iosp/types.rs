@@ -73,12 +73,20 @@ pub struct EvaluatedLogic {
     pub kind: String,
     /// The line it is shown at (its keyword or operator).
     pub line: usize,
-    /// Line and 0-based column where its evaluation starts: the condition of
-    /// an `if`/`while`, the scrutinee of a `match`, the iterator of a `for`,
-    /// the first statement of a `loop`, the expression in front of a `?`,
-    /// the left operand of an operator. `llvm-cov` counts a keyword in no
-    /// region, and the `?` itself in the region of its way out.
-    pub at: (usize, usize),
+    /// Where to ask whether it ran, the most telling place first
+    /// (`visitor/asks.rs`): the code it waits for before it decides.
+    pub asks: Vec<Ask>,
+}
+
+/// A place a coverage report is asked about, line and 0-based column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    /// How often the code at this place ran.
+    At((usize, usize)),
+    /// Whether any code from the first place up to the second ran: a
+    /// macro, whose expansion is not seen, so only a run inside it says
+    /// anything.
+    Within((usize, usize), (usize, usize)),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, derive_more::Display)]

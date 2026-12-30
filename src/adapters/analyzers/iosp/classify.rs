@@ -156,10 +156,10 @@ fn measured(
     let logic_occurrences: Vec<EvaluatedLogic> = logic
         .iter()
         .zip(&visitor.logic_at)
-        .map(|(lo, at)| EvaluatedLogic {
+        .map(|(lo, asks)| EvaluatedLogic {
             kind: lo.kind.clone(),
             line: lo.line,
-            at: *at,
+            asks: asks.clone(),
         })
         .collect();
     let metrics = ComplexityMetrics {

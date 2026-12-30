@@ -297,6 +297,8 @@ fn tq_targeted_wrong_kind_is_orphan() {
         a.findings
             .test_quality
             .push(make_tq_finding("src/x.rs", 5, TqFindingKind::NoAssertion));
+        let measured = crate::domain::FunctionPlace::new("src/x.rs", 5, 0);
+        a.summary.measured_functions.push(measured);
     });
     assert_eq!(
         out.len(),
