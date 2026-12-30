@@ -5,13 +5,11 @@ pub(crate) mod import_paths;
 pub(crate) mod local_items;
 pub(crate) mod local_targets;
 mod nested;
-pub(crate) mod trait_impls;
 pub mod types;
 pub(crate) mod value_bindings;
 pub(crate) mod visitor;
 
 pub use classify::classify_function;
-use syn::ext::IdentExt;
 use syn::{File, ImplItem, Item, ItemFn, TraitItem};
 pub use types::*;
 
@@ -21,7 +19,6 @@ use crate::config::Config;
 
 use classify::extract_type_name;
 use function_parts::{build_function_analysis, count_non_self_params, FunctionParts};
-use import_paths::trait_as_imported;
 use local_items::{declared_among, imported_among, LocalFn};
 
 /// The file a function is in, and the functions the blocks around it declare.
@@ -156,7 +153,7 @@ impl<'a> Analyzer<'a> {
         fa.is_test = in_test || is_test_scope(&item_fn.attrs, true);
         fa.header = header_start(&item_fn.vis, &item_fn.sig);
         fa.body = opening(&item_fn.block);
-        fa.export_name = export_name(&item_fn.attrs);
+        fa.symbol = symbol(&item_fn.attrs);
         fa
     }
 
@@ -170,12 +167,6 @@ impl<'a> Analyzer<'a> {
     ) -> Vec<FunctionAnalysis> {
         let type_name = extract_type_name(item_impl);
         let trait_impl = item_impl.trait_.is_some();
-        let traits = item_impl.trait_.as_ref().map(|(_, path, _)| {
-            let segments: Vec<&syn::PathSegment> = path.segments.iter().collect();
-            trait_as_imported(&segments, path.leading_colon.is_some(), at.1)
-        });
-        let trait_path = traits.as_ref().map(|(imported, _)| imported.clone());
-        let trait_spelled = traits.map(|(_, spelled)| spelled);
         item_impl
             .items
             .iter()
@@ -195,9 +186,7 @@ impl<'a> Analyzer<'a> {
                     fa.is_test = in_test || is_test_scope(&method.attrs, true);
                     fa.header = header_start(&method.vis, &method.sig);
                     fa.body = opening(&method.block);
-                    fa.export_name = export_name(&method.attrs);
-                    fa.trait_path = trait_path.clone();
-                    fa.trait_spelled = trait_spelled.clone();
+                    fa.symbol = symbol(&method.attrs);
                     Some(fa)
                 } else {
                     None
@@ -215,7 +204,6 @@ impl<'a> Analyzer<'a> {
         in_test: bool,
     ) -> Vec<FunctionAnalysis> {
         let trait_name = item_trait.ident.to_string();
-        let trait_path = Some(item_trait.ident.unraw().to_string());
         item_trait
             .items
             .iter()
@@ -235,9 +223,8 @@ impl<'a> Analyzer<'a> {
                     fa.is_trait_impl = true;
                     fa.is_test = in_test || is_test_scope(&method.attrs, true);
                     fa.header = header_start(&syn::Visibility::Inherited, &method.sig);
-                    fa.body = method.default.as_ref().map_or(fa.header, opening);
-                    fa.trait_spelled = trait_path.clone();
-                    fa.trait_path = trait_path.clone();
+                    fa.body = opening(block);
+                    fa.symbol = symbol(&method.attrs);
                     Some(fa)
                 } else {
                     None
@@ -290,35 +277,31 @@ fn opening(block: &syn::Block) -> (usize, usize) {
     (at.line, at.column)
 }
 
-/// The symbol name `#[export_name = "…"]` (also `#[unsafe(export_name =
-/// "…")]`) gives a function. Behind a `cfg_attr` it is not read: the
-/// function is then looked for under its own name, and an lcov run is
-/// missed at worst.
+/// What `#[no_mangle]` or `#[export_name = "…"]` (also inside `unsafe(…)`)
+/// make of a function's symbol. Behind a `cfg_attr` they count whatever its
+/// condition: taking a function for one with a linker symbol only leaves
+/// a run of it unmatched, while taking it for a Rust function gave it a
+/// namesake's run.
 /// Operation: attribute scan.
-fn export_name(attrs: &[syn::Attribute]) -> Option<String> {
-    let named = |meta: &syn::Meta| -> Option<String> {
-        let syn::Meta::NameValue(pair) = meta else {
-            return None;
-        };
-        let syn::Expr::Lit(syn::ExprLit {
-            lit: syn::Lit::Str(name),
-            ..
-        }) = &pair.value
-        else {
-            return None;
-        };
-        pair.path.is_ident("export_name").then(|| name.value())
+fn symbol(attrs: &[syn::Attribute]) -> Symbol {
+    use crate::adapters::shared::cfg_test::applied_metas;
+    let inner = |meta: &syn::Meta| match meta {
+        syn::Meta::List(list) if list.path.is_ident("unsafe") => {
+            list.parse_args::<syn::Meta>().ok()
+        }
+        other => Some(other.clone()),
     };
-    let wrapped = |attr: &syn::Attribute| {
-        let inner = attr
-            .path()
-            .is_ident("unsafe")
-            .then(|| attr.parse_args::<syn::Meta>());
-        inner.and_then(Result::ok).and_then(|meta| named(&meta))
-    };
-    attrs
+    let metas: Vec<syn::Meta> = attrs
         .iter()
-        .find_map(|a| named(&a.meta).or_else(|| wrapped(a)))
+        .flat_map(applied_metas)
+        .filter_map(|(meta, _)| inner(&meta))
+        .collect();
+    let named = |name: &str| metas.iter().any(|m| m.path().is_ident(name));
+    match (named("export_name"), named("no_mangle")) {
+        (true, _) => Symbol::Exported,
+        (false, true) => Symbol::Unmangled,
+        (false, false) => Symbol::Mangled,
+    }
 }
 
 /// Where a function's header starts: the line and 0-based column of its

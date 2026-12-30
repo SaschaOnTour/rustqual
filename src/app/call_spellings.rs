@@ -68,10 +68,9 @@ pub(crate) fn without_roots(path: &str) -> &str {
     rest
 }
 
-/// A type or a trait as written, as two spellings of one compare: blanks and
-/// raw markers left out (`impl r#S` is `S`, `G<r#u8>` is `G<u8>`). A root
-/// (`crate::C`) stays: whether it names the `C` another module writes
-/// depends on where each stands.
+/// The self type of an `impl` as written, as two spellings of one compare:
+/// blanks and raw markers left out (`impl r#S` is `S`, `G<r#u8>` is
+/// `G<u8>`).
 /// Operation: filter and replace.
 pub(crate) fn canonical(written: &str) -> String {
     let compact: String = written.chars().filter(|c| !c.is_whitespace()).collect();

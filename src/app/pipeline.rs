@@ -55,8 +55,7 @@ fn run_primary_analysis(
     exclude_test_violations(&mut all_results);
     let recursive_lines = markers::collect_recursive_lines(parsed);
     let modules = crate::adapters::shared::reachability::module_places(parsed);
-    let trait_impls = crate::adapters::analyzers::iosp::trait_impls::trait_impls(parsed);
-    let mut calls = super::call_targets::CallTargets::of(&all_results, &modules, trait_impls);
+    let mut calls = super::call_targets::CallTargets::of(&all_results, &modules);
     super::recursion::apply_recursive_annotations(&mut all_results, &recursive_lines, &mut calls);
     super::leaf_reclassification::apply_leaf_reclassification(&mut all_results, &calls);
     super::call_targets::record_callees(&mut all_results, &calls);

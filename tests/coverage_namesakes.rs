@@ -97,7 +97,7 @@ fn a_record_of_another_line_says_nothing_about_a_function() {
     let lib = "pub struct B(pub u8);\nimpl B { pub fn q(&self) -> u8 { self.0 } }\n\
                pub fn q() -> u8 { 1 }\n// qual:api\npub fn run() -> u8 { B(1).q() + q() }\n\
                #[cfg(test)] mod tests {\n\n#[test]fn check(){assert_eq!(super::q(),1);}\n}\n";
-    let report = "SF:src/lib.rs\nFN:3,q\nFNDA:0,q\nend_of_record\n";
+    let report = "SF:src/lib.rs\nFN:3,probe::q\nFNDA:0,probe::q\nend_of_record\n";
     let found = tq_findings(lib, report);
     let expected = pairs(&[("uncovered", "q"), ("untested", "B::q")]);
     assert_eq!(found, expected);

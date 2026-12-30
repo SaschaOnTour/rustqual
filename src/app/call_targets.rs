@@ -1,7 +1,6 @@
 //! The targets of every own call, resolved once (`call_resolution`) and read
 //! by `qual:recursive`, leaf reclassification and the `dot` call graph.
 
-use crate::adapters::analyzers::iosp::trait_impls::TraitImpls;
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
 use crate::adapters::shared::reachability::ModulePlaces;
 use crate::app::call_resolution::Resolver;
@@ -11,7 +10,9 @@ use crate::domain::FunctionPlace;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Target {
     /// Nothing analysed: an `extern` function, a re-export of `std`, a
-    /// name no analysed function has (what a macro writes, a parameter).
+    /// name no analysed function has (what a macro writes, a parameter), a
+    /// call through a trait (`<S as T>::a`, whose `impl` only the compiler
+    /// knows).
     Nothing,
     /// What the module its path names declares under the item's name.
     Exact(Vec<usize>),
@@ -34,17 +35,6 @@ impl Target {
             Self::Nothing => Self::Nothing,
         }
     }
-
-    /// The functions it certainly reaches: all of an exact or imported
-    /// target, a guess only where one function has that name.
-    /// Operation: match.
-    pub(crate) fn certain(&self) -> &[usize] {
-        match self {
-            Self::Exact(found) | Self::Imported(found) => found,
-            Self::Guess(found) if found.len() == 1 => found,
-            Self::Guess(_) | Self::Nothing => &[],
-        }
-    }
 }
 
 /// What each call of each function reaches, by the function's index.
@@ -56,12 +46,8 @@ pub(crate) struct CallTargets<'m> {
 impl<'m> CallTargets<'m> {
     /// Resolve every own call of `results`.
     /// Operation: map over the results, own calls in closures.
-    pub(crate) fn of(
-        results: &[FunctionAnalysis],
-        modules: &'m ModulePlaces,
-        trait_impls: TraitImpls,
-    ) -> Self {
-        let resolver = Resolver::of(results, modules, trait_impls);
+    pub(crate) fn of(results: &[FunctionAnalysis], modules: &'m ModulePlaces) -> Self {
+        let resolver = Resolver::of(results, modules);
         let resolve = |(i, f): (usize, &FunctionAnalysis)| {
             let each = |call: &String| (call.clone(), resolver.resolve(i, f, call));
             f.own_calls.iter().map(each).collect()

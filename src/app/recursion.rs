@@ -9,7 +9,6 @@ use std::collections::{HashMap, HashSet};
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
 use crate::adapters::shared::marked_declaration::{marker_of, MarkerLines};
 use crate::app::call_resolution::Resolver;
-use crate::app::call_spellings::item_spellings;
 use crate::app::call_targets::CallTargets;
 use crate::app::call_targets::Target;
 use crate::domain::analysis_data::LocalCall;
@@ -17,11 +16,11 @@ use crate::domain::analysis_data::LocalCall;
 /// Remove the calls of a recursion from the functions marked with
 /// `// qual:recursive`: a call that reaches the function itself, and a call
 /// that reaches marked functions alone, which lead back to the caller
-/// through marked functions alone. A call reaches what the resolver
-/// resolves it to with certainty (`Target::certain`); a guess counts where
-/// one of its candidates is in the ring, and a method call or a `Self::`
-/// call that may reach the caller among others is taken as the caller's
-/// own. Each only takes a call out, never adds a finding.
+/// through marked functions alone. A call that may reach a function of the
+/// ring is taken for the recursion, also where it may reach others: which
+/// one a method call, a `cfg` twin's name or `G::<u8>::b` beside `impl
+/// G<u16>`'s `b` means is the compiler's choice. That only takes a call
+/// out, never adds a finding.
 /// Integration: the marked, the rings among them, then the calls left.
 pub(crate) fn apply_recursive_annotations(
     results: &mut [FunctionAnalysis],
@@ -73,7 +72,7 @@ struct Calls<'r> {
 
 impl Calls<'_> {
     /// What the calls `call` of function `i` stands for may reach: every
-    /// candidate, a guess's too.
+    /// candidate.
     /// Operation: lookup.
     fn possible(&self, i: usize, call: &str) -> Vec<usize> {
         let targets = self.targets.targets(i, call).iter();
@@ -81,29 +80,12 @@ impl Calls<'_> {
     }
 
     /// For each path the call `call` of function `i` is written as, whether
-    /// it is a recursion through `ring`: it certainly reaches functions of
-    /// the ring alone, it is a guess one of whose candidates is in the ring
-    /// (the compiler's choice may be that one: `<S as T>::a` of an override
-    /// beside the default), or it may reach `i` itself (`may_be_itself`).
-    /// Taking it for the recursion only leaves a call out.
+    /// it is a recursion through `ring` (`i` and the marked functions that
+    /// lead back to it): one of the functions it may reach is in the ring.
     /// Operation: one decision per path.
-    fn recursion(
-        &self,
-        i: usize,
-        f: &FunctionAnalysis,
-        call: &str,
-        ring: &HashSet<usize>,
-    ) -> Vec<bool> {
-        let items = self.targets.resolver.item_of(f, call);
-        let targets = self.targets.targets(i, call);
-        let one = |(target, item): (&Target, &String)| {
-            let certain = target.certain();
-            let guessed = matches!(target, Target::Guess(_));
-            (!certain.is_empty() && certain.iter().all(|j| ring.contains(j)))
-                || (guessed && candidates(target).iter().any(|j| ring.contains(j)))
-                || may_be_itself(i, f, call, target, item)
-        };
-        targets.iter().zip(&items).map(one).collect()
+    fn recursion(&self, i: usize, call: &str, ring: &HashSet<usize>) -> Vec<bool> {
+        let in_ring = |target: &Target| candidates(target).iter().any(|j| ring.contains(j));
+        self.targets.targets(i, call).iter().map(in_ring).collect()
     }
 }
 
@@ -114,24 +96,6 @@ fn candidates(target: &Target) -> &[usize] {
         Target::Exact(found) | Target::Imported(found) | Target::Guess(found) => found,
         Target::Nothing => &[],
     }
-}
-
-/// Whether the call `call` of function `i`, written as a path that
-/// reaches `target` and names `item`, may reach `i` itself: it reaches
-/// `i` among others and is written as a method of its own (`.work()`,
-/// `Self::work`) or spells `i`'s own name (`walk` of a `cfg` twin,
-/// `G::<u8>::f`, `crate::S::f` through a re-export). Which one it means
-/// in a build is not known; taking it for the caller only leaves a call
-/// out.
-/// Operation: comparisons.
-fn may_be_itself(i: usize, f: &FunctionAnalysis, call: &str, target: &Target, item: &str) -> bool {
-    let own_kind = call.starts_with('.') || call.starts_with("Self::");
-    let found = match target {
-        Target::Exact(found) | Target::Imported(found) | Target::Guess(found) => found,
-        Target::Nothing => return false,
-    };
-    found.contains(&i)
-        && ((own_kind && f.parent_type.is_some()) || item_spellings(f).iter().any(|s| s == item))
 }
 
 /// The functions by where their names stand.
@@ -204,7 +168,7 @@ impl Rings {
                 // Each path a name is written as is a call of its own: the
                 // name goes where all of them are a recursion, the paths that
                 // are go where only some are.
-                let paths = |call: &String| (call.clone(), calls.recursion(i, f, call, ring));
+                let paths = |call: &String| (call.clone(), calls.recursion(i, call, ring));
                 let by_call: Vec<(String, Vec<bool>)> = f.own_calls.iter().map(paths).collect();
                 let all = |r: &[bool]| !r.is_empty() && r.iter().all(|&b| b);
                 let itself = |call: &str| by_call.iter().any(|(c, r)| c == call && all(r));

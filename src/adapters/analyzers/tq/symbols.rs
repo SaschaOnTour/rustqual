@@ -7,9 +7,26 @@
 
 use crate::adapters::shared::path_segments;
 
-/// The function a symbol names (`<crate::B<u8> as crate::T>::q` → `q`). A
-/// closure or shim counts as its function. A plain name, as a hand-written
-/// report has it, is that name. `None` where the symbol names no function.
+/// The key an lcov run is filed under. A Rust symbol (mangled, or demangled
+/// to a path) by the name of its function; a linker symbol, which is what
+/// `#[no_mangle]` and `#[export_name]` give, by itself behind `@`, so it
+/// answers only a `#[no_mangle]` function of that name. An `#[export_name]`
+/// may spell anything (`r#q`, another function's name), so a function it
+/// renames gets no lcov run at all. `None` where the symbol names no
+/// function.
+/// Operation: classification, own call in the closure.
+pub(crate) fn run_key(symbol: &str) -> Option<String> {
+    let rust = rustc_demangle::try_demangle(symbol).is_ok() || symbol.contains("::");
+    let name_of = |symbol: &str| function_name(symbol);
+    match rust {
+        true => name_of(symbol),
+        false => Some(format!("@{symbol}")),
+    }
+}
+
+/// The function a Rust symbol names (`<crate::B<u8> as crate::T>::q` →
+/// `q`). A closure or shim counts as its function. `None` where the symbol
+/// names no function.
 /// Operation: path splitting, no own calls.
 pub(crate) fn function_name(symbol: &str) -> Option<String> {
     let path = format!("{:#}", rustc_demangle::demangle(symbol));

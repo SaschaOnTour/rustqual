@@ -170,8 +170,8 @@ pub(crate) fn analyze_test_quality(ctx: &TqContext<'_>) -> TqAnalysis {
     warnings.extend(untested_fns);
 
     coverage.iter().for_each(|lcov_data| {
-        let uncovered = coverage::detect_uncovered_functions(ctx.all_results, lcov_data);
-        let untested_logic = coverage::detect_untested_logic(ctx.all_results, lcov_data);
+        let uncovered = coverage::detect_uncovered_functions(ctx.all_results, &runs);
+        let untested_logic = coverage::detect_untested_logic(ctx.all_results, lcov_data, &runs);
         warnings.extend(uncovered);
         warnings.extend(untested_logic);
     });

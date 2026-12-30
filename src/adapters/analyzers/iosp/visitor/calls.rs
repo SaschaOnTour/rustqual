@@ -5,8 +5,7 @@ use syn::spanned::Spanned;
 use syn::{Expr, ExprCall, ExprMethodCall};
 
 use super::BodyVisitor;
-use crate::adapters::analyzers::iosp::import_paths::{through_imports, trait_as_imported};
-use crate::adapters::analyzers::iosp::local_items::LocalFn;
+use crate::adapters::analyzers::iosp::import_paths::through_imports;
 use crate::adapters::analyzers::iosp::types::{CallOccurrence, WrittenCall};
 use crate::adapters::analyzers::iosp::value_bindings::names_a_value;
 use crate::adapters::shared::path_segments;
@@ -47,11 +46,9 @@ pub(super) fn walk_call(v: &mut BodyVisitor<'_>, expr: &Expr) {
         let path = through.and_then(|(p, within)| s.own_through(&p, within).then_some(p));
         let value = names_a_value(&s.visible, &name);
         let own = !value && (path.is_some() || own_as(&name));
-        let named = named_trait(func, &s.visible);
         let written = WrittenCall {
             path: completed(func, path).unwrap_or_else(|| name.clone()),
-            of_trait: named.as_ref().map(|(imported, _)| imported.clone()),
-            trait_spelled: named.map(|(_, spelled)| spelled),
+            through_trait: through_trait(func),
         };
         let occurrence = CallOccurrence {
             local: s.local_target(&name),
@@ -87,23 +84,15 @@ fn completed(func: &Expr, path: Option<String>) -> Option<String> {
     }
 }
 
-/// The trait a qualified path names (`m::T<u8>` of `<S as m::T<u8>>::a`),
+/// Whether a qualified path names a trait (`<S as T>::a`, not `<S>::a`),
 /// through parentheses and a reference as the call's path is read
-/// (`(&<S as T>::a)(x)`), its head as the imports where the call stands
-/// write it (`crate::T` for `Alias` after `use crate::T as Alias;`).
-/// Operation: shape match + path rewriting.
-fn named_trait(func: &Expr, visible: &[Vec<LocalFn>]) -> Option<(String, String)> {
-    let Expr::Path(syn::ExprPath {
-        qself: Some(q),
-        path,
-        ..
-    }) = BodyVisitor::peeled(func)
-    else {
-        return None;
-    };
-    let named: Vec<&syn::PathSegment> = path.segments.iter().take(q.position).collect();
-    let leading = path.leading_colon.is_some();
-    (!named.is_empty()).then(|| trait_as_imported(&named, leading, visible))
+/// (`(&<S as T>::a)(x)`).
+/// Operation: shape match.
+fn through_trait(func: &Expr) -> bool {
+    matches!(
+        BodyVisitor::peeled(func),
+        Expr::Path(syn::ExprPath { qself: Some(q), .. }) if q.position > 0
+    )
 }
 
 /// The path `func` calls with the arguments of its segments, whitespace

@@ -82,30 +82,39 @@ pub struct CallOccurrence {
 }
 
 /// An own call as its imports write it: the path, with the arguments of its
-/// type where the call writes them (`crate::model::G<u8>::mk`), and the trait
-/// a qualified path names (`T<u8>` of `<S as T<u8>>::a`, written as the
-/// imports where the call stands write it), kept apart from the path so no
-/// character of an argument (`G::<'@'>`) can be taken for it.
+/// type where the call writes them (`crate::model::G<u8>::mk`), and whether
+/// it goes through a trait (`<S as T>::a`), kept apart from the path so no
+/// character of an argument (`G::<'@'>`) can be taken for one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WrittenCall {
     pub path: String,
-    /// The trait of `<S as T>::a`, through the imports where the call stands.
-    pub of_trait: Option<String>,
-    /// That trait as the call writes it: an import of its name may bind a
-    /// value or a macro instead.
-    pub trait_spelled: Option<String>,
+    /// `<S as T>::a`: which `impl` answers is the compiler's choice, and
+    /// every name rule for it picked a wrong one (#95 resolves it).
+    pub through_trait: bool,
 }
 
 impl WrittenCall {
-    /// A call as written, of no trait.
+    /// A call as written, through no trait.
     /// Operation: construction.
     pub fn plain(path: &str) -> Self {
         Self {
             path: path.to_string(),
-            of_trait: None,
-            trait_spelled: None,
+            through_trait: false,
         }
     }
+}
+
+/// What a function's symbol is in a coverage report.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Symbol {
+    /// Mangled: the report names it by its path.
+    #[default]
+    Mangled,
+    /// `#[no_mangle]`: the linker symbol is its name.
+    Unmangled,
+    /// `#[export_name]`: the linker symbol is whatever the attribute
+    /// spells, `r#q` or another function's name.
+    Exported,
 }
 
 /// Compute severity from a classification's violation data.
@@ -161,18 +170,9 @@ pub struct FunctionAnalysis {
     /// Where its body's `{` stands: line and 0-based column. A coverage
     /// report records a function a macro wraps there (`#[async_trait]`).
     pub body: (usize, usize),
-    /// The symbol name `#[export_name = "…"]` gives it: an lcov report names
-    /// it so.
-    pub export_name: Option<String>,
-    /// The trait of its `impl` as the code there means it: raw names
-    /// unrawed, through the imports where the `impl` stands, with arguments
-    /// (`crate::m::T<u8>` for `impl Alias<u8> for S` after `use crate::m::T
-    /// as Alias`), or the trait it is a default method of; `None` outside a
-    /// trait.
-    pub trait_path: Option<String>,
-    /// That trait as the `impl` writes it (`self::A`, `facade::A`, `T`
-    /// where a value import named `T` stands beside it).
-    pub trait_spelled: Option<String>,
+    /// How an lcov report knows it: by a Rust path, by its own name
+    /// (`#[no_mangle]`), or by a name it chooses (`#[export_name]`).
+    pub symbol: Symbol,
     pub classification: Classification,
     /// Optional: the parent impl type (e.g. "MyStruct")
     pub parent_type: Option<String>,

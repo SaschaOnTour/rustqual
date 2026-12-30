@@ -18,7 +18,7 @@ pub fn f(a: bool, b: u8, c: u8, d: u8, e: u8, g: u8) -> u8 {
 
 /// No test ran `f` or its branch.
 const LCOV: &str =
-    "SF:src/lib.rs\nFN:2,f\nFNDA:0,f\nDA:2,0\nDA:3,0\nDA:4,0\nDA:5,0\nend_of_record\n";
+    "SF:src/lib.rs\nFN:2,probe::f\nFNDA:0,probe::f\nDA:2,0\nDA:3,0\nDA:4,0\nDA:5,0\nend_of_record\n";
 
 fn analysed_with(first_line: &str) -> AnalysisResult {
     let dir = test_dir();

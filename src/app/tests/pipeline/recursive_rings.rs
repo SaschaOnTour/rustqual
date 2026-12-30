@@ -67,34 +67,47 @@ fn a_ring_of_marked_local_functions_is_a_recursion() {
     assert_eq!(violations_in(&[("src/lib.rs", &unmarked)]), ["even", "odd"]);
 }
 
-/// A call through a trait may reach the default method or the override:
-/// where it may reach a marked function of the ring, the ring holds; a
-/// second candidate does not undo the marker (#89 R8-01). The default,
-/// left unmarked, calls `run`, which is safe once the ring is out.
+/// A call that may reach the marked function among others is its
+/// recursion: `walk` of a marked `cfg` twin reaches both twins, and the
+/// unmarked twin does not undo the marker; it stays a violation itself
+/// (#89 R8-01).
 #[test]
-fn a_ring_through_one_of_several_candidates_is_a_recursion() {
-    let override_marked = "pub struct S;impl S{\npub fn a(x:u8)->u8{x}\n}\npub trait T{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{9}}\n}\nimpl T for S{\n// qual:recursive\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\n// qual:recursive\npub fn run(x:u8)->u8{if x>1{<S as T>::a(x-1)}else{x}}\n\n";
-    let all_marked = "pub struct S;\npub trait T<A>{fn a(x:u8)->u8;}\nimpl T<u8> for S{\n// qual:recursive\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl T<u16> for S{\n// qual:recursive\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\n// qual:recursive\npub fn run(x:u8)->u8{if x>1{<S as T<u8>>::a(x-1)}else{x}}\n";
-    for (case, code) in [("override", override_marked), ("all_marked", all_marked)] {
-        let found = violations_in(&[("src/lib.rs", code)]);
-        assert!(found.is_empty(), "{case}: {found:?}");
-    }
+fn a_call_reaching_the_marked_function_among_others_is_a_recursion() {
+    let twins = "#[cfg(unix)]\n// qual:recursive\npub fn walk(x:u8)->u8{if x>1{walk(x-1)}else{x}}\n#[cfg(not(unix))]\npub fn walk(x:u8)->u8{if x>1{walk(x-1)}else{x}}\n";
+    assert_eq!(violations_in(&[("src/lib.rs", twins)]), ["walk"]);
 }
 
-/// A ring whose every link is a guess (`<S as U>::b` may be the default or
-/// the marked override) is a ring; where its marked member still violates
-/// on its own (it calls a ring of unmarked functions), the caller is not
-/// blamed for it (#89 R8 review).
+/// A ring whose links are all guesses (`A.b()` may be the marked `A::b` or
+/// the violating `B::b`, `A.a()` likewise) is a ring: its marked members are
+/// not blamed for the candidates beside them (#89 R8 review).
 #[test]
 fn a_ring_of_guessed_links_is_a_recursion() {
-    let guessed = "pub struct S;\nimpl S{pub fn a(x:u8)->u8{x} pub fn b(x:u8)->u8{x}}\npub trait T{ fn a(x:u8)->u8{ if x>1 {<S as U>::b(x-1)} else {x} } }\npub trait U{ fn b(x:u8)->u8{ if x>1 {<S as T>::a(x-1)} else {x} } }\nimpl T for S{\n// qual:recursive\nfn a(x:u8)->u8{ if x>1 {<S as U>::b(x-1)} else {x} }\n}\nimpl U for S{\n// qual:recursive\nfn b(x:u8)->u8{ if x>1 {<S as T>::a(x-1)} else {x} } }\n";
+    let guessed = "pub struct A;\npub struct B;\nimpl A{\n// qual:recursive\npub fn a(&self,x:u8)->u8{if x>1{A.b(x-1)}else{x}}\n// qual:recursive\npub fn b(&self,x:u8)->u8{if x>1{A.a(x-1)}else{x}}\n}\nimpl B{pub fn a(&self,x:u8)->u8{if ping(x){1}else{0}} pub fn b(&self,x:u8)->u8{if ping(x){1}else{0}}}\npub fn ping(x:u8)->bool{if x>1{pong(x-1)}else{false}}\npub fn pong(x:u8)->bool{if x>1{ping(x-1)}else{true}}\n";
     assert_eq!(
         violations_in(&[("src/lib.rs", guessed)]),
-        Vec::<String>::new()
+        ["B::a", "B::b", "ping", "pong"]
     );
-    let still_bad = "pub struct S;\nimpl S{pub fn a(x:u8)->u8{x} pub fn b(x:u8)->u8{x}}\npub trait T{ fn a(x:u8)->u8{ if x>1 {run(x-1)} else {x} } }\nimpl T for S{\n// qual:recursive\nfn a(x:u8)->u8{ if x>1 { run(x-1) + bad(x) } else { x } }\n}\n// qual:recursive\npub fn run(x:u8)->u8{ if x>1 {<S as T>::a(x-1)} else {x} }\npub fn bad(n:u8)->u8{ if n>0 {worse(n-1)} else {0} }\npub fn worse(n:u8)->u8{ if n>0 {bad(n-1)} else {0} }\n";
+}
+
+/// A call that may reach several functions, none of them in a ring, is no
+/// recursion: the marker excuses nothing there.
+#[test]
+fn a_call_reaching_several_outside_the_ring_is_no_recursion() {
+    let code = "pub struct A;\npub struct B;\nimpl A{pub fn c(&self,x:u8)->u8{if ping(x){1}else{0}}}\nimpl B{pub fn c(&self,x:u8)->u8{if ping(x){1}else{0}}}\n// qual:recursive\npub fn run(x:u8)->u8{if x>1{A.c(x)}else{x}}\npub fn ping(x:u8)->bool{if x>1{pong(x-1)}else{false}}\npub fn pong(x:u8)->bool{if x>1{ping(x-1)}else{true}}\n";
     assert_eq!(
-        violations_in(&[("src/lib.rs", still_bad)]),
-        ["S::a", "bad", "worse"]
+        violations_in(&[("src/lib.rs", code)]),
+        ["A::c", "B::c", "ping", "pong", "run"]
+    );
+}
+
+/// A ring through a path that names several functions certainly
+/// (`G::<u8>::b` reaches the `b` of every `impl` of `G` in the module) is a
+/// ring too: the compiler's choice may be the marked one (#89 R9-04).
+#[test]
+fn a_ring_through_one_of_several_exact_candidates_is_a_recursion() {
+    let generic = "pub struct G<T>(T);\nimpl G<u8>{\n// qual:recursive\npub fn a(x:u8)->u8{if x>1{G::<u8>::b(x-1)}else{x}}\n// qual:recursive\npub fn b(x:u8)->u8{if x>1{G::<u8>::a(x-1)}else{x}}\n}\nimpl G<u16>{\npub fn a(x:u8)->u8{if x>1{G::<u8>::b(x-1)}else{x}}\npub fn b(x:u8)->u8{if x>1{G::<u8>::a(x-1)}else{x}}\n}\n";
+    assert_eq!(
+        violations_in(&[("src/lib.rs", generic)]),
+        Vec::<String>::new()
     );
 }

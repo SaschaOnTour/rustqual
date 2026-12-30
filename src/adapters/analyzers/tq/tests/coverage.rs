@@ -1,10 +1,27 @@
 use crate::adapters::analyzers::iosp::{
     test_support::make_result, Classification, ComplexityMetrics, FunctionAnalysis, LogicOccurrence,
 };
-use crate::adapters::analyzers::tq::coverage::*;
+use crate::adapters::analyzers::tq::coverage;
+use crate::adapters::analyzers::tq::executions::runs_by_place;
 use crate::adapters::analyzers::tq::lcov::LcovFileData;
 use crate::adapters::analyzers::tq::{TqWarning, TqWarningKind};
 use std::collections::HashMap;
+
+/// TQ-004 over `report`, its runs placed as the analysis places them.
+fn detect_uncovered_functions(
+    results: &[FunctionAnalysis],
+    report: &HashMap<String, LcovFileData>,
+) -> Vec<TqWarning> {
+    coverage::detect_uncovered_functions(results, &runs_by_place(results, report))
+}
+
+/// TQ-005 over `report`, its runs placed as the analysis places them.
+fn detect_untested_logic(
+    results: &[FunctionAnalysis],
+    report: &HashMap<String, LcovFileData>,
+) -> Vec<TqWarning> {
+    coverage::detect_untested_logic(results, report, &runs_by_place(results, report))
+}
 
 fn make_func(name: &str, file: &str, line: usize) -> FunctionAnalysis {
     FunctionAnalysis {
@@ -14,11 +31,13 @@ fn make_func(name: &str, file: &str, line: usize) -> FunctionAnalysis {
     }
 }
 
+/// An lcov file's data: each function by its Rust path (`probe::name`), as
+/// a demangled report writes it; a bare name would be a linker symbol.
 fn make_lcov_data(fn_hits: &[(&str, u64)], line_hits: &[(usize, u64)]) -> LcovFileData {
     LcovFileData {
         functions: fn_hits
             .iter()
-            .map(|(n, c)| ((n.to_string(), None, None), *c))
+            .map(|(n, c)| ((format!("probe::{n}"), None, None), *c))
             .collect(),
         line_hits: line_hits.iter().copied().collect(),
     }
@@ -263,12 +282,9 @@ fn coverage_lookup_aggregates_monomorphisations() {
         line_hits: HashMap::new(),
     });
     let declared = crate::adapters::analyzers::tq::executions::Declared {
+        key: Some("append_ticks".to_string()),
         start: (4, 0),
         body: (4, 30),
     };
-    assert_eq!(
-        runs.of_function("append_ticks", &declared, &[]),
-        Some(5),
-        "both instantiations"
-    );
+    assert_eq!(runs.runs_of(&[declared]), [Some(5)], "both instantiations");
 }

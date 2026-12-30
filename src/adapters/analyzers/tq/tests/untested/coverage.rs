@@ -46,7 +46,7 @@ fn coverage_seeds_the_tested_set() {
 
 #[test]
 fn mangled_coverage_symbols_yield_their_function_name() {
-    use crate::adapters::analyzers::tq::symbols::function_name;
+    use crate::adapters::analyzers::tq::symbols::{function_name, run_key};
     // `llvm-cov` writes v0-mangled symbols, so comparing them to a declared
     // function's bare name never matched — the report was read and then thrown
     // away.
@@ -55,7 +55,8 @@ fn mangled_coverage_symbols_yield_their_function_name() {
     // A trait impl inside the function is that impl's method, not the function.
     let nested = "_RNvXNvNtNtCs569pcWMmiue_17sv_test_contracts6suites19credential_provider20capture_secret_eventNtB2_9BufWriterNtNtCsjk69aaednnH_3std2io5Write5flush";
     assert_eq!(function_name(nested).as_deref(), Some("flush"));
-    assert_eq!(function_name("plain_name").as_deref(), Some("plain_name"));
+    // A plain name is a linker symbol, filed apart from Rust names.
+    assert_eq!(run_key("plain_name").as_deref(), Some("@plain_name"));
     // LCOV records one symbol per instantiation, and the name runs straight
     // into the type arguments. Full line coverage then cleared nothing,
     // because no key ever matched.

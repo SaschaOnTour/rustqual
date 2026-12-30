@@ -29,10 +29,6 @@ const NAMED_ELSEWHERE: &[(&str, &str, &[&str])] = &[
     ("g_ring_arg_crate", "pub struct G<T>(T);\npub struct C;use C as Alias;\nimpl G<C>{\npub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl G<u16>{\npub fn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{G::<crate::C>::a(x-1)}else{x}}\n", &[]),
     // `G::<self::C>` likewise.
     ("g_ring_arg_self", "pub struct G<T>(T);\npub struct C;use C as Alias;\nimpl G<C>{\npub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl G<u16>{\npub fn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{G::<self::C>::a(x-1)}else{x}}\n", &[]),
-    // `<S as T<u8>>` is not told from `<S as T<u16>>`: the ring through one is missed.
-    ("tr_ring_args", "pub trait T<A>{fn a(x:u8)->u8;}\npub struct S;\nimpl T<u8> for S{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl T<u16> for S{\nfn a(x:u8)->u8{x}\n}\nimpl S{\npub fn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{<S as T<u8>>::a(x-1)}else{x}}\n", &[]),
-    // `<S as m::T>` is not told from `<S as n::T>` likewise.
-    ("tr_ring_mod", "pub mod m{\npub trait T{fn a(x:u8)->u8;}}\npub mod n{\npub trait T{fn a(x:u8)->u8;}}\npub struct S;\nimpl m::T for S{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl n::T for S{\nfn a(x:u8)->u8{x}\n}\nimpl S{\npub fn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{<S as m::T>::a(x-1)}else{x}}\n", &[]),
     // `G::<'@'>::a` is not told from another `impl G<..>`: the ring is missed.
     ("const_at", "pub struct G<const C:char>;\nimpl G<'a'>{\npub fn a(x:u8)->u8{x}\n}\nimpl G<'@'>{\npub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\npub fn run(x:u8)->u8{if x>1{G::<'@'>::a(x-1)}else{x}}\n", &[]),
     // `G::<'<'>::a` likewise.
@@ -43,17 +39,6 @@ const NAMED_ELSEWHERE: &[(&str, &str, &[&str])] = &[
     ("g_ring_rawdecl", "pub struct G<T>(T);\npub struct C;use C as Alias;\nimpl G<r#u8>{\npub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl G<u16>{\npub fn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{G::<u8>::a(x-1)}else{x}}\n", &[]),
     // `m::G::<'<'>::a` in an inline module likewise.
     ("p7", "pub mod m {\n    pub struct G<const X: char>;\n\n    impl G<'<'> {\n        pub fn a(x: u8) -> u8 {\n            if x > 1 { crate::run(x - 1) } else { x }\n        }\n    }\n\n    impl G<'b'> {\n        pub fn a(x: u8) -> u8 {\n            x\n        }\n    }\n}\n\npub fn run(x: u8) -> u8 {\n    if x > 1 { m::G::<'<'>::a(x - 1) } else { x }\n}\n\n#[test]\nfn t() {\n    assert_eq!(run(3), 1);\n    assert_eq!(m::G::<'b'>::a(1), 1);\n}\n", &[]),
-    // `<crate::S as crate::m::T>` is not told from `crate::n::T` either.
-    ("crate_paths", "pub struct S;\nimpl S{\npub fn a(x:u8)->u8{x}\n}\npub mod m{\npub trait T{fn a(x:u8)->u8;}}\npub mod n{\npub trait T{fn a(x:u8)->u8;}}\nimpl crate::m::T for S{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl crate::n::T for S{\nfn a(x:u8)->u8{x}\n}\npub mod caller{\npub fn run(x:u8)->u8{if x>1{<crate::S as crate::m::T>::a(x-1)}else{x}}\n}\npub use caller::run;\n", &[]),
-    // `<S as Default>` means the derived `std` trait where `own::Default` is not
-    // in scope, but a trait of the workspace is named so: both are reported.
-    ("derive_same_plain", "#[derive(Default)]pub struct S(pub u8);\npub struct Helper;\nimpl S{pub fn default()->S{S(0)}}\npub mod own{\npub trait Default{fn default()->crate::S;}}\nimpl own::Default for S{fn default()->S{if true{run(1)}else{S(0)}}}\npub fn run(x:u8)->S{if x>0{<S as Default>::default()}else{S(x)}}\n", &["S::default", "run"]),
-    // `<S as Clone>::clone()` of a derive beside another module's `S` with an
-    // own `Clone`: by its name, the own trait's violating `clone` may be meant.
-    ("prelude_elsewhere", "#[derive(Clone)]\npub struct S(pub u8);\npub fn copy(s: &S) -> S { if s.0 > 1 { <S as Clone>::clone(s) } else { S(0) } }\npub struct Other;\nimpl Other { pub fn clone(x: u8) -> u8 { x } }\npub mod x {\n    pub trait Clone { fn clone(&self) -> u8; }\n    pub struct S;\n    impl Clone for S { fn clone(&self) -> u8 { if crate::ping(3) { 1 } else { 0 } } }\n}\npub fn ping(n: u8) -> bool { if n == 0 { true } else { pong(n - 1) } }\npub fn pong(n: u8) -> bool { if n == 0 { false } else { ping(n - 1) } }\n", &["copy", "ping", "pong", "x::S::clone"]),
-    // A macro writes `impl m::T for S`; another module's `S` implements an
-    // `x::T`: by their names, that `a` may be meant.
-    ("macro_impl_elsewhere", "pub mod m { pub trait T { fn a(x: u8) -> u8; } }\nmacro_rules! imp { ($t:ty) => { impl crate::m::T for $t { fn a(x: u8) -> u8 { x } } } }\npub struct S;\nimp!(S);\npub struct Other;\nimpl Other { pub fn a(x: u8) -> u8 { x } }\npub mod x {\n    pub trait T { fn a(x: u8) -> u8; }\n    pub struct S;\n    impl T for S { fn a(x: u8) -> u8 { if crate::ping(x) { 1 } else { 0 } } }\n}\npub fn run(v: u8) -> u8 { if v > 1 { <S as m::T>::a(v) } else { 0 } }\npub fn ping(n: u8) -> bool { if n == 0 { true } else { pong(n - 1) } }\npub fn pong(n: u8) -> bool { if n == 0 { false } else { ping(n - 1) } }\n", &["ping", "pong", "run", "x::S::a"]),
     // `impl crate::G<u8>` in another module than `G`: a path call reaches
     // the module it names alone, so the safe `a` there is not among the
     // candidates (as on main; #60, #95).
@@ -68,6 +53,48 @@ fn a_path_to_a_namesake_elsewhere_is_misread_known_limit() {
             *expected,
             "{case}"
         );
+    }
+}
+
+/// Calls through a trait whose `impl` or default closes a ring with the
+/// caller: it is missed. A call through a trait (`<S as T>::a`, however
+/// written: in parentheses, by reference, through an alias, a raw name, with
+/// arguments or a path) reaches nothing analysed, so no `impl` is blamed for
+/// it, no ring through it is found and `dot` draws no edge for it. Every
+/// rule by name picked a wrong `impl` somewhere (#89 R4 to R9); #95 knows
+/// which one the compiler takes.
+const THROUGH_A_TRAIT: &[(&str, &str)] = &[
+    ("tr_ring_wrap", "pub struct S;pub trait T{fn a(x:u8)->u8;}\nimpl T for S{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl S{\npub fn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{(<S as T>::a)(x-1)}else{x}}\n"),
+    ("tr_ring_ref", "pub struct S;pub trait T{fn a(x:u8)->u8;}\nimpl T for S{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl S{\npub fn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{(&<S as T>::a)(x-1)}else{x}}\n"),
+    ("tr_ring_alias", "pub struct S;pub trait T{fn a(x:u8)->u8;}\nimpl T for S{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl S{\npub fn a(x:u8)->u8{x}\n}\nuse T as Alias;\npub fn run(x:u8)->u8{if x>1{<S as Alias>::a(x-1)}else{x}}\n"),
+    ("trait_name_ring", "pub struct S;pub trait T{fn a(x:u8)->u8;}\nuse T as Alias;\nimpl Alias for S{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl S{\npub fn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{<S as T>::a(x-1)}else{x}}\n"),
+    ("raw_ring", "pub struct S;pub trait T{fn a(x:u8)->u8;}\nimpl r#T for S{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl S{\npub fn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{<S as T>::a(x-1)}else{x}}\n"),
+    ("raw_trait_default", "pub struct S;\npub trait r#T{fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\nimpl T for S{}\nimpl S{pub fn a(x:u8)->u8{x}}\npub fn run(x:u8)->u8{if x>1{<S as T>::a(x-1)}else{x}}\n"),
+    ("raw_trait_default_raw_impl", "pub struct S;\npub trait r#T{fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\nimpl r#T for S{}\nimpl S{pub fn a(x:u8)->u8{x}}\npub fn run(x:u8)->u8{if x>1{<S as T>::a(x-1)}else{x}}\n"),
+    ("tr_ring_args", "pub trait T<A>{fn a(x:u8)->u8;}\npub struct S;\nimpl T<u8> for S{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl T<u16> for S{\nfn a(x:u8)->u8{x}\n}\nimpl S{\npub fn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{<S as T<u8>>::a(x-1)}else{x}}\n"),
+    ("tr_ring_mod", "pub mod m{\npub trait T{fn a(x:u8)->u8;}}\npub mod n{\npub trait T{fn a(x:u8)->u8;}}\npub struct S;\nimpl m::T for S{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl n::T for S{\nfn a(x:u8)->u8{x}\n}\nimpl S{\npub fn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{<S as m::T>::a(x-1)}else{x}}\n"),
+    ("crate_paths", "pub struct S;\nimpl S{\npub fn a(x:u8)->u8{x}\n}\npub mod m{\npub trait T{fn a(x:u8)->u8;}}\npub mod n{\npub trait T{fn a(x:u8)->u8;}}\nimpl crate::m::T for S{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl crate::n::T for S{\nfn a(x:u8)->u8{x}\n}\npub mod caller{\npub fn run(x:u8)->u8{if x>1{<crate::S as crate::m::T>::a(x-1)}else{x}}\n}\npub use caller::run;\n"),
+    ("trait_named", "pub struct S;pub trait T{fn a(x:u8)->u8;}\nimpl T for S{fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\nimpl S{pub fn a(x:u8)->u8{x}}\npub fn run(x:u8)->u8{if x>1{<S as T>::a(x-1)}else{x}}\n"),
+    ("trait_default_bad", "pub trait T { fn b(n: u8) -> u8 { if n > 0 { crate::q(n - 1) } else { 0 } } }\npub struct S;\nimpl S { pub fn b(n: u8) -> u8 { n } }\nimpl T for S {}\npub fn q(n: u8) -> u8 { if n > 1 { <S as T>::b(n - 1) } else { 0 } }\n"),
+    ("trait_default_bad_impl_in_a_body", "pub trait T { fn b(n: u8) -> u8 { if n > 0 { crate::q(n - 1) } else { 0 } } }\npub struct S;\nimpl S { pub fn b(n: u8) -> u8 { impl T for S {} n } }\npub fn q(n: u8) -> u8 { if n > 1 { <S as T>::b(n - 1) } else { 0 } }\n"),
+];
+
+#[test]
+fn a_ring_through_a_trait_is_missed_known_limit() {
+    for (case, code) in THROUGH_A_TRAIT {
+        assert_eq!(
+            super::violations_in(&[("src/lib.rs", code)]),
+            Vec::<String>::new(),
+            "{case}"
+        );
+    }
+    // Every spelling is a call through the trait: none reaches the safe
+    // inherent `S::a` beside it either.
+    let calling_run = THROUGH_A_TRAIT
+        .iter()
+        .filter(|(_, code)| code.contains("pub fn run"));
+    for (case, code) in calling_run {
+        assert!(super::callees_of(code, "run").is_empty(), "{case}");
     }
 }
 

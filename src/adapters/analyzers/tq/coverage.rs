@@ -2,19 +2,18 @@ use std::collections::HashMap;
 
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
 
-use super::executions::runs_by_place;
+use super::executions::Place;
 use super::lcov::LcovFileData;
 use super::{TqWarning, TqWarningKind};
 
-/// Detect production functions with 0 execution count in LCOV data (TQ-004).
-/// `llvm-cov` writes one mangled symbol per monomorphisation; `runs_by_place`
-/// gathers them per function, told apart from its namesakes.
-/// Operation: filter over the measured runs, own call in the closure.
+/// Detect production functions with 0 execution count (TQ-004). `runs` is
+/// `executions::runs_by_place`: every monomorphisation of a function gathered
+/// to it, told apart from its namesakes.
+/// Operation: filter over the measured runs.
 pub(crate) fn detect_uncovered_functions(
     all_results: &[FunctionAnalysis],
-    lcov_data: &HashMap<String, LcovFileData>,
+    runs: &HashMap<Place, u64>,
 ) -> Vec<TqWarning> {
-    let runs = runs_by_place(all_results, lcov_data);
     all_results
         .iter()
         .filter(|fa| !fa.is_test)
@@ -35,8 +34,8 @@ pub(crate) fn detect_uncovered_functions(
 pub(crate) fn detect_untested_logic(
     all_results: &[FunctionAnalysis],
     lcov_data: &HashMap<String, LcovFileData>,
+    runs: &HashMap<Place, u64>,
 ) -> Vec<TqWarning> {
-    let runs = runs_by_place(all_results, lcov_data);
     all_results
         .iter()
         .filter(|fa| !fa.is_test)

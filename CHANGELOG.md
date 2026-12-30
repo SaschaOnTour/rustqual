@@ -103,17 +103,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   counted in characters (`Größe`, a byte-order mark left out). A JSON run
   belongs to the function whose header, from `pub` or `fn` to the body's `{`,
   holds where the run starts (`#[async_trait]` and attribute macros that wrap
-  the body start it at the `{`), whatever its symbol spells, so
+  the body start it at the `{`), the innermost one where such spans nest (an
+  `impl` in a `const` block of a signature), whatever its symbol spells, so
   `#[export_name]`, a function a macro writes on the same line and a closure
   take nothing from it; the functions of a file the export leaves out
   (`--ignore-filename-regex`) are not read. An LCOV file gives the line only:
-  a record counts for the function of its name (`r#q` and `q` are one name,
-  `#[export_name]` gives another) whose header holds that line, for neither
-  where a namesake's header holds it too, and without a line only where the
-  function has no namesake in its file. Reading the owner and the
-  arguments out of the symbol was tried first and took one function for
-  another in every way the reviews tried (escapes, lifetimes, raw names,
-  modules, aliases). TQ-005 reads the line counts of either format alike
+  a record of a Rust symbol counts for the function of its name (`r#q` and `q`
+  are one name) whose header holds that line, for neither where a namesake's
+  header holds it too, and without a line only where the function has no
+  namesake in its file. A linker symbol (what `#[no_mangle]` and
+  `#[export_name]` write, a C function) counts only for a `#[no_mangle]`
+  function of exactly that name: an export name may spell anything, `r#q` or
+  another function's name, so a function `#[export_name]` renames gets no LCOV
+  run at all, not even one of a namesake a macro writes on its line (JSON
+  places it). Both attributes count behind a `cfg_attr` whatever its
+  condition, since that can only cost a measurement. Known limits of LCOV: a function that a `cfg`
+  leaves out of the test build takes the run of a namesake a macro writes on
+  its line, and an export name written like a Rust path or a mangled symbol
+  (`"m::q"`) is read as one, its run going to a function `q` on its line. The runs are
+  placed once per analysis and shared by TQ-003, TQ-004 and TQ-005. Reading
+  the owner and the arguments out of the symbol was tried first and took one
+  function for another in every way the reviews tried (escapes, lifetimes, raw
+  names, modules, aliases). TQ-005 reads the line counts of either format alike
   (`llvm-cov`'s own rule; on rustqual's test run 31,166 lines and 12,195
   functions read the same from both). A function that never ran counts all of
   its logic as untested (TQ-005), whatever lines a namesake ran. Where the
@@ -134,7 +145,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   invoke(x - 1) }` beside `{ use crate::other::a as invoke; invoke(x) }` keeps
   the call of `other::a`, in IOSP and in the graph. A call that may reach
   several functions counts for a ring of marked functions where one of them is
-  in it (`<S as T>::a()` of a marked override beside the trait's default).
+  in it (`G::<u8>::b()` of a marked `impl G<u8>` beside `impl G<u16>`'s `b`, a
+  method call). A call through a trait (`<S as T>::a()`) is drawn to nothing.
   Where a call cannot be placed (a method call, a re-export), it reaches the
   candidates of the caller's own type first, then those of its file.
 - **Column 1 is a column:** a name at the start of its line is shown in column 1;
@@ -173,26 +185,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a body call each other as in any module, `self::b()` and `m::n::b()` there
   included. A call is read as it is written however it is written: through
   parentheses or a reference (`(a)(x)`, `(&a)(x)`), through a qualified type
-  (`<S>::a()`, `<m::S>::a()` the `a` of `m`'s `S`; `<S as T>::a()` the `a` of
-  every `impl` of a trait named `T` for a type `S`, in any module, or the
-  default `a` of a trait `T`: which one is the compiler's choice, so any safe
-  one of them excuses the call, also in parentheses or behind a `&`, through a
-  raw name, and through an alias of the trait at the call or at the `impl`
-  (`impl Alias for S` after `use T as Alias`, `impl self::A`, `impl facade::A`):
-  the trait goes by the name it is written with and the name its imports give
-  it, since an import of that name may bind a value or a macro instead,
-  provided one `impl` reads the trait through its imports as the call does
-  (another trait's `impl` written `impl T for S` after `use other::Other as
-  T` is no answer alone); where no `impl` the analysis sees has the item
-  under that name, the trait's default answers only for a type with an
-  `impl` of the trait written out without it (`impl T for S {}`, not `impl A
-  for S {}` after `use T as A`, a missed ring), and otherwise the call
-  reaches nothing (a blanket `impl<U> T for U`, `impl T for Alias`, a
-  macro's `impl`); so does a
-  trait of `std`, `core` or `alloc`, or one no `impl` of the workspace has
-  (`<S as fmt::Debug>::fmt()` of a derive);
-  `S::a()` is the inherent one where `S` has both in one module, `impl r#S`
-  included), through a raw
+  (`<S>::a()`, `<m::S>::a()` the `a` of `m`'s `S`; `S::a()` is the inherent
+  one where `S` has both in one module, `impl r#S` included), through a raw
   identifier (`r#a()`, `r#S::a()`, `impl r#type`), and through an import or an
   alias (`use crate::m::a as invoke; invoke()`); two calls written alike in two
   scopes (`invoke()` after two different `use … as invoke`) each keep what they
@@ -216,18 +210,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ring is missed (`Self::a()` answered by a trait's default method beside
   another module's `S::a`), and `G::<u8>::a()` reaches the `impl`s of the
   module the path names alone, not `mod ext { impl crate::G<u8> { … } }`
-  (as on main). Where `<S as T>::a()` reaches no `impl` the
-  analysis sees (a derive, a macro's `impl`), a trait named `T` of the
-  workspace may still answer it by name: a bare `<S as Default>::default()`
-  of a derive is taken for an `impl` of an own trait `Default` that is not in
-  scope, `<S as Clone>::clone()` for another module's `S` with an own
-  `Clone`, both reported as on main. A
-  call through a trait or through type arguments reaches every candidate
-  alike (`<S as T<u8>>::a()` beside `impl T<u16> for S`, `<S as m::T>` beside
-  `n::T`, `G::<u16>::a()` beside `impl G<u8>`, with a `char`, a raw name, a
-  root or an alias in the argument too): a ring through one of them is
-  missed, and a caller of a violating one beside a safe one is excused. How
-  the trait or the arguments are written proves nothing (an import may rebind
+  (as on main). A call through a trait (`<S as T>::a()`, however written)
+  reaches nothing analysed: which `impl` or default answers it is the
+  compiler's choice, and every rule by name picked a wrong one in review (a
+  blanket or an empty `impl`, an alias of the trait at the call or at the
+  `impl`, a macro's `impl`, a derive); on 1,403 published crates no finding
+  changed by dropping it. So a ring through such a call is missed and a
+  violating `impl` it calls is not blamed. A call through type arguments
+  reaches every candidate alike (`G::<u16>::a()` beside `impl G<u8>`, with a
+  `char`, a raw name, a root or an alias in the argument too): a ring through
+  one of them is missed, and a caller of a violating one beside a safe one is
+  excused. How the arguments are written proves nothing (an import may rebind
   `C`, `'a'` is `'\x61'`), and narrowing by it reported callers of the safe
   one in every way the reviews tried. TQ-003 likewise counts `invoke()` after `use crate::lib::q as
   invoke` for an unrelated `fn invoke`, and `.q()` for every method `q`. A
@@ -283,11 +276,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`qual:recursive` excuses a ring of marked functions:** a call to a marked
   function that leads back to the caller through marked functions alone is left
   out, as a self-call always was; a ring with one unmarked link stays a violation.
-  A call counts for a ring only where it certainly reaches its target (the
-  resolver above), so two rings of one name in two modules, each marked only in
-  part, do not excuse each other, and `crate::a()` from `m::a` is no self-call.
-  A call that may reach the marked function and spells its name is its own: a
-  `cfg` twin's, `G::<u8>::f`, `crate::S::f` through a re-export.
+  A call counts for a ring where one of the functions it may reach (the
+  resolver above) is in it, whatever else it may reach: a `cfg` twin's name,
+  `G::<u8>::f` beside `impl G<u16>`'s `f`, a method call. A call that certainly
+  reaches another function does not, so two rings of one name in two modules,
+  each marked only in part, do not excuse each other, and `crate::a()` from
+  `m::a` is no self-call.
 - **BP-006 leaves a dispatch alone:** a `match` whose arms call functions
   (`A => handle_a(x)`, `A => Self::handle_a(x)`, `A => run_a()`) is no value mapping; one whose arms are
   values, constructors (`A => Kind::B(x)`), what a type makes (`Box::new(Add)`,

@@ -1,6 +1,6 @@
 //! A run of another function on the same line is no measurement of a
 //! function (#89 R8): a JSON export's runs are placed by where they start,
-//! lcov's by name and line, and what the report holds no run of is not
+//! lcov's by key and line, and what the report holds no run of is not
 //! judged.
 
 mod coverage_support;
@@ -27,6 +27,10 @@ fn lcov_report(functions: &[(&str, usize, u64)], lines: &[(usize, u64)]) -> Stri
 /// Compiled out of the test build, as `r#q` beside its test twin `q`.
 const RAW: &str = "#[cfg(not(test))]fn r#q()->u8{1} #[cfg(test)]fn q()->u8{2}\n\
                    #[test]fn check(){assert_eq!(other(),1);}\npub fn other()->u8{1}\n";
+/// `RAW` the other way round: the test build has `r#q`, whose run is `q`'s
+/// name.
+const RAW_IN_TESTS: &str = "#[cfg(test)]fn r#q()->u8{2} #[cfg(not(test))]fn q()->u8{1}\n\
+                            #[test]fn check(){assert_eq!(other(),1);}\npub fn other()->u8{1}\n";
 /// Each named by the other's symbol.
 const EXPORTED: &str =
     "#[export_name=\"other_export\"]pub fn q()->u8{1} #[export_name=\"q\"]pub fn z()->u8{2}\n\
@@ -44,10 +48,21 @@ const WRAPPED: &str = "pub trait T{fn q(&self)->u8;}\npub struct A;\n\
 const FREE_BELOW: &str = "pub fn q()->u8\n{1}\n#[test]fn check(){assert_eq!(q(),1);}\n";
 const DEFAULT_BELOW: &str = "pub trait T{fn q(&self)->u8\n{1}}\n\
                              pub struct A;impl T for A{}\n#[test]fn check(){assert_eq!(A.q(),1);}\n";
-/// `EXPORTED` with the Rust 2024 spelling of the attribute.
-const UNSAFE_EXPORTED: &str = "#[unsafe(export_name=\"other_export\")]pub fn q()->u8{1} \
-                               #[unsafe(export_name=\"q\")]pub fn z()->u8{2}\n\
-                               #[test]fn check(){assert_eq!(q(),1);}\n";
+/// An exported `q` beside a `q` a macro writes on its line, which never
+/// runs; the export name may stand behind a `cfg_attr`.
+const EXPORTED_BESIDE_A_MACRO: &str =
+    "#[export_name=\"other_export\"]pub fn q()->u8{1} macro_rules! gen{()=>{pub mod m{pub fn q()->u8{2}}}} gen!();\n\
+     #[test]fn check(){assert_eq!(q(),1);}\n";
+const EXPORTED_BEHIND_CFG_ATTR: &str =
+    "#[cfg_attr(test, export_name=\"other_export\")]pub fn q()->u8{1} macro_rules! gen{()=>{pub mod m{pub fn q()->u8{2}}}} gen!();\n\
+     #[test]fn check(){assert_eq!(q(),1);}\n";
+/// A method `#[no_mangle]` names `q`, beside a free `q` on its line.
+const UNMANGLED_METHOD: &str =
+    "pub struct S;impl S{#[no_mangle]pub fn q()->u8{1}} pub fn r#q()->u8{2}\n\
+     #[test]fn check(){assert_eq!(r#q(),2);}\n";
+/// `#[unsafe(no_mangle)]` (Rust 2024): `q`'s symbol is the linker name `q`.
+const UNMANGLED: &str = "#[unsafe(no_mangle)]pub fn q()->u8{1} pub fn z()->u8{2}\n\
+                         #[test]fn check(){assert_eq!(z(),2);}\n";
 
 /// A case: its name, the source, the report and the findings expected.
 type Case = (
@@ -68,7 +83,7 @@ fn check(cases: Vec<Case>) {
 /// function: one compiled out of the test build (`cfg(not(test))`, also as
 /// `r#q` beside `q`), one `#[export_name]` renames, one whose `{` stands
 /// below a function a macro writes on its header's line (#89 R8-03, R8-04,
-/// R8-06, R8-12). lcov places a run by name and line.
+/// R8-06, R8-12). lcov places a run by key and line.
 #[test]
 fn an_lcov_run_of_another_function_on_the_line_is_no_measurement() {
     let other = ("probe::other", 3, 1);
@@ -81,10 +96,32 @@ fn an_lcov_run_of_another_function_on_the_line_is_no_measurement() {
             &[],
         ),
         (
+            "raw_in_tests",
+            RAW_IN_TESTS,
+            lcov_report(&[("probe::q", 1, 0), other], &[(1, 0), (3, 1)]),
+            &[],
+        ),
+        // Linker symbols: an `#[export_name]` may spell any name, so a
+        // Rust function takes none of them (JSON places them by position).
+        (
             "exported",
             EXPORTED,
             lcov_report(&[("other_export", 1, 1), ("q", 1, 0)], &[(1, 1)]),
-            &[("uncovered", "z")],
+            &[],
+        ),
+        // Nor the run of a Rust function of its name: its own run is never
+        // one (#89 R9 differential).
+        (
+            "exported_beside_a_macro",
+            EXPORTED_BESIDE_A_MACRO,
+            lcov_report(&[("other_export", 1, 1), ("probe::m::q", 1, 0)], &[(1, 1)]),
+            &[],
+        ),
+        (
+            "exported_behind_cfg_attr",
+            EXPORTED_BEHIND_CFG_ATTR,
+            lcov_report(&[("other_export", 1, 1), ("probe::m::q", 1, 0)], &[(1, 1)]),
+            &[],
         ),
         (
             "logic",
@@ -134,8 +171,8 @@ fn a_json_run_of_another_function_on_the_line_is_no_measurement() {
 }
 
 /// A run at a `{` below the header is its function's, for a free function
-/// and a trait default too, and `#[unsafe(export_name)]` names a symbol as
-/// `#[export_name]` does (#89 R8 review).
+/// and a trait default too, and `#[unsafe(no_mangle)]` gives a function its
+/// linker name as `#[no_mangle]` does (#89 R8 review).
 #[test]
 fn a_run_at_a_brace_below_the_header_is_its_functions() {
     check(vec![
@@ -158,10 +195,16 @@ fn a_run_at_a_brace_below_the_header_is_its_functions() {
             &[("uncovered", "T::q")],
         ),
         (
-            "unsafe_exported",
-            UNSAFE_EXPORTED,
-            lcov_report(&[("other_export", 1, 1), ("q", 1, 0)], &[(1, 1)]),
-            &[("uncovered", "z")],
+            "unmangled",
+            UNMANGLED,
+            lcov_report(&[("q", 1, 0), ("probe::z", 1, 1)], &[(1, 1)]),
+            &[("uncovered", "q")],
+        ),
+        (
+            "unmangled_method",
+            UNMANGLED_METHOD,
+            lcov_report(&[("q", 1, 0), ("probe::q", 1, 1)], &[(1, 1)]),
+            &[("uncovered", "S::q")],
         ),
     ]);
 }

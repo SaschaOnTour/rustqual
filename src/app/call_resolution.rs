@@ -7,7 +7,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::adapters::analyzers::iosp::trait_impls::TraitImpls;
 use crate::adapters::analyzers::iosp::{FunctionAnalysis, WrittenCall};
 use crate::adapters::shared::path_segments;
 use crate::adapters::shared::reachability::{Module, ModulePlaces};
@@ -20,8 +19,6 @@ use crate::app::call_spellings::{
 use crate::app::call_targets::Target;
 
 mod traits;
-
-use traits::{trait_name, Called};
 
 /// The functions callable from anywhere by the item names a call ends in,
 /// and the modules each function stands in.
@@ -42,26 +39,16 @@ pub(crate) struct Resolver<'m> {
     /// The functions of traits and trait `impl`s, by name: what `Self::x`
     /// may reach beside an inherent `x`.
     of_traits: HashMap<String, Vec<usize>>,
-    /// The trait of each function of a trait or a trait `impl` through its
-    /// imports (`FunctionAnalysis.trait_path`), by its index.
-    traits: Vec<Option<String>>,
-    /// The names that trait may have, through the imports and as written
-    /// (`FunctionAnalysis.trait_spelled`), by its index.
-    trait_names: Vec<Option<(String, String)>>,
-    /// (type name, trait name) of every trait `impl` written out, empty
-    /// ones included.
-    trait_impls: TraitImpls,
+    /// Whether each function is one of a trait or a trait `impl`, by its
+    /// index.
+    in_traits: Vec<bool>,
 }
 
 impl<'m> Resolver<'m> {
     /// Index the functions callable from anywhere. A function declared in a
     /// body is reached by a call that sees it, never by its name.
     /// Operation: one pass, own calls in closures.
-    pub(crate) fn of(
-        results: &[FunctionAnalysis],
-        modules: &'m ModulePlaces,
-        trait_impls: TraitImpls,
-    ) -> Self {
+    pub(crate) fn of(results: &[FunctionAnalysis], modules: &'m ModulePlaces) -> Self {
         let (spellings, stands_in) = (item_spellings, modules_of);
         let mut by_item: HashMap<String, Vec<usize>> = HashMap::new();
         let mut of_traits: HashMap<String, Vec<usize>> = HashMap::new();
@@ -83,17 +70,7 @@ impl<'m> Resolver<'m> {
             .map(|(i, f)| ((f.file.clone(), f.line, f.column), i))
             .collect();
         let parents = results.iter().map(|f| f.parent_type.clone()).collect();
-        let trait_of = |f: &FunctionAnalysis| f.trait_path.clone();
-        let traits = results.iter().map(trait_of).collect();
-        let names_of = |f: &FunctionAnalysis| {
-            let imported = f.trait_path.as_deref().map(trait_name)?;
-            let spelled = f
-                .trait_spelled
-                .as_deref()
-                .map_or(imported.clone(), trait_name);
-            Some((imported, spelled))
-        };
-        let trait_names = results.iter().map(names_of).collect();
+        let in_traits = results.iter().map(|f| f.is_trait_impl).collect();
         let module_names = stands
             .iter()
             .flatten()
@@ -107,9 +84,7 @@ impl<'m> Resolver<'m> {
             parents,
             module_names,
             of_traits,
-            traits,
-            trait_names,
-            trait_impls,
+            in_traits,
         }
     }
 
@@ -183,9 +158,13 @@ impl<'m> Resolver<'m> {
 
     /// What `call` of `results[caller]`, written as `written`, reaches: the
     /// functions its path names, whatever type arguments it writes
-    /// (`G::<u8>::mk` reaches every `impl` of `G`), then what a trait it
-    /// names, or an inherent `impl` beside a trait's, leaves of them.
-    /// Integration: a path, then the trait.
+    /// (`G::<u8>::mk` reaches every `impl` of `G`), an inherent `impl`'s
+    /// before a trait's. A call through a trait (`<S as T>::a`) reaches
+    /// nothing analysed: which `impl` or default answers is the compiler's
+    /// choice, and every name rule for it picked a wrong one somewhere
+    /// (blanket and empty `impl`s, aliases, a macro's `impl`); on 1,403
+    /// published crates no finding depended on it. #95 resolves it.
+    /// Integration: a path, then the inherent `impl`.
     fn resolve_written(
         &self,
         caller: usize,
@@ -193,24 +172,13 @@ impl<'m> Resolver<'m> {
         call: &str,
         written: &WrittenCall,
     ) -> Target {
+        if written.through_trait {
+            return Target::Nothing;
+        }
         let target = self.resolve_path(caller, f, call, &written.path);
-        let plain = without_type_arguments(&written.path);
-        let item = path_segments::segments(&plain)
-            .last()
-            .map(|s| s.to_string());
-        match (written.path.starts_with('.'), &written.of_trait) {
-            (true, _) => target,
-            (false, Some(named)) => {
-                // A trait's `impl` for the type may stand in any module.
-                let key = self.item_key(f, &written.path);
-                let everywhere = self.by_item.get(&key).map_or(&[][..], Vec::as_slice);
-                let item = item.as_deref().unwrap_or(call);
-                let spelled = written.trait_spelled.as_deref().unwrap_or(named);
-                let owner = key.rsplit_once("::").map(|(owner, _)| trait_name(owner));
-                let call = Called { item, owner };
-                self.of_trait(target, everywhere, (named, spelled), call)
-            }
-            (false, None) => self.before_traits(target),
+        match written.path.starts_with('.') {
+            true => target,
+            false => self.before_traits(target),
         }
     }
 
@@ -344,25 +312,5 @@ impl<'m> Resolver<'m> {
             true => Target::Guess(found),
             false => Target::Imported(imported),
         }
-    }
-
-    /// The item names each path `call` of `f` is written as ends in, as
-    /// `by_item` has them, in the order of `resolve`.
-    /// Operation: path rewriting + split per path.
-    pub(crate) fn item_of(&self, f: &FunctionAnalysis, call: &str) -> Vec<String> {
-        let item = |written: &WrittenCall| self.item_key(f, &written.path);
-        written_as(f, call).iter().map(item).collect()
-    }
-
-    /// The item name the path `written` of a call of `f` ends in, as
-    /// `by_item` has it (`S::a` of `crate::m::S::a`, `.a` of a method call).
-    /// Operation: path rewriting + split.
-    fn item_key(&self, f: &FunctionAnalysis, written: &str) -> String {
-        let path = without_type_arguments(written);
-        if path.starts_with('.') {
-            return path;
-        }
-        let path = with_own_type(&path, f);
-        self.split(without_roots(&path)).1
     }
 }
