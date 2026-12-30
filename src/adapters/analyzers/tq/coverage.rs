@@ -43,9 +43,12 @@ pub(crate) fn detect_untested_logic(
         .filter_map(|fa| {
             let file_data = lcov_data.get(&fa.file)?;
             let complexity = fa.complexity.as_ref()?;
-            // A function that never ran ran none of its logic, whatever a
-            // line it shares with another function says.
-            let never_ran = runs.get(&(fa.file.clone(), fa.line, fa.column)) == Some(&0);
+            // Only a function the report has a run of is judged: a line it
+            // shares with another function may be that one's alone (one
+            // compiled out of the test build has no run). One that never ran
+            // ran none of its logic, whatever such a line says.
+            let ran = runs.get(&(fa.file.clone(), fa.line, fa.column))?;
+            let never_ran = *ran == 0;
 
             // Collect logic occurrence lines that are uncovered
             let uncovered: Vec<(String, usize)> = complexity

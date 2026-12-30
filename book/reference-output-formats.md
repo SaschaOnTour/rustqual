@@ -212,10 +212,14 @@ reaches what the module it names declares (`crate::m::f()`, `super::f()`,
 an import or alias of the path), `Self::f` the caller's own `impl`, and a
 call into a generic `impl` (`G::<u16>::mk()`) every `impl` of `G`, since
 the arguments as written prove no type; `<S as T>::f()` reaches the `f` of
-every `impl` of a trait named `T` for a type `S`, in any module (an alias of
-the trait read through the imports at the call and at the `impl`), and the
-default `f` of a trait `T` (which one is the compiler's choice), nothing for
-a trait of `std` or one no `impl` of the workspace has; `S::f()` the inherent one
+every `impl` of a trait named `T` for a type `S`, in any module (by the name
+written or the name the imports give it, at the call and at the `impl`), and
+the default `f` of a trait `T` (which one is the compiler's choice), provided
+one such `impl` reads the trait through its imports as the call does; with no
+such `impl` of `f`, the default only where the type has an `impl` of `T`
+written out without `f` (`impl T for S {}`), and otherwise nothing: the
+`impl` meant is out of sight (a derive, a macro's `impl`, a blanket `impl`),
+as for a trait of `std`; `S::f()` the inherent one
 where `S` has both in one module. A recursion `qual:recursive` takes out
 draws no edge, while another call of the same name keeps its own. A function
 declared in a body is called from that body alone. Where a call cannot

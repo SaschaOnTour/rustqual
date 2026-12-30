@@ -3,65 +3,9 @@
 //! apart by that place alone: an `llvm-cov` JSON export gives the column,
 //! lcov the line only, and what cannot be told apart is no measurement.
 
-use std::process::Command;
+mod coverage_support;
 
-/// The tq findings of a run over `lib` with `report`, as (kind, function).
-fn tq_findings(lib: &str, report: &str) -> Vec<(String, String)> {
-    let dir = tempfile::Builder::new().prefix("test_").tempdir().unwrap();
-    std::fs::create_dir_all(dir.path().join("src")).unwrap();
-    std::fs::write(dir.path().join("src/lib.rs"), lib).unwrap();
-    std::fs::write(
-        dir.path().join("rustqual.toml"),
-        "[duplicates]\nenabled = false\n",
-    )
-    .unwrap();
-    std::fs::write(dir.path().join("lcov.info"), report).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_rustqual"))
-        .args([
-            ".",
-            "--no-fail",
-            "--format",
-            "json",
-            "--coverage",
-            "lcov.info",
-        ])
-        .current_dir(dir.path())
-        .output()
-        .expect("rustqual runs");
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let warnings = json["tq_warnings"].as_array().cloned().unwrap_or_default();
-    let mut found: Vec<(String, String)> = warnings
-        .iter()
-        .map(|w| {
-            let field = |k: &str| w[k].as_str().unwrap().to_string();
-            (field("kind"), field("function_name"))
-        })
-        .collect();
-    found.sort();
-    found
-}
-
-/// An `llvm-cov` JSON export of `src/lib.rs`: each function as
-/// `(symbol, line, 1-based column, hits)` where its header starts, each
-/// line as `(line, hits)`, no other line mapped.
-fn json_report(functions: &[(&str, usize, usize, u64)], lines: &[(usize, u64)]) -> String {
-    let function = |(name, line, column, count): &(&str, usize, usize, u64)| {
-        format!(
-            r#"{{"name":"{name}","count":{count},"filenames":["src/lib.rs"],"regions":[[{line},{column},{line},{},{count},0,0,0]]}}"#,
-            column + 1
-        )
-    };
-    let segment = |(line, count): &(usize, u64)| {
-        format!("[{line},1,{count},true,true,false],[{line},999,0,false,false,false]")
-    };
-    let functions: Vec<String> = functions.iter().map(function).collect();
-    let segments: Vec<String> = lines.iter().map(segment).collect();
-    format!(
-        r#"{{"data":[{{"files":[{{"filename":"src/lib.rs","segments":[{}]}}],"functions":[{}]}}]}}"#,
-        segments.join(","),
-        functions.join(",")
-    )
-}
+use coverage_support::{json_report, pairs, tq_findings};
 
 /// The 1-based column where the `nth` (0-based) `needle` starts on `line`
 /// (1-based) of `lib`.
@@ -69,15 +13,6 @@ fn column_of(lib: &str, line: usize, needle: &str, nth: usize) -> usize {
     let text = lib.lines().nth(line - 1).unwrap();
     let at = text.match_indices(needle).nth(nth).unwrap().0;
     at + 1
-}
-
-fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = list
-        .iter()
-        .map(|(k, f)| (k.to_string(), f.to_string()))
-        .collect();
-    out.sort();
-    out
 }
 
 /// The method's branch and the free function share line 2; the free one

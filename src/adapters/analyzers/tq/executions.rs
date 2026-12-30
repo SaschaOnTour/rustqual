@@ -1,5 +1,6 @@
 //! How often each function of a coverage report ran, told apart from its
-//! namesakes by where it starts, never by what its symbol spells.
+//! namesakes by where it starts: a JSON export's runs by their position
+//! alone, lcov's by name and line.
 
 use std::collections::HashMap;
 
@@ -24,26 +25,37 @@ pub(crate) type Place = (String, usize, usize);
 /// An analysed function, as a report can place it.
 #[derive(Debug, Clone)]
 pub(crate) struct Declared {
-    /// The lines its header spans, from its first word (`pub`, `fn`) to its
-    /// name: rustc records the first, the analysis names the last.
-    pub(crate) lines: (usize, usize),
-    /// The 0-based column of its first word.
-    pub(crate) column: usize,
+    /// Where its header starts (`pub`, `fn`): line, 0-based column. rustc
+    /// records the function there.
+    pub(crate) start: (usize, usize),
+    /// Where its body's `{` stands: a macro that wraps the body
+    /// (`#[async_trait]`) has rustc record the function there.
+    pub(crate) body: (usize, usize),
 }
 
 impl Declared {
     /// Whether a run recorded at `line` may be this function's.
     /// Operation: range test.
     fn spans(&self, line: usize) -> bool {
-        (self.lines.0..=self.lines.1).contains(&line)
+        (self.start.0..=self.body.0).contains(&line)
+    }
+
+    /// Whether a run starting at `line`, 1-based `column` lies between its
+    /// header and its `{`, both included.
+    /// Operation: range test.
+    fn holds(&self, line: usize, column: usize) -> bool {
+        let at = (line, column.saturating_sub(1));
+        self.start <= at && at <= self.body
     }
 }
 
-/// The executions of a report's file, by function name: every
-/// monomorphisation of a function is one symbol, and all of them count.
+/// The executions of a report's file: the runs it places by line and
+/// column (a JSON export), and the others by function name (lcov), every
+/// monomorphisation of a function a symbol of its own.
 /// Built once per file, so asking for each function stays linear.
 #[derive(Debug, Default)]
 pub(crate) struct Executions {
+    placed: Vec<Run>,
     by_name: HashMap<String, Vec<Run>>,
 }
 
@@ -51,32 +63,31 @@ impl Executions {
     /// Operation: one pass over the symbols, own call in the closure.
     pub(crate) fn of(data: &LcovFileData) -> Self {
         let name_of = |symbol: &str| function_name(symbol);
-        let mut by_name: HashMap<String, Vec<Run>> = HashMap::new();
+        let mut executions = Self::default();
         data.functions
             .iter()
             .for_each(|((symbol, line, column), hits)| {
-                if let Some(name) = name_of(symbol) {
-                    let run = Run {
-                        line: *line,
-                        column: *column,
-                        hits: *hits,
-                    };
-                    by_name.entry(name).or_default().push(run);
+                let run = Run {
+                    line: *line,
+                    column: *column,
+                    hits: *hits,
+                };
+                match (line, column, name_of(symbol)) {
+                    (Some(_), Some(_), _) => executions.placed.push(run),
+                    (_, _, Some(name)) => executions.by_name.entry(name).or_default().push(run),
+                    _ => {}
                 }
             });
-        Self { by_name }
+        executions
     }
 
-    /// How often the function `name`, declared as `me`, ran. `rivals` are the
-    /// other analysed functions of that name in the file. A run of a JSON
-    /// export is this one's where it starts where its header does. Where
-    /// none does (lcov gives a line only; `#[async_trait]` and attribute
-    /// macros that wrap the body leave a run at the body's `{` alone), a run
-    /// is this one's where its line lies in its header and in no rival's,
-    /// one without a line where there is no rival. Two
-    /// namesakes a report cannot tell apart get nothing: their symbols say
-    /// more (`<B as T<u8>>::q`), but reading that back from the source
-    /// took one function for the other in every way it was tried. `None`
+    /// How often the function `name` (as its symbol names it: unrawed,
+    /// `#[export_name]`), declared as `me`, ran. `rivals` are the other
+    /// analysed functions of that name in the file. A run of a JSON export
+    /// is this one's where it starts between its header and its `{`,
+    /// whatever its symbol says. A run of lcov, which gives a line only, is
+    /// this one's where it has its name and its line lies on those lines and
+    /// on no rival's; one without a line where there is no rival. `None`
     /// where no run is this function's: no measurement is invented for it.
     /// Operation: filtering, no own calls.
     pub(crate) fn of_function(
@@ -85,18 +96,21 @@ impl Executions {
         me: &Declared,
         rivals: &[&Declared],
     ) -> Option<u64> {
-        let runs = self.by_name.get(name.trim_start_matches("r#"))?;
-        let at_header =
-            |run: &&Run| run.line == Some(me.lines.0) && run.column == Some(me.column + 1);
-        let in_header = |run: &&Run| match run.line {
+        let placed = |run: &&Run| match (run.line, run.column) {
+            (Some(line), Some(column)) => me.holds(line, column),
+            _ => false,
+        };
+        let named = |run: &&Run| match run.line {
             Some(line) => me.spans(line) && !rivals.iter().any(|r| r.spans(line)),
             None => rivals.is_empty(),
         };
-        let exact: Vec<&Run> = runs.iter().filter(at_header).collect();
-        let found = match exact.is_empty() {
-            true => runs.iter().filter(in_header).collect(),
-            false => exact,
-        };
+        let by_name = self.by_name.get(name.trim_start_matches("r#"));
+        let found: Vec<&Run> = self
+            .placed
+            .iter()
+            .filter(placed)
+            .chain(by_name.into_iter().flatten().filter(named))
+            .collect();
         (!found.is_empty()).then(|| found.iter().map(|r| r.hits).sum())
     }
 }
@@ -105,9 +119,17 @@ impl Executions {
 /// Operation: projection.
 fn declared(fa: &FunctionAnalysis) -> Declared {
     Declared {
-        lines: (fa.header.0, fa.line),
-        column: fa.header.1,
+        start: fa.header,
+        body: fa.body,
     }
+}
+
+/// The name a report knows a function by: `#[export_name]`'s, else its own
+/// without `r#`.
+/// Operation: lookup with a default.
+fn symbol_name(fa: &FunctionAnalysis) -> &str {
+    let own = fa.name.trim_start_matches("r#");
+    fa.export_name.as_deref().unwrap_or(own)
 }
 
 /// A function of one name in one file: its line, column and header.
@@ -125,18 +147,19 @@ pub(crate) fn runs_by_place(
     let by_file: HashMap<&String, Executions> =
         report.iter().map(|(file, data)| (file, of(data))).collect();
     let as_placed = |fa: &FunctionAnalysis| declared(fa);
+    fn named(fa: &FunctionAnalysis) -> (&str, &str) {
+        (fa.file.as_str(), symbol_name(fa))
+    }
     let mut namesakes: HashMap<(&str, &str), Vec<Namesake>> = HashMap::new();
     for fa in all_results {
-        let entry = namesakes
-            .entry((fa.file.as_str(), fa.name.as_str()))
-            .or_default();
+        let entry = namesakes.entry(named(fa)).or_default();
         entry.push((fa.line, fa.column, as_placed(fa)));
     }
     all_results
         .iter()
         .filter_map(|fa| {
             let runs = by_file.get(&fa.file)?;
-            let all = &namesakes[&(fa.file.as_str(), fa.name.as_str())];
+            let all = &namesakes[&named(fa)];
             let me = all
                 .iter()
                 .find(|(line, column, _)| (*line, *column) == (fa.line, fa.column))?;
@@ -145,7 +168,7 @@ pub(crate) fn runs_by_place(
                 .filter(|(line, column, _)| (*line, *column) != (fa.line, fa.column))
                 .map(|(_, _, d)| d)
                 .collect();
-            let hits = runs.of_function(&fa.name, &me.2, &rivals)?;
+            let hits = runs.of_function(symbol_name(fa), &me.2, &rivals)?;
             Some(((fa.file.clone(), fa.line, fa.column), hits))
         })
         .collect()

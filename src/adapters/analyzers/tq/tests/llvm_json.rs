@@ -82,7 +82,7 @@ fn an_export_that_is_no_json_is_an_error() {
 /// `count` times, as one `data` entry.
 fn data_entry(count: u64) -> String {
     format!(
-        r#"{{"files":[],"functions":[{{"name":"probe::q","count":{count},"filenames":["/w/src/lib.rs"],"regions":[[1,1,1,9,{count},0,0,0]]}}]}}"#
+        r#"{{"files":[{{"filename":"/w/src/lib.rs","segments":[]}}],"functions":[{{"name":"probe::q","count":{count},"filenames":["/w/src/lib.rs"],"regions":[[1,1,1,9,{count},0,0,0]]}}]}}"#
     )
 }
 
@@ -121,4 +121,21 @@ fn an_export_after_blank_space_is_read_as_json() {
     let report: HashMap<String, LcovFileData> = parse_lcov(&path).unwrap();
     let data = &report["/w/src/lib.rs"];
     assert_eq!(data.functions.values().sum::<u64>(), 2);
+}
+
+/// `--ignore-filename-regex` takes a file out of `files` but leaves its
+/// functions in `functions`: they are no part of the report.
+#[test]
+fn the_functions_of_a_file_the_export_leaves_out_are_left_out() {
+    let functions = r#"[
+        {"name":"probe::q","count":1,"filenames":["/w/src/lib.rs"],"regions":[[1,1,1,9,1,0,0,0]]},
+        {"name":"probe::other::z","count":0,"filenames":["/w/src/other.rs"],"regions":[[2,1,2,9,0,0,0,0]]}
+    ]"#;
+    let report = parse_export(&export("[]", functions)).unwrap();
+    assert!(report.contains_key("/w/src/lib.rs"));
+    assert!(
+        !report.contains_key("/w/src/other.rs"),
+        "{:?}",
+        report.keys()
+    );
 }

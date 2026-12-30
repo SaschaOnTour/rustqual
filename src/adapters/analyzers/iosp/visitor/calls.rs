@@ -47,9 +47,11 @@ pub(super) fn walk_call(v: &mut BodyVisitor<'_>, expr: &Expr) {
         let path = through.and_then(|(p, within)| s.own_through(&p, within).then_some(p));
         let value = names_a_value(&s.visible, &name);
         let own = !value && (path.is_some() || own_as(&name));
+        let named = named_trait(func, &s.visible);
         let written = WrittenCall {
             path: completed(func, path).unwrap_or_else(|| name.clone()),
-            of_trait: named_trait(func, &s.visible),
+            of_trait: named.as_ref().map(|(imported, _)| imported.clone()),
+            trait_spelled: named.map(|(_, spelled)| spelled),
         };
         let occurrence = CallOccurrence {
             local: s.local_target(&name),
@@ -90,7 +92,7 @@ fn completed(func: &Expr, path: Option<String>) -> Option<String> {
 /// (`(&<S as T>::a)(x)`), its head as the imports where the call stands
 /// write it (`crate::T` for `Alias` after `use crate::T as Alias;`).
 /// Operation: shape match + path rewriting.
-fn named_trait(func: &Expr, visible: &[Vec<LocalFn>]) -> Option<String> {
+fn named_trait(func: &Expr, visible: &[Vec<LocalFn>]) -> Option<(String, String)> {
     let Expr::Path(syn::ExprPath {
         qself: Some(q),
         path,

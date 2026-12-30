@@ -1,6 +1,7 @@
-//! Which runs of a report are a function's: one that starts where its header
-//! does (a JSON export), or one in its header and in no namesake's (lcov,
-//! which gives a line only). What a symbol spells is never read back.
+//! Which runs of a report are a function's: one that starts between the
+//! first word of its header and its body's `{` (a JSON export, whatever its
+//! symbol), or one of its name on those lines and on no namesake's (lcov,
+//! which gives a line only). Nothing else of a symbol is read back.
 
 use std::collections::HashMap;
 
@@ -19,12 +20,12 @@ fn report(runs: &[(&str, Option<usize>, Option<usize>, u64)]) -> Executions {
     })
 }
 
-/// A function whose header starts at `line`, 0-based `column`, its name on
-/// that line too.
+/// A function whose header starts at `line`, 0-based `column`, its body's
+/// `{` 20 characters on.
 fn at(line: usize, column: usize) -> Declared {
     Declared {
-        lines: (line, line),
-        column,
+        start: (line, column),
+        body: (line, column + 20),
     }
 }
 
@@ -49,10 +50,13 @@ fn a_run_of_its_name_in_its_header_is_its_own() {
 fn a_run_counts_anywhere_in_the_header() {
     let runs = report(&[("probe::q", Some(1), None, 0)]);
     let split = Declared {
-        lines: (1, 2),
-        column: 0,
+        start: (1, 0),
+        body: (3, 0),
     };
     assert_eq!(runs.of_function("q", &split, &[]), Some(0));
+    // `#[async_trait]` records a method at its `{`, also on a line of its own.
+    let wrapped = report(&[("probe::q", Some(3), None, 1)]);
+    assert_eq!(wrapped.of_function("q", &split, &[]), Some(1));
 }
 
 /// A raw identifier is written without its `r#` in a symbol (#89 R3-09).
@@ -92,7 +96,7 @@ fn namesakes_on_one_line_are_told_apart_by_their_column_only() {
     let json = report(&[
         ("<probe::B as probe::T<u8>>::q", Some(2), Some(1), 3),
         ("<probe::B as probe::T<u16>>::q", Some(2), Some(31), 0),
-        ("<probe::B as probe::T<u16>>::q", Some(2), Some(9), 4),
+        ("<probe::B as probe::T<u16>>::q", Some(2), Some(23), 4),
     ]);
     assert_eq!(json.of_function("q", &a, &[&b]), Some(3));
     assert_eq!(json.of_function("q", &b, &[&a]), Some(0));
@@ -115,23 +119,50 @@ fn the_instances_of_a_generic_function_add_up() {
     assert_eq!(json.of_function("gen", &at(4, 4), &[]), Some(2));
 }
 
-/// `#[async_trait]` and attribute macros that wrap the body leave no run at
-/// the header, only one at the body's `{`: in the header, it is the
-/// function's, as an lcov run there would be, and not where a namesake's
-/// header holds that line too.
+/// A JSON run is a function's where it starts between its header and its
+/// body's `{`, whatever its symbol: `#[async_trait]` and attribute macros
+/// that wrap the body leave one at the `{` alone, `#[export_name]` renames
+/// it, and a function a macro writes on the header's line is no part of it
+/// (#89 R8-03, R8-06).
 #[test]
-fn a_run_inside_the_header_counts_where_none_starts_at_it() {
-    let wrapped = report(&[("<probe::Imp as probe::Serve>::serve", Some(8), Some(40), 0)]);
-    assert_eq!(wrapped.of_function("serve", &at(8, 4), &[]), Some(0));
-    let rival = at(8, 50);
-    assert_eq!(wrapped.of_function("serve", &at(8, 4), &[&rival]), None);
-    // Where a run starts at the header, the others on its line are not its.
-    let exact = report(&[
-        ("probe::q", Some(3), Some(1), 2),
-        ("probe::q::{closure#0}", Some(3), Some(20), 0),
+fn a_json_run_is_placed_by_where_it_starts_alone() {
+    let me = Declared {
+        start: (3, 60),
+        body: (4, 0),
+    };
+    let runs = report(&[
+        ("probe::m::q", Some(3), Some(33), 0),
+        ("<probe::A as probe::T>::q", Some(4), Some(1), 1),
     ]);
-    assert_eq!(exact.of_function("q", &at(3, 0), &[]), Some(2));
-    // A run below the header is not the function's.
-    let below = report(&[("probe::q", Some(4), Some(5), 0)]);
-    assert_eq!(below.of_function("q", &at(3, 0), &[]), None);
+    assert_eq!(runs.of_function("q", &me, &[]), Some(1));
+    let exported = report(&[
+        ("other_export", Some(1), Some(30), 1),
+        ("q", Some(1), Some(66), 0),
+    ]);
+    let q = Declared {
+        start: (1, 29),
+        body: (1, 44),
+    };
+    let z = Declared {
+        start: (1, 65),
+        body: (1, 80),
+    };
+    assert_eq!(exported.of_function("q", &q, &[]), Some(1));
+    assert_eq!(exported.of_function("z", &z, &[]), Some(0));
+    // A closure in the body starts behind the `{`: no run of the function.
+    let closure = report(&[("probe::q::{closure#0}", Some(3), Some(70), 0)]);
+    let one_line = Declared {
+        start: (3, 0),
+        body: (3, 12),
+    };
+    assert_eq!(closure.of_function("q", &one_line, &[]), None);
+}
+
+/// A raw name and its plain spelling are one name to rustc: two functions
+/// so named on one line are namesakes for lcov (#89 R8-04).
+#[test]
+fn a_raw_name_and_its_plain_spelling_are_namesakes() {
+    let runs = report(&[("probe::q", Some(1), None, 0)]);
+    assert_eq!(runs.of_function("r#q", &at(1, 17), &[&at(1, 45)]), None);
+    assert_eq!(runs.of_function("q", &at(1, 45), &[&at(1, 17)]), None);
 }

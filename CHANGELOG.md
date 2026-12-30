@@ -100,20 +100,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   column of each function's header, so namesakes on one line each get their own
   runs (a free `q` and a method `q`, `impl T<u8> for B` beside `impl T<u16> for
   B`, the instances of one generic function adding up); its byte columns are
-  counted in characters (`Größe`, a byte-order mark left out). Where no run
-  starts at a header (`#[async_trait]`, an attribute macro that wraps the
-  body: its run starts at the `{`), the JSON runs are placed by their line, as
-  LCOV records are. An LCOV file gives the line only: a record
-  counts for the function of its name whose header holds that line, for
-  neither where a namesake's header holds it too, and without a line only
-  where the function has no namesake in its file. Reading the owner and the
+  counted in characters (`Größe`, a byte-order mark left out). A JSON run
+  belongs to the function whose header, from `pub` or `fn` to the body's `{`,
+  holds where the run starts (`#[async_trait]` and attribute macros that wrap
+  the body start it at the `{`), whatever its symbol spells, so
+  `#[export_name]`, a function a macro writes on the same line and a closure
+  take nothing from it; the functions of a file the export leaves out
+  (`--ignore-filename-regex`) are not read. An LCOV file gives the line only:
+  a record counts for the function of its name (`r#q` and `q` are one name,
+  `#[export_name]` gives another) whose header holds that line, for neither
+  where a namesake's header holds it too, and without a line only where the
+  function has no namesake in its file. Reading the owner and the
   arguments out of the symbol was tried first and took one function for
   another in every way the reviews tried (escapes, lifetimes, raw names,
   modules, aliases). TQ-005 reads the line counts of either format alike
   (`llvm-cov`'s own rule; on rustqual's test run 31,166 lines and 12,195
   functions read the same from both). A function that never ran counts all of
   its logic as untested (TQ-005), whatever lines a namesake ran. Where the
-  report has no run of a function, TQ-003 falls back to the call graph for it.
+  report has no run of a function, TQ-003 falls back to the call graph for it
+  and TQ-005 says nothing: its lines may hold another function's zero.
 - **The `dot` graph draws what leaf reclassification and `qual:recursive` read:**
   every call is resolved once, and all three follow the result, so the graph no
   longer guesses on its own (it preferred the caller's file to the module a path
@@ -127,7 +132,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   alike, see the known limits below. `qual:recursive` takes out the path that is the
   recursion and keeps the others of the same name: `{ use crate::run as invoke;
   invoke(x - 1) }` beside `{ use crate::other::a as invoke; invoke(x) }` keeps
-  the call of `other::a`, in IOSP and in the graph.
+  the call of `other::a`, in IOSP and in the graph. A call that may reach
+  several functions counts for a ring of marked functions where one of them is
+  in it (`<S as T>::a()` of a marked override beside the trait's default).
   Where a call cannot be placed (a method call, a re-export), it reaches the
   candidates of the caller's own type first, then those of its file.
 - **Column 1 is a column:** a name at the start of its line is shown in column 1;
@@ -171,9 +178,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default `a` of a trait `T`: which one is the compiler's choice, so any safe
   one of them excuses the call, also in parentheses or behind a `&`, through a
   raw name, and through an alias of the trait at the call or at the `impl`
-  (`impl Alias for S` after `use T as Alias`), both read through their imports;
-  a trait of `std`, `core` or `alloc`, or one no `impl` of the workspace has
-  (`<S as fmt::Debug>::fmt()` of a derive), reaches nothing;
+  (`impl Alias for S` after `use T as Alias`, `impl self::A`, `impl facade::A`):
+  the trait goes by the name it is written with and the name its imports give
+  it, since an import of that name may bind a value or a macro instead,
+  provided one `impl` reads the trait through its imports as the call does
+  (another trait's `impl` written `impl T for S` after `use other::Other as
+  T` is no answer alone); where no `impl` the analysis sees has the item
+  under that name, the trait's default answers only for a type with an
+  `impl` of the trait written out without it (`impl T for S {}`, not `impl A
+  for S {}` after `use T as A`, a missed ring), and otherwise the call
+  reaches nothing (a blanket `impl<U> T for U`, `impl T for Alias`, a
+  macro's `impl`); so does a
+  trait of `std`, `core` or `alloc`, or one no `impl` of the workspace has
+  (`<S as fmt::Debug>::fmt()` of a derive);
   `S::a()` is the inherent one where `S` has both in one module, `impl r#S`
   included), through a raw
   identifier (`r#a()`, `r#S::a()`, `impl r#type`), and through an import or an
@@ -197,7 +214,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hides a local function beside it. Where that namesake leads back to the
   caller, both are reported, though they form no ring; the other way round a
   ring is missed (`Self::a()` answered by a trait's default method beside
-  another module's `S::a`). Where `<S as T>::a()` reaches no `impl` the
+  another module's `S::a`), and `G::<u8>::a()` reaches the `impl`s of the
+  module the path names alone, not `mod ext { impl crate::G<u8> { … } }`
+  (as on main). Where `<S as T>::a()` reaches no `impl` the
   analysis sees (a derive, a macro's `impl`), a trait named `T` of the
   workspace may still answer it by name: a bare `<S as Default>::default()`
   of a derive is taken for an `impl` of an own trait `Default` that is not in

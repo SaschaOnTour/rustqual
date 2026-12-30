@@ -51,9 +51,11 @@ fn uncovered_at_zero_hits(func: FunctionAnalysis) -> Vec<TqWarning> {
     detect_uncovered_functions(&[func], &lcov)
 }
 
-/// TQ-005 warnings for `func` under a report with the given line hits.
+/// TQ-005 warnings for `func` under a report with the given line hits, in
+/// which `func` ran: TQ-005 judges only a function the report has a run of.
 fn untested_logic_of(func: FunctionAnalysis, line_hits: &[(usize, u64)]) -> Vec<TqWarning> {
-    detect_untested_logic(&[func], &lib_lcov(&[], line_hits))
+    let lcov = lib_lcov(&[(func.name.as_str(), 1)], line_hits);
+    detect_untested_logic(&[func], &lcov)
 }
 
 // ── TQ-004 tests ────────────────────────────────────────
@@ -198,6 +200,16 @@ fn test_covered_logic_no_warning() {
     assert!(warnings.is_empty());
 }
 
+/// A line another function shares says nothing of one the report has no
+/// run of: compiled out of the test build, it never ran nor was measured
+/// (#89 R8-12).
+#[test]
+fn logic_of_a_function_without_a_run_is_not_judged() {
+    let func = func_with_logic("process", &[("if", 15)]);
+    let warnings = detect_untested_logic(&[func], &lib_lcov(&[], &[(15, 0)]));
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
 #[test]
 fn test_logic_line_not_in_lcov_no_warning() {
     let results = vec![func_with_logic("process", &[("if", 15)])];
@@ -251,8 +263,8 @@ fn coverage_lookup_aggregates_monomorphisations() {
         line_hits: HashMap::new(),
     });
     let declared = crate::adapters::analyzers::tq::executions::Declared {
-        lines: (4, 4),
-        column: 0,
+        start: (4, 0),
+        body: (4, 30),
     };
     assert_eq!(
         runs.of_function("append_ticks", &declared, &[]),

@@ -71,6 +71,8 @@ const NOT_NARROWED: &[(&str, &str, &[&str])] = &[
     ("several_safe", "pub mod m{\npub trait T{fn a(x:u8)->u8;}}\npub mod n{\npub trait T{fn a(x:u8)->u8;}}\npub struct S;\nimpl m::T for S{\nfn a(x:u8)->u8{x}\n}\nimpl n::T for S{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl S{\npub fn a(x:u8)->u8{x}\n}\nuse m::*;\npub fn run(x:u8)->u8{if x>1{<S as T>::a(x-1)}else{x}}\n", &[]),
     // the default method of `trait r#T` answers `<S as T>::a`.
     ("raw_trait_default", "pub struct S;\npub trait r#T{fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\nimpl T for S{}\nimpl S{pub fn a(x:u8)->u8{x}}\npub fn run(x:u8)->u8{if x>1{<S as T>::a(x-1)}else{x}}\n", &["r#T::a", "run"]),
+    // ... and so does `impl r#T for S {}`, written out.
+    ("raw_trait_default_raw_impl", "pub struct S;\npub trait r#T{fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\nimpl r#T for S{}\nimpl S{pub fn a(x:u8)->u8{x}}\npub fn run(x:u8)->u8{if x>1{<S as T>::a(x-1)}else{x}}\n", &["r#T::a", "run"]),
     // `<S as T>::a` after `use m::T` is not `impl n::T for S`, though the `impl` of
     // `m::T` stands in another module.
     ("impl_elsewhere", "pub struct S;\nimpl S{\npub fn a(x:u8)->u8{x}\n}\npub mod m{\npub trait T{fn a(x:u8)->u8;}\nimpl T for super::S{\nfn a(x:u8)->u8{x}\n}\n}\npub mod n{\npub trait T{fn a(x:u8)->u8;}\n}\nimpl n::T for S{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nuse m::T;\npub fn run(x:u8)->u8{if x>1{<S as T>::a(x-1)}else{x}}\n", &[]),
@@ -95,6 +97,37 @@ const NOT_NARROWED: &[(&str, &str, &[&str])] = &[
     ("std_path_through_import", "use std::fmt;\n#[derive(Debug)]\npub struct S(pub u8);\nimpl S{pub fn fmt(x:u8)->u8{x}}\npub mod own{\npub trait Debug{fn fmt(&self)->u8;}}\nimpl own::Debug for S{fn fmt(&self)->u8{if crate::ping(3){1}else{0}}}\npub fn show(s:&S,f:&mut fmt::Formatter<'_>)->fmt::Result{if s.0>1{<S as fmt::Debug>::fmt(s,f)}else{Ok(())}}\npub fn ping(n:u8)->bool{if n==0{true}else{pong(n-1)}}\npub fn pong(n:u8)->bool{if n==0{false}else{ping(n-1)}}\n", &["S::fmt", "ping", "pong"]),
     // Another trait's default method of the same name is no `<S as Default>`.
     ("other_trait_default", "pub trait Make { fn default() -> u8 { if crate::ping(3) { 1 } else { 0 } } }\n#[derive(Default)]\npub struct S(u8);\nimpl Make for S {}\npub struct Other;\nimpl Other { pub fn default() -> Other { Other } }\npub fn ping(n: u8) -> bool { if n == 0 { true } else { pong(n - 1) } }\npub fn pong(n: u8) -> bool { if n == 0 { false } else { ping(n - 1) } }\npub fn caller(x: u8) -> S { if x > 3 { <S as Default>::default() } else { S(x) } }\n", &["Make::default", "ping", "pong"]),
+    // A trait call whose `impl` is spelled otherwise than the call, or not
+    // visible as an `impl` of the item at all: the default left over alone
+    // is no answer.
+    // a value import named like the trait (#89 R8).
+    ("value_safe_checked", "pub struct S;impl S{\npub fn a(x:u8)->u8{x}\n}\npub trait T{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\npub mod v{pub fn F(){}}\nuse v::F as T;\nimpl T for S{\nfn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{<S as crate::T>::a(x-1)}else{x}}\n\n#[test]fn check(){assert_eq!(run(3),2);}\n", &[]),
+    // a macro import named like the trait (#89 R8).
+    ("macro_safe_checked", "pub struct S;impl S{\npub fn a(x:u8)->u8{x}\n}\npub trait T{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nmacro_rules! x{()=>{}} pub(crate) use x as T;\nimpl T for S{\nfn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{<S as crate::T>::a(x-1)}else{x}}\n\n#[test]fn check(){assert_eq!(run(3),2);}\n", &[]),
+    // a value import at the call (#89 R8).
+    ("fn_local_checked", "pub struct S;impl S{\npub fn a(x:u8)->u8{x}\n}\npub trait T{fn a(x:u8)->u8;}\npub trait F{fn a(x:u8)->u8;}\nimpl T for S{\nfn a(x:u8)->u8{x}\n}\nimpl F for S{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\npub mod v{pub fn F(){}}\npub fn run(x:u8)->u8{use crate::v::F as T;if x>1{<S as T>::a(x-1)}else{x}}\n\n#[test]fn check(){assert_eq!(run(3),2);}\n", &[]),
+    // a value import at the call, at module level (#89 R8).
+    ("fn_root", "pub struct S;impl S{\npub fn a(x:u8)->u8{x}\n}\npub trait T{fn a(x:u8)->u8;}\npub trait F{fn a(x:u8)->u8;}\nimpl crate::T for S{\nfn a(x:u8)->u8{x}\n}\nimpl F for S{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\npub mod v{pub fn F(){}}\nuse crate::v::F as T;\npub fn run(x:u8)->u8{if x>1{<S as T>::a(x-1)}else{x}}\n\n#[test]fn check(){assert_eq!(run(2),1);}\n", &[]),
+    // a blanket impl (#89 R8).
+    ("blanket_checked", "pub struct S;impl S{\npub fn a(x:u8)->u8{x}\n}\npub trait T{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl<U> T for U{fn a(x:u8)->u8{x}}\npub fn run(x:u8)->u8{if x>1{<S as T>::a(x-1)}else{x}}\n\n#[test]fn check(){assert_eq!(run(3),2);}\n", &[]),
+    // a bounded blanket impl (#89 R8).
+    ("bounded", "#[derive(Clone,Copy)]\npub struct S;impl S{\npub fn a(x:u8)->u8{x}\n}\npub trait T{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl<U:Copy> T for U{fn a(x:u8)->u8{x}}\npub fn run(x:u8)->u8{if x>1{<S as T>::a(x-1)}else{x}}\n\n#[test]fn check(){assert_eq!(run(2),1);}\n", &[]),
+    // an impl for an import of the type (#89 R8).
+    ("owner_checked", "pub struct S;impl S{\npub fn a(x:u8)->u8{x}\n}\npub trait T{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nuse S as Alias;\nimpl T for Alias{fn a(x:u8)->u8{x}}\npub fn run(x:u8)->u8{if x>1{<S as T>::a(x-1)}else{x}}\n\n#[test]fn check(){assert_eq!(run(3),2);}\n", &[]),
+    // `impl self::A` of an alias (#89 R8).
+    ("import_selfalias_safe_checked", "pub struct S;impl S{\npub fn a(x:u8)->u8{x}\n}\npub mod m{\npub trait T{\nfn a(x:u8)->u8{if x>1{crate::run(x-1)}else{x}}\n}\n}\nuse crate::m::T as A;\nimpl self::A for S{\nfn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{<S as m::T>::a(x-1)}else{x}}\n\n#[test]fn check(){assert_eq!(run(3),2);}\n", &[]),
+    // `impl facade::A` of a re-export (#89 R8).
+    ("import_rex_safe_checked", "pub struct S;impl S{\npub fn a(x:u8)->u8{x}\n}\npub mod m{\npub trait T{\nfn a(x:u8)->u8{if x>1{crate::run(x-1)}else{x}}\n}\n}\nmod facade{pub use crate::m::T as A;}\nimpl facade::A for S{\nfn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{<S as m::T>::a(x-1)}else{x}}\n\n#[test]fn check(){assert_eq!(run(3),2);}\n", &[]),
+    // an impl through a glob re-export (#89 R8).
+    ("import_glob_safe", "pub struct S;impl S{\npub fn a(x:u8)->u8{x}\n}\npub mod m{\npub trait T{\nfn a(x:u8)->u8{if x>1{crate::run(x-1)}else{x}}\n}\n}\npub mod facade{pub use crate::m::T as A;}\nuse facade::*;\nimpl A for S{\nfn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{<S as m::T>::a(x-1)}else{x}}\n\n#[test]fn check(){assert_eq!(run(2),1);}\n", &[]),
+    // Another trait's `impl`, written with an alias spelled like the call's
+    // trait, is no candidate; the real `impl` a macro writes is out of sight
+    // (#89 R8 review).
+    ("alias_of_another_trait_at_the_impl", "pub mod real {\n    pub trait T {\n        fn f(x: u8) -> u8;\n    }\n}\npub mod other_trait {\n    pub trait Other {\n        fn f(x: u8) -> u8;\n    }\n}\nmacro_rules! imp {\n    ($t:ty) => {\n        impl crate::real::T for $t {\n            fn f(x: u8) -> u8 {\n                x\n            }\n        }\n    };\n}\npub struct S;\nimp!(S);\npub mod elsewhere {\n    use crate::other_trait::Other as T;\n    pub struct S;\n    impl T for S {\n        fn f(x: u8) -> u8 {\n            if crate::ping(x) { 1 } else { 0 }\n        }\n    }\n}\npub fn run(v: u8) -> u8 {\n    if v > 1 { <S as real::T>::f(v) } else { 0 }\n}\npub fn ping(n: u8) -> bool {\n    if n == 0 { true } else { pong(n - 1) }\n}\npub fn pong(n: u8) -> bool {\n    if n == 0 { false } else { ping(n - 1) }\n}\npub struct Other;\nimpl Other { pub fn f(x: u8) -> u8 { x } }\n", &["elsewhere::S::f", "ping", "pong"]),
+    ("alias_of_another_trait_at_the_call", "pub mod a {\n    pub trait Thing {\n        fn f(x: u8) -> u8;\n    }\n}\npub mod b {\n    pub trait T {\n        fn f(x: u8) -> u8;\n    }\n}\nmacro_rules! imp {\n    ($t:ty) => {\n        impl crate::a::Thing for $t {\n            fn f(x: u8) -> u8 {\n                x\n            }\n        }\n    };\n}\npub struct S;\nimp!(S);\npub mod other {\n    pub struct S;\n    impl crate::b::T for S {\n        fn f(x: u8) -> u8 {\n            if crate::ping(x) { 1 } else { 0 }\n        }\n    }\n}\nuse a::Thing as T;\npub fn run(v: u8) -> u8 {\n    if v > 1 { <S as T>::f(v) } else { 0 }\n}\npub fn ping(n: u8) -> bool {\n    if n == 0 { true } else { pong(n - 1) }\n}\npub fn pong(n: u8) -> bool {\n    if n == 0 { false } else { ping(n - 1) }\n}\npub struct Other;\nimpl Other { pub fn f(x: u8) -> u8 { x } }\n", &["other::S::f", "ping", "pong"]),
+    // Another trait's default (`O::a`, written out for `S`) does not answer
+    // `<S as T>::a` (#89 R8 review).
+    ("default_of_another_trait", "pub struct S; impl S{pub fn a(x:u8)->u8{x}}\npub trait T{fn a(x:u8)->u8;}\npub trait O{fn a(x:u8)->u8{x}}\nimpl T for S{fn a(x:u8)->u8{if crate::ping(x){1}else{0}}}\nimpl O for S{}\npub fn ping(n:u8)->bool{if n==0{true}else{pong(n-1)}}\npub fn pong(n:u8)->bool{if n==0{false}else{ping(n-1)}}\npub fn run(x:u8)->u8{if x>1{<S as T>::a(x)}else{0}}\n", &["S::a", "ping", "pong", "run"]),
 ];
 
 #[test]

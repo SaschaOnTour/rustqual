@@ -7,6 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::adapters::analyzers::iosp::trait_impls::TraitImpls;
 use crate::adapters::analyzers::iosp::{FunctionAnalysis, WrittenCall};
 use crate::adapters::shared::path_segments;
 use crate::adapters::shared::reachability::{Module, ModulePlaces};
@@ -19,6 +20,8 @@ use crate::app::call_spellings::{
 use crate::app::call_targets::Target;
 
 mod traits;
+
+use traits::{trait_name, Called};
 
 /// The functions callable from anywhere by the item names a call ends in,
 /// and the modules each function stands in.
@@ -39,16 +42,26 @@ pub(crate) struct Resolver<'m> {
     /// The functions of traits and trait `impl`s, by name: what `Self::x`
     /// may reach beside an inherent `x`.
     of_traits: HashMap<String, Vec<usize>>,
-    /// The trait of each function of a trait or a trait `impl` as written
-    /// (`FunctionAnalysis.trait_path`), by its index.
+    /// The trait of each function of a trait or a trait `impl` through its
+    /// imports (`FunctionAnalysis.trait_path`), by its index.
     traits: Vec<Option<String>>,
+    /// The names that trait may have, through the imports and as written
+    /// (`FunctionAnalysis.trait_spelled`), by its index.
+    trait_names: Vec<Option<(String, String)>>,
+    /// (type name, trait name) of every trait `impl` written out, empty
+    /// ones included.
+    trait_impls: TraitImpls,
 }
 
 impl<'m> Resolver<'m> {
     /// Index the functions callable from anywhere. A function declared in a
     /// body is reached by a call that sees it, never by its name.
     /// Operation: one pass, own calls in closures.
-    pub(crate) fn of(results: &[FunctionAnalysis], modules: &'m ModulePlaces) -> Self {
+    pub(crate) fn of(
+        results: &[FunctionAnalysis],
+        modules: &'m ModulePlaces,
+        trait_impls: TraitImpls,
+    ) -> Self {
         let (spellings, stands_in) = (item_spellings, modules_of);
         let mut by_item: HashMap<String, Vec<usize>> = HashMap::new();
         let mut of_traits: HashMap<String, Vec<usize>> = HashMap::new();
@@ -72,6 +85,15 @@ impl<'m> Resolver<'m> {
         let parents = results.iter().map(|f| f.parent_type.clone()).collect();
         let trait_of = |f: &FunctionAnalysis| f.trait_path.clone();
         let traits = results.iter().map(trait_of).collect();
+        let names_of = |f: &FunctionAnalysis| {
+            let imported = f.trait_path.as_deref().map(trait_name)?;
+            let spelled = f
+                .trait_spelled
+                .as_deref()
+                .map_or(imported.clone(), trait_name);
+            Some((imported, spelled))
+        };
+        let trait_names = results.iter().map(names_of).collect();
         let module_names = stands
             .iter()
             .flatten()
@@ -86,6 +108,8 @@ impl<'m> Resolver<'m> {
             module_names,
             of_traits,
             traits,
+            trait_names,
+            trait_impls,
         }
     }
 
@@ -181,7 +205,10 @@ impl<'m> Resolver<'m> {
                 let key = self.item_key(f, &written.path);
                 let everywhere = self.by_item.get(&key).map_or(&[][..], Vec::as_slice);
                 let item = item.as_deref().unwrap_or(call);
-                self.of_trait(target, everywhere, named, item)
+                let spelled = written.trait_spelled.as_deref().unwrap_or(named);
+                let owner = key.rsplit_once("::").map(|(owner, _)| trait_name(owner));
+                let call = Called { item, owner };
+                self.of_trait(target, everywhere, (named, spelled), call)
             }
             (false, None) => self.before_traits(target),
         }

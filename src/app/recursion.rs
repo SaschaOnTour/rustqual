@@ -18,9 +18,10 @@ use crate::domain::analysis_data::LocalCall;
 /// `// qual:recursive`: a call that reaches the function itself, and a call
 /// that reaches marked functions alone, which lead back to the caller
 /// through marked functions alone. A call reaches what the resolver
-/// resolves it to with certainty (`Target::certain`); a method call or a
-/// `Self::` call that may reach the caller among others is taken as the
-/// caller's own.
+/// resolves it to with certainty (`Target::certain`); a guess counts where
+/// one of its candidates is in the ring, and a method call or a `Self::`
+/// call that may reach the caller among others is taken as the caller's
+/// own. Each only takes a call out, never adds a finding.
 /// Integration: the marked, the rings among them, then the calls left.
 pub(crate) fn apply_recursive_annotations(
     results: &mut [FunctionAnalysis],
@@ -71,16 +72,20 @@ struct Calls<'r> {
 }
 
 impl Calls<'_> {
-    /// What the calls `call` of function `i` stands for certainly reach.
+    /// What the calls `call` of function `i` stands for may reach: every
+    /// candidate, a guess's too.
     /// Operation: lookup.
-    fn certain(&self, i: usize, call: &str) -> Vec<usize> {
+    fn possible(&self, i: usize, call: &str) -> Vec<usize> {
         let targets = self.targets.targets(i, call).iter();
-        targets.flat_map(|t| t.certain().to_vec()).collect()
+        targets.flat_map(candidates).copied().collect()
     }
 
     /// For each path the call `call` of function `i` is written as, whether
     /// it is a recursion through `ring`: it certainly reaches functions of
-    /// the ring alone, or it may reach `i` itself (`may_be_itself`).
+    /// the ring alone, it is a guess one of whose candidates is in the ring
+    /// (the compiler's choice may be that one: `<S as T>::a` of an override
+    /// beside the default), or it may reach `i` itself (`may_be_itself`).
+    /// Taking it for the recursion only leaves a call out.
     /// Operation: one decision per path.
     fn recursion(
         &self,
@@ -93,10 +98,21 @@ impl Calls<'_> {
         let targets = self.targets.targets(i, call);
         let one = |(target, item): (&Target, &String)| {
             let certain = target.certain();
+            let guessed = matches!(target, Target::Guess(_));
             (!certain.is_empty() && certain.iter().all(|j| ring.contains(j)))
+                || (guessed && candidates(target).iter().any(|j| ring.contains(j)))
                 || may_be_itself(i, f, call, target, item)
         };
         targets.iter().zip(&items).map(one).collect()
+    }
+}
+
+/// Every function `target` may reach.
+/// Operation: match.
+fn candidates(target: &Target) -> &[usize] {
+    match target {
+        Target::Exact(found) | Target::Imported(found) | Target::Guess(found) => found,
+        Target::Nothing => &[],
     }
 }
 
@@ -149,10 +165,7 @@ impl Rings {
             .filter(is_marked)
             .map(|i| {
                 let f = &results[i];
-                let spelled = f
-                    .own_calls
-                    .iter()
-                    .flat_map(|c| calls.certain(i, c).to_vec());
+                let spelled = f.own_calls.iter().flat_map(|c| calls.possible(i, c));
                 let local = f.local_calls.iter().flat_map(|l| placed.of(f, &l.places));
                 (i, spelled.chain(local).filter(is_marked).collect())
             })

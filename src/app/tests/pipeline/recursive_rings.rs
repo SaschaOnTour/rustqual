@@ -66,3 +66,35 @@ fn a_ring_of_marked_local_functions_is_a_recursion() {
     let unmarked = code.replacen("// qual:recursive\n", "", 1);
     assert_eq!(violations_in(&[("src/lib.rs", &unmarked)]), ["even", "odd"]);
 }
+
+/// A call through a trait may reach the default method or the override:
+/// where it may reach a marked function of the ring, the ring holds; a
+/// second candidate does not undo the marker (#89 R8-01). The default,
+/// left unmarked, calls `run`, which is safe once the ring is out.
+#[test]
+fn a_ring_through_one_of_several_candidates_is_a_recursion() {
+    let override_marked = "pub struct S;impl S{\npub fn a(x:u8)->u8{x}\n}\npub trait T{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{9}}\n}\nimpl T for S{\n// qual:recursive\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\n// qual:recursive\npub fn run(x:u8)->u8{if x>1{<S as T>::a(x-1)}else{x}}\n\n";
+    let all_marked = "pub struct S;\npub trait T<A>{fn a(x:u8)->u8;}\nimpl T<u8> for S{\n// qual:recursive\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl T<u16> for S{\n// qual:recursive\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\n// qual:recursive\npub fn run(x:u8)->u8{if x>1{<S as T<u8>>::a(x-1)}else{x}}\n";
+    for (case, code) in [("override", override_marked), ("all_marked", all_marked)] {
+        let found = violations_in(&[("src/lib.rs", code)]);
+        assert!(found.is_empty(), "{case}: {found:?}");
+    }
+}
+
+/// A ring whose every link is a guess (`<S as U>::b` may be the default or
+/// the marked override) is a ring; where its marked member still violates
+/// on its own (it calls a ring of unmarked functions), the caller is not
+/// blamed for it (#89 R8 review).
+#[test]
+fn a_ring_of_guessed_links_is_a_recursion() {
+    let guessed = "pub struct S;\nimpl S{pub fn a(x:u8)->u8{x} pub fn b(x:u8)->u8{x}}\npub trait T{ fn a(x:u8)->u8{ if x>1 {<S as U>::b(x-1)} else {x} } }\npub trait U{ fn b(x:u8)->u8{ if x>1 {<S as T>::a(x-1)} else {x} } }\nimpl T for S{\n// qual:recursive\nfn a(x:u8)->u8{ if x>1 {<S as U>::b(x-1)} else {x} }\n}\nimpl U for S{\n// qual:recursive\nfn b(x:u8)->u8{ if x>1 {<S as T>::a(x-1)} else {x} } }\n";
+    assert_eq!(
+        violations_in(&[("src/lib.rs", guessed)]),
+        Vec::<String>::new()
+    );
+    let still_bad = "pub struct S;\nimpl S{pub fn a(x:u8)->u8{x} pub fn b(x:u8)->u8{x}}\npub trait T{ fn a(x:u8)->u8{ if x>1 {run(x-1)} else {x} } }\nimpl T for S{\n// qual:recursive\nfn a(x:u8)->u8{ if x>1 { run(x-1) + bad(x) } else { x } }\n}\n// qual:recursive\npub fn run(x:u8)->u8{ if x>1 {<S as T>::a(x-1)} else {x} }\npub fn bad(n:u8)->u8{ if n>0 {worse(n-1)} else {0} }\npub fn worse(n:u8)->u8{ if n>0 {bad(n-1)} else {0} }\n";
+    assert_eq!(
+        violations_in(&[("src/lib.rs", still_bad)]),
+        ["S::a", "bad", "worse"]
+    );
+}

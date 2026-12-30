@@ -48,10 +48,14 @@ pub(crate) fn parse_export(content: &str) -> Result<HashMap<String, LcovFileData
     let (of_lines, of_function) = (line_hits, function_start);
     let mut result: HashMap<String, LcovFileData> = HashMap::new();
     for data in exports {
+        // `--ignore-filename-regex` leaves a file's functions in place:
+        // only those of the files this entry reports on count.
+        let mut reported = std::collections::HashSet::new();
         for file in data["files"].as_array().into_iter().flatten() {
             let Some(name) = file["filename"].as_str() else {
                 continue;
             };
+            reported.insert(name.to_string());
             let line_hits = of_lines(&file["segments"]);
             let functions = HashMap::new();
             let entry = result.entry(name.to_string()).or_default();
@@ -64,6 +68,9 @@ pub(crate) fn parse_export(content: &str) -> Result<HashMap<String, LcovFileData
             let Some((file, symbol, line, column)) = of_function(function) else {
                 continue;
             };
+            if !reported.contains(&file) {
+                continue;
+            }
             let count = function["count"].as_u64().unwrap_or(0);
             let key = (symbol, Some(line), Some(column));
             let entry = result.entry(file).or_default();

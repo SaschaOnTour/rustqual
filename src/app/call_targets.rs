@@ -1,6 +1,7 @@
 //! The targets of every own call, resolved once (`call_resolution`) and read
 //! by `qual:recursive`, leaf reclassification and the `dot` call graph.
 
+use crate::adapters::analyzers::iosp::trait_impls::TraitImpls;
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
 use crate::adapters::shared::reachability::ModulePlaces;
 use crate::app::call_resolution::Resolver;
@@ -55,8 +56,12 @@ pub(crate) struct CallTargets<'m> {
 impl<'m> CallTargets<'m> {
     /// Resolve every own call of `results`.
     /// Operation: map over the results, own calls in closures.
-    pub(crate) fn of(results: &[FunctionAnalysis], modules: &'m ModulePlaces) -> Self {
-        let resolver = Resolver::of(results, modules);
+    pub(crate) fn of(
+        results: &[FunctionAnalysis],
+        modules: &'m ModulePlaces,
+        trait_impls: TraitImpls,
+    ) -> Self {
+        let resolver = Resolver::of(results, modules, trait_impls);
         let resolve = |(i, f): (usize, &FunctionAnalysis)| {
             let each = |call: &String| (call.clone(), resolver.resolve(i, f, call));
             f.own_calls.iter().map(each).collect()

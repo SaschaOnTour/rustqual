@@ -54,6 +54,10 @@ const NAMED_ELSEWHERE: &[(&str, &str, &[&str])] = &[
     // A macro writes `impl m::T for S`; another module's `S` implements an
     // `x::T`: by their names, that `a` may be meant.
     ("macro_impl_elsewhere", "pub mod m { pub trait T { fn a(x: u8) -> u8; } }\nmacro_rules! imp { ($t:ty) => { impl crate::m::T for $t { fn a(x: u8) -> u8 { x } } } }\npub struct S;\nimp!(S);\npub struct Other;\nimpl Other { pub fn a(x: u8) -> u8 { x } }\npub mod x {\n    pub trait T { fn a(x: u8) -> u8; }\n    pub struct S;\n    impl T for S { fn a(x: u8) -> u8 { if crate::ping(x) { 1 } else { 0 } } }\n}\npub fn run(v: u8) -> u8 { if v > 1 { <S as m::T>::a(v) } else { 0 } }\npub fn ping(n: u8) -> bool { if n == 0 { true } else { pong(n - 1) } }\npub fn pong(n: u8) -> bool { if n == 0 { false } else { ping(n - 1) } }\n", &["ping", "pong", "run", "x::S::a"]),
+    // `impl crate::G<u8>` in another module than `G`: a path call reaches
+    // the module it names alone, so the safe `a` there is not among the
+    // candidates (as on main; #60, #95).
+    ("split_impl_elsewhere", "pub struct G<T>(T);\nimpl G<u16>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nmod ext{impl crate::G<u8>{pub fn a(x:u8)->u8{x}\n}}\npub fn run(x:u8)->u8{if x>1{G::<u8>::a(x-1)}else{x}}\n\n", &["G<u16>::a", "run"]),
 ];
 
 #[test]

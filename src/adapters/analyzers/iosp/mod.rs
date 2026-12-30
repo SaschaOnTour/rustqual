@@ -5,6 +5,7 @@ pub(crate) mod import_paths;
 pub(crate) mod local_items;
 pub(crate) mod local_targets;
 mod nested;
+pub(crate) mod trait_impls;
 pub mod types;
 pub(crate) mod value_bindings;
 pub(crate) mod visitor;
@@ -154,6 +155,8 @@ impl<'a> Analyzer<'a> {
         fa.has_receiver = item_fn.sig.receiver().is_some();
         fa.is_test = in_test || is_test_scope(&item_fn.attrs, true);
         fa.header = header_start(&item_fn.vis, &item_fn.sig);
+        fa.body = opening(&item_fn.block);
+        fa.export_name = export_name(&item_fn.attrs);
         fa
     }
 
@@ -167,10 +170,12 @@ impl<'a> Analyzer<'a> {
     ) -> Vec<FunctionAnalysis> {
         let type_name = extract_type_name(item_impl);
         let trait_impl = item_impl.trait_.is_some();
-        let trait_path = item_impl.trait_.as_ref().map(|(_, path, _)| {
+        let traits = item_impl.trait_.as_ref().map(|(_, path, _)| {
             let segments: Vec<&syn::PathSegment> = path.segments.iter().collect();
             trait_as_imported(&segments, path.leading_colon.is_some(), at.1)
         });
+        let trait_path = traits.as_ref().map(|(imported, _)| imported.clone());
+        let trait_spelled = traits.map(|(_, spelled)| spelled);
         item_impl
             .items
             .iter()
@@ -189,7 +194,10 @@ impl<'a> Analyzer<'a> {
                     fa.is_trait_impl = trait_impl;
                     fa.is_test = in_test || is_test_scope(&method.attrs, true);
                     fa.header = header_start(&method.vis, &method.sig);
+                    fa.body = opening(&method.block);
+                    fa.export_name = export_name(&method.attrs);
                     fa.trait_path = trait_path.clone();
+                    fa.trait_spelled = trait_spelled.clone();
                     Some(fa)
                 } else {
                     None
@@ -227,6 +235,8 @@ impl<'a> Analyzer<'a> {
                     fa.is_trait_impl = true;
                     fa.is_test = in_test || is_test_scope(&method.attrs, true);
                     fa.header = header_start(&syn::Visibility::Inherited, &method.sig);
+                    fa.body = method.default.as_ref().map_or(fa.header, opening);
+                    fa.trait_spelled = trait_path.clone();
                     fa.trait_path = trait_path.clone();
                     Some(fa)
                 } else {
@@ -271,6 +281,44 @@ pub(super) fn module_scope(items: &[Item], in_body: bool) -> Vec<LocalFn> {
         true => declared_among(items.iter()),
         false => imported_among(items),
     }
+}
+
+/// Where a block's `{` stands: line and 0-based column.
+/// Operation: span lookup.
+fn opening(block: &syn::Block) -> (usize, usize) {
+    let at = block.brace_token.span.open().start();
+    (at.line, at.column)
+}
+
+/// The symbol name `#[export_name = "…"]` (also `#[unsafe(export_name =
+/// "…")]`) gives a function. Behind a `cfg_attr` it is not read: the
+/// function is then looked for under its own name, and an lcov run is
+/// missed at worst.
+/// Operation: attribute scan.
+fn export_name(attrs: &[syn::Attribute]) -> Option<String> {
+    let named = |meta: &syn::Meta| -> Option<String> {
+        let syn::Meta::NameValue(pair) = meta else {
+            return None;
+        };
+        let syn::Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::Str(name),
+            ..
+        }) = &pair.value
+        else {
+            return None;
+        };
+        pair.path.is_ident("export_name").then(|| name.value())
+    };
+    let wrapped = |attr: &syn::Attribute| {
+        let inner = attr
+            .path()
+            .is_ident("unsafe")
+            .then(|| attr.parse_args::<syn::Meta>());
+        inner.and_then(Result::ok).and_then(|meta| named(&meta))
+    };
+    attrs
+        .iter()
+        .find_map(|a| named(&a.meta).or_else(|| wrapped(a)))
 }
 
 /// Where a function's header starts: the line and 0-based column of its

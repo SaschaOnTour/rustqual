@@ -157,12 +157,15 @@ fn module_within(
 /// `use crate::m::T as Alias`). The call `<S as Alias>::a()` and the
 /// `impl Alias for S` it reaches are read alike, so they name one trait.
 /// A path with a leading `::` names a crate and goes through nothing.
+/// Returns the path through the imports and the path as written: an import
+/// of that name may bind a value or a macro, not the trait, which the
+/// spelling alone cannot tell.
 /// Operation: segment formatting, own call in a closure.
 pub(crate) fn trait_as_imported(
     segments: &[&syn::PathSegment],
     leading_colon: bool,
     visible: &[Vec<LocalFn>],
-) -> String {
+) -> (String, String) {
     use quote::ToTokens;
     use syn::ext::IdentExt;
     let names: Vec<String> = segments
@@ -178,8 +181,13 @@ pub(crate) fn trait_as_imported(
     };
     let plain = names.join("::");
     let through = |plain: &str| through_imports(visible, plain).map(|(p, _)| p);
-    match leading_colon {
+    let spelled = match leading_colon {
         true => format!("::{plain}{arguments}"),
+        false => format!("{plain}{arguments}"),
+    };
+    let imported = match leading_colon {
+        true => spelled.clone(),
         false => format!("{}{arguments}", through(&plain).unwrap_or(plain)),
-    }
+    };
+    (imported, spelled)
 }

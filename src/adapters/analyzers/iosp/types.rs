@@ -89,7 +89,11 @@ pub struct CallOccurrence {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WrittenCall {
     pub path: String,
+    /// The trait of `<S as T>::a`, through the imports where the call stands.
     pub of_trait: Option<String>,
+    /// That trait as the call writes it: an import of its name may bind a
+    /// value or a macro instead.
+    pub trait_spelled: Option<String>,
 }
 
 impl WrittenCall {
@@ -99,6 +103,7 @@ impl WrittenCall {
         Self {
             path: path.to_string(),
             of_trait: None,
+            trait_spelled: None,
         }
     }
 }
@@ -153,12 +158,21 @@ pub struct FunctionAnalysis {
     /// column of its visibility or the first word of its signature (`pub`,
     /// `const`, `fn`). A coverage report records the function there.
     pub header: (usize, usize),
+    /// Where its body's `{` stands: line and 0-based column. A coverage
+    /// report records a function a macro wraps there (`#[async_trait]`).
+    pub body: (usize, usize),
+    /// The symbol name `#[export_name = "…"]` gives it: an lcov report names
+    /// it so.
+    pub export_name: Option<String>,
     /// The trait of its `impl` as the code there means it: raw names
     /// unrawed, through the imports where the `impl` stands, with arguments
     /// (`crate::m::T<u8>` for `impl Alias<u8> for S` after `use crate::m::T
     /// as Alias`), or the trait it is a default method of; `None` outside a
     /// trait.
     pub trait_path: Option<String>,
+    /// That trait as the `impl` writes it (`self::A`, `facade::A`, `T`
+    /// where a value import named `T` stands beside it).
+    pub trait_spelled: Option<String>,
     pub classification: Classification,
     /// Optional: the parent impl type (e.g. "MyStruct")
     pub parent_type: Option<String>,
