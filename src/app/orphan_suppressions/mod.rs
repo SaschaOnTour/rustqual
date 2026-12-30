@@ -50,12 +50,16 @@ pub(crate) fn detect_orphan_suppressions(
 ) -> Vec<OrphanSuppression> {
     let positions = enumerate_finding_positions(analysis, config);
     let headroom = config.suppression.pin_headroom;
-    let measured = &analysis.summary.measured_functions;
+    let found = Found {
+        measured: &analysis.summary.measured_functions,
+        undecided: &analysis.summary.undecided_functions,
+        functions: &analysis.results,
+    };
     let mut orphans: Vec<OrphanSuppression> = suppression_lines
         .iter()
         .flat_map(|(file, sups)| {
             sups.iter()
-                .filter(|sup| measurable(file, sup, measured))
+                .filter(|sup| measurable(file, sup, &found))
                 .filter_map(|sup| classify_marker(file, sup, &positions, headroom))
                 .collect::<Vec<_>>()
         })
@@ -181,22 +185,48 @@ fn invalid_marker_orphans(
         .collect()
 }
 
+/// What the coverage report found, for the markers of its findings.
+struct Found<'a> {
+    /// The functions it gave a run, sorted.
+    measured: &'a [crate::domain::FunctionPlace],
+    /// Those of them with logic it says nothing about.
+    undecided: &'a [crate::domain::FunctionPlace],
+    functions: &'a [crate::adapters::analyzers::iosp::FunctionAnalysis],
+}
+
 /// Whether a finding the marker excuses could have been found: a marker for a
 /// coverage finding (`uncovered`, `untested_logic`) only where it reaches a
-/// function the report measured. Without a report, or where the file was
-/// left out of it, nothing could find one, and calling the marker stale
-/// would be a finding made of missing data.
-/// Operation: a membership test over the measured functions.
-fn measurable(file: &str, sup: &Suppression, measured: &[crate::domain::FunctionPlace]) -> bool {
-    let coverage = sup
-        .target
-        .as_ref()
-        .is_some_and(|t| matches!(t.name(), "uncovered" | "untested_logic"));
+/// function the report measured and none that is no test without a run;
+/// one for untested logic also none with logic the report says nothing
+/// about. Without a report, where the file was left out of it, for a method
+/// a test build compiles out (its marker above the `impl` reaching others
+/// that ran), or for logic no place of the report answers, nothing could
+/// find the finding, and calling the marker stale would be a finding made
+/// of missing data.
+/// Operation: membership tests over the functions in reach.
+fn measurable(file: &str, sup: &Suppression, found: &Found<'_>) -> bool {
+    let target = sup.target.as_ref().map(|t| t.name());
+    let logic = target == Some("untested_logic");
+    if !logic && target != Some("uncovered") {
+        return true;
+    }
     let window = crate::app::suppression_windows::TQ;
-    let reached = |f: &&crate::domain::FunctionPlace| {
-        f.file == file && sup.spot.reaches(f.line, Some(f.column), window)
+    let reached = |place: &crate::domain::FunctionPlace| {
+        place.file == file && sup.spot.reaches(place.line, Some(place.column), window)
     };
-    !coverage || measured.iter().any(|f| reached(&f))
+    let among =
+        |places: &[crate::domain::FunctionPlace], place| places.binary_search(place).is_ok();
+    let in_reach: Vec<crate::domain::FunctionPlace> = found
+        .functions
+        .iter()
+        .filter(|f| !f.is_test)
+        .map(|f| crate::domain::FunctionPlace::new(&f.file, f.line, f.column))
+        .filter(reached)
+        .collect();
+    let any_measured = found.measured.iter().any(reached);
+    let all_measured = in_reach.iter().all(|f| among(found.measured, f));
+    let decided = !logic || !found.undecided.iter().any(reached);
+    any_measured && all_measured && decided
 }
 
 /// True if the suppression can be verified against line-anchored findings:

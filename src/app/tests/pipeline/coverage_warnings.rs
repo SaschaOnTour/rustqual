@@ -9,6 +9,7 @@ fn used(answer: Result<bool, String>, stale: &[&str]) -> CoverageUse {
         answer,
         stale: stale.iter().map(|s| s.to_string()).collect(),
         measured: Vec::new(),
+        undecided: Vec::new(),
     }
 }
 

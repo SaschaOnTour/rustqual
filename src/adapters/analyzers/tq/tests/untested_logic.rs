@@ -5,15 +5,16 @@ use super::coverage::{detect_untested_logic, func_with_logic, lib_report};
 use crate::adapters::analyzers::iosp::{Ask, EvaluatedLogic};
 
 /// TQ-005 asks the place a piece of logic is evaluated at first (`func_with_logic`
-/// evaluates the `if` of line 11 at its column 0, the report's column 1) and
-/// its line only where no region counts that place.
+/// evaluates the `if` of line 11 at its column 0, the report's column 1);
+/// where the report counts places but not that one, nothing is known, and
+/// only a report without places leaves the line to decide.
 #[test]
 fn the_place_of_logic_outranks_its_line() {
     let func = func_with_logic("q", &[("if", 11)]);
     for (places, line, untested) in [
         (vec![((11, 1), Some(0))], 3, true),
         (vec![((11, 1), Some(5))], 0, false),
-        (vec![((11, 1), None)], 0, true),
+        (vec![((11, 1), None)], 0, false),
         (vec![((11, 1), None)], 3, false),
         (vec![], 0, true),
     ] {
@@ -92,16 +93,17 @@ fn the_first_counted_place_decides() {
 }
 
 /// Inside a macro only a run counts: a zero there may be code its expansion
-/// never meant to run, so the line decides; a run there means it ran.
+/// never meant to run, so the next place decides; a run there means it ran.
 #[test]
 fn inside_a_macro_only_a_run_counts() {
-    let inside = vec![Ask::Within((11, 0), (11, 9))];
-    let zero = vec![((11, 4), Some(0)), ((11, 6), None)];
-    assert!(!reported(inside.clone(), zero.clone(), 3));
-    assert!(reported(inside.clone(), zero, 0));
-    let ran = vec![((11, 4), Some(0)), ((11, 6), Some(2))];
+    // A zero place behind the macro decides where nothing in it ran.
+    let inside = vec![Ask::Within((11, 0), (11, 9)), Ask::At((11, 19))];
+    let behind = ((11, 20), Some(0));
+    let zero = vec![((11, 4), Some(0)), ((11, 6), None), behind];
+    assert!(reported(inside.clone(), zero, 3));
+    let ran = vec![((11, 4), Some(0)), ((11, 6), Some(2)), behind];
     assert!(!reported(inside.clone(), ran, 0));
-    let after = vec![((11, 10), Some(2))];
+    let after = vec![((11, 10), Some(2)), behind];
     assert!(reported(inside, after, 0));
 }
 
@@ -110,9 +112,16 @@ fn inside_a_macro_only_a_run_counts() {
 /// run at its first or last character is.
 #[test]
 fn a_macro_holds_its_first_and_last_character() {
-    // The macro covers 0-based columns 4 to 8, the report's 5 to 9.
-    let inside = vec![Ask::Within((11, 4), (11, 9))];
-    let ran_at = |column: usize| vec![((11, column), Some(2)), ((11, column + 1), None)];
+    // The macro covers 0-based columns 4 to 8, the report's 5 to 9; a zero
+    // place behind it decides where nothing in it ran.
+    let inside = vec![Ask::Within((11, 4), (11, 9)), Ask::At((11, 19))];
+    let ran_at = |column: usize| {
+        vec![
+            ((11, column), Some(2)),
+            ((11, column + 1), None),
+            ((11, 20), Some(0)),
+        ]
+    };
     assert!(reported(inside.clone(), ran_at(4), 0), "right before");
     assert!(
         !reported(inside.clone(), ran_at(5), 0),
@@ -123,4 +132,66 @@ fn a_macro_holds_its_first_and_last_character() {
         "its last character"
     );
     assert!(reported(inside, ran_at(10), 0), "right behind");
+}
+
+/// Where the report counts places but none of those asked, the line's count
+/// says nothing: it may be other code's, a branch's zero on the line of an
+/// `if` it does not hold (#89 R12-03). Only a report without places at all
+/// leaves the line to decide.
+#[test]
+fn the_line_decides_only_where_the_report_counts_no_places() {
+    let asks = || vec![Ask::At((11, 9))];
+    let gap_only = vec![((11, 1), Some(0)), ((11, 6), None)];
+    assert!(!reported(asks(), gap_only, 0), "a gap at the place");
+    assert!(reported(asks(), Vec::new(), 0), "no places: the line");
+    let nothing_asked = vec![((11, 1), Some(0))];
+    assert!(!reported(Vec::new(), nothing_asked, 0), "no place asked");
+}
+
+/// Where an operand that ends in a `?` runs says only that it began, as it
+/// may have left early (`f(1, x?)?`): a zero there decides, a run asks the
+/// next place, and a gap says nothing (#89 R12-06).
+#[test]
+fn before_a_question_mark_only_a_zero_decides() {
+    // The operand at the report's column 10, the call around it at 5.
+    let asks = || vec![Ask::Begun((11, 9)), Ask::At((11, 4))];
+    let places = |call, operand| vec![((11, 5), Some(call)), ((11, 10), operand)];
+    assert!(reported(asks(), places(4, Some(0)), 3), "a zero decides");
+    assert!(!reported(asks(), places(4, Some(2)), 3), "a run asks on");
+    assert!(
+        reported(asks(), places(0, Some(2)), 3),
+        "the next place decides"
+    );
+    assert!(reported(asks(), places(0, None), 3), "a gap asks on");
+    assert!(!reported(asks(), places(4, None), 0), "a gap asks on");
+}
+
+/// A function that ran is listed where the report does not say of some of
+/// its logic whether it ran; one whose logic is all decided, one that never
+/// ran and one without a run are not.
+#[test]
+fn a_function_with_undecided_logic_is_listed() {
+    use crate::adapters::analyzers::tq::coverage::undecided_logic;
+    let with = |asks: Vec<Ask>, run: u64| {
+        let mut func = func_with_logic("q", &[]);
+        func.complexity.as_mut().unwrap().logic_occurrences = vec![EvaluatedLogic {
+            kind: "if".to_string(),
+            line: 11,
+            asks,
+        }];
+        let mut report = lib_report(&[(func.line, run)], &[(11, 0)]);
+        report.get_mut("src/lib.rs").unwrap().places = vec![((11, 1), Some(3)), ((11, 6), None)];
+        let runs = crate::adapters::analyzers::tq::executions::runs_by_place(
+            std::slice::from_ref(&func),
+            &report,
+        );
+        undecided_logic(&[func], &report, &runs).len()
+    };
+    assert_eq!(with(vec![Ask::At((11, 5))], 1), 1, "a gap: undecided");
+    assert_eq!(with(vec![Ask::At((11, 0))], 1), 0, "a count: decided");
+    assert_eq!(
+        with(vec![Ask::At((11, 5))], 0),
+        0,
+        "never ran: all untested"
+    );
 }

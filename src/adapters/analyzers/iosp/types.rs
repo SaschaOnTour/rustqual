@@ -87,6 +87,9 @@ pub enum Ask {
     /// macro, whose expansion is not seen, so only a run inside it says
     /// anything.
     Within((usize, usize), (usize, usize)),
+    /// Whether the code at this place never ran: the operand of a `?` that
+    /// may have left early, so only a zero says anything.
+    Begun((usize, usize)),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, derive_more::Display)]

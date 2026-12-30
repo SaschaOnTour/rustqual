@@ -136,12 +136,33 @@ fn place(lines: &[&str], line: usize, needle: &str) -> (usize, usize) {
     (line, lines[line - 1][..column].chars().count())
 }
 
+/// The lines of a probe, and its places by what stands there.
+struct Probe<'a>(&'a [&'a str]);
+
+impl Probe<'_> {
+    fn code(&self) -> String {
+        self.0.join("\n")
+    }
+    fn at(&self, line: usize, needle: &str) -> Ask {
+        Ask::At(place(self.0, line, needle))
+    }
+    fn begun(&self, line: usize, needle: &str) -> Ask {
+        Ask::Begun(place(self.0, line, needle))
+    }
+    /// From where `text` starts on `line` to its end.
+    fn within(&self, line: usize, text: &str) -> Ask {
+        let start = place(self.0, line, text);
+        Ask::Within(start, (line, start.1 + text.chars().count()))
+    }
+}
+
 /// Each shape is asked where its code runs, never at a keyword, a label or
 /// a parenthesis, which no region counts (the count there would be the code
 /// before it): `||` at its left operand alone, a free call at its last
 /// argument, parentheses and an `if`/`match` inside looked into, `unsafe`
-/// and labelled blocks at their first statement, a statement macro where it
-/// stands and then for a run inside, an `async` block never.
+/// and labelled blocks at their first statement, a statement macro for a
+/// run inside, then the next statement, then where it stands, a `let`
+/// without a value and an `async` block never.
 #[test]
 fn every_shape_is_asked_where_its_code_runs() {
     let lines = [
@@ -160,13 +181,16 @@ fn every_shape_is_asked_where_its_code_runs() {
         "    0",
         "}",
     ];
-    let code = lines.join("\n");
-    let at = |line, needle| Ask::At(place(&lines, line, needle));
-    let tick = place(&lines, 7, "tick");
-    let tick_end = (7, tick.1 + "tick!();".chars().count());
-    let statement_macro = [at(7, "tick"), Ask::Within(tick, tick_end), at(7, "loop")];
+    let probe = Probe(&lines);
+    let at = |line, needle| probe.at(line, needle);
+    let statement_macro = [
+        probe.within(7, "tick!();"),
+        at(7, "break"),
+        at(7, "tick"),
+        at(7, "loop"),
+    ];
     assert_asked(
-        &code,
+        &probe.code(),
         &[
             ("if", 2, &[&[at(2, "a ||")]]),
             ("boolean_op", 2, &[&[at(2, "a ||")]]),
@@ -177,9 +201,102 @@ fn every_shape_is_asked_where_its_code_runs() {
             ("loop", 7, &[&statement_macro]),
             ("loop", 8, &[&[at(8, "g()"), at(8, "loop")]]),
             ("loop", 9, &[&[at(9, "g()"), at(9, "loop")]]),
-            ("loop", 10, &[&[at(10, "let z"), at(10, "loop")]]),
-            ("loop", 11, &[&[at(11, "loop")]]),
+            ("loop", 10, &[&[at(10, "break"), at(10, "loop")]]),
+            ("loop", 11, &[&[at(11, "break"), at(11, "loop")]]),
             ("arithmetic", 12, &[&[at(12, "c {"), at(12, "x *")]]),
         ],
     );
+}
+
+/// A `loop` ran once its body was entered, so its first statement is asked
+/// where it begins, not at its last argument or right operand (#89 R12-02;
+/// `it? + 1` with `it` always `None` entered the loop), looking into a
+/// nested `loop`, `while` or `for`; a statement under a `cfg` only for a
+/// run inside it, as the build may leave it out (R12-03), then the next
+/// one; a tail macro without `;` is a statement macro too.
+#[test]
+fn a_loop_is_asked_where_its_body_begins() {
+    let lines = [
+        "fn f(it: Option<u8>, x: Option<u8>) -> Option<u8> {",
+        "    loop { let y = it.next()?.wrapping_add(1); break; }",
+        "    loop { #[cfg(test)] g(); h(); break; }",
+        "    loop { let y = it? + 1; break; }",
+        "    loop { loop { let _ = g(1, x?); break; } break; }",
+        "    loop { while h(1, x?) { } break; }",
+        "    loop { for _ in k(1, x?) { } break; }",
+        "    if loop { let v = g(1, x?); break v; } { return None; }",
+        "    loop { tick!() }",
+        "    None",
+        "}",
+    ];
+    let probe = Probe(&lines);
+    let at = |l, n| probe.at(l, n);
+    let cfg = probe.within(3, "#[cfg(test)] g();");
+    let tail_macro = [probe.within(9, "tick!()"), at(9, "tick"), at(9, "loop")];
+    let nested = [at(5, "g("), at(5, "loop { let")];
+    assert_asked(
+        &probe.code(),
+        &[
+            ("loop", 2, &[&[at(2, "it.next"), at(2, "loop")]]),
+            ("loop", 3, &[&[cfg, at(3, "h()"), at(3, "loop")]]),
+            ("loop", 4, &[&[at(4, "it?"), at(4, "loop")]]),
+            ("loop", 5, &[&[at(5, "g("), at(5, "loop")], &nested]),
+            ("loop", 6, &[&[at(6, "h("), at(6, "loop")]]),
+            ("loop", 7, &[&[at(7, "k("), at(7, "loop")]]),
+            ("if", 8, &[&[at(8, "g(")]]),
+            ("loop", 9, &[&tail_macro]),
+        ],
+    );
+}
+
+/// A right operand or last argument that ends in a `?` may have left early,
+/// so only a zero where it runs decides (`Begun`, #89 R12-05/06), and a run
+/// inside a macro there is no run of the operator.
+#[test]
+fn an_operand_that_ends_in_a_question_mark_decides_by_a_zero_alone() {
+    let lines = [
+        "fn f(x: Option<u8>) -> Option<u8> {",
+        "    let _ = 1 + x? * (x + const { 2 });",
+        "    let _ = 1 + (x?);",
+        "    let _ = Some(g(1, x?)?)?;",
+        "    let _ = 1 + id!(x)?;",
+        "    None",
+        "}",
+    ];
+    let probe = Probe(&lines);
+    let (at, begun) = (|l, n| probe.at(l, n), |l, n| probe.begun(l, n));
+    let chain = [at(2, "x + c"), at(2, "x?"), at(2, "1 +")];
+    let outer = [begun(4, "x?"), begun(4, "g("), at(4, "Some")];
+    assert_asked(
+        &probe.code(),
+        &[
+            (
+                "arithmetic",
+                2,
+                &[&chain, &[at(2, "x + c"), at(2, "x?")], &[at(2, "x + c")]],
+            ),
+            ("arithmetic", 3, &[&[begun(3, "x?"), at(3, "1 +")]]),
+            (
+                "?",
+                4,
+                &[&outer, &[begun(4, "x?"), at(4, "g(")], &[at(4, "x?")]],
+            ),
+            ("arithmetic", 5, &[&[begun(5, "id!"), at(5, "1 +")]]),
+        ],
+    );
+}
+
+/// Each piece of logic is asked at a few places at most: a long chain of
+/// operators copied the places of every level into each (#89 R12-07).
+#[test]
+fn a_long_chain_asks_each_operator_at_a_few_places() {
+    let chain = vec!["x"; 300].join(" + ");
+    let code = format!("fn f(x: u8) -> u8 {{ {chain} }}");
+    let found = asked_in(&code);
+    assert_eq!(found.len(), 299);
+    let most = found.iter().map(|(_, _, asks)| asks.len()).max();
+    assert_eq!(most, Some(8));
+    let macros = ["m!();"; 12].join(" ");
+    let found = asked_in(&format!("fn f() {{ loop {{ {macros} break; }} }}"));
+    assert_eq!(found[0].2.len(), 8, "{:?}", found[0].2);
 }

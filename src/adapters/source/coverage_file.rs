@@ -18,9 +18,15 @@ impl CoverageFile {
     /// Operation: file reads.
     pub fn read(path: &str) -> Self {
         // The time first: a report still being written is then older than
-        // its text, and read again once it is done.
+        // its text, so a source written meanwhile counts as written after
+        // it and is left out, never the other way round.
         let written = written(path);
-        let text = std::fs::read_to_string(path).map_err(|e| format!("it cannot be read: {e}"));
+        // Bytes that are no UTF-8 are text to the format check all the
+        // same: an LCOV file in Latin-1 or UTF-16 is no JSON export, not a
+        // report that cannot be read.
+        let text = std::fs::read(path)
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .map_err(|e| format!("it cannot be read: {e}"));
         Self {
             path: path.to_string(),
             text,
@@ -28,15 +34,16 @@ impl CoverageFile {
         }
     }
 
-    /// The report at `path` as it is now: `earlier` where that was read from
-    /// `path` and the file has not been written since, else read anew. A
-    /// pipe is read once: read again, it is empty.
+    /// The report at `path` as it is now: a file read anew, since one
+    /// replaced by another of the same time is new, and a path where nothing
+    /// is any more, which says so; `earlier` where that was read from `path`
+    /// and something is there that is no file, as a pipe read twice is
+    /// empty.
     /// Operation: a comparison, the read delegated.
     pub fn current(path: &str, earlier: Option<&Arc<Self>>) -> Arc<Self> {
-        let unchanged = |file: &&Arc<Self>| {
-            file.path == path && file.written.is_some() && file.written == written(path)
-        };
-        match earlier.filter(unchanged) {
+        let no_file = std::fs::metadata(path).is_ok_and(|m| !m.is_file());
+        let kept = |file: &&Arc<Self>| file.path == path && no_file;
+        match earlier.filter(kept) {
             Some(file) => Arc::clone(file),
             None => Arc::new(Self::read(path)),
         }

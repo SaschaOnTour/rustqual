@@ -130,12 +130,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for runs**, no longer by its line: each piece of logic is asked at places in
   turn, and the first one the export counts decides: the condition of an
   `if`/`while`, the scrutinee of a `match`, the iterator of a `for`, the
-  first statement of a `loop` that is no item (then its keyword), the operand
-  of a `?`, the right operand of an operator that needs both (then the left
-  one), the left operand alone of `&&`/`||`. Each place is read the same way:
-  a call at its last argument, then where it starts, a block at its first
-  statement, a closure never, a macro where it stands and then for a run
-  anywhere inside it (nothing in a macro has a place of its own). A branch
+  first statement of a `loop` where it begins (then its keyword: a loop ran
+  once its body was entered), the operand of a `?`, the right operand of an
+  operator that needs both (then the left one), the left operand alone of
+  `&&`/`||`. Each place is read the same way: a call at its last argument,
+  then where it starts, a block at its first statement that evaluates
+  something (a `let` without a value and an item passed over; a statement
+  macro asked for a run inside, then the next
+  statement, then where it stands; a `cfg` statement only for a run inside
+  it), a closure, `async` or `const` block
+  never, a macro where it stands and then for a run anywhere inside it
+  (nothing in a macro has a place of its own); a right operand or last
+  argument that ends in a `?` only for a zero, as it may have left early.
+  At most eight places are asked, so a long chain of operators costs no
+  more than a short one. A branch
   that never ran on a line that did (`if a && b > 1` where `b > 1` never ran,
   a `match` in a branch that never ran, `x - 1` in an `else` that never ran,
   `x? + 1` and `x?.checked_add(1)?` where `x` was always `None`, `if {b}` in
@@ -145,9 +153,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exit at a later expression, hence these places: asked at the start of the
   expression, the right operand of `x? + 1` read as run where only `x` did.
   Known limits, missed findings only: a zero inside a macro is not taken for
-  one, and a method call without arguments or with a closure last is asked
-  where the call starts. Where no place is counted, the line decides as
-  before (its count as `llvm-cov`'s
+  one, a method call without arguments or with a closure last is asked where
+  the call starts, `1 + x?` reads as run where `x` did, and an `if` whose
+  condition is a closure call, a `const` block or a macro is not judged on a
+  line whose branch never ran. Where the export counts places but none of
+  these, nothing is reported (the line's count may be another branch's
+  zero); only an export without places leaves the line to decide (its count
+  as `llvm-cov`'s
   `LineCoverageStats` gives it; on rustqual's test run 31,166 lines read the
   same as `llvm-cov`'s own lcov), and a report of another version of the file
   (a place that is none in the source) leaves only the lines. The line shown
@@ -161,13 +173,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instance beside it does not make up for it: no zero is made up. **The report
   is read once per run**: one arriving through a pipe (`--coverage
   /dev/stdin`) was used up by the format check and measured nothing; watch
-  mode reads it again when it has been written since and stops a run handed
-  LCOV as the first run does, where it took it without a word. **A file
+  mode reads a file again on every run (a pipe once; a deleted one says so)
+  and stops a run handed
+  LCOV as the first run does, where it took it without a word; LCOV in
+  Latin-1 or UTF-16 is stopped too, not taken for a report that cannot be
+  read. **A file
   written after the report is left out of it**, with a warning naming the file:
   its lines and columns may have moved, and a zero at a moved place is a
   finding about other code; a `qual:allow(test_quality, uncovered |
-  untested_logic)` marker is judged stale only at a function the report
-  measured (also without a report, where it was so judged before). The
+  untested_logic)` marker is judged stale only where every function it
+  reaches that is no test got a run, an `untested_logic` one only where the
+  report answers for all their logic (also without a report, where it was so
+  judged before, above an `impl` whose method a test build leaves out, and
+  at logic no place of the report answers: a marker that excused a line's
+  zero there stays). The
   report's time is that of its file, so a report copied or piped in counts as
   written then. The summary says `measured` only where some
   analysed function got a run from the report, as the checks read it, never
