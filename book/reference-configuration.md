@@ -150,7 +150,7 @@ Binary checks: BTC, SLM, NMS, OI, SIT, DEH, IET.
 extra_assertion_macros = ["verify", "check_invariant", "expect_that"]
 ```
 
-`TQ-004` and `TQ-005` activate when `--coverage <LCOV_FILE>` is supplied.
+`TQ-004` and `TQ-005` activate when `--coverage <FILE>` is supplied (an `llvm-cov` JSON export or an LCOV file).
 
 ## `[tests]`
 

@@ -182,13 +182,20 @@ fn build_result(
 /// Say so if a coverage report was given and says nothing about the code
 /// under analysis: it is missing, unreadable, or about other files.
 /// Operation: conditional I/O.
-fn warn_about_coverage(config: &Config, measured: bool) {
-    if let (Some(path), false) = (&config.test_quality.coverage_file, measured) {
-        eprintln!(
-            "Warning: the coverage report {path} says nothing about the analysed files; \
-             TQ-003 falls back to the call graph, TQ-004 and TQ-005 do not run"
-        );
-    }
+/// The warning for a coverage report at `path` that measured nothing, with
+/// the reason where it cannot be read (a truncated export is no report
+/// about other files).
+/// Operation: message formatting.
+pub(crate) fn coverage_warning(path: &str, answer: &Result<bool, String>) -> Option<String> {
+    let reason = match answer {
+        Ok(true) => return None,
+        Ok(false) => "says nothing about the analysed files".to_string(),
+        Err(why) => format!("is no coverage report ({why})"),
+    };
+    Some(format!(
+        "Warning: the coverage report {path} {reason}; \
+         TQ-003 falls back to the call graph, TQ-004 and TQ-005 do not run"
+    ))
 }
 
 fn finalize_summary(
@@ -201,17 +208,22 @@ fn finalize_summary(
     // unreadable, or readable but carries no executed function — an LLVM-IR
     // dump parses into an empty report — leaves the analysis on the call graph,
     // and claiming "measured" there is the belief this field exists to prevent.
-    let analysed: std::collections::HashSet<&str> =
-        parsed.iter().map(|(path, _, _)| path.as_str()).collect();
+    let analysed: std::collections::HashMap<&str, &str> = parsed
+        .iter()
+        .map(|(path, source, _)| (path.as_str(), source.as_str()))
+        .collect();
     let measured = |p: &String| {
-        crate::adapters::analyzers::tq::coverage_is_measured(Path::new(p), &config.root, &analysed)
+        let answer = crate::adapters::analyzers::tq::coverage_is_measured(
+            Path::new(p),
+            &config.root,
+            &analysed,
+        );
+        (p.clone(), answer)
     };
-    summary.coverage_measured = config
-        .test_quality
-        .coverage_file
-        .as_ref()
-        .is_some_and(measured);
-    warn_about_coverage(config, summary.coverage_measured);
+    let answer = config.test_quality.coverage_file.as_ref().map(measured);
+    summary.coverage_measured = matches!(answer, Some((_, Ok(true))));
+    let warning = answer.and_then(|(path, answer)| coverage_warning(&path, &answer));
+    warning.iter().for_each(|w| eprintln!("{w}"));
     summary.compute_quality_score(&config.weights.as_array());
     summary.all_suppressions = count_all_suppressions(suppression_lines, parsed);
     summary.suppression_ratio_exceeded = check_suppression_ratio(

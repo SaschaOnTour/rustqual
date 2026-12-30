@@ -28,7 +28,7 @@ rustqual [OPTIONS] [PATH]
 | Flag | Description |
 |---|---|
 | `-c`, `--config <FILE>` | Path to config. Default: `rustqual.toml` in the target directory. |
-| `--coverage <LCOV>` | Path to LCOV coverage file. Enables TQ-004 / TQ-005. |
+| `--coverage <FILE>` | Path to a coverage report: `llvm-cov`'s JSON export (`cargo llvm-cov --json`, tells namesakes on one line apart) or an LCOV file. Enables TQ-004 / TQ-005. |
 | `--scip <INDEX>` | Path to a SCIP index, as `ridx scip . --output index.scip` or `rust-analyzer scip . --output index.scip` writes it. Tells items of the same name apart for DRY-002, DRY-006, DRY-007 and stale markers. Repeatable, with an index for each target or feature set. See [code-reuse.md](./code-reuse.md#items-of-the-same-name). |
 | `--explain <FILE>` | Diagnostic mode: explain architecture-rule classification for one file. |
 | `--watch` | Watch for file changes and re-analyse continuously. |
@@ -96,7 +96,7 @@ rustqual --compare baseline.json --fail-on-regression
 rustqual --no-fail --verbose
 
 # CI hard gate with coverage and PR annotations
-rustqual --coverage lcov.info --min-quality-score 90 --fail-on-warnings --format github
+rustqual --coverage coverage.json --min-quality-score 90 --fail-on-warnings --format github
 
 # Baseline-based regression gate
 rustqual --compare baseline.json --fail-on-regression --format github

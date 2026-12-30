@@ -36,22 +36,13 @@ pub(crate) fn with_own_type(path: &str, caller: &FunctionAnalysis) -> String {
     }
 }
 
-/// A path without the arguments of its segments, and the segment in front of
-/// the name with them, if it has any: `G<u8>::mk` → (`G::mk`, `G<u8>`),
-/// `G<m::Two>::a` → (`G::a`, `G<m::Two>`).
+/// A path without the arguments of its segments: `G<u8>::mk` → `G::mk`,
+/// `G<m::Two>::a` → `G::a`.
 /// Operation: segment scan.
-pub(crate) fn without_type_arguments(path: &str) -> (String, Option<String>) {
+pub(crate) fn without_type_arguments(path: &str) -> String {
     let segments = path_segments::segments(path);
     let plain = |s: &&str| s.split('<').next().unwrap_or(s).to_string();
-    let typed = segments
-        .len()
-        .checked_sub(2)
-        .map(|at| segments[at])
-        .filter(|s| s.contains('<'));
-    (
-        segments.iter().map(plain).collect::<Vec<_>>().join("::"),
-        typed.map(str::to_string),
-    )
+    segments.iter().map(plain).collect::<Vec<_>>().join("::")
 }
 
 /// The paths `call` of `f` is written as, as its imports write them; the

@@ -2,7 +2,7 @@
 
 Coverage is a number; *test quality* is whether the tests actually catch regressions. A 95%-covered codebase with assertion-free tests is worse than a 60%-covered one with sharp ones — the former gives false confidence, the latter is honest about what's checked.
 
-rustqual's Test Quality dimension measures both. It runs static checks on every test function (assertion presence, SUT calls, untested production functions) and — when LCOV coverage data is supplied — adds branch-level uncovered-logic detection.
+rustqual's Test Quality dimension measures both. It runs static checks on every test function (assertion presence, SUT calls, untested production functions) and — when coverage data is supplied (`llvm-cov`'s JSON export or LCOV) — adds branch-level uncovered-logic detection.
 
 ## What goes wrong
 
@@ -18,10 +18,10 @@ rustqual's Test Quality dimension measures both. It runs static checks on every 
 | `TQ-001` | Test function has no assertions |
 | `TQ-002` | Test function does not call any production function |
 | `TQ-003` | Production function is untested (no test anywhere calls it) |
-| `TQ-004` | Production function has no coverage (LCOV-based, requires `--coverage`) |
+| `TQ-004` | Production function has no coverage (requires `--coverage`) |
 | `TQ-005` | Untested logic branches — covered function with uncovered lines |
 
-`TQ-001`, `TQ-002`, `TQ-003` are static and run on every analysis. `TQ-004` and `TQ-005` need LCOV data.
+`TQ-001`, `TQ-002`, `TQ-003` are static and run on every analysis. `TQ-004` and `TQ-005` need coverage data.
 
 ## Static checks
 
@@ -73,15 +73,17 @@ pub fn install_signal_handlers() { /* … */ }
 
 ## Coverage-based checks
 
-For TQ-004 and TQ-005, supply LCOV coverage data:
+For TQ-004 and TQ-005, supply coverage data, best as `llvm-cov`'s JSON export (an LCOV file works too):
 
 ```bash
 cargo install cargo-llvm-cov
-cargo llvm-cov --lcov --output-path coverage.lcov
-rustqual --coverage coverage.lcov
+cargo llvm-cov --json --output-path coverage.json
+rustqual --coverage coverage.json
 ```
 
-The report's file paths are read relative to the working directory, or as given if absolute, and matched against the analysed files, so a report made at the workspace root serves `rustqual crates/core` too. A report that names none of the analysed files is no measurement: rustqual warns, TQ-003 falls back to the call graph and TQ-004/TQ-005 do not run. Functions are matched by name and line, and where two of one name share a line, by the owner the record's symbol names (`v0` and legacy manglings, generic functions included): the runs of a free `q` do not count for a method `q` beside it, the runs of `B<Vec<u8>>::q` not for `B<Vec<u16>>::q` (an `impl`'s arguments are compared whole, a `char` value and a trait's arguments too: `B<'a'>`, `impl T<u8> for B`), and a record on another line says nothing about a function. Two functions a record cannot tell apart (two local `q` of one body on one line) get no runs, unless each has a record and none of them ran: then neither ran. One record for both says nothing, since one of them may be left out of the test build. Where no namesake can claim a record, its owner does not have to match, since a trait's default method is recorded under the implementing type and a crate may be named in capitals. Records of one file named twice add up. A function the report has no run for is judged by the call graph (TQ-003), left out of TQ-004, and judged by its lines' hits for TQ-005; one that never ran counts all its logic as untested, whatever a namesake on the same line ran.
+rustqual tells the two apart by their content, whatever the file is called.
+
+The report's file paths are read relative to the working directory, or as given if absolute, and matched against the analysed files, so a report made at the workspace root serves `rustqual crates/core` too. A report that names none of the analysed files is no measurement: rustqual warns, TQ-003 falls back to the call graph and TQ-004/TQ-005 do not run. Functions are matched by where they start, never by what their symbols spell. A JSON export gives each function's line and column (where its header starts, `pub` or `fn`, attributes left out), so a function gets its own runs, also beside a namesake on the same line (`impl T<u8> for B` and `impl T<u16> for B`, a free `q` and a method `q`, two instances of one generic function, whose runs add up). Where no run starts at the header (`#[async_trait]` and attribute macros that wrap the body leave one at its `{` only), the JSON runs are placed by their line, as LCOV records are. An LCOV file gives the line only: a record counts for a function of its name whose header holds that line, and where a namesake's header holds it too, for neither: rustqual says nothing rather than guess (reading the owner out of the symbol was tried and took one function for the other in every way it was tried). A record without a line counts only where the function has no namesake in its file. Columns are counted in characters, a byte-order mark left out, as rustc counts them. A record on another line says nothing about a function. Records of one file named twice add up. A function the report has no run for is judged by the call graph (TQ-003), left out of TQ-004, and judged by its lines' hits for TQ-005; one that never ran counts all its logic as untested, whatever a namesake on the same line ran.
 
 ### TQ-004 — uncovered production functions
 
@@ -113,7 +115,7 @@ For projects with custom assertion DSLs (`mockall`, `proptest`, in-house framewo
 ✗ TQ-001  tests/auth_test.rs::test_login (line 12) — no assertions
 ✗ TQ-002  tests/parser_test.rs::test_ast (line 38) — does not call any production fn
 ✗ TQ-003  src/api/handlers.rs::cmd_admin_purge (line 89) — untested
-⚠ TQ-004  src/utils/format.rs::pad_left (line 22) — no coverage (LCOV)
+⚠ TQ-004  src/utils/format.rs::pad_left (line 22) — no coverage
 ⚠ TQ-005  src/auth/login.rs::authenticate (line 48) — 4 uncovered branches
 ```
 
@@ -132,8 +134,8 @@ Most teams sit at level 2-3 and turn 4-5 on as the coverage culture matures. The
 
 ```yaml
 - run: cargo install rustqual cargo-llvm-cov
-- run: cargo llvm-cov --lcov --output-path lcov.info
-- run: rustqual --coverage lcov.info --format github
+- run: cargo llvm-cov --json --output-path coverage.json
+- run: rustqual --coverage coverage.json --format github
 ```
 
 Inline PR annotations show *exactly which test* lacks an assertion or *which production function* is uncovered. The agent or developer can fix the specific gap rather than guess from a coverage percentage.

@@ -46,34 +46,21 @@ fn coverage_seeds_the_tested_set() {
 
 #[test]
 fn mangled_coverage_symbols_yield_their_function_name() {
-    use crate::adapters::analyzers::tq::symbols::function_of;
+    use crate::adapters::analyzers::tq::symbols::function_name;
     // `llvm-cov` writes v0-mangled symbols, so comparing them to a declared
     // function's bare name never matched — the report was read and then thrown
     // away.
     let sym = "_RNvNtNtCs569pcWMmiue_17sv_test_contracts6suites19credential_provider20capture_secret_event";
-    let name = function_of(sym).map(|(name, _)| name);
-    assert_eq!(name.as_deref(), Some("capture_secret_event"));
+    assert_eq!(function_name(sym).as_deref(), Some("capture_secret_event"));
     // A trait impl inside the function is that impl's method, not the function.
     let nested = "_RNvXNvNtNtCs569pcWMmiue_17sv_test_contracts6suites19credential_provider20capture_secret_eventNtB2_9BufWriterNtNtCsjk69aaednnH_3std2io5Write5flush";
-    let (name, path) = function_of(nested).unwrap();
-    assert_eq!(name, "flush");
-    assert!(path.iter().any(|w| w == "BufWriter"), "{path:?}");
-    assert_eq!(
-        function_of("plain_name"),
-        Some(("plain_name".to_string(), Vec::new()))
-    );
-}
-
-#[test]
-fn a_monomorphised_symbol_yields_its_generic_function() {
-    use crate::adapters::analyzers::tq::symbols::function_of;
+    assert_eq!(function_name(nested).as_deref(), Some("flush"));
+    assert_eq!(function_name("plain_name").as_deref(), Some("plain_name"));
     // LCOV records one symbol per instantiation, and the name runs straight
     // into the type arguments. Full line coverage then cleared nothing,
     // because no key ever matched.
-    let sym = "_RINvNtNtCs569pcWMmiue_17sv_test_contracts6suites15run_event_store12append_ticksNtNtCs7gCM0XvToDQ_21sv_adp_storage_sqlite7adapter13SqliteStorageEB1j_";
-    let (name, path) = function_of(sym).unwrap();
-    assert_eq!(name, "append_ticks");
-    assert_eq!(path.last().map(String::as_str), Some("run_event_store"));
+    let generic = "_RINvNtNtCs569pcWMmiue_17sv_test_contracts6suites15run_event_store12append_ticksNtNtCs7gCM0XvToDQ_21sv_adp_storage_sqlite7adapter13SqliteStorageEB1j_";
+    assert_eq!(function_name(generic).as_deref(), Some("append_ticks"));
 }
 
 #[test]

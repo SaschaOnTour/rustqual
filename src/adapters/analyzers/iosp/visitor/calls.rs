@@ -5,7 +5,7 @@ use syn::spanned::Spanned;
 use syn::{Expr, ExprCall, ExprMethodCall};
 
 use super::BodyVisitor;
-use crate::adapters::analyzers::iosp::import_paths::through_imports;
+use crate::adapters::analyzers::iosp::import_paths::{through_imports, trait_as_imported};
 use crate::adapters::analyzers::iosp::local_items::LocalFn;
 use crate::adapters::analyzers::iosp::types::{CallOccurrence, WrittenCall};
 use crate::adapters::analyzers::iosp::value_bindings::names_a_value;
@@ -74,7 +74,9 @@ pub(super) fn walk_call(v: &mut BodyVisitor<'_>, expr: &Expr) {
 
 /// The path a call is resolved as, with what its imports leave out: the
 /// type's arguments (`G::<u8>::mk`, also behind an import:
-/// `crate::model::G<u8>::mk`), which say which `impl`.
+/// `crate::model::G<u8>::mk`). They keep two calls written with different
+/// arguments two paths; the resolver reads them as one (no `impl` is told
+/// apart by how its arguments are written).
 /// Operation: an optional addition.
 fn completed(func: &Expr, path: Option<String>) -> Option<String> {
     match (path, with_type_arguments(func)) {
@@ -89,7 +91,6 @@ fn completed(func: &Expr, path: Option<String>) -> Option<String> {
 /// write it (`crate::T` for `Alias` after `use crate::T as Alias;`).
 /// Operation: shape match + path rewriting.
 fn named_trait(func: &Expr, visible: &[Vec<LocalFn>]) -> Option<String> {
-    use syn::ext::IdentExt;
     let Expr::Path(syn::ExprPath {
         qself: Some(q),
         path,
@@ -98,28 +99,9 @@ fn named_trait(func: &Expr, visible: &[Vec<LocalFn>]) -> Option<String> {
     else {
         return None;
     };
-    let named = path.segments.iter().take(q.position);
-    let names: Vec<String> = named.map(|s| s.ident.unraw().to_string()).collect();
-    let last = path.segments.iter().nth(q.position.checked_sub(1)?)?;
-    let arguments = match &last.arguments {
-        syn::PathArguments::None => String::new(),
-        args => {
-            use quote::ToTokens;
-            let text = args.to_token_stream().to_string();
-            text.chars().filter(|c| !c.is_whitespace()).collect()
-        }
-    };
-    let plain = names.join("::");
-    let lead = if path.leading_colon.is_some() {
-        "::"
-    } else {
-        ""
-    };
-    let through = match lead.is_empty() {
-        true => through_imports(visible, &plain).map(|(p, _)| p),
-        false => None,
-    };
-    Some(format!("{lead}{}{arguments}", through.unwrap_or(plain)))
+    let named: Vec<&syn::PathSegment> = path.segments.iter().take(q.position).collect();
+    let leading = path.leading_colon.is_some();
+    (!named.is_empty()).then(|| trait_as_imported(&named, leading, visible))
 }
 
 /// The path `func` calls with the arguments of its segments, whitespace

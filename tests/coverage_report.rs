@@ -130,7 +130,7 @@ fn a_relative_path_names_the_file_where_the_report_was_made() {
 }
 
 /// A run of the free `q` is no run of the method `B::q`: the report keeps
-/// them apart by line, and on one line by the type in the symbol.
+/// them apart by line; on one line lcov cannot, and says nothing of either.
 #[test]
 fn a_function_is_not_covered_by_a_namesake() {
     let symbol = |path: &str| format!("_ZN6sample{path}17h0123456789abcdefE");
@@ -146,6 +146,7 @@ fn a_function_is_not_covered_by_a_namesake() {
         ),
     ];
     for (lib, (method_line, free_line)) in cases {
+        let apart = method_line != free_line;
         let dir = project(|_| String::new());
         let proj = dir.path().join("proj");
         std::fs::write(proj.join("src/lib.rs"), lib).unwrap();
@@ -156,6 +157,7 @@ fn a_function_is_not_covered_by_a_namesake() {
         std::fs::write(dir.path().join("lcov.info"), report).unwrap();
         let (found, _) = coverage_findings(dir.path(), &proj, ".");
         let uncovered = vec![("uncovered".to_string(), "B::q".to_string())];
-        assert_eq!(found, uncovered, "{lib}");
+        let expected = if apart { uncovered } else { Vec::new() };
+        assert_eq!(found, expected, "{lib}");
     }
 }

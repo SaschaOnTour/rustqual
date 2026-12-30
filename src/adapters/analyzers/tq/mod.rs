@@ -4,10 +4,10 @@ pub(crate) mod coverage_paths;
 pub(crate) mod dispatch;
 pub(crate) mod executions;
 pub(crate) mod lcov;
+pub(crate) mod llvm_json;
 mod named_items;
 pub(crate) mod sut;
 pub(crate) mod symbols;
-mod type_arguments;
 pub(crate) mod untested;
 
 use crate::adapters::analyzers::dry::call_kinds::declaration_key;
@@ -146,14 +146,14 @@ pub(crate) fn analyze_test_quality(ctx: &TqContext<'_>) -> TqAnalysis {
     // Seed the tested set from test-reached calls only. Visitor `visit_*`
     // overrides and their helpers become reachable through the real dispatch
     // edges added above — no blanket "visitors are implicitly tested" seed.
-    let analysed: HashSet<&str> = ctx
+    let analysed: HashMap<&str, &str> = ctx
         .parsed
         .iter()
-        .map(|(path, _, _)| path.as_str())
+        .map(|(path, source, _)| (path.as_str(), source.as_str()))
         .collect();
     let coverage = ctx
         .coverage_path
-        .and_then(|p| coverage_paths::read_report(p, &ctx.config.root, &analysed));
+        .and_then(|p| coverage_paths::read_report(p, &ctx.config.root, &analysed).ok());
     let runs = runs_of(ctx.all_results, coverage.as_ref());
     let seed: HashSet<String> = ctx.test_calls.iter().cloned().collect();
     let mut transitive_tested = untested::build_transitive_tested_set(&seed, &full_graph);
@@ -202,14 +202,15 @@ fn runs_of(
 /// for a *positive* hit instead looked stricter and was wrong —
 /// `FNDA:0,target` is an answer, not a silence, and the run-level flag then
 /// said "call-graph-only" about a finding it had itself marked measured.
+/// Why not, where the report cannot be read.
 /// Operation: parse, then one emptiness check.
 pub(crate) fn coverage_is_measured(
     path: &std::path::Path,
     root: &std::path::Path,
-    analysed: &HashSet<&str>,
-) -> bool {
+    analysed: &HashMap<&str, &str>,
+) -> Result<bool, String> {
     coverage_paths::read_report(path, root, analysed)
-        .is_some_and(|files| files.values().any(|data| !data.functions.is_empty()))
+        .map(|files| files.values().any(|data| !data.functions.is_empty()))
 }
 
 /// The functions the coverage run actually executed, as the keys their

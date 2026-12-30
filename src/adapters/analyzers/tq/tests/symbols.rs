@@ -1,10 +1,9 @@
-use crate::adapters::analyzers::tq::symbols::function_of;
+use crate::adapters::analyzers::tq::symbols::function_name;
 
-/// Each symbol of a report names one function and what it belongs to: its
-/// type for a method, its module or outer function for a free one, among the
-/// names in front of it. Taken from real `llvm-cov` output; the scanner read
-/// back-references (`B2_`) as lengths and type arguments as names before.
-/// `(symbol, function, owner)`.
+/// Each symbol of a report names one function. Taken from real `llvm-cov`
+/// output; the scanner read back-references (`B2_`) as lengths and type
+/// arguments as names before. `(symbol, function, owner)`: the owner is no
+/// longer read, a report places a function by where it starts.
 type Case = (&'static str, &'static str, Option<&'static str>);
 
 /// Rust's own `v0` mangling.
@@ -68,38 +67,14 @@ const OTHERS: &[Case] = &[
 ];
 
 #[test]
-fn a_symbol_names_its_function_and_owner() {
-    for (symbol, name, owner) in V0.iter().chain(OTHERS) {
-        let (found, path) = function_of(symbol).unwrap();
-        assert_eq!(found, *name, "{symbol}");
-        match owner {
-            Some(owner) => assert!(path.iter().any(|w| w == owner), "{symbol}: {path:?}"),
-            None => assert!(path.is_empty(), "{symbol}: {path:?}"),
-        }
+fn a_symbol_names_its_function() {
+    for (symbol, name, _) in V0.iter().chain(OTHERS) {
+        assert_eq!(function_name(symbol).as_deref(), Some(*name), "{symbol}");
     }
-}
-
-/// The names in front come in order, the trait of an `impl` and its type
-/// arguments too: they tell namesakes on one line apart.
-#[test]
-fn a_symbol_keeps_the_names_in_front_in_order() {
-    let words = |symbol: &str| function_of(symbol).map(|(_, path)| path.join(" "));
-    let method = words("<probe::m::B<u8> as probe::T>::q");
-    assert_eq!(method.as_deref(), Some("probe m B u8 as probe T"));
-    let local = words("_RNvNvCsYOqzBR60ui_5probe5outer5inner");
-    assert_eq!(local.as_deref(), Some("probe outer"));
 }
 
 /// A symbol that is only the type of an `impl` names no function.
 #[test]
 fn a_symbol_of_a_type_alone_names_no_function() {
-    assert_eq!(function_of("<impl Foo<A>>"), None);
-}
-
-/// A bracket or a comma in a `char` argument divides nothing (#89 R6-08).
-#[test]
-fn a_char_argument_is_one_argument() {
-    use crate::adapters::analyzers::tq::symbols::type_arguments;
-    assert_eq!(type_arguments("B<'<', u8>"), vec!["'<'", "u8"]);
-    assert_eq!(type_arguments("B<',', u8>"), vec!["','", "u8"]);
+    assert_eq!(function_name("<impl Foo<A>>"), None);
 }

@@ -20,6 +20,7 @@ use crate::config::Config;
 
 use classify::extract_type_name;
 use function_parts::{build_function_analysis, count_non_self_params, FunctionParts};
+use import_paths::trait_as_imported;
 use local_items::{declared_among, imported_among, LocalFn};
 
 /// The file a function is in, and the functions the blocks around it declare.
@@ -70,8 +71,6 @@ impl<'a> Analyzer<'a> {
                     .collect::<Vec<_>>()
                     .join("::");
                 fa.enclosing = found.owner.clone();
-                let outer = found.path.iter().cloned();
-                fa.symbol_path = outer.chain(std::mem::take(&mut fa.symbol_path)).collect();
                 fa
             })
         });
@@ -154,7 +153,7 @@ impl<'a> Analyzer<'a> {
         fa.parameter_count = count_non_self_params(&item_fn.sig);
         fa.has_receiver = item_fn.sig.receiver().is_some();
         fa.is_test = in_test || is_test_scope(&item_fn.attrs, true);
-        fa.header_above = header_above(&item_fn.vis, &item_fn.sig);
+        fa.header = header_start(&item_fn.vis, &item_fn.sig);
         fa
     }
 
@@ -168,11 +167,10 @@ impl<'a> Analyzer<'a> {
     ) -> Vec<FunctionAnalysis> {
         let type_name = extract_type_name(item_impl);
         let trait_impl = item_impl.trait_.is_some();
-        let symbol_path = impl_symbol_path(item_impl);
-        let trait_path = item_impl
-            .trait_
-            .as_ref()
-            .map(|(_, path, _)| written_path(path));
+        let trait_path = item_impl.trait_.as_ref().map(|(_, path, _)| {
+            let segments: Vec<&syn::PathSegment> = path.segments.iter().collect();
+            trait_as_imported(&segments, path.leading_colon.is_some(), at.1)
+        });
         item_impl
             .items
             .iter()
@@ -190,8 +188,7 @@ impl<'a> Analyzer<'a> {
                     fa.has_receiver = method.sig.receiver().is_some();
                     fa.is_trait_impl = trait_impl;
                     fa.is_test = in_test || is_test_scope(&method.attrs, true);
-                    fa.header_above = header_above(&method.vis, &method.sig);
-                    fa.symbol_path = symbol_path.clone();
+                    fa.header = header_start(&method.vis, &method.sig);
                     fa.trait_path = trait_path.clone();
                     Some(fa)
                 } else {
@@ -229,8 +226,7 @@ impl<'a> Analyzer<'a> {
                     fa.has_receiver = method.sig.receiver().is_some();
                     fa.is_trait_impl = true;
                     fa.is_test = in_test || is_test_scope(&method.attrs, true);
-                    fa.header_above = header_above(&syn::Visibility::Inherited, &method.sig);
-                    fa.symbol_path = vec![trait_name.clone()];
+                    fa.header = header_start(&syn::Visibility::Inherited, &method.sig);
                     fa.trait_path = trait_path.clone();
                     Some(fa)
                 } else {
@@ -260,7 +256,6 @@ impl<'a> Analyzer<'a> {
             })
             .map(|mut fa| {
                 fa.qualified_name = format!("{module}::{}", fa.qualified_name);
-                fa.symbol_path.insert(0, module.clone());
                 fa
             })
             .collect()
@@ -278,11 +273,11 @@ pub(super) fn module_scope(items: &[Item], in_body: bool) -> Vec<LocalFn> {
     }
 }
 
-/// How many lines above its name a function's header starts: at its
-/// visibility, or else at the first word of its signature (`const`, `async`,
+/// Where a function's header starts: the line and 0-based column of its
+/// visibility, or else of the first word of its signature (`const`, `async`,
 /// `unsafe`, `extern`, `fn`). Attributes are no part of it.
-/// Operation: span arithmetic.
-fn header_above(vis: &syn::Visibility, sig: &syn::Signature) -> usize {
+/// Operation: span lookup.
+fn header_start(vis: &syn::Visibility, sig: &syn::Signature) -> (usize, usize) {
     let visibility = match vis {
         syn::Visibility::Public(token) => Some(token.span),
         syn::Visibility::Restricted(r) => Some(r.pub_token.span),
@@ -293,64 +288,9 @@ fn header_above(vis: &syn::Visibility, sig: &syn::Signature) -> usize {
         .or(sig.asyncness.map(|t| t.span))
         .or(sig.unsafety.map(|t| t.span))
         .or(sig.abi.as_ref().map(|abi| abi.extern_token.span))
-        .unwrap_or(sig.fn_token.span);
-    let name = sig.ident.span().start().line;
-    name.saturating_sub(first.start().line)
-}
-
-/// The names rustc writes in front of a method of `item_impl`: its type's
-/// (the trait's of `impl dyn T`; none for a parameter of the `impl`, as in
-/// `impl<T> Tr for T`, nor for a slice or tuple), then its trait's.
-/// Operation: type peeling and matching.
-fn impl_symbol_path(item_impl: &syn::ItemImpl) -> Vec<String> {
-    let mut self_ty = &*item_impl.self_ty;
-    loop {
-        self_ty = match self_ty {
-            syn::Type::Paren(t) => &t.elem,
-            syn::Type::Group(t) => &t.elem,
-            syn::Type::Reference(t) => &t.elem,
-            syn::Type::Ptr(t) => &t.elem,
-            _ => break,
-        };
-    }
-    let last = |path: &syn::Path| path.segments.last().map(|s| s.ident.to_string());
-    let own = match self_ty {
-        syn::Type::Path(p) => last(&p.path),
-        syn::Type::TraitObject(t) => t.bounds.iter().find_map(|b| match b {
-            syn::TypeParamBound::Trait(t) => last(&t.path),
-            _ => None,
-        }),
-        _ => None,
-    };
-    let parameter = |name: &String| item_impl.generics.type_params().any(|p| p.ident == name);
-    let own = own.filter(|name| !parameter(name));
-    let trait_name = item_impl
-        .trait_
-        .as_ref()
-        .and_then(|(_, path, _)| last(path));
-    own.into_iter().chain(trait_name).collect()
-}
-
-/// `path` as text, raw names unrawed and blanks left out, with the
-/// arguments of each segment (`m::T<u8>`).
-/// Operation: segment formatting.
-pub(crate) fn written_path(path: &syn::Path) -> String {
-    use quote::ToTokens;
-    let segment = |s: &syn::PathSegment| {
-        let args = match &s.arguments {
-            syn::PathArguments::None => String::new(),
-            args => args.to_token_stream().to_string(),
-        };
-        let args: String = args.chars().filter(|c| !c.is_whitespace()).collect();
-        format!("{}{args}", s.ident.unraw())
-    };
-    let segments: Vec<String> = path.segments.iter().map(segment).collect();
-    let lead = if path.leading_colon.is_some() {
-        "::"
-    } else {
-        ""
-    };
-    format!("{lead}{}", segments.join("::"))
+        .unwrap_or(sig.fn_token.span)
+        .start();
+    (first.line, first.column)
 }
 
 /// `signature` with the `const` generics of the `impl` or trait around it: a value

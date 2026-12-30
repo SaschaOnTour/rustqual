@@ -30,12 +30,12 @@ That's all. If any dimension flags a finding, the job fails.
 
 ## GitHub Actions — with coverage
 
-The Test Quality dimension can use LCOV coverage data to detect untested logic:
+The Test Quality dimension can use coverage data to detect untested logic. `llvm-cov`'s JSON export gives where each function starts, so two functions of one name on one line are told apart; an LCOV file works too, but leaves those unmeasured:
 
 ```yaml
 - run: cargo install rustqual cargo-llvm-cov
-- run: cargo llvm-cov --lcov --output-path lcov.info
-- run: rustqual --coverage lcov.info --format github
+- run: cargo llvm-cov --json --output-path coverage.json
+- run: rustqual --coverage coverage.json --format github
 ```
 
 This enables TQ-005 (uncovered logic detection) on top of the static checks (assertion-free tests, no-SUT tests, untested public functions).
@@ -140,7 +140,7 @@ The flags compose. A typical "production-grade" CI step:
 ```yaml
 - run: |
     rustqual \
-      --coverage lcov.info \
+      --coverage coverage.json \
       --min-quality-score 90 \
       --fail-on-warnings \
       --format github

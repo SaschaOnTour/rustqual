@@ -36,7 +36,7 @@ jobs:
         run: cargo nextest run
 
       - name: Coverage
-        run: cargo llvm-cov --lcov --output-path coverage.lcov nextest
+        run: cargo llvm-cov --json --output-path coverage.json nextest
 
       - name: Install ridx
         # The index for the self-analysis. ridx-driver runs inside the Rust
@@ -57,4 +57,4 @@ jobs:
         run: ridx scip . --output index.scip
 
       - name: Self-analysis
-        run: cargo run -- . --fail-on-warnings --coverage coverage.lcov --scip index.scip
+        run: cargo run -- . --fail-on-warnings --coverage coverage.json --scip index.scip

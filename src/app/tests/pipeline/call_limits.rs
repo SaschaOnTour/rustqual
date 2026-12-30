@@ -25,12 +25,35 @@ const NAMED_ELSEWHERE: &[(&str, &str, &[&str])] = &[
     ("def_ring_normal", "pub struct S;pub trait T{fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl T for S{}\nimpl S{pub fn b(x:u8)->u8{if x>1{Self::a(x-1)}else{x}}\n}\npub fn run(x:u8)->u8{if x>1{S::b(x-1)}else{x}}\npub mod noise{\npub struct S;impl S{\npub fn a(x:u8)->u8{x}\n}\n}\n", &[]),
     // a type argument behind an alias (`G::<Alias>`) is not followed.
     ("g_ring_arg_ali", "pub struct G<T>(T);\npub struct C;use C as Alias;\nimpl G<C>{\npub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl G<u16>{\npub fn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{G::<Alias>::a(x-1)}else{x}}\n", &[]),
-    // an `impl Alias for S` after `use T as Alias` is not taken for `<S as T>::a`: the ring is missed.
-    ("trait_name_ring", "pub struct S;pub trait T{fn a(x:u8)->u8;}\nuse T as Alias;\nimpl Alias for S{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl S{\npub fn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{<S as T>::a(x-1)}else{x}}\n", &[]),
     // `G::<crate::C>` is not taken for `impl G<C>`, which may be another module's `C`: the ring is missed.
     ("g_ring_arg_crate", "pub struct G<T>(T);\npub struct C;use C as Alias;\nimpl G<C>{\npub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl G<u16>{\npub fn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{G::<crate::C>::a(x-1)}else{x}}\n", &[]),
     // `G::<self::C>` likewise.
     ("g_ring_arg_self", "pub struct G<T>(T);\npub struct C;use C as Alias;\nimpl G<C>{\npub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl G<u16>{\npub fn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{G::<self::C>::a(x-1)}else{x}}\n", &[]),
+    // `<S as T<u8>>` is not told from `<S as T<u16>>`: the ring through one is missed.
+    ("tr_ring_args", "pub trait T<A>{fn a(x:u8)->u8;}\npub struct S;\nimpl T<u8> for S{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl T<u16> for S{\nfn a(x:u8)->u8{x}\n}\nimpl S{\npub fn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{<S as T<u8>>::a(x-1)}else{x}}\n", &[]),
+    // `<S as m::T>` is not told from `<S as n::T>` likewise.
+    ("tr_ring_mod", "pub mod m{\npub trait T{fn a(x:u8)->u8;}}\npub mod n{\npub trait T{fn a(x:u8)->u8;}}\npub struct S;\nimpl m::T for S{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl n::T for S{\nfn a(x:u8)->u8{x}\n}\nimpl S{\npub fn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{<S as m::T>::a(x-1)}else{x}}\n", &[]),
+    // `G::<'@'>::a` is not told from another `impl G<..>`: the ring is missed.
+    ("const_at", "pub struct G<const C:char>;\nimpl G<'a'>{\npub fn a(x:u8)->u8{x}\n}\nimpl G<'@'>{\npub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\npub fn run(x:u8)->u8{if x>1{G::<'@'>::a(x-1)}else{x}}\n", &[]),
+    // `G::<'<'>::a` likewise.
+    ("const_lt", "pub struct G<const C:char>;\nimpl G<'a'>{\npub fn a(x:u8)->u8{x}\n}\nimpl G<'<'>{\npub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\npub fn run(x:u8)->u8{if x>1{G::<'<'>::a(x-1)}else{x}}\n", &[]),
+    // `G::<r#u8>::a` likewise.
+    ("g_ring_rawarg", "pub struct G<T>(T);\npub struct C;use C as Alias;\nimpl G<u8>{\npub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl G<u16>{\npub fn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{G::<r#u8>::a(x-1)}else{x}}\n", &[]),
+    // `G::<u8>::a` of an `impl G<r#u8>` likewise.
+    ("g_ring_rawdecl", "pub struct G<T>(T);\npub struct C;use C as Alias;\nimpl G<r#u8>{\npub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl G<u16>{\npub fn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{G::<u8>::a(x-1)}else{x}}\n", &[]),
+    // `m::G::<'<'>::a` in an inline module likewise.
+    ("p7", "pub mod m {\n    pub struct G<const X: char>;\n\n    impl G<'<'> {\n        pub fn a(x: u8) -> u8 {\n            if x > 1 { crate::run(x - 1) } else { x }\n        }\n    }\n\n    impl G<'b'> {\n        pub fn a(x: u8) -> u8 {\n            x\n        }\n    }\n}\n\npub fn run(x: u8) -> u8 {\n    if x > 1 { m::G::<'<'>::a(x - 1) } else { x }\n}\n\n#[test]\nfn t() {\n    assert_eq!(run(3), 1);\n    assert_eq!(m::G::<'b'>::a(1), 1);\n}\n", &[]),
+    // `<crate::S as crate::m::T>` is not told from `crate::n::T` either.
+    ("crate_paths", "pub struct S;\nimpl S{\npub fn a(x:u8)->u8{x}\n}\npub mod m{\npub trait T{fn a(x:u8)->u8;}}\npub mod n{\npub trait T{fn a(x:u8)->u8;}}\nimpl crate::m::T for S{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl crate::n::T for S{\nfn a(x:u8)->u8{x}\n}\npub mod caller{\npub fn run(x:u8)->u8{if x>1{<crate::S as crate::m::T>::a(x-1)}else{x}}\n}\npub use caller::run;\n", &[]),
+    // `<S as Default>` means the derived `std` trait where `own::Default` is not
+    // in scope, but a trait of the workspace is named so: both are reported.
+    ("derive_same_plain", "#[derive(Default)]pub struct S(pub u8);\npub struct Helper;\nimpl S{pub fn default()->S{S(0)}}\npub mod own{\npub trait Default{fn default()->crate::S;}}\nimpl own::Default for S{fn default()->S{if true{run(1)}else{S(0)}}}\npub fn run(x:u8)->S{if x>0{<S as Default>::default()}else{S(x)}}\n", &["S::default", "run"]),
+    // `<S as Clone>::clone()` of a derive beside another module's `S` with an
+    // own `Clone`: by its name, the own trait's violating `clone` may be meant.
+    ("prelude_elsewhere", "#[derive(Clone)]\npub struct S(pub u8);\npub fn copy(s: &S) -> S { if s.0 > 1 { <S as Clone>::clone(s) } else { S(0) } }\npub struct Other;\nimpl Other { pub fn clone(x: u8) -> u8 { x } }\npub mod x {\n    pub trait Clone { fn clone(&self) -> u8; }\n    pub struct S;\n    impl Clone for S { fn clone(&self) -> u8 { if crate::ping(3) { 1 } else { 0 } } }\n}\npub fn ping(n: u8) -> bool { if n == 0 { true } else { pong(n - 1) } }\npub fn pong(n: u8) -> bool { if n == 0 { false } else { ping(n - 1) } }\n", &["copy", "ping", "pong", "x::S::clone"]),
+    // A macro writes `impl m::T for S`; another module's `S` implements an
+    // `x::T`: by their names, that `a` may be meant.
+    ("macro_impl_elsewhere", "pub mod m { pub trait T { fn a(x: u8) -> u8; } }\nmacro_rules! imp { ($t:ty) => { impl crate::m::T for $t { fn a(x: u8) -> u8 { x } } } }\npub struct S;\nimp!(S);\npub struct Other;\nimpl Other { pub fn a(x: u8) -> u8 { x } }\npub mod x {\n    pub trait T { fn a(x: u8) -> u8; }\n    pub struct S;\n    impl T for S { fn a(x: u8) -> u8 { if crate::ping(x) { 1 } else { 0 } } }\n}\npub fn run(v: u8) -> u8 { if v > 1 { <S as m::T>::a(v) } else { 0 } }\npub fn ping(n: u8) -> bool { if n == 0 { true } else { pong(n - 1) } }\npub fn pong(n: u8) -> bool { if n == 0 { false } else { ping(n - 1) } }\n", &["ping", "pong", "run", "x::S::a"]),
 ];
 
 #[test]
@@ -65,5 +88,37 @@ fn a_call_by_name_tests_or_untests_a_namesake_known_limit() {
             .map(|f| f.function_name)
             .collect();
         assert_eq!(untested, *expected, "{case}");
+    }
+}
+
+/// A call that writes its type's arguments (`G::<u16>::a`, `<G<u16>>::a`,
+/// through an alias or an import) reaches every `impl` of `G` alike: the
+/// arguments as written are no proof of the type (an import may rebind
+/// `C`, `'a'` is `'\x61'`), so a ring through one instance is missed, and a
+/// caller of a violating instance beside a safe one is excused. Narrowing
+/// by them was tried and reported functions that call the safe instance.
+/// A case: its name, its files (path, source) and the violations it keeps.
+type Case = (
+    &'static str,
+    &'static [(&'static str, &'static str)],
+    &'static [&'static str],
+);
+
+const TYPE_ARGUMENTS: &[Case] = &[
+    ("generic_ring", &[("src/lib.rs", "pub struct G<T>(pub T);\nimpl G<u8>{pub fn mk(x:u32)->u32{if x>0{G::<u8>::other(x-1)}else{0}} pub fn other(x:u32)->u32{if x>0{G::<u8>::mk(x-1)}else{0}}}\nimpl G<u16>{pub fn mk(x:u32)->u32{x+1}}\npub fn run(x:u32)->u32{if x>1{G::<u16>::mk(x)}else{0}}\n")], &[]),
+    ("imported_generic", &[("src/lib.rs", "pub mod model;\npub mod ops;\npub mod other;\n"), ("src/model.rs", "pub struct G<T>(pub T);\nimpl G<u8> { pub fn mk(x: u8) -> u8 { if x > 2 { crate::other::bad(x) } else { 0 } } }\nimpl G<u16> { pub fn mk(x: u8) -> u8 { x + 1 } }\n"), ("src/ops.rs", "use crate::model::G;\npub fn a(x: u8) -> u8 { if x > 1 { G::<u16>::mk(x) } else { 0 } }\npub fn b(x: u8) -> u8 { if x > 1 { G::<u8>::mk(x) } else { 0 } }\n"), ("src/other.rs", "pub fn bad(x: u8) -> u8 { if x > 9 { crate::other::bad(x - 1) } else { x } }\n")], &["G<u8>::mk", "bad"]),
+    ("generic_path_argument", &[("src/lib.rs", "pub mod m{pub struct One;pub struct Two;}\npub struct G<T>(T);\nimpl G<m::One>{pub fn a(x:u8)->u8{x}}\nimpl G<m::Two>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\npub fn run(x:u8)->u8{if x>1{G::<m::Two>::a(x-1)}else{x}}\n")], &[]),
+    ("generic_qualified", &[("src/lib.rs", "pub struct G<T>(T);\nimpl G<u8>{pub fn a(x:u8)->u8{x}}\nimpl G<u16>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\npub fn run(x:u8)->u8{if x>1{<G<u16>>::a(x-1)}else{x}}\n")], &[]),
+    ("generic_parenthesised", &[("src/lib.rs", "pub struct G<T>(T);\nimpl G<u8>{pub fn a(x:u8)->u8{x}}\nimpl G<u16>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\npub fn run(x:u8)->u8{if x>1{(G::<u16>::a)(x-1)}else{x}}\n")], &[]),
+    ("generic_referenced", &[("src/lib.rs", "pub struct G<T>(T);\nimpl G<u8>{pub fn a(x:u8)->u8{x}}\nimpl G<u16>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\npub fn run(x:u8)->u8{if x>1{(&G::<u16>::a)(x-1)}else{x}}\n")], &[]),
+    ("generic_alias", &[("src/lib.rs", "pub struct G<T>(T);\nimpl G<u8>{pub fn a(x:u8)->u8{x}}\nimpl G<u16>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\nuse G as Alias;\npub fn run(x:u8)->u8{if x>1{Alias::<u16>::a(x-1)}else{x}}\n")], &[]),
+    ("generic_alias_qualified", &[("src/lib.rs", "pub struct G<T>(T);\nimpl G<u8>{pub fn a(x:u8)->u8{x}}\nimpl G<u16>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\nuse G as Alias;\npub fn run(x:u8)->u8{if x>1{<Alias<u16>>::a(x-1)}else{x}}\n")], &[]),
+    ("generic_function_type", &[("src/lib.rs", "pub struct G<T>(T);\nimpl G<fn(u8)->u8>{pub fn a(x:u8)->u8{x}}\nimpl G<fn(u8)->u16>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\npub fn run(x:u8)->u8{if x>1{G::<fn(u8)->u16>::a(x-1)}else{x}}\n")], &[]),
+];
+
+#[test]
+fn a_call_through_type_arguments_reaches_every_instance_known_limit() {
+    for (case, files, expected) in TYPE_ARGUMENTS {
+        assert_eq!(super::violations_in(files), *expected, "{case}");
     }
 }

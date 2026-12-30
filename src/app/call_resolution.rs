@@ -14,7 +14,7 @@ use crate::app::call_modules::{
     is_unplaced, module_segments, modules_of, named_module, names_a_foreign_function,
 };
 use crate::app::call_spellings::{
-    canonical, item_spellings, with_own_type, without_roots, without_type_arguments, written_as,
+    item_spellings, with_own_type, without_roots, without_type_arguments, written_as,
 };
 use crate::app::call_targets::Target;
 
@@ -157,10 +157,11 @@ impl<'m> Resolver<'m> {
         written_as(f, call).iter().map(one).collect()
     }
 
-    /// What `call` of `results[caller]`, written as `written`, reaches: of
-    /// the functions its path names, those of the `impl` its type's
-    /// arguments name, where it writes them and one has them (`G::<u8>::mk`).
-    /// Integration: a method call or a path, then the arguments.
+    /// What `call` of `results[caller]`, written as `written`, reaches: the
+    /// functions its path names, whatever type arguments it writes
+    /// (`G::<u8>::mk` reaches every `impl` of `G`), then what a trait it
+    /// names, or an inherent `impl` beside a trait's, leaves of them.
+    /// Integration: a path, then the trait.
     fn resolve_written(
         &self,
         caller: usize,
@@ -169,7 +170,7 @@ impl<'m> Resolver<'m> {
         written: &WrittenCall,
     ) -> Target {
         let target = self.resolve_path(caller, f, call, &written.path);
-        let (plain, _) = without_type_arguments(&written.path);
+        let plain = without_type_arguments(&written.path);
         let item = path_segments::segments(&plain)
             .last()
             .map(|s| s.to_string());
@@ -180,14 +181,14 @@ impl<'m> Resolver<'m> {
                 let key = self.item_key(f, &written.path);
                 let everywhere = self.by_item.get(&key).map_or(&[][..], Vec::as_slice);
                 let item = item.as_deref().unwrap_or(call);
-                self.of_trait(caller, target, everywhere, named, item)
+                self.of_trait(target, everywhere, named, item)
             }
             (false, None) => self.before_traits(target),
         }
     }
 
     /// What `call`, written as the path `written`, reaches.
-    /// Integration: a method call or a path, then the arguments.
+    /// Integration: a method call, `Self::` or a path.
     fn resolve_path(
         &self,
         caller: usize,
@@ -195,37 +196,14 @@ impl<'m> Resolver<'m> {
         call: &str,
         written: &str,
     ) -> Target {
-        let (path, typed) = without_type_arguments(written);
+        let path = without_type_arguments(written);
         let path = path.as_str();
         // `Self::` as written: an import of the type may have rewritten it.
-        let target = match (path.strip_prefix('.'), call.starts_with("Self::")) {
+        match (path.strip_prefix('.'), call.starts_with("Self::")) {
             (Some(_), _) => self.guessed(path),
             (None, true) => self.of_own_impl(caller, f, call, path),
             (None, false) => self.by_path(caller, path),
-        };
-        match typed {
-            Some(typed) => self.of_impl(target, &typed),
-            None => target,
         }
-    }
-
-    /// Of `target`, the functions of an `impl` of `typed` (`G<u8>`, also
-    /// as `G<r#u8>`: `canonical`), where it has any.
-    /// Operation: filter.
-    fn of_impl(&self, target: Target, typed: &str) -> Target {
-        let typed = canonical(typed);
-        let narrow = |found: Vec<usize>| {
-            let of_type: Vec<usize> = found
-                .iter()
-                .copied()
-                .filter(|i| self.parent(*i).map(canonical) == Some(typed.clone()))
-                .collect();
-            match of_type.is_empty() {
-                true => found,
-                false => of_type,
-            }
-        };
-        target.narrowed(narrow)
     }
 
     /// `Self::f`: the `f` of the caller's own `impl` (`G<u8>` for one in
@@ -353,7 +331,7 @@ impl<'m> Resolver<'m> {
     /// `by_item` has it (`S::a` of `crate::m::S::a`, `.a` of a method call).
     /// Operation: path rewriting + split.
     fn item_key(&self, f: &FunctionAnalysis, written: &str) -> String {
-        let (path, _) = without_type_arguments(written);
+        let path = without_type_arguments(written);
         if path.starts_with('.') {
             return path;
         }

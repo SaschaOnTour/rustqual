@@ -18,7 +18,7 @@ fn make_lcov_data(fn_hits: &[(&str, u64)], line_hits: &[(usize, u64)]) -> LcovFi
     LcovFileData {
         functions: fn_hits
             .iter()
-            .map(|(n, c)| ((n.to_string(), None), *c))
+            .map(|(n, c)| ((n.to_string(), None, None), *c))
             .collect(),
         line_hits: line_hits.iter().copied().collect(),
     }
@@ -243,8 +243,8 @@ fn coverage_lookup_aggregates_monomorphisations() {
     let a = "_RINvNtNtCs569pcWMmiue_17sv_test_contracts6suites15run_event_store12append_ticksNtNtCs7gCM0XvToDQ_21sv_adp_storage_sqlite7adapter13SqliteStorageEB1j_";
     let b = "_RINvNtNtCsgRGDab5B9eV_17sv_test_contracts6suites15run_event_store12append_ticksNtNtB4_21run_event_store_tests19InlineRunEventStoreEB6_";
     let functions = [
-        ((a.to_string(), Some(4)), 2u64),
-        ((b.to_string(), Some(4)), 3u64),
+        ((a.to_string(), Some(4), None), 2u64),
+        ((b.to_string(), Some(4), None), 3u64),
     ];
     let runs = Executions::of(&LcovFileData {
         functions: functions.into_iter().collect(),
@@ -252,9 +252,7 @@ fn coverage_lookup_aggregates_monomorphisations() {
     });
     let declared = crate::adapters::analyzers::tq::executions::Declared {
         lines: (4, 4),
-        path: Vec::new(),
-        arguments: Vec::new(),
-        trait_arguments: Vec::new(),
+        column: 0,
     };
     assert_eq!(
         runs.of_function("append_ticks", &declared, &[]),

@@ -18,14 +18,14 @@ fn parse_content(content: &str) -> std::collections::HashMap<String, LcovFileDat
 
 /// How often the report says `symbol` ran, at any line.
 fn hits(data: &LcovFileData, symbol: &str) -> Option<u64> {
-    let runs = data.functions.iter().filter(|((s, _), _)| s == symbol);
+    let runs = data.functions.iter().filter(|((s, _, _), _)| s == symbol);
     runs.map(|(_, hits)| *hits).reduce(|a, b| a + b)
 }
 
 /// The lines the report gives for `symbol`.
 fn lines(data: &LcovFileData, symbol: &str) -> Vec<Option<usize>> {
-    let runs = data.functions.keys().filter(|(s, _)| s == symbol);
-    runs.map(|(_, line)| *line).collect()
+    let runs = data.functions.keys().filter(|(s, _, _)| s == symbol);
+    runs.map(|(_, line, _)| *line).collect()
 }
 
 #[test]
@@ -114,8 +114,9 @@ fn test_parse_unknown_line_within_record_does_not_split() {
 
 /// Whether the report at `path` measured `src/lib.rs`, the file analysed.
 fn measured(path: &Path) -> bool {
-    let analysed = std::collections::HashSet::from(["src/lib.rs"]);
+    let analysed = std::collections::HashMap::from([("src/lib.rs", "")]);
     crate::adapters::analyzers::tq::coverage_is_measured(path, Path::new(""), &analysed)
+        .unwrap_or(false)
 }
 
 #[test]
@@ -198,7 +199,20 @@ fn records_of_one_file_keep_each_symbol_at_its_line() {
     let method = "SF:src/lib.rs\nFN:3,q\nFNDA:0,q\nend_of_record\n";
     for report in [format!("{free}{method}"), format!("{method}{free}")] {
         let data = &parse_content(&report)["src/lib.rs"];
-        let at = |line| data.functions.get(&("q".to_string(), Some(line))).copied();
+        let at = |line| {
+            data.functions
+                .get(&("q".to_string(), Some(line), None))
+                .copied()
+        };
         assert_eq!((at(1), at(3)), (Some(1), Some(0)), "{report}");
     }
+}
+
+#[test]
+fn a_truncated_json_export_is_an_error_not_a_silence() {
+    let (_tmp, path) = write_lcov("{\"data\": [");
+    let analysed = std::collections::HashMap::from([("src/lib.rs", "")]);
+    let answer =
+        crate::adapters::analyzers::tq::coverage_is_measured(&path, Path::new(""), &analysed);
+    assert!(answer.is_err(), "{answer:?}");
 }

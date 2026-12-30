@@ -22,9 +22,6 @@ pub(super) struct InBody<'ast> {
     /// The outermost function whose body holds it; none for the body of a
     /// `const` or `static` outside any function.
     pub(super) owner: Option<Enclosing>,
-    /// The names rustc writes in front of it in a symbol: the modules,
-    /// functions, types and traits around it, outermost first.
-    pub(super) path: Vec<String>,
     /// The functions the blocks around it declare, its own block's last.
     pub(super) visible: Vec<Vec<LocalFn>>,
 }
@@ -39,7 +36,6 @@ pub(super) fn items_in_blocks(file: &syn::File, file_in_test: bool) -> Vec<InBod
         test: vec![file_in_test],
         modules: Vec::new(),
         owner: None,
-        path: Vec::new(),
         visible: vec![imported_among(&file.items)],
         in_block: false,
     };
@@ -54,8 +50,6 @@ struct InBlocks<'ast> {
     modules: Vec<String>,
     /// The outermost function the walk is in.
     owner: Option<Enclosing>,
-    /// The names around the walk, as a symbol has them.
-    path: Vec<String>,
     /// The names the file, the modules and the blocks around the walk bring
     /// into scope.
     visible: Vec<Vec<LocalFn>>,
@@ -91,7 +85,6 @@ impl InBlocks<'_> {
         let test = self.in_test() || is_test_scope(attrs, true);
         self.test.push(test);
         let outermost = self.owner.is_none();
-        self.path.push(name.to_string());
         if outermost {
             self.owner = Some(Enclosing {
                 name: name.to_string(),
@@ -101,7 +94,6 @@ impl InBlocks<'_> {
         if outermost {
             self.owner = None;
         }
-        self.path.pop();
         self.test.pop();
     }
 }
@@ -121,7 +113,6 @@ impl<'ast> Visit<'ast> for InBlocks<'ast> {
             in_test: in_test || is_test_scope(item_attrs(item), true),
             modules: self.modules.clone(),
             owner: owner.clone(),
-            path: self.path.clone(),
             visible: self.visible.clone(),
         });
         self.found.extend(found.collect::<Vec<_>>());
@@ -152,7 +143,6 @@ impl<'ast> Visit<'ast> for InBlocks<'ast> {
     /// its own (`module_scope`).
     fn visit_item_mod(&mut self, m: &'ast syn::ItemMod) {
         self.modules.push(m.ident.to_string());
-        self.path.push(m.ident.to_string());
         let items = m
             .content
             .as_ref()
@@ -164,22 +154,7 @@ impl<'ast> Visit<'ast> for InBlocks<'ast> {
         syn::visit::visit_item_mod(self, m);
         self.in_block = was_in_block;
         self.visible = outside;
-        self.path.pop();
         self.modules.pop();
-    }
-
-    fn visit_item_impl(&mut self, i: &'ast syn::ItemImpl) {
-        let names = super::impl_symbol_path(i);
-        let depth = self.path.len();
-        self.path.extend(names);
-        syn::visit::visit_item_impl(self, i);
-        self.path.truncate(depth);
-    }
-
-    fn visit_item_trait(&mut self, t: &'ast syn::ItemTrait) {
-        self.path.push(t.ident.to_string());
-        syn::visit::visit_item_trait(self, t);
-        self.path.pop();
     }
 
     /// Every item only a test build has is test code, whatever it is: a

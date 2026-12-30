@@ -1,6 +1,7 @@
-//! A coverage report speaks of each function by its symbol; namesakes — a
-//! method and a free function of one name — are told apart by line and
-//! owner, and what cannot be told apart is no measurement.
+//! A coverage report speaks of each function by its symbol and where it
+//! starts; namesakes — a method and a free function of one name — are told
+//! apart by that place alone: an `llvm-cov` JSON export gives the column,
+//! lcov the line only, and what cannot be told apart is no measurement.
 
 use std::process::Command;
 
@@ -40,6 +41,36 @@ fn tq_findings(lib: &str, report: &str) -> Vec<(String, String)> {
     found
 }
 
+/// An `llvm-cov` JSON export of `src/lib.rs`: each function as
+/// `(symbol, line, 1-based column, hits)` where its header starts, each
+/// line as `(line, hits)`, no other line mapped.
+fn json_report(functions: &[(&str, usize, usize, u64)], lines: &[(usize, u64)]) -> String {
+    let function = |(name, line, column, count): &(&str, usize, usize, u64)| {
+        format!(
+            r#"{{"name":"{name}","count":{count},"filenames":["src/lib.rs"],"regions":[[{line},{column},{line},{},{count},0,0,0]]}}"#,
+            column + 1
+        )
+    };
+    let segment = |(line, count): &(usize, u64)| {
+        format!("[{line},1,{count},true,true,false],[{line},999,0,false,false,false]")
+    };
+    let functions: Vec<String> = functions.iter().map(function).collect();
+    let segments: Vec<String> = lines.iter().map(segment).collect();
+    format!(
+        r#"{{"data":[{{"files":[{{"filename":"src/lib.rs","segments":[{}]}}],"functions":[{}]}}]}}"#,
+        segments.join(","),
+        functions.join(",")
+    )
+}
+
+/// The 1-based column where the `nth` (0-based) `needle` starts on `line`
+/// (1-based) of `lib`.
+fn column_of(lib: &str, line: usize, needle: &str, nth: usize) -> usize {
+    let text = lib.lines().nth(line - 1).unwrap();
+    let at = text.match_indices(needle).nth(nth).unwrap().0;
+    at + 1
+}
+
 fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = list
         .iter()
@@ -67,11 +98,35 @@ FNDA:1,_RNvNtCs4q5wbpfGIrs_14probe_cov_same5testss_5check\n\
 FNDA:1,_RNvCs4q5wbpfGIrs_14probe_cov_same1q\n\
 DA:2,1\nDA:4,0\nDA:7,1\nend_of_record\n";
 
-/// The method never ran: it is uncovered, its logic untested whatever the
-/// shared line says, and the test of the free function tests not it.
+/// The method never ran. lcov places both on line 2 and so says nothing
+/// about either: the method's finding comes from the call graph. A JSON export places
+/// each by its column: the method is uncovered, its logic untested whatever
+/// the shared line says, and the test of the free function tests not it.
 #[test]
 fn a_method_beside_a_free_namesake_is_measured_on_its_own() {
     let found = tq_findings(SAME_LINE, SAME_LINE_REPORT);
+    let expected = pairs(&[
+        ("uncovered", "run"),
+        ("untested", "B::q"),
+        ("untested_logic", "run"),
+    ]);
+    assert_eq!(found, expected, "lcov");
+    let method = column_of(SAME_LINE, 2, "pub fn q", 0);
+    let free = column_of(SAME_LINE, 2, "pub fn q", 1);
+    let report = json_report(
+        &[
+            ("_RNvCs4q5wbpfGIrs_14probe_cov_same3run", 4, 1, 0),
+            ("_RNvMCs4q5wbpfGIrs_14probe_cov_sameNtB2_1B1q", 2, method, 0),
+            (
+                "_RNvNtCs4q5wbpfGIrs_14probe_cov_same5testss_5check",
+                7,
+                1,
+                1,
+            ),
+            ("_RNvCs4q5wbpfGIrs_14probe_cov_same1q", 2, free, 1),
+        ],
+        &[(2, 1), (4, 0), (7, 1)],
+    );
     let expected = pairs(&[
         ("uncovered", "B::q"),
         ("untested", "B::q"),
@@ -79,7 +134,7 @@ fn a_method_beside_a_free_namesake_is_measured_on_its_own() {
         ("uncovered", "run"),
         ("untested_logic", "run"),
     ]);
-    assert_eq!(found, expected);
+    assert_eq!(tq_findings(SAME_LINE, &report), expected, "json");
 }
 
 /// A generic function is one symbol per instantiation, its name followed by
@@ -146,18 +201,73 @@ fn a_run_alone_says_whether_a_function_is_tested() {
 }
 
 /// `impl T<u8> for B` and `impl T<u16> for B` on one line: only the second
-/// never ran, and the trait's arguments say which run is whose (#89 R6-11).
+/// never ran. lcov cannot say which run is whose, what the symbols spell
+/// notwithstanding (#89 R6-11, R7-02); a JSON export can.
 #[test]
-fn a_trait_argument_tells_two_impls_on_one_line_apart() {
+fn the_column_tells_two_impls_on_one_line_apart() {
     let lib = "pub trait T<A>{fn q()->u8;}\n\
                pub struct B; impl T<u8> for B{fn q()->u8{1}} impl T<u16> for B{fn q()->u8{2}}\n\
                // qual:api\npub fn run()->u8{<B as T<u8>>::q()+<B as T<u16>>::q()}\n\
                #[test]fn check(){assert_eq!(<B as T<u8>>::q(),1);}\n";
-    let report = "SF:src/lib.rs\n\
-                  FN:2,_RNvXCs5kkBy80SqlW_14probe_traitgenNtB2_1BINtB2_1ThE1q\n\
-                  FN:2,_RNvXs_Cs5kkBy80SqlW_14probe_traitgenNtB4_1BINtB4_1TtE1q\n\
-                  FNDA:1,_RNvXCs5kkBy80SqlW_14probe_traitgenNtB2_1BINtB2_1ThE1q\n\
-                  FNDA:0,_RNvXs_Cs5kkBy80SqlW_14probe_traitgenNtB4_1BINtB4_1TtE1q\n\
-                  DA:2,1\nend_of_record\n";
-    assert_eq!(tq_findings(lib, report), pairs(&[("uncovered", "B::q")]));
+    let (u8_impl, u16_impl) = (
+        "_RNvXCs5kkBy80SqlW_14probe_traitgenNtB2_1BINtB2_1ThE1q",
+        "_RNvXs_Cs5kkBy80SqlW_14probe_traitgenNtB4_1BINtB4_1TtE1q",
+    );
+    let lcov = format!(
+        "SF:src/lib.rs\nFN:2,{u8_impl}\nFN:2,{u16_impl}\nFNDA:1,{u8_impl}\nFNDA:0,{u16_impl}\n\
+         DA:2,1\nend_of_record\n"
+    );
+    assert_eq!(tq_findings(lib, &lcov), pairs(&[]), "lcov");
+    let json = json_report(
+        &[
+            (u8_impl, 2, column_of(lib, 2, "fn q", 0), 1),
+            (u16_impl, 2, column_of(lib, 2, "fn q", 1), 0),
+        ],
+        &[(2, 1)],
+    );
+    assert_eq!(
+        tq_findings(lib, &json),
+        pairs(&[("uncovered", "B::q")]),
+        "json"
+    );
+}
+
+/// `llvm-cov` counts columns in bytes, the analysis in characters (`Größe`
+/// is five characters, seven bytes), and rustc and `syn` both leave a
+/// byte-order mark out of line 1: each run still finds its function.
+/// Columns as a real export gives them.
+#[test]
+fn a_column_in_bytes_finds_its_function() {
+    let wide = "pub struct Größe; impl Größe { pub fn q() -> u8 { 1 } } /* äöü */ pub fn q() -> u8 { 2 }\n\
+                #[test] fn t() { assert_eq!(q(), 2); }\n\
+                // qual:api\npub fn run() -> u8 { Größe::q() + q() }\n";
+    // Byte columns without the mark: `pub fn q` of `B` at 24, the free one at 49.
+    let marked = "\u{feff}pub struct B; impl B { pub fn q() -> u8 { 1 } } pub fn q() -> u8 { 2 }\n\
+                  #[test] fn t() { assert_eq!(q(), 2); }\n\
+                  // qual:api\npub fn run() -> u8 { B::q() + q() }\n";
+    let cases = [
+        (
+            wide,
+            74,
+            ("_RNvMCs8q1dM3Ojmv2_9colprobe2NtB2_u9Gre_6ka8i1q", 36),
+            "Größe::q",
+        ),
+        (
+            marked,
+            49,
+            ("_RNvMCs8q1dM3Ojmv2_9colprobe2NtB2_1B1q", 24),
+            "B::q",
+        ),
+    ];
+    for (lib, free, (method, column), unrun) in cases {
+        let json = json_report(
+            &[
+                ("_RNvCs8q1dM3Ojmv2_9colprobe21q", 1, free, 1),
+                (method, 1, column, 0),
+            ],
+            &[(1, 1)],
+        );
+        let expected = pairs(&[("uncovered", unrun), ("untested", unrun)]);
+        assert_eq!(tq_findings(lib, &json), expected, "{unrun}");
+    }
 }

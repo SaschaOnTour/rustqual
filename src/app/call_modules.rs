@@ -18,7 +18,8 @@ fn is_module_segment(segment: &str) -> bool {
 
 /// A qualified name as a call writes it: `OT::Context::new` for
 /// `OT::Context<'a>::new`, `m::G::a` for `m::G<'<'>::a` (a bracket in a
-/// `char` literal opens nothing).
+/// `char` literal opens nothing, the `>` of an arrow `fn() -> C` closes
+/// nothing).
 /// Operation: a scan that drops what angle brackets hold, own call in a
 /// closure.
 pub(crate) fn without_generics(name: &str) -> String {
@@ -33,8 +34,9 @@ pub(crate) fn without_generics(name: &str) -> String {
             }
         }
         let in_literal = at < literal_until;
+        let arrow = at > 0 && name.as_bytes()[at - 1] == b'-';
         let open = c == '<' && !in_literal;
-        let close = c == '>' && !in_literal;
+        let close = c == '>' && !in_literal && !arrow;
         depth += usize::from(open);
         if depth == 0 && c != ' ' {
             kept.push(c);

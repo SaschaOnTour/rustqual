@@ -64,7 +64,7 @@ rustqual addresses each of these patterns through a separate quality dimension. 
 | **DRY** | Duplicate functions, fragments, dead code, unread fields, boilerplate (10 BP-* rules), repeated match patterns. |
 | **SRP** | Struct cohesion (LCOM4), module length, function clusters, module names without a topic, structural method-checks (BTC, SLM, NMS). |
 | **Coupling** | Module instability, fan-in and fan-out, circular deps, Stable Dependencies Principle, structural checks (OI, SIT, DEH, IET). |
-| **Test Quality** | Assertion density, no-SUT tests, untested functions, optional LCOV-based coverage gaps. |
+| **Test Quality** | Assertion density, no-SUT tests, untested functions, optional coverage gaps from an `llvm-cov` report (JSON or LCOV). |
 | **Architecture** | Layer rules, forbidden edges, symbol patterns, trait contracts, **call parity** across adapters. |
 
 Each dimension contributes to the aggregated quality score with a configurable weight (defaults to a balanced split summing to 1.0). Each dimension can also be tuned or disabled in `rustqual.toml` — full reference: [book/reference-configuration.md](./book/reference-configuration.md).
@@ -147,8 +147,8 @@ With coverage and PR annotations:
 
 ```yaml
 - run: cargo install rustqual cargo-llvm-cov
-- run: cargo llvm-cov --lcov --output-path lcov.info
-- run: rustqual --coverage lcov.info --format github
+- run: cargo llvm-cov --json --output-path coverage.json
+- run: rustqual --coverage coverage.json --format github
 ```
 
 For codebases that aren't yet at 100% but want to prevent regression:
@@ -208,7 +208,7 @@ pub fn build_test_session() -> Session { /* … */ }
 rustqual analyses itself — the full source tree (~5.9k functions, tests included, across all seven dimensions) reports `Quality Score: 100.0%` with zero findings and zero warnings:
 
 ```bash
-$ cargo run -- . --fail-on-warnings --coverage coverage.lcov --scip index.scip
+$ cargo run -- . --fail-on-warnings --coverage coverage.json --scip index.scip
 
 ═══ Summary ═══
   Functions: 5857    Quality Score: 100.0%
@@ -231,7 +231,7 @@ Verified by the integration test suite and CI on every push.
 ```bash
 cargo nextest run                                  # full test suite
 ridx scip . --output index.scip                    # what each name means
-cargo run -- . --fail-on-warnings --coverage coverage.lcov --scip index.scip   # self-analysis
+cargo run -- . --fail-on-warnings --coverage coverage.json --scip index.scip   # self-analysis
 RUSTFLAGS="-Dwarnings" cargo clippy --all-targets  # lints (0 warnings)
 ```
 
@@ -257,7 +257,7 @@ MIT. See [LICENSE](./LICENSE).
 Bug reports and feature requests: open an issue at [github.com/SaschaOnTour/rustqual/issues](https://github.com/SaschaOnTour/rustqual/issues). For PRs:
 
 1. `cargo nextest run` — all tests must stay green.
-2. `cargo run -- . --fail-on-warnings --coverage coverage.lcov --scip index.scip` — the source tree must keep its 100% self-compliance score.
+2. `cargo run -- . --fail-on-warnings --coverage coverage.json --scip index.scip` — the source tree must keep its 100% self-compliance score.
 3. `RUSTFLAGS="-Dwarnings" cargo clippy --all-targets` — clippy must stay clean.
 4. Update `CHANGELOG.md` for any user-visible change; bump `Cargo.toml` version on release-worthy contributions.
 

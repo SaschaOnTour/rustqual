@@ -61,9 +61,7 @@ const CASES: &[Case] = &[
     ("inner_glob", &[("src/lib.rs", "pub mod m{pub fn a(x:u8)->u8{if x>1{b(x-1)}else{x}} pub fn b(x:u8)->u8{if x>1{a(x-1)}else{x}}}\npub mod n{pub fn a(x:u8)->u8{x}}\nuse crate::m::a;\npub fn run(x:u8)->u8{let y = { use crate::n::*; a(x) }; if y>1{y}else{x}}\n")], &["m::a", "m::b"]),
     ("if_let_else", &[("src/lib.rs", "pub fn a(x:u8)->u8{if x>1{b(x-1)}else{x}}\npub fn b(x:u8)->u8{if x>1{a(x-1)}else{x}}\npub fn run(x:u8, h:Option<fn(u8)->u8>)->u8{if let Some(a)=h{a(x)}else{a(x)}}")], &["a", "b", "run"]),
     ("generic_impls", &[("src/lib.rs", "pub struct G<T>(T);\nimpl G<u8>{pub fn mk(x:u8)->u8{if x>1{c(x-1)}else{x}}}\nimpl G<u16>{pub fn mk(x:u8)->u8{x}}\npub fn c(x:u8)->u8{if x>1{d(x-1)}else{x}}\npub fn d(x:u8)->u8{if x>1{c(x-1)}else{x}}\npub fn run(x:u8)->u8{if x>1{G::<u16>::mk(x)}else{x}}\n")], &["G<u8>::mk", "c", "d"]),
-    ("generic_ring", &[("src/lib.rs", "pub struct G<T>(pub T);\nimpl G<u8>{pub fn mk(x:u32)->u32{if x>0{G::<u8>::other(x-1)}else{0}} pub fn other(x:u32)->u32{if x>0{G::<u8>::mk(x-1)}else{0}}}\nimpl G<u16>{pub fn mk(x:u32)->u32{x+1}}\npub fn run(x:u32)->u32{if x>1{G::<u16>::mk(x)}else{0}}\n")], &["G<u8>::mk", "G<u8>::other"]),
     ("self_of_an_imported_type", &[("src/lib.rs", "pub mod model;\npub mod ops;\npub mod other;\n"), ("src/model.rs", "pub struct S;\n"), ("src/ops.rs", "use crate::model::S;\nimpl S {\n    pub fn x(v: u8) -> u8 { if v > 1 { crate::other::bad(v) } else { 0 } }\n    pub fn run(v: u8) -> u8 { if v > 1 { Self::x(v) } else { 0 } }\n}\n"), ("src/other.rs", "pub struct S;\nimpl S { pub fn x(v: u8) -> u8 { v + 1 } }\npub fn bad(x: u8) -> u8 { if x > 9 { crate::other::bad(x - 1) } else { x } }\n")], &["S::run", "S::x", "bad"]),
-    ("imported_generic", &[("src/lib.rs", "pub mod model;\npub mod ops;\npub mod other;\n"), ("src/model.rs", "pub struct G<T>(pub T);\nimpl G<u8> { pub fn mk(x: u8) -> u8 { if x > 2 { crate::other::bad(x) } else { 0 } } }\nimpl G<u16> { pub fn mk(x: u8) -> u8 { x + 1 } }\n"), ("src/ops.rs", "use crate::model::G;\npub fn a(x: u8) -> u8 { if x > 1 { G::<u16>::mk(x) } else { 0 } }\npub fn b(x: u8) -> u8 { if x > 1 { G::<u8>::mk(x) } else { 0 } }\n"), ("src/other.rs", "pub fn bad(x: u8) -> u8 { if x > 9 { crate::other::bad(x - 1) } else { x } }\n")], &["G<u8>::mk", "b", "bad"]),
     ("test_only_value", &[("src/lib.rs", "pub fn a(x:u8)->u8{if x>1{b(x-1)}else{x}}\npub fn b(x:u8)->u8{if x>1{a(x-1)}else{x}}\npub fn run(x:u8)->u8{#[cfg(test)] let a = |v: u8| v; if x>1{a(x)}else{x}}\n")], &["a", "b", "run"]),
     ("test_only_use", &[("src/lib.rs", "pub mod fast { pub fn a(x: u8) -> u8 { x } }\npub mod slow { pub fn a(x: u8) -> u8 { if x > 1 { b(x - 1) } else { x } }\n pub fn b(x: u8) -> u8 { if x > 1 { a(x - 1) } else { x } } }\n#[cfg(test)]\nuse crate::slow::a;\n#[cfg(not(test))]\nuse crate::fast::a;\npub fn run(x: u8) -> u8 { if x > 1 { a(x) } else { x } }\n")], &["slow::a", "slow::b"]),
     ("test_only_use_in_body", &[("src/lib.rs", "pub mod fast { pub fn a(x: u8) -> u8 { x } }\npub mod slow { pub fn a(x: u8) -> u8 { if x > 1 { b(x - 1) } else { x } }\n pub fn b(x: u8) -> u8 { if x > 1 { a(x - 1) } else { x } } }\nuse crate::fast::a;\npub fn run(x: u8) -> u8 { #[cfg(test)] use crate::slow::a; if x > 1 { a(x) } else { x } }\n")], &["slow::a", "slow::b"]),
@@ -76,14 +74,7 @@ const CASES: &[Case] = &[
     ("trait_named", &[("src/lib.rs", "pub struct S;pub trait T{fn a(x:u8)->u8;}\nimpl T for S{fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\nimpl S{pub fn a(x:u8)->u8{x}}\npub fn run(x:u8)->u8{if x>1{<S as T>::a(x-1)}else{x}}\n")], &["S::a", "run"]),
     ("test_only_local_fn", &[("src/lib.rs", "pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\npub fn run(x:u8)->u8{#[cfg(test)]fn a(x:u8)->u8{x} if x>1{a(x-1)}else{x}}\n")], &["a", "run"]),
     ("test_only_local_mod", &[("src/lib.rs", "pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\npub fn run(x:u8)->u8{#[cfg(test)]mod m{pub fn a(x:u8)->u8{x}} #[cfg(test)]use m::a; if x>1{a(x-1)}else{x}}\n")], &["a", "run"]),
-    ("generic_path_argument", &[("src/lib.rs", "pub mod m{pub struct One;pub struct Two;}\npub struct G<T>(T);\nimpl G<m::One>{pub fn a(x:u8)->u8{x}}\nimpl G<m::Two>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\npub fn run(x:u8)->u8{if x>1{G::<m::Two>::a(x-1)}else{x}}\n")], &["G<m :: Two>::a", "run"]),
     ("generic_path_argument_rev", &[("src/lib.rs", "pub mod m{pub struct One;pub struct Two;}\npub struct G<T>(T);\nimpl G<m::One>{pub fn a(x:u8)->u8{x}}\nimpl G<m::Two>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\npub fn run(x:u8)->u8{if x>1{G::<m::One>::a(x-1)}else{x}}\n")], &[]),
-    ("generic_qualified", &[("src/lib.rs", "pub struct G<T>(T);\nimpl G<u8>{pub fn a(x:u8)->u8{x}}\nimpl G<u16>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\npub fn run(x:u8)->u8{if x>1{<G<u16>>::a(x-1)}else{x}}\n")], &["G<u16>::a", "run"]),
-    ("generic_parenthesised", &[("src/lib.rs", "pub struct G<T>(T);\nimpl G<u8>{pub fn a(x:u8)->u8{x}}\nimpl G<u16>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\npub fn run(x:u8)->u8{if x>1{(G::<u16>::a)(x-1)}else{x}}\n")], &["G<u16>::a", "run"]),
-    ("generic_referenced", &[("src/lib.rs", "pub struct G<T>(T);\nimpl G<u8>{pub fn a(x:u8)->u8{x}}\nimpl G<u16>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\npub fn run(x:u8)->u8{if x>1{(&G::<u16>::a)(x-1)}else{x}}\n")], &["G<u16>::a", "run"]),
-    ("generic_alias", &[("src/lib.rs", "pub struct G<T>(T);\nimpl G<u8>{pub fn a(x:u8)->u8{x}}\nimpl G<u16>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\nuse G as Alias;\npub fn run(x:u8)->u8{if x>1{Alias::<u16>::a(x-1)}else{x}}\n")], &["G<u16>::a", "run"]),
-    ("generic_alias_qualified", &[("src/lib.rs", "pub struct G<T>(T);\nimpl G<u8>{pub fn a(x:u8)->u8{x}}\nimpl G<u16>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\nuse G as Alias;\npub fn run(x:u8)->u8{if x>1{<Alias<u16>>::a(x-1)}else{x}}\n")], &["G<u16>::a", "run"]),
-    ("generic_function_type", &[("src/lib.rs", "pub struct G<T>(T);\nimpl G<fn(u8)->u8>{pub fn a(x:u8)->u8{x}}\nimpl G<fn(u8)->u16>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\npub fn run(x:u8)->u8{if x>1{G::<fn(u8)->u16>::a(x-1)}else{x}}\n")], &["G<fn (u8) -> u16>::a", "run"]),
     ("local_beside_an_import", &[("src/lib.rs", "pub fn p(n: u8) -> u8 { if n > 0 { crate::c::a(n - 1) } else { 0 } }\npub mod m { pub fn a(n: u8) -> u8 { n } }\npub mod c {\npub fn a(n: u8) -> u8 { if n > 0 { crate::p(n - 1) } else { 0 } }\npub fn caller(z: u8) -> u8 { use crate::m::a; let k = if z > 1 { a(z) } else { 0 }; let j = { fn a(n: u8) -> u8 { n } a(z) }; k + j }\n}\n")], &["c::a", "p"]),
     ("inherent_of_another_type", &[("src/lib.rs", "pub trait T { fn a(n: u8) -> u8; }\npub fn q(n: u8) -> u8 { if n > 0 { m1::S::a(n - 1) } else { 0 } }\npub mod m1 {\n    pub struct S;\n    impl S { pub fn a(n: u8) -> u8 { if n > 0 { crate::q(n - 1) } else { 0 } } }\n}\npub mod m2 {\n    pub struct S;\n    impl crate::T for S { fn a(n: u8) -> u8 { n } }\n}\npub mod r { pub use crate::m2::S; }\npub fn caller(z: u8) -> u8 { use crate::T; if z > 1 { r::S::a(z) } else { 0 } }\n")], &["m1::S::a", "q"]),
     ("inherent_of_another_type_re_exported", &[("src/lib.rs", "pub trait Tr { fn x(n: u8) -> u8; fn y(n: u8) -> u8; }\npub fn p(n: u8) -> u8 { if n > 0 { crate::q::S::x(n - 1) } else { 0 } }\npub mod q {\n    pub struct S;\n    impl S { pub fn x(n: u8) -> u8 { if n > 0 { crate::p(n - 1) } else { 0 } } }\n}\npub mod m { pub struct S; }\npub mod r { pub use crate::m::S; }\npub mod n {\n    impl crate::Tr for crate::r::S {\n        fn x(n: u8) -> u8 { n }\n        fn y(z: u8) -> u8 { if z > 1 { Self::x(z) } else { 0 } }\n    }\n}\npub fn caller(z: u8) -> u8 { use crate::Tr; if z > 1 { r::S::x(z) } else { 0 } }\n")], &["p", "q::S::x"]),
@@ -212,7 +203,6 @@ fn a_raw_owner_counts_like_a_plain_one() {
 #[test]
 fn calls_written_alike_keep_their_own_targets() {
     let mods = "pub mod safe { pub fn a(x: u8) -> u8 { x } }\npub mod bad { pub fn a(x: u8) -> u8 { if x > 1 { crate::run(x - 1) } else { x } } }\n";
-    let generic = "pub struct G<T>(T);\nimpl G<u8> { pub fn a(x: u8) -> u8 { x } }\nimpl G<u16> { pub fn a(x: u8) -> u8 { if x > 1 { run(x - 1) } else { x } } }\n";
     let run = |first: &str, second: &str| {
         format!("pub fn run(x: u8) -> u8 {{ if x > 1 {{ {first} }} else {{ {second} }} }}\n")
     };
@@ -234,12 +224,6 @@ fn calls_written_alike_keep_their_own_targets() {
             "use crate::safe as m; m::a(x - 1)",
             "use crate::bad as m; m::a(x - 1)",
             ["bad::a", "run"],
-        ),
-        (
-            generic,
-            "G::<u8>::a(x - 1)",
-            "G::<u16>::a(x - 1)",
-            ["G<u16>::a", "run"],
         ),
     ];
     for (items, one, other, expected) in cases {

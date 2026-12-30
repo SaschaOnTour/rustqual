@@ -123,9 +123,9 @@ pub struct Summary {
     pub tq_no_sut_warnings: usize,
     /// Number of TQ-003 warnings: untested production functions.
     pub tq_untested_warnings: usize,
-    /// Number of TQ-004 warnings: uncovered production functions (LCOV).
+    /// Number of TQ-004 warnings: uncovered production functions (coverage report).
     pub tq_uncovered_warnings: usize,
-    /// Number of TQ-005 warnings: untested logic branches (LCOV).
+    /// Number of TQ-005 warnings: untested logic branches (coverage report).
     pub tq_untested_logic_warnings: usize,
     /// Number of structural binary check warnings mapped to SRP.
     pub structural_srp_warnings: usize,

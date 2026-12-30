@@ -4,11 +4,12 @@ use std::path::Path;
 /// Per-file coverage data extracted from an LCOV file.
 #[derive(Debug, Clone, Default)]
 pub struct LcovFileData {
-    /// How often each function ran: by its symbol and the line its record
-    /// gives (`FN:line,name`, `None` without one). One symbol at two lines is
-    /// two functions, as a report of short names writes a free `q` and a
-    /// method `q`.
-    pub functions: HashMap<(String, Option<usize>), u64>,
+    /// How often each function ran: by its symbol and where its record
+    /// says it starts, the line (`FN:line,name`, `None` without one) and
+    /// the 1-based column (a JSON export's first region; lcov has none). One
+    /// symbol at two places is two functions, as a report of short names
+    /// writes a free `q` and a method `q`.
+    pub functions: HashMap<(String, Option<usize>, Option<usize>), u64>,
     /// Line hit counts: line_number → execution count (from DA:line,count).
     pub line_hits: HashMap<usize, u64>,
 }
@@ -43,7 +44,7 @@ impl Record {
         let lines = self.function_lines;
         let functions = self.function_hits.into_iter().map(|(symbol, hits)| {
             let line = lines.get(&symbol).copied();
-            ((symbol, line), hits)
+            ((symbol, line, None), hits)
         });
         LcovFileData {
             functions: functions.collect(),
@@ -106,12 +107,21 @@ fn insert_record(record: &str, file_data: &mut Record) {
     }
 }
 
-/// Parse an LCOV file into per-file coverage data.
-/// Operation: line-by-line parsing with state machine logic.
+/// Parse a coverage report into per-file coverage data: an `llvm-cov`
+/// JSON export (`cargo llvm-cov --json`) where the text is one, lcov
+/// otherwise.
+/// Integration: read, then the reader the content asks for.
 pub(crate) fn parse_lcov(path: &Path) -> Result<HashMap<String, LcovFileData>, String> {
-    let content = std::fs::read_to_string(path)
-        .map_err(|e| format!("Failed to read LCOV file {}: {e}", path.display()))?;
+    let content = std::fs::read_to_string(path).map_err(|e| format!("it cannot be read: {e}"))?;
+    match content.trim_start().starts_with('{') {
+        true => super::llvm_json::parse_export(&content),
+        false => Ok(parse_lcov_text(&content)),
+    }
+}
 
+/// Parse the text of an LCOV file.
+/// Operation: line-by-line parsing with state machine logic.
+fn parse_lcov_text(content: &str) -> HashMap<String, LcovFileData> {
     let mut result: HashMap<String, LcovFileData> = HashMap::new();
     let mut current_file = String::new();
     let mut current_data = Record::default();
@@ -140,5 +150,5 @@ pub(crate) fn parse_lcov(path: &Path) -> Result<HashMap<String, LcovFileData>, S
         result.entry(current_file).or_default().absorb(data);
     }
 
-    Ok(result)
+    result
 }

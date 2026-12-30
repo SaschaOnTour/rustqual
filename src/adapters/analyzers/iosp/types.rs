@@ -149,16 +149,15 @@ pub struct FunctionAnalysis {
     pub line: usize,
     /// 0-based column of the name: with file and line its identity.
     pub column: usize,
-    /// How many lines above its name its header starts, attributes left out
-    /// (`pub fn` may stand above the name): a coverage report records that line.
-    pub header_above: usize,
-    /// The names rustc writes in front of its own in a symbol, as far as the
-    /// file tells: inline modules, outer functions, the type and the trait
-    /// of its `impl`. What tells namesakes on one line apart in a report.
-    pub symbol_path: Vec<String>,
-    /// The trait of its `impl` as written, raw names unrawed and blanks left
-    /// out (`T<u8>`, `m::T`), or the trait it is a default method of; `None`
-    /// outside a trait.
+    /// Where its header starts, attributes left out: the line and 0-based
+    /// column of its visibility or the first word of its signature (`pub`,
+    /// `const`, `fn`). A coverage report records the function there.
+    pub header: (usize, usize),
+    /// The trait of its `impl` as the code there means it: raw names
+    /// unrawed, through the imports where the `impl` stands, with arguments
+    /// (`crate::m::T<u8>` for `impl Alias<u8> for S` after `use crate::m::T
+    /// as Alias`), or the trait it is a default method of; `None` outside a
+    /// trait.
     pub trait_path: Option<String>,
     pub classification: Classification,
     /// Optional: the parent impl type (e.g. "MyStruct")
