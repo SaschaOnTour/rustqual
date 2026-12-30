@@ -91,6 +91,7 @@ pub(super) fn build_function_analysis(parts: FunctionParts) -> FunctionAnalysis 
         column,
         header_above: 0,
         symbol_path: Vec::new(),
+        trait_path: None,
         classification,
         parent_type,
         iosp_suppressed: false,

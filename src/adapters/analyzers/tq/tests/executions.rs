@@ -25,6 +25,7 @@ fn at(line: usize, path: &[&str]) -> Declared {
         lines: (line, line),
         path: path.iter().map(|s| s.to_string()).collect(),
         arguments: Vec::new(),
+        trait_arguments: Vec::new(),
     }
 }
 

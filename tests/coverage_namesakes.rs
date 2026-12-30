@@ -144,3 +144,20 @@ fn a_run_alone_says_whether_a_function_is_tested() {
         ["helper", "m::B::work"]
     );
 }
+
+/// `impl T<u8> for B` and `impl T<u16> for B` on one line: only the second
+/// never ran, and the trait's arguments say which run is whose (#89 R6-11).
+#[test]
+fn a_trait_argument_tells_two_impls_on_one_line_apart() {
+    let lib = "pub trait T<A>{fn q()->u8;}\n\
+               pub struct B; impl T<u8> for B{fn q()->u8{1}} impl T<u16> for B{fn q()->u8{2}}\n\
+               // qual:api\npub fn run()->u8{<B as T<u8>>::q()+<B as T<u16>>::q()}\n\
+               #[test]fn check(){assert_eq!(<B as T<u8>>::q(),1);}\n";
+    let report = "SF:src/lib.rs\n\
+                  FN:2,_RNvXCs5kkBy80SqlW_14probe_traitgenNtB2_1BINtB2_1ThE1q\n\
+                  FN:2,_RNvXs_Cs5kkBy80SqlW_14probe_traitgenNtB4_1BINtB4_1TtE1q\n\
+                  FNDA:1,_RNvXCs5kkBy80SqlW_14probe_traitgenNtB2_1BINtB2_1ThE1q\n\
+                  FNDA:0,_RNvXs_Cs5kkBy80SqlW_14probe_traitgenNtB4_1BINtB4_1TtE1q\n\
+                  DA:2,1\nend_of_record\n";
+    assert_eq!(tq_findings(lib, report), pairs(&[("uncovered", "B::q")]));
+}

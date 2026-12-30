@@ -10,6 +10,7 @@ pub(crate) mod value_bindings;
 pub(crate) mod visitor;
 
 pub use classify::classify_function;
+use syn::ext::IdentExt;
 use syn::{File, ImplItem, Item, ItemFn, TraitItem};
 pub use types::*;
 
@@ -168,6 +169,10 @@ impl<'a> Analyzer<'a> {
         let type_name = extract_type_name(item_impl);
         let trait_impl = item_impl.trait_.is_some();
         let symbol_path = impl_symbol_path(item_impl);
+        let trait_path = item_impl
+            .trait_
+            .as_ref()
+            .map(|(_, path, _)| written_path(path));
         item_impl
             .items
             .iter()
@@ -187,6 +192,7 @@ impl<'a> Analyzer<'a> {
                     fa.is_test = in_test || is_test_scope(&method.attrs, true);
                     fa.header_above = header_above(&method.vis, &method.sig);
                     fa.symbol_path = symbol_path.clone();
+                    fa.trait_path = trait_path.clone();
                     Some(fa)
                 } else {
                     None
@@ -204,6 +210,7 @@ impl<'a> Analyzer<'a> {
         in_test: bool,
     ) -> Vec<FunctionAnalysis> {
         let trait_name = item_trait.ident.to_string();
+        let trait_path = Some(item_trait.ident.unraw().to_string());
         item_trait
             .items
             .iter()
@@ -224,6 +231,7 @@ impl<'a> Analyzer<'a> {
                     fa.is_test = in_test || is_test_scope(&method.attrs, true);
                     fa.header_above = header_above(&syn::Visibility::Inherited, &method.sig);
                     fa.symbol_path = vec![trait_name.clone()];
+                    fa.trait_path = trait_path.clone();
                     Some(fa)
                 } else {
                     None
@@ -321,6 +329,28 @@ fn impl_symbol_path(item_impl: &syn::ItemImpl) -> Vec<String> {
         .as_ref()
         .and_then(|(_, path, _)| last(path));
     own.into_iter().chain(trait_name).collect()
+}
+
+/// `path` as text, raw names unrawed and blanks left out, with the
+/// arguments of each segment (`m::T<u8>`).
+/// Operation: segment formatting.
+pub(crate) fn written_path(path: &syn::Path) -> String {
+    use quote::ToTokens;
+    let segment = |s: &syn::PathSegment| {
+        let args = match &s.arguments {
+            syn::PathArguments::None => String::new(),
+            args => args.to_token_stream().to_string(),
+        };
+        let args: String = args.chars().filter(|c| !c.is_whitespace()).collect();
+        format!("{}{args}", s.ident.unraw())
+    };
+    let segments: Vec<String> = path.segments.iter().map(segment).collect();
+    let lead = if path.leading_colon.is_some() {
+        "::"
+    } else {
+        ""
+    };
+    format!("{lead}{}", segments.join("::"))
 }
 
 /// `signature` with the `const` generics of the `impl` or trait around it: a value

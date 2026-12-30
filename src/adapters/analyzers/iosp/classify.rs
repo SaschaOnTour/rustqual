@@ -8,7 +8,9 @@ use crate::domain::analysis_data::LocalCall;
 use super::fixed_value::is_fixed_value;
 use super::local_items::{declared_in, LocalFn};
 use super::nested::lines_of_items;
-use super::types::{CallOccurrence, Classification, ComplexityMetrics, LogicOccurrence};
+use super::types::{
+    CallOccurrence, Classification, ComplexityMetrics, LogicOccurrence, WrittenCall,
+};
 use super::value_bindings::parameters_of;
 use super::visitor::BodyVisitor;
 
@@ -48,7 +50,7 @@ pub(crate) fn classify_from_findings(
 pub(crate) type OwnCalls = (
     Vec<String>,
     Vec<LocalCall>,
-    std::collections::BTreeMap<String, Vec<String>>,
+    std::collections::BTreeMap<String, Vec<WrittenCall>>,
 );
 
 /// Build classification result from a BodyVisitor's collected data. A call
@@ -105,7 +107,7 @@ pub fn classify_function(
     let (logic, own_calls, metrics) = measured(visitor, body, fixed);
     let (classification, metrics, mut own) = build_classification_result(logic, own_calls, metrics);
     // Every distinct path a name is written as, in the order of the calls.
-    let mut by_name = std::collections::BTreeMap::<String, Vec<String>>::new();
+    let mut by_name = std::collections::BTreeMap::<String, Vec<WrittenCall>>::new();
     paths
         .into_iter()
         .filter(|(name, _)| own.0.contains(name))

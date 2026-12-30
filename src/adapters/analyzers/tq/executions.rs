@@ -19,6 +19,8 @@ struct Run {
     path: Vec<String>,
     /// The arguments of its `impl`'s type, in order (`impl_arguments`).
     arguments: Vec<String>,
+    /// The arguments of its `impl`'s trait, in order (`impl_arguments`).
+    trait_arguments: Vec<String>,
     hits: u64,
 }
 
@@ -37,6 +39,9 @@ pub(crate) struct Declared {
     /// The arguments of its `impl`'s type, in order, as written
     /// (`u8`, `u16` of `impl B<u8, u16>`), compared by `same_argument`.
     pub(crate) arguments: Vec<String>,
+    /// The arguments of its `impl`'s trait, in order, as written (`u8` of
+    /// `impl T<u8> for B`), compared like `arguments`.
+    pub(crate) trait_arguments: Vec<String>,
 }
 
 impl Declared {
@@ -58,7 +63,9 @@ impl Declared {
         let mut words = run.path.iter();
         let ordered = self.path.iter().all(|name| words.any(|w| w == name));
         let pairs = self.arguments.iter().zip(&run.arguments);
+        let of_trait = self.trait_arguments.iter().zip(&run.trait_arguments);
         let shared = pairs
+            .chain(of_trait)
             .filter(|(own, theirs)| same_argument(own, theirs))
             .count();
         ordered.then_some((self.path.len(), shared))
@@ -80,11 +87,13 @@ impl Executions {
         let mut by_name: HashMap<String, Vec<Run>> = HashMap::new();
         data.functions.iter().for_each(|((symbol, line), hits)| {
             if let Some((name, path)) = parts(symbol) {
+                let (arguments, trait_arguments) = impl_arguments(symbol);
                 let run = Run {
                     symbol: symbol.clone(),
                     line: *line,
                     path,
-                    arguments: impl_arguments(symbol),
+                    arguments,
+                    trait_arguments,
                     hits: *hits,
                 };
                 by_name.entry(name).or_default().push(run);
@@ -129,11 +138,19 @@ impl Executions {
         };
         let fitting: Vec<&Run> = candidates.iter().copied().filter(mine).collect();
         // Runs a rival fits exactly as closely say nothing, unless none of
-        // them ran: then neither did this function. One a rival fits better
-        // is the rival's.
+        // them ran and there is one for each function they fit: then
+        // neither ran. With fewer runs one of them may be no part of the
+        // build (`#[cfg(not(test))]`), and which one is not known. One a
+        // rival fits better is the rival's.
         let tied = |run: &&Run| me.names(run).is_some_and(|own| closest(run) == Some(own));
         let unclear: Vec<&Run> = candidates.into_iter().filter(tied).collect();
-        let never = !unclear.is_empty() && unclear.iter().all(|r| r.hits == 0);
+        let fits = |rival: &&&Declared| {
+            unclear
+                .iter()
+                .any(|run| rival.names(run).is_some() && rival.names(run) == me.names(run))
+        };
+        let sharing = 1 + rivals.iter().filter(fits).count();
+        let never = unclear.len() >= sharing && unclear.iter().all(|r| r.hits == 0);
         match (fitting.is_empty(), never) {
             (false, _) => Some(fitting.iter().map(|r| r.hits).sum()),
             (true, true) => Some(0),
@@ -151,6 +168,11 @@ fn declared(fa: &FunctionAnalysis) -> Declared {
         lines: (fa.line.saturating_sub(fa.header_above), fa.line),
         path: fa.symbol_path.iter().map(plain).collect(),
         arguments: parent.map(type_arguments).unwrap_or_default(),
+        trait_arguments: fa
+            .trait_path
+            .as_deref()
+            .map(type_arguments)
+            .unwrap_or_default(),
     }
 }
 

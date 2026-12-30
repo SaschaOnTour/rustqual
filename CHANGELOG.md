@@ -106,9 +106,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arguments of an `impl` are compared whole and in their places (`B<u8, u16>`
   is not `B<u16, u8>`, `B<Vec<u8>>` not `B<Vec<u16>>`, `B<m::C>` not
   `B<n::C>`; pointers, arrays and lifetimes likewise), a type named in other
-  scripts (`B<Größe>`) included, and two functions a symbol cannot tell apart
-  (two local `q` of one body on one line) get no runs at all, since a run of
-  the one would count for both; where none of them ran, both never ran.
+  scripts (`B<Größe>`) included, a `char` value (`B<'a'>` is not `B<'b'>`) and
+  a trait's arguments (`impl T<u8> for B` is not `impl T<u16> for B`) too, and
+  two functions a symbol cannot tell apart (two local `q` of one body on one
+  line) get no runs at all, since a run of the one would count for both; where
+  each has a record and none of them ran, both never ran. A single record for
+  two such functions says nothing, since one of them may be no part of the
+  test build (`#[cfg(not(test))]`).
 - **The `dot` graph draws what leaf reclassification and `qual:recursive` read:**
   every call is resolved once, and all three follow the result, so the graph no
   longer guesses on its own (it preferred the caller's file to the module a path
@@ -118,6 +122,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `use crate::m as alias; alias::a()`) what it names, a path through a type no free
   function of that name (`Ext::connect()` is no `connect()`), and a function declared
   in a body is drawn as called from that body alone, shadowing a namesake outside.
+  A call into a generic `impl` reaches the `impl` its arguments name, also as
+  `G::<r#u8>` or with a `char` value such as `G::<'@'>` or `G::<'<'>`, in an
+  inline module too. `qual:recursive` takes out the path that is the
+  recursion and keeps the others of the same name: `{ use crate::run as invoke;
+  invoke(x - 1) }` beside `{ use crate::other::a as invoke; invoke(x) }` keeps
+  the call of `other::a`, in IOSP and in the graph.
   Where a call cannot be placed (a method call, a re-export), it reaches the
   candidates of the caller's own type first, then those of its file.
 - **Column 1 is a column:** a name at the start of its line is shown in column 1;
@@ -157,8 +167,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   included. A call is read as it is written however it is written: through
   parentheses or a reference (`(a)(x)`, `(&a)(x)`), through a qualified type
   (`<S>::a()`, `<m::S>::a()` the `a` of `m`'s `S`; `<S as T>::a()` the trait's,
-  its `impl`'s for `S` or the trait's default, while `S::a()` is the inherent
-  one where `S` has both in one module), through a raw
+  its `impl`'s for `S` or the trait's default, also in parentheses or behind a
+  `&`, through an alias of the trait at the call or a raw name, and of
+  `<S as T<u8>>::a()` or `<S as m::T>::a()` the `impl` of exactly that trait
+  where both write it alike in one module; where the trait the call names
+  cannot be told from another of that name, either may be meant and the call is
+  not reported, and a trait no `impl` of the workspace has (`<S as
+  fmt::Debug>::fmt()` of a derive) reaches nothing; `S::a()` is the inherent one
+  where `S` has both in one module, `impl r#S` included), through a raw
   identifier (`r#a()`, `r#S::a()`, `impl r#type`), and through an import or an
   alias (`use crate::m::a as invoke; invoke()`); two calls written alike in two
   scopes (`invoke()` after two different `use … as invoke`) each keep what they
@@ -171,6 +187,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   even where a module of the type's name exists elsewhere (`Config::from`
   beside a `mod Config`). A call through a `type` alias
   (`type Alias = S; Alias::a()`) is not followed, a known limit.
+  Known limits too, each pinned by a test: a path is matched by names, so a
+  namesake in another module can be taken for what it names. `m::a()` may be
+  taken for the `a` of a type `m` in another module, `Alias::b()` after `use
+  m::S as Alias` or `crate::a()` after `pub use inner::safe as a` for another
+  module's `S::b` or `a`, a `use m::a as invoke` or `super::a()` of a module a
+  body declares for an `a` outside the body, and a glob `use` of the workspace
+  hides a local function beside it. Where that namesake leads back to the
+  caller, both are reported, though they form no ring; the other way round a
+  ring is missed (`Self::a()` answered by a trait's default method beside
+  another module's `S::a`, a type argument behind an alias or a root such as
+  `G::<Alias>` or `G::<crate::C>`, an `impl Alias for S` after `use T as
+  Alias`). TQ-003 likewise counts `invoke()` after `use crate::lib::q as
+  invoke` for an unrelated `fn invoke`, and `.q()` for every method `q`. A
+  resolver that knows what each path names, from the SCIP index, is #95.
 - **A type the workspace only implements a trait for is not its own:**
   `Vec::new()`, `u64::from(x)`, `Arc::try_unwrap(a)` are no own calls because of
   an `impl Ext for Vec<u8>` somewhere; only the associated functions of a type the

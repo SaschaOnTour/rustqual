@@ -74,6 +74,21 @@ impl<'m> CallTargets<'m> {
         let found = calls.into_iter().find(|(c, _)| c == call);
         found.map_or(&[], |(_, t)| t.as_slice())
     }
+
+    /// Take the targets at `paths` (places among those `targets` gives) out
+    /// of the call `call` of function `i`: the paths a recursion writes,
+    /// which `qual:recursive` removes while the call's other paths stay.
+    /// Operation: filter in place.
+    pub(crate) fn drop_paths(&mut self, i: usize, call: &str, paths: &[usize]) {
+        let calls = self.targets.get_mut(i).into_iter().flatten();
+        if let Some((_, targets)) = calls.into_iter().find(|(c, _)| c == call) {
+            let mut at = 0;
+            targets.retain(|_| {
+                at += 1;
+                !paths.contains(&(at - 1))
+            });
+        }
+    }
 }
 
 /// Record on each function the functions its calls reach, by place, for the

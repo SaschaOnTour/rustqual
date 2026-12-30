@@ -81,6 +81,28 @@ pub struct CallOccurrence {
     pub local: Option<crate::domain::analysis_data::LocalCall>,
 }
 
+/// An own call as its imports write it: the path, with the arguments of its
+/// type where the call writes them (`crate::model::G<u8>::mk`), and the trait
+/// a qualified path names (`T<u8>` of `<S as T<u8>>::a`, written as the
+/// imports where the call stands write it), kept apart from the path so no
+/// character of an argument (`G::<'@'>`) can be taken for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WrittenCall {
+    pub path: String,
+    pub of_trait: Option<String>,
+}
+
+impl WrittenCall {
+    /// A call as written, of no trait.
+    /// Operation: construction.
+    pub fn plain(path: &str) -> Self {
+        Self {
+            path: path.to_string(),
+            of_trait: None,
+        }
+    }
+}
+
 /// Compute severity from a classification's violation data.
 /// Operation: match on classification with arithmetic logic.
 pub fn compute_severity(classification: &Classification) -> Option<Severity> {
@@ -134,6 +156,10 @@ pub struct FunctionAnalysis {
     /// file tells: inline modules, outer functions, the type and the trait
     /// of its `impl`. What tells namesakes on one line apart in a report.
     pub symbol_path: Vec<String>,
+    /// The trait of its `impl` as written, raw names unrawed and blanks left
+    /// out (`T<u8>`, `m::T`), or the trait it is a default method of; `None`
+    /// outside a trait.
+    pub trait_path: Option<String>,
     pub classification: Classification,
     /// Optional: the parent impl type (e.g. "MyStruct")
     pub parent_type: Option<String>,
@@ -170,7 +196,7 @@ pub struct FunctionAnalysis {
     /// (`invoke` → `crate::m::a`), every distinct path in the order of the
     /// calls: two calls written alike under different imports are two
     /// calls. A call no import rewrites is there as written.
-    pub call_paths: std::collections::BTreeMap<String, Vec<String>>,
+    pub call_paths: std::collections::BTreeMap<String, Vec<WrittenCall>>,
     /// Where the functions its calls reach stand, as the call graph draws
     /// them: filled once every call is resolved (`app::call_targets`).
     pub callees: Vec<crate::domain::FunctionPlace>,

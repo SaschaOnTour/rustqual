@@ -7,8 +7,10 @@ use crate::domain::findings::DryFindingKind;
 use crate::report::AnalysisResult;
 
 mod alias_markers;
+mod call_forms;
 mod call_graph;
 mod call_kinds;
+mod call_limits;
 mod call_resolution;
 mod components;
 mod coupling;

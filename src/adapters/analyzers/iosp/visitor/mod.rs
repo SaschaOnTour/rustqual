@@ -27,7 +27,7 @@ pub(crate) struct BodyVisitor<'a> {
     pub logic: Vec<LogicOccurrence>,
     pub own_calls: Vec<CallOccurrence>,
     /// For an own call its imports write otherwise, the call and that path.
-    pub call_paths: Vec<(String, String)>,
+    pub call_paths: Vec<(String, crate::adapters::analyzers::iosp::types::WrittenCall)>,
     /// Current nesting depth for closures (to optionally skip them)
     pub(super) closure_depth: usize,
     /// Whether we're inside a for-loop's iterator expression (skip logic there)
@@ -241,6 +241,21 @@ impl<'a> BodyVisitor<'a> {
         Some(names.join("::"))
     }
 
+    /// A call's function expression without the parentheses, groups and
+    /// references around it (`(&a)` → `a`).
+    /// Operation: loop over the wrappers.
+    pub(super) fn peeled(expr: &syn::Expr) -> &syn::Expr {
+        let mut expr = expr;
+        loop {
+            expr = match expr {
+                syn::Expr::Paren(p) => &p.expr,
+                syn::Expr::Group(g) => &g.expr,
+                syn::Expr::Reference(r) => &r.expr,
+                _ => return expr,
+            };
+        }
+    }
+
     /// The segments of the path a call's function expression names, as
     /// `extract_call_name` reads them, each with the arguments it is written
     /// with, whitespace left out (`u16` of `G::<u16>`, of `<G<u16>>`).
@@ -248,16 +263,7 @@ impl<'a> BodyVisitor<'a> {
     pub(super) fn call_segments(expr: &syn::Expr) -> Option<Vec<(String, Option<String>)>> {
         use quote::ToTokens;
         use syn::ext::IdentExt;
-        let mut expr = expr;
-        loop {
-            expr = match expr {
-                syn::Expr::Paren(p) => &p.expr,
-                syn::Expr::Group(g) => &g.expr,
-                syn::Expr::Reference(r) => &r.expr,
-                _ => break,
-            };
-        }
-        let syn::Expr::Path(syn::ExprPath { qself, path, .. }) = expr else {
+        let syn::Expr::Path(syn::ExprPath { qself, path, .. }) = Self::peeled(expr) else {
             return None;
         };
         let segment = |s: &syn::PathSegment| {

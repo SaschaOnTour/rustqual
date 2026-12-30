@@ -95,3 +95,11 @@ fn a_symbol_keeps_the_names_in_front_in_order() {
 fn a_symbol_of_a_type_alone_names_no_function() {
     assert_eq!(function_of("<impl Foo<A>>"), None);
 }
+
+/// A bracket or a comma in a `char` argument divides nothing (#89 R6-08).
+#[test]
+fn a_char_argument_is_one_argument() {
+    use crate::adapters::analyzers::tq::symbols::type_arguments;
+    assert_eq!(type_arguments("B<'<', u8>"), vec!["'<'", "u8"]);
+    assert_eq!(type_arguments("B<',', u8>"), vec!["','", "u8"]);
+}

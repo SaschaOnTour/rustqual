@@ -73,7 +73,7 @@ fn recursive_annotation_drops_self_calls_only() {
     )]
     .into();
     let modules = crate::adapters::shared::reachability::ModulePlaces::default();
-    let calls = crate::app::call_targets::CallTargets::of(std::slice::from_ref(&fa), &modules);
-    apply_recursive_annotations(std::slice::from_mut(&mut fa), &recursive_lines, &calls);
+    let mut calls = crate::app::call_targets::CallTargets::of(std::slice::from_ref(&fa), &modules);
+    apply_recursive_annotations(std::slice::from_mut(&mut fa), &recursive_lines, &mut calls);
     assert_eq!(fa.own_calls, vec!["other".to_string()]);
 }

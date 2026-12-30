@@ -6,7 +6,8 @@ use syn::{Expr, ExprCall, ExprMethodCall};
 
 use super::BodyVisitor;
 use crate::adapters::analyzers::iosp::import_paths::through_imports;
-use crate::adapters::analyzers::iosp::types::CallOccurrence;
+use crate::adapters::analyzers::iosp::local_items::LocalFn;
+use crate::adapters::analyzers::iosp::types::{CallOccurrence, WrittenCall};
 use crate::adapters::analyzers::iosp::value_bindings::names_a_value;
 use crate::adapters::shared::path_segments;
 
@@ -18,7 +19,7 @@ pub(super) fn walk_call(v: &mut BodyVisitor<'_>, expr: &Expr) {
     // A call is the workspace's as written or as its imports write it
     // (`invoke` after `use crate::m::a as invoke;`); the latter is kept for
     // resolving it.
-    let resolve = |s: &BodyVisitor<'_>, func: &Expr| -> Option<(CallOccurrence, Option<String>)> {
+    let resolve = |s: &BodyVisitor<'_>, func: &Expr| -> Option<(CallOccurrence, WrittenCall)> {
         if s.in_lenient_nested_context() {
             return None;
         }
@@ -46,21 +47,23 @@ pub(super) fn walk_call(v: &mut BodyVisitor<'_>, expr: &Expr) {
         let path = through.and_then(|(p, within)| s.own_through(&p, within).then_some(p));
         let value = names_a_value(&s.visible, &name);
         let own = !value && (path.is_some() || own_as(&name));
-        let path = completed(func, path, &name);
+        let written = WrittenCall {
+            path: completed(func, path).unwrap_or_else(|| name.clone()),
+            of_trait: named_trait(func, &s.visible),
+        };
         let occurrence = CallOccurrence {
             local: s.local_target(&name),
             name,
             line: func.span().start().line,
         };
-        (!recursive && own).then_some((occurrence, path))
+        (!recursive && own).then_some((occurrence, written))
     };
     if let Expr::Call(ExprCall { func, .. }) = expr {
-        if let Some((occ, path)) = resolve(v, func) {
+        if let Some((occ, written)) = resolve(v, func) {
             // A call only a function declared in a body answers is drawn by
             // its place; its spelling says nothing of a namesake's call.
             let only_local = occ.local.as_ref().is_some_and(|l| l.only);
             if !only_local {
-                let written = path.unwrap_or_else(|| occ.name.clone());
                 v.call_paths.push((occ.name.clone(), written));
             }
             v.own_calls.push(occ);
@@ -71,34 +74,52 @@ pub(super) fn walk_call(v: &mut BodyVisitor<'_>, expr: &Expr) {
 
 /// The path a call is resolved as, with what its imports leave out: the
 /// type's arguments (`G::<u8>::mk`, also behind an import:
-/// `crate::model::G<u8>::mk`), which say which `impl`, and the trait of
-/// `<S as T>::a` (`S::a@T`).
-/// Operation: two optional additions.
-fn completed(func: &Expr, path: Option<String>, name: &str) -> Option<String> {
-    let path = match (path, with_type_arguments(func)) {
+/// `crate::model::G<u8>::mk`), which say which `impl`.
+/// Operation: an optional addition.
+fn completed(func: &Expr, path: Option<String>) -> Option<String> {
+    match (path, with_type_arguments(func)) {
         (Some(path), Some(typed)) => Some(retyped(&path, &typed)),
         (path, typed) => path.or(typed),
-    };
-    match named_trait(func) {
-        Some(t) => Some(format!("{}@{t}", path.as_deref().unwrap_or(name))),
-        None => path,
     }
 }
 
-/// The trait a qualified path names (`T` of `<S as T>::a`).
-/// Operation: shape match.
-fn named_trait(func: &Expr) -> Option<String> {
+/// The trait a qualified path names (`m::T<u8>` of `<S as m::T<u8>>::a`),
+/// through parentheses and a reference as the call's path is read
+/// (`(&<S as T>::a)(x)`), its head as the imports where the call stands
+/// write it (`crate::T` for `Alias` after `use crate::T as Alias;`).
+/// Operation: shape match + path rewriting.
+fn named_trait(func: &Expr, visible: &[Vec<LocalFn>]) -> Option<String> {
     use syn::ext::IdentExt;
     let Expr::Path(syn::ExprPath {
         qself: Some(q),
         path,
         ..
-    }) = func
+    }) = BodyVisitor::peeled(func)
     else {
         return None;
     };
-    let at = q.position.checked_sub(1)?;
-    path.segments.get(at).map(|s| s.ident.unraw().to_string())
+    let named = path.segments.iter().take(q.position);
+    let names: Vec<String> = named.map(|s| s.ident.unraw().to_string()).collect();
+    let last = path.segments.iter().nth(q.position.checked_sub(1)?)?;
+    let arguments = match &last.arguments {
+        syn::PathArguments::None => String::new(),
+        args => {
+            use quote::ToTokens;
+            let text = args.to_token_stream().to_string();
+            text.chars().filter(|c| !c.is_whitespace()).collect()
+        }
+    };
+    let plain = names.join("::");
+    let lead = if path.leading_colon.is_some() {
+        "::"
+    } else {
+        ""
+    };
+    let through = match lead.is_empty() {
+        true => through_imports(visible, &plain).map(|(p, _)| p),
+        false => None,
+    };
+    Some(format!("{lead}{}{arguments}", through.unwrap_or(plain)))
 }
 
 /// The path `func` calls with the arguments of its segments, whitespace

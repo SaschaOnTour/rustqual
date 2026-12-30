@@ -3,6 +3,7 @@
 //! file is, the qualified name adds the inline modules.
 
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
+use crate::adapters::shared::path_segments;
 use crate::adapters::shared::reachability::{Module, ModulePlaces};
 
 /// The words a path starts from rather than modules it goes through.
@@ -16,19 +17,31 @@ fn is_module_segment(segment: &str) -> bool {
 }
 
 /// A qualified name as a call writes it: `OT::Context::new` for
-/// `OT::Context<'a>::new`.
-/// Operation: a scan that drops what angle brackets hold.
+/// `OT::Context<'a>::new`, `m::G::a` for `m::G<'<'>::a` (a bracket in a
+/// `char` literal opens nothing).
+/// Operation: a scan that drops what angle brackets hold, own call in a
+/// closure.
 pub(crate) fn without_generics(name: &str) -> String {
+    let literal_end = |at: usize| path_segments::char_literal_end(name, at);
     let mut depth = 0usize;
-    let kept = name.chars().filter(|c| {
-        let open = *c == '<';
-        let close = *c == '>';
+    let mut kept = String::new();
+    let mut literal_until = 0;
+    for (at, c) in name.char_indices() {
+        if at >= literal_until {
+            if let Some(end) = literal_end(at) {
+                literal_until = end;
+            }
+        }
+        let in_literal = at < literal_until;
+        let open = c == '<' && !in_literal;
+        let close = c == '>' && !in_literal;
         depth += usize::from(open);
-        let keep = depth == 0;
+        if depth == 0 && c != ' ' {
+            kept.push(c);
+        }
         depth = depth.saturating_sub(usize::from(close));
-        keep
-    });
-    kept.collect::<String>().replace(' ', "")
+    }
+    kept
 }
 
 /// The root a file no crate root reaches stands in: its own, marked as

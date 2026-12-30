@@ -1,6 +1,8 @@
 //! Whether an argument of an `impl`'s type, as the source writes it, is the
 //! one a coverage symbol records.
 
+use crate::adapters::shared::path_segments;
+
 /// Whether the argument `written` in the source is `recorded` in a symbol:
 /// the same shape once paths are cut to their last name and lifetimes and
 /// blanks left out (`Vec<u8>` is `alloc::vec::Vec<u8>`, `&'static u8` is
@@ -73,11 +75,24 @@ fn type_tokens(ty: &str) -> Vec<Token> {
 }
 
 /// `ty` without its lifetimes (`&'static u8` → `& u8`): a symbol has none.
-/// Operation: one pass over the characters.
+/// A `char` literal (`'a'` of `B<'a'>`) is a value, and stays.
+/// Operation: one pass over the characters, own call in a closure.
 fn without_lifetimes(ty: &str) -> String {
+    let literal_end = |at: usize| path_segments::char_literal_end(ty, at);
     let mut out = String::new();
     let mut lifetime = false;
-    for c in ty.chars() {
+    let mut literal_until = 0;
+    for (at, c) in ty.char_indices() {
+        if at < literal_until {
+            out.push(c);
+            continue;
+        }
+        if let Some(end) = literal_end(at) {
+            literal_until = end;
+            lifetime = false;
+            out.push(c);
+            continue;
+        }
         let word = c.is_alphanumeric() || c == '_';
         lifetime = (lifetime && word) || c == '\'';
         if !lifetime {

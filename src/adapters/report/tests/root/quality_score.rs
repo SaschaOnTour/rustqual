@@ -282,6 +282,7 @@ fn test_complexity_in_function_analysis() {
         column: 0,
         header_above: 0,
         symbol_path: Vec::new(),
+        trait_path: None,
         classification: Classification::Operation,
         parent_type: None,
         iosp_suppressed: false,

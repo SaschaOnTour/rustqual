@@ -16,6 +16,7 @@ pub(crate) fn make_result(name: &str, classification: Classification) -> Functio
         column: 0,
         header_above: 0,
         symbol_path: Vec::new(),
+        trait_path: None,
         classification,
         iosp_suppressed: false,
         complexity: None,

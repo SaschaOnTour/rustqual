@@ -254,6 +254,7 @@ fn coverage_lookup_aggregates_monomorphisations() {
         lines: (4, 4),
         path: Vec::new(),
         arguments: Vec::new(),
+        trait_arguments: Vec::new(),
     };
     assert_eq!(
         runs.of_function("append_ticks", &declared, &[]),

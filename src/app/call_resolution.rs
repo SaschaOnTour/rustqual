@@ -7,14 +7,14 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::adapters::analyzers::iosp::FunctionAnalysis;
+use crate::adapters::analyzers::iosp::{FunctionAnalysis, WrittenCall};
 use crate::adapters::shared::path_segments;
 use crate::adapters::shared::reachability::{Module, ModulePlaces};
 use crate::app::call_modules::{
     is_unplaced, module_segments, modules_of, named_module, names_a_foreign_function,
 };
 use crate::app::call_spellings::{
-    item_spellings, with_own_type, without_roots, without_type_arguments, written_as,
+    canonical, item_spellings, with_own_type, without_roots, without_type_arguments, written_as,
 };
 use crate::app::call_targets::Target;
 
@@ -39,7 +39,8 @@ pub(crate) struct Resolver<'m> {
     /// The functions of traits and trait `impl`s, by name: what `Self::x`
     /// may reach beside an inherent `x`.
     of_traits: HashMap<String, Vec<usize>>,
-    /// The trait of each function of a trait or a trait `impl`, by its index.
+    /// The trait of each function of a trait or a trait `impl` as written
+    /// (`FunctionAnalysis.trait_path`), by its index.
     traits: Vec<Option<String>>,
 }
 
@@ -69,10 +70,7 @@ impl<'m> Resolver<'m> {
             .map(|(i, f)| ((f.file.clone(), f.line, f.column), i))
             .collect();
         let parents = results.iter().map(|f| f.parent_type.clone()).collect();
-        let trait_of = |f: &FunctionAnalysis| match f.is_trait_impl {
-            true => f.symbol_path.last().cloned(),
-            false => None,
-        };
+        let trait_of = |f: &FunctionAnalysis| f.trait_path.clone();
         let traits = results.iter().map(trait_of).collect();
         let module_names = stands
             .iter()
@@ -155,7 +153,7 @@ impl<'m> Resolver<'m> {
     /// target per path its imports write it as (`written_as`).
     /// Integration: one resolution per path.
     pub(crate) fn resolve(&self, caller: usize, f: &FunctionAnalysis, call: &str) -> Vec<Target> {
-        let one = |written: &String| self.resolve_written(caller, f, call, written);
+        let one = |written: &WrittenCall| self.resolve_written(caller, f, call, written);
         written_as(f, call).iter().map(one).collect()
     }
 
@@ -168,20 +166,22 @@ impl<'m> Resolver<'m> {
         caller: usize,
         f: &FunctionAnalysis,
         call: &str,
-        written: &str,
+        written: &WrittenCall,
     ) -> Target {
-        let (written, named_trait) = match written.split_once('@') {
-            Some((path, name)) => (path, Some(name)),
-            None => (written, None),
-        };
-        let target = self.resolve_path(caller, f, call, written);
-        let (plain, _) = without_type_arguments(written);
+        let target = self.resolve_path(caller, f, call, &written.path);
+        let (plain, _) = without_type_arguments(&written.path);
         let item = path_segments::segments(&plain)
             .last()
             .map(|s| s.to_string());
-        match (written.starts_with('.'), named_trait) {
+        match (written.path.starts_with('.'), &written.of_trait) {
             (true, _) => target,
-            (false, Some(name)) => self.of_trait(target, name, item.as_deref().unwrap_or(call)),
+            (false, Some(named)) => {
+                // A trait's `impl` for the type may stand in any module.
+                let key = self.item_key(f, &written.path);
+                let everywhere = self.by_item.get(&key).map_or(&[][..], Vec::as_slice);
+                let item = item.as_deref().unwrap_or(call);
+                self.of_trait(caller, target, everywhere, named, item)
+            }
             (false, None) => self.before_traits(target),
         }
     }
@@ -209,16 +209,16 @@ impl<'m> Resolver<'m> {
         }
     }
 
-    /// Of `target`, the functions of an `impl` of `typed` (`G<u8>`), where
-    /// it has any.
+    /// Of `target`, the functions of an `impl` of `typed` (`G<u8>`, also
+    /// as `G<r#u8>`: `canonical`), where it has any.
     /// Operation: filter.
     fn of_impl(&self, target: Target, typed: &str) -> Target {
-        let compact = |t: &str| t.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+        let typed = canonical(typed);
         let narrow = |found: Vec<usize>| {
             let of_type: Vec<usize> = found
                 .iter()
                 .copied()
-                .filter(|i| self.parent(*i).map(compact).as_deref() == Some(typed))
+                .filter(|i| self.parent(*i).map(canonical) == Some(typed.clone()))
                 .collect();
             match of_type.is_empty() {
                 true => found,
@@ -345,15 +345,19 @@ impl<'m> Resolver<'m> {
     /// `by_item` has them, in the order of `resolve`.
     /// Operation: path rewriting + split per path.
     pub(crate) fn item_of(&self, f: &FunctionAnalysis, call: &str) -> Vec<String> {
-        let item = |written: &String| {
-            let written = written.split('@').next().unwrap_or(written);
-            let (path, _) = without_type_arguments(written);
-            if path.starts_with('.') {
-                return path;
-            }
-            let path = with_own_type(&path, f);
-            self.split(without_roots(&path)).1
-        };
+        let item = |written: &WrittenCall| self.item_key(f, &written.path);
         written_as(f, call).iter().map(item).collect()
+    }
+
+    /// The item name the path `written` of a call of `f` ends in, as
+    /// `by_item` has it (`S::a` of `crate::m::S::a`, `.a` of a method call).
+    /// Operation: path rewriting + split.
+    fn item_key(&self, f: &FunctionAnalysis, written: &str) -> String {
+        let (path, _) = without_type_arguments(written);
+        if path.starts_with('.') {
+            return path;
+        }
+        let path = with_own_type(&path, f);
+        self.split(without_roots(&path)).1
     }
 }

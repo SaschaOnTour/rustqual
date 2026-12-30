@@ -25,7 +25,7 @@ use crate::domain::analysis_data::LocalCall;
 pub(crate) fn apply_recursive_annotations(
     results: &mut [FunctionAnalysis],
     recursive_lines: &MarkerLines,
-    targets: &CallTargets<'_>,
+    targets: &mut CallTargets<'_>,
 ) {
     let marked = |fa: &FunctionAnalysis| {
         marker_of(recursive_lines, &fa.file, (fa.line, Some(fa.column))).is_some()
@@ -35,16 +35,33 @@ pub(crate) fn apply_recursive_annotations(
     let placed = Placed(&targets.resolver);
     let rings = Rings::of(results, &marked, &calls, &placed);
     let left = rings.calls_left(results, &calls, &placed);
-    apply(results, left);
+    apply(results, targets, left);
 }
 
-/// Put the calls left in place of the calls of each marked function.
-/// Operation: one assignment per marked function.
-fn apply(results: &mut [FunctionAnalysis], left: Vec<(usize, Vec<String>, Vec<LocalCall>)>) {
-    left.into_iter().for_each(|(i, own, local)| {
-        results[i].own_calls = own;
-        results[i].local_calls = local;
+/// Put the calls left in place of the calls of each marked function, and
+/// take the paths of a recursion out of the targets of the calls that keep
+/// others.
+/// Operation: assignments per marked function.
+fn apply(results: &mut [FunctionAnalysis], targets: &mut CallTargets<'_>, left: Vec<Left>) {
+    left.into_iter().for_each(|left| {
+        let i = left.function;
+        results[i].own_calls = left.own;
+        results[i].local_calls = left.local;
+        // `call_paths` stays: nothing reads it once every call is resolved.
+        left.recursion
+            .iter()
+            .for_each(|(call, paths)| targets.drop_paths(i, call, paths));
     });
+}
+
+/// What a marked function keeps: its own calls and local calls left, and
+/// for each own call kept, the paths it is written as that are a recursion,
+/// by their place among its targets.
+struct Left {
+    function: usize,
+    own: Vec<String>,
+    local: Vec<LocalCall>,
+    recursion: Vec<(String, Vec<usize>)>,
 }
 
 /// Which functions a call can reach.
@@ -61,30 +78,44 @@ impl Calls<'_> {
         targets.flat_map(|t| t.certain().to_vec()).collect()
     }
 
-    /// Whether the call `call` of function `i` may reach `i` itself: it
-    /// reaches `i` among others and is written as a method of its own
-    /// (`.work()`, `Self::work`) or spells `i`'s own name (`walk` of a `cfg`
-    /// twin, `G::<u8>::f`, `crate::S::f` through a re-export). Which one it
-    /// means in a build is not known; taking it for the caller only leaves
-    /// a call out.
-    /// Operation: lookup + comparisons.
-    fn may_be_itself(&self, i: usize, f: &FunctionAnalysis, call: &str) -> bool {
-        let own_kind = call.starts_with('.') || call.starts_with("Self::");
-        let targets = self.targets.targets(i, call);
+    /// For each path the call `call` of function `i` is written as, whether
+    /// it is a recursion through `ring`: it certainly reaches functions of
+    /// the ring alone, or it may reach `i` itself (`may_be_itself`).
+    /// Operation: one decision per path.
+    fn recursion(
+        &self,
+        i: usize,
+        f: &FunctionAnalysis,
+        call: &str,
+        ring: &HashSet<usize>,
+    ) -> Vec<bool> {
         let items = self.targets.resolver.item_of(f, call);
-        let spellings = item_spellings(f);
-        // Every path the name is written as must be a self-call: one that
-        // reaches another function keeps the call.
-        let itself = |(target, item): (&Target, &String)| {
-            let found = match target {
-                Target::Exact(found) | Target::Imported(found) | Target::Guess(found) => found,
-                Target::Nothing => return false,
-            };
-            found.contains(&i)
-                && ((own_kind && f.parent_type.is_some()) || spellings.contains(item))
+        let targets = self.targets.targets(i, call);
+        let one = |(target, item): (&Target, &String)| {
+            let certain = target.certain();
+            (!certain.is_empty() && certain.iter().all(|j| ring.contains(j)))
+                || may_be_itself(i, f, call, target, item)
         };
-        !targets.is_empty() && targets.iter().zip(&items).all(itself)
+        targets.iter().zip(&items).map(one).collect()
     }
+}
+
+/// Whether the call `call` of function `i`, written as a path that
+/// reaches `target` and names `item`, may reach `i` itself: it reaches
+/// `i` among others and is written as a method of its own (`.work()`,
+/// `Self::work`) or spells `i`'s own name (`walk` of a `cfg` twin,
+/// `G::<u8>::f`, `crate::S::f` through a re-export). Which one it means
+/// in a build is not known; taking it for the caller only leaves a call
+/// out.
+/// Operation: comparisons.
+fn may_be_itself(i: usize, f: &FunctionAnalysis, call: &str, target: &Target, item: &str) -> bool {
+    let own_kind = call.starts_with('.') || call.starts_with("Self::");
+    let found = match target {
+        Target::Exact(found) | Target::Imported(found) | Target::Guess(found) => found,
+        Target::Nothing => return false,
+    };
+    found.contains(&i)
+        && ((own_kind && f.parent_type.is_some()) || item_spellings(f).iter().any(|s| s == item))
 }
 
 /// The functions by where their names stand.
@@ -151,17 +182,19 @@ impl Rings {
         results: &[FunctionAnalysis],
         calls: &Calls<'_>,
         placed: &Placed<'_>,
-    ) -> Vec<(usize, Vec<String>, Vec<LocalCall>)> {
+    ) -> Vec<Left> {
         self.of
             .iter()
             .map(|(&i, ring)| {
                 let f = &results[i];
                 let in_ring = |j: &usize| ring.contains(j);
-                let itself = |call: &str| {
-                    let certain = calls.certain(i, call);
-                    (!certain.is_empty() && certain.iter().all(in_ring))
-                        || calls.may_be_itself(i, f, call)
-                };
+                // Each path a name is written as is a call of its own: the
+                // name goes where all of them are a recursion, the paths that
+                // are go where only some are.
+                let paths = |call: &String| (call.clone(), calls.recursion(i, f, call, ring));
+                let by_call: Vec<(String, Vec<bool>)> = f.own_calls.iter().map(paths).collect();
+                let all = |r: &[bool]| !r.is_empty() && r.iter().all(|&b| b);
+                let itself = |call: &str| by_call.iter().any(|(c, r)| c == call && all(r));
                 let recursion = |l: &LocalCall| {
                     let placed = placed.of(f, &l.places);
                     !placed.is_empty()
@@ -171,7 +204,21 @@ impl Rings {
                 let kept = f.own_calls.iter().filter(|c| !itself(c)).cloned().collect();
                 let local = f.local_calls.iter();
                 let local = local.filter(|l| !recursion(l) && (l.only || !itself(&l.name)));
-                (i, kept, local.cloned().collect())
+                let some = |(call, r): &(String, Vec<bool>)| {
+                    let at: Vec<usize> = r
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, b)| **b)
+                        .map(|(k, _)| k)
+                        .collect();
+                    (!at.is_empty() && !all(r)).then(|| (call.clone(), at))
+                };
+                Left {
+                    function: i,
+                    own: kept,
+                    local: local.cloned().collect(),
+                    recursion: by_call.iter().filter_map(some).collect(),
+                }
             })
             .collect()
     }

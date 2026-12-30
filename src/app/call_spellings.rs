@@ -2,7 +2,7 @@
 //! function answers to, a call's paths as its imports write them, without
 //! type arguments or roots.
 
-use crate::adapters::analyzers::iosp::FunctionAnalysis;
+use crate::adapters::analyzers::iosp::{FunctionAnalysis, WrittenCall};
 use crate::adapters::shared::path_segments;
 
 /// The names a call can end in for `f`: a free function's name, a method's
@@ -57,10 +57,10 @@ pub(crate) fn without_type_arguments(path: &str) -> (String, Option<String>) {
 /// The paths `call` of `f` is written as, as its imports write them; the
 /// call itself where none is recorded (a method call).
 /// Operation: lookup with a default.
-pub(crate) fn written_as(f: &FunctionAnalysis, call: &str) -> Vec<String> {
+pub(crate) fn written_as(f: &FunctionAnalysis, call: &str) -> Vec<WrittenCall> {
     match f.call_paths.get(call) {
         Some(paths) if !paths.is_empty() => paths.clone(),
-        _ => vec![call.to_string()],
+        _ => vec![WrittenCall::plain(call)],
     }
 }
 
@@ -75,4 +75,14 @@ pub(crate) fn without_roots(path: &str) -> &str {
         rest = next;
     }
     rest
+}
+
+/// A type or a trait as written, as two spellings of one compare: blanks and
+/// raw markers left out (`impl r#S` is `S`, `G<r#u8>` is `G<u8>`). A root
+/// (`crate::C`) stays: whether it names the `C` another module writes
+/// depends on where each stands.
+/// Operation: filter and replace.
+pub(crate) fn canonical(written: &str) -> String {
+    let compact: String = written.chars().filter(|c| !c.is_whitespace()).collect();
+    compact.replace("r#", "")
 }
