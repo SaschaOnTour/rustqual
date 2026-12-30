@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 use syn::{Block, Item, Path, Stmt};
 
+use crate::adapters::shared::item_shape::item_attrs;
 use crate::adapters::shared::{cfg_test, macro_tokens, use_tree};
 
 /// The names in scope, innermost last.
@@ -241,6 +242,20 @@ impl Locals {
             renamed.chain(members).chain(globs).collect()
         };
         let places = block_functions(block);
+        // What a `#[cfg(test)]` item declares is there in a test build only.
+        let test_items: Vec<&Item> = block
+            .stmts
+            .iter()
+            .filter_map(|stmt| match stmt {
+                Stmt::Item(item) if cfg_test::has_cfg_test(item_attrs(item)) => Some(item),
+                _ => None,
+            })
+            .collect();
+        let test_only: HashSet<(usize, usize)> = spelled_functions(&test_items, "")
+            .into_iter()
+            .map(|(_, start)| (start.line, start.column))
+            .collect();
+        let only_tests = |at: &Option<(usize, usize)>| at.is_some_and(|at| test_only.contains(&at));
         // A type the block declares is another type than an outer one of
         // its name: `S::q` is no outer `S`'s any more.
         let types = block.stmts.iter().filter_map(|stmt| match stmt {
@@ -252,8 +267,9 @@ impl Locals {
         let through = places
             .iter()
             .filter(|(spelling, _)| spelling.contains("::"));
-        through
-            .for_each(|(spelling, at)| self.bind_at(spelling.clone(), false, Named::Function, *at));
+        through.for_each(|(spelling, at)| {
+            self.bind_at(spelling.clone(), only_tests(at), Named::Function, *at)
+        });
         for stmt in &block.stmts {
             let (names, at): (Vec<String>, _) = match stmt {
                 Stmt::Item(Item::Fn(node)) => {
@@ -264,7 +280,8 @@ impl Locals {
                 Stmt::Item(Item::Use(node)) => (imported(node), None),
                 _ => continue,
             };
-            let mut add = |name| self.bind_at(name, false, Named::Function, at);
+            let tests = only_tests(&at);
+            let mut add = |name| self.bind_at(name, tests, Named::Function, at);
             names.into_iter().for_each(&mut add);
         }
     }

@@ -68,6 +68,30 @@ const CASES: &[Case] = &[
     ("test_only_use", &[("src/lib.rs", "pub mod fast { pub fn a(x: u8) -> u8 { x } }\npub mod slow { pub fn a(x: u8) -> u8 { if x > 1 { b(x - 1) } else { x } }\n pub fn b(x: u8) -> u8 { if x > 1 { a(x - 1) } else { x } } }\n#[cfg(test)]\nuse crate::slow::a;\n#[cfg(not(test))]\nuse crate::fast::a;\npub fn run(x: u8) -> u8 { if x > 1 { a(x) } else { x } }\n")], &["slow::a", "slow::b"]),
     ("test_only_use_in_body", &[("src/lib.rs", "pub mod fast { pub fn a(x: u8) -> u8 { x } }\npub mod slow { pub fn a(x: u8) -> u8 { if x > 1 { b(x - 1) } else { x } }\n pub fn b(x: u8) -> u8 { if x > 1 { a(x - 1) } else { x } } }\nuse crate::fast::a;\npub fn run(x: u8) -> u8 { #[cfg(test)] use crate::slow::a; if x > 1 { a(x) } else { x } }\n")], &["slow::a", "slow::b"]),
     ("self_of_a_trait_default", &[("src/lib.rs", "pub mod ops;\npub mod other;\npub trait Tr { fn x(v: u8) -> u8 { v + 1 } }\n"), ("src/ops.rs", "use crate::Tr;\npub struct S;\nimpl Tr for S {}\nimpl S { pub fn run(v: u8) -> u8 { if v > 1 { Self::x(v) } else { 0 } } }\n"), ("src/other.rs", "pub struct S;\nimpl S { pub fn x(v: u8) -> u8 { if v > 1 { bad(v) } else { 0 } } }\npub fn bad(x: u8) -> u8 { if x > 9 { bad(x - 1) } else { x } }\n")], &["S::x", "bad"]),
+    ("marked_alias_twice", &[("src/lib.rs", "// qual:recursive\npub fn run(x:u8)->u8{if x>1{use crate::run as invoke;invoke(x-1)}else{use crate::m::a as invoke;invoke(x)}}\npub mod m{pub fn a(x:u8)->u8{if x>1{crate::run(x-1)}else{x}}}\n")], &["m::a", "run"]),
+    ("qualified_type_path", &[("src/lib.rs", "pub mod m { pub struct S; impl S { pub fn a(x:u8)->u8{if x>1{crate::run(x-1)}else{x}} } }\npub struct S; impl S { pub fn a(x:u8)->u8{x} }\npub fn run(x:u8)->u8{if x>1{<m::S>::a(x-1)}else{x}}\n")], &["m::S::a", "run"]),
+    ("qualified_type_crate", &[("src/lib.rs", "pub mod m { pub struct S; impl S { pub fn a(x:u8)->u8{if x>1{crate::run(x-1)}else{x}} } }\npub struct S; impl S { pub fn a(x:u8)->u8{x} }\npub fn run(x:u8)->u8{if x>1{<crate::m::S>::a(x-1)}else{x}}\n")], &["m::S::a", "run"]),
+    ("qualified_type_rev", &[("src/lib.rs", "pub mod m { pub struct S; impl S { pub fn a(x:u8)->u8{x} } }\npub struct S; impl S { pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}} }\npub fn run(x:u8)->u8{if x>1{<m::S>::a(x-1)}else{x}}\n")], &[]),
+    ("inherent_before_trait", &[("src/lib.rs", "pub struct S;pub trait T{fn a(x:u8)->u8;}\nimpl T for S{fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\nimpl S{pub fn a(x:u8)->u8{x}}\npub fn run(x:u8)->u8{if x>1{S::a(x-1)}else{x}}\n")], &[]),
+    ("trait_named", &[("src/lib.rs", "pub struct S;pub trait T{fn a(x:u8)->u8;}\nimpl T for S{fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\nimpl S{pub fn a(x:u8)->u8{x}}\npub fn run(x:u8)->u8{if x>1{<S as T>::a(x-1)}else{x}}\n")], &["S::a", "run"]),
+    ("test_only_local_fn", &[("src/lib.rs", "pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\npub fn run(x:u8)->u8{#[cfg(test)]fn a(x:u8)->u8{x} if x>1{a(x-1)}else{x}}\n")], &["a", "run"]),
+    ("test_only_local_mod", &[("src/lib.rs", "pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\npub fn run(x:u8)->u8{#[cfg(test)]mod m{pub fn a(x:u8)->u8{x}} #[cfg(test)]use m::a; if x>1{a(x-1)}else{x}}\n")], &["a", "run"]),
+    ("generic_path_argument", &[("src/lib.rs", "pub mod m{pub struct One;pub struct Two;}\npub struct G<T>(T);\nimpl G<m::One>{pub fn a(x:u8)->u8{x}}\nimpl G<m::Two>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\npub fn run(x:u8)->u8{if x>1{G::<m::Two>::a(x-1)}else{x}}\n")], &["G<m :: Two>::a", "run"]),
+    ("generic_path_argument_rev", &[("src/lib.rs", "pub mod m{pub struct One;pub struct Two;}\npub struct G<T>(T);\nimpl G<m::One>{pub fn a(x:u8)->u8{x}}\nimpl G<m::Two>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\npub fn run(x:u8)->u8{if x>1{G::<m::One>::a(x-1)}else{x}}\n")], &[]),
+    ("generic_qualified", &[("src/lib.rs", "pub struct G<T>(T);\nimpl G<u8>{pub fn a(x:u8)->u8{x}}\nimpl G<u16>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\npub fn run(x:u8)->u8{if x>1{<G<u16>>::a(x-1)}else{x}}\n")], &["G<u16>::a", "run"]),
+    ("generic_parenthesised", &[("src/lib.rs", "pub struct G<T>(T);\nimpl G<u8>{pub fn a(x:u8)->u8{x}}\nimpl G<u16>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\npub fn run(x:u8)->u8{if x>1{(G::<u16>::a)(x-1)}else{x}}\n")], &["G<u16>::a", "run"]),
+    ("generic_referenced", &[("src/lib.rs", "pub struct G<T>(T);\nimpl G<u8>{pub fn a(x:u8)->u8{x}}\nimpl G<u16>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\npub fn run(x:u8)->u8{if x>1{(&G::<u16>::a)(x-1)}else{x}}\n")], &["G<u16>::a", "run"]),
+    ("generic_alias", &[("src/lib.rs", "pub struct G<T>(T);\nimpl G<u8>{pub fn a(x:u8)->u8{x}}\nimpl G<u16>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\nuse G as Alias;\npub fn run(x:u8)->u8{if x>1{Alias::<u16>::a(x-1)}else{x}}\n")], &["G<u16>::a", "run"]),
+    ("generic_alias_qualified", &[("src/lib.rs", "pub struct G<T>(T);\nimpl G<u8>{pub fn a(x:u8)->u8{x}}\nimpl G<u16>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\nuse G as Alias;\npub fn run(x:u8)->u8{if x>1{<Alias<u16>>::a(x-1)}else{x}}\n")], &["G<u16>::a", "run"]),
+    ("generic_function_type", &[("src/lib.rs", "pub struct G<T>(T);\nimpl G<fn(u8)->u8>{pub fn a(x:u8)->u8{x}}\nimpl G<fn(u8)->u16>{pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}}\npub fn run(x:u8)->u8{if x>1{G::<fn(u8)->u16>::a(x-1)}else{x}}\n")], &["G<fn (u8) -> u16>::a", "run"]),
+    ("local_beside_an_import", &[("src/lib.rs", "pub fn p(n: u8) -> u8 { if n > 0 { crate::c::a(n - 1) } else { 0 } }\npub mod m { pub fn a(n: u8) -> u8 { n } }\npub mod c {\npub fn a(n: u8) -> u8 { if n > 0 { crate::p(n - 1) } else { 0 } }\npub fn caller(z: u8) -> u8 { use crate::m::a; let k = if z > 1 { a(z) } else { 0 }; let j = { fn a(n: u8) -> u8 { n } a(z) }; k + j }\n}\n")], &["c::a", "p"]),
+    ("inherent_of_another_type", &[("src/lib.rs", "pub trait T { fn a(n: u8) -> u8; }\npub fn q(n: u8) -> u8 { if n > 0 { m1::S::a(n - 1) } else { 0 } }\npub mod m1 {\n    pub struct S;\n    impl S { pub fn a(n: u8) -> u8 { if n > 0 { crate::q(n - 1) } else { 0 } } }\n}\npub mod m2 {\n    pub struct S;\n    impl crate::T for S { fn a(n: u8) -> u8 { n } }\n}\npub mod r { pub use crate::m2::S; }\npub fn caller(z: u8) -> u8 { use crate::T; if z > 1 { r::S::a(z) } else { 0 } }\n")], &["m1::S::a", "q"]),
+    ("inherent_of_another_type_re_exported", &[("src/lib.rs", "pub trait Tr { fn x(n: u8) -> u8; fn y(n: u8) -> u8; }\npub fn p(n: u8) -> u8 { if n > 0 { crate::q::S::x(n - 1) } else { 0 } }\npub mod q {\n    pub struct S;\n    impl S { pub fn x(n: u8) -> u8 { if n > 0 { crate::p(n - 1) } else { 0 } } }\n}\npub mod m { pub struct S; }\npub mod r { pub use crate::m::S; }\npub mod n {\n    impl crate::Tr for crate::r::S {\n        fn x(n: u8) -> u8 { n }\n        fn y(z: u8) -> u8 { if z > 1 { Self::x(z) } else { 0 } }\n    }\n}\npub fn caller(z: u8) -> u8 { use crate::Tr; if z > 1 { r::S::x(z) } else { 0 } }\n")], &["p", "q::S::x"]),
+    ("trait_default_named", &[("src/lib.rs", "pub trait T { fn a(n: u8) -> u8; fn b(n: u8) -> u8 { n } }\npub struct S;\nimpl S {\n    pub fn a(n: u8) -> u8 { if n > 0 { crate::q(n - 1) } else { 0 } }\n    pub fn b(n: u8) -> u8 { if n > 0 { crate::q(n - 1) } else { 0 } }\n}\npub fn q(n: u8) -> u8 { if n > 0 { S::a(n - 1) + S::b(n) } else { 0 } }\nimpl T for S { fn a(n: u8) -> u8 { n } }\npub fn via_trait(z: u8) -> u8 { if z > 1 { <S as T>::a(z) } else { 0 } }\npub fn via_default(z: u8) -> u8 { if z > 1 { <S as T>::b(z) } else { 0 } }\npub fn via_inherent(z: u8) -> u8 { if z > 1 { S::a(z) } else { 0 } }\n")], &["S::a", "S::b", "q", "via_inherent"]),
+    ("trait_named_blanket_only", &[("src/lib.rs", "pub trait T { fn a(n: u8) -> u8; }\nimpl<X> T for X { fn a(n: u8) -> u8 { n } }\npub struct S;\nimpl S { pub fn a(n: u8) -> u8 { if n > 0 { crate::q(n - 1) } else { 0 } } }\npub fn q(n: u8) -> u8 { if n > 0 { S::a(n - 1) } else { 0 } }\npub fn caller(z: u8) -> u8 { if z > 1 { <S as T>::a(z) } else { 0 } }\n")], &["S::a", "q"]),
+    ("trait_default_bad", &[("src/lib.rs", "pub trait T { fn b(n: u8) -> u8 { if n > 0 { crate::q(n - 1) } else { 0 } } }\npub struct S;\nimpl S { pub fn b(n: u8) -> u8 { n } }\nimpl T for S {}\npub fn q(n: u8) -> u8 { if n > 1 { <S as T>::b(n - 1) } else { 0 } }\n")], &["T::b", "q"]),
+    ("qualified_type_leading_colon", &[("src/lib.rs", "pub mod m { pub struct S; impl S { pub fn a(x:u8)->u8 { if x>1 {crate::run(x-1)} else {x} } } }\npub fn run(x:u8)->u8 { if x>1 { <::m::S>::a(x-1) } else { x } }\n")], &[]),
+    ("generic_function_argument_behind_a_module", &[("src/lib.rs", "pub mod k { pub fn f<T>(x: u8) -> u8 { if x > 1 { crate::run(x - 1) } else { x } } }\npub fn run(x: u8) -> u8 { if x > 1 { k::f::<u8>(x - 1) } else { x } }\n")], &["k::f", "run"]),
     ("raw_ring", &[("src/lib.rs", "pub fn a(x:u8)->u8{if x>1{b(x-1)}else{x}}\npub fn b(x:u8)->u8{if x>1{r#a(x-1)}else{x}}\n")], &["a", "b"]),
     ("file_safe", &[("src/lib.rs", "pub mod m;\npub fn a(x:u8)->u8{if x>1{b(x-1)}else{x}}\npub fn b(x:u8)->u8{if x>1{a(x-1)}else{x}}\npub fn run(x:u8)->u8{if x>1{m::a(x)}else{x}}\n"), ("src/m.rs", "pub fn a(x:u8)->u8{x}\n")], &["a", "b"]),
     ("file_bad", &[("src/lib.rs", "pub mod m;\npub fn a(x:u8)->u8{x}\npub fn run(x:u8)->u8{if x>1{m::a(x)}else{x}}\n"), ("src/m.rs", "pub fn a(x:u8)->u8{if x>1{b(x-1)}else{x}}\npub fn b(x:u8)->u8{if x>1{a(x-1)}else{x}}\n")], &["a", "b", "run"]),
@@ -133,6 +157,131 @@ fn a_raw_name_counts_like_a_plain_one() {
         ),
     ] {
         assert_eq!(super::dead_and_stale(raw), super::dead_and_stale(plain), "{raw}");
+    }
+}
+
+/// A raw name of a type or of a function that owns a body is its plain
+/// name too: `r#S::a` calls `S`'s `a`, a test of `r#match()` reaches what
+/// `r#match` calls, `struct r#S` is used by `S::q()` (R5-04, R5-12).
+#[test]
+fn a_raw_owner_counts_like_a_plain_one() {
+    let rules = |code: &str| {
+        let findings = super::analysed_as("src/lib.rs", code).findings;
+        let open = |c: &crate::domain::Finding| (!c.suppressed).then(|| c.rule_id.clone());
+        let iosp = findings.iosp.iter().filter_map(|f| open(&f.common));
+        let dry = findings.dry.iter().filter_map(|f| open(&f.common));
+        let tq = findings.test_quality.iter().filter_map(|f| open(&f.common));
+        let mut all: Vec<String> = iosp.chain(dry).chain(tq).collect();
+        all.sort();
+        all
+    };
+    let test =
+        "#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() { assert_eq!(super::CALL, 1); }\n}\n";
+    for (raw, plain) in [
+        (
+            "pub struct r#S;\nimpl r#S { pub fn a(x: u8) -> u8 { if x > 1 { run(x - 1) } else { x } } }\npub fn run(x: u8) -> u8 { if x > 1 { r#S::a(x - 1) } else { x } }\n".to_string(),
+            "pub struct S;\nimpl S { pub fn a(x: u8) -> u8 { if x > 1 { run(x - 1) } else { x } } }\npub fn run(x: u8) -> u8 { if x > 1 { S::a(x - 1) } else { x } }\n".to_string(),
+        ),
+        (
+            "// qual:api\npub fn run() -> u8 { struct r#S; impl r#S { fn r#q() -> u8 { 1 } } S::q() }\n".to_string(),
+            "// qual:api\npub fn run() -> u8 { struct S; impl S { fn q() -> u8 { 1 } } S::q() }\n".to_string(),
+        ),
+        (
+            format!("pub fn target() -> u8 {{ 1 }}\npub fn r#match() -> u8 {{ target() }}\n{}", test.replace("CALL", "r#match()")),
+            format!("pub fn target() -> u8 {{ 1 }}\npub fn matcher() -> u8 {{ target() }}\n{}", test.replace("CALL", "matcher()")),
+        ),
+        (
+            format!("pub fn target() -> u8 {{ 1 }}\npub struct B;\nimpl B {{ pub fn r#match(&self) -> u8 {{ let _ = self; target() }} }}\n{}", test.replace("CALL", "B.r#match()")),
+            format!("pub fn target() -> u8 {{ 1 }}\npub struct B;\nimpl B {{ pub fn matcher(&self) -> u8 {{ let _ = self; target() }} }}\n{}", test.replace("CALL", "B.matcher()")),
+        ),
+        (
+            "pub struct r#S;\nimpl r#S { pub fn a(x: u8) -> u8 { if x > 1 { Self::b(x - 1) } else { x } } pub fn b(x: u8) -> u8 { if x > 1 { Self::a(x - 1) } else { x } } }\n".to_string(),
+            "pub struct S;\nimpl S { pub fn a(x: u8) -> u8 { if x > 1 { Self::b(x - 1) } else { x } } pub fn b(x: u8) -> u8 { if x > 1 { Self::a(x - 1) } else { x } } }\n".to_string(),
+        ),
+        (
+            format!("pub fn target() -> u8 {{ 1 }}\npub struct B;\nimpl B {{ pub fn r#match() -> u8 {{ target() }} }}\n{}", test.replace("CALL", "B::r#match()")),
+            format!("pub fn target() -> u8 {{ 1 }}\npub struct B;\nimpl B {{ pub fn matcher() -> u8 {{ target() }} }}\n{}", test.replace("CALL", "B::matcher()")),
+        ),
+    ] {
+        assert_eq!(rules(&raw), rules(&plain), "{raw}");
+    }
+}
+
+/// Two calls written alike that their imports make two calls each reach
+/// their own function, in either order, and `dot` draws both (R5-02).
+#[test]
+fn calls_written_alike_keep_their_own_targets() {
+    let mods = "pub mod safe { pub fn a(x: u8) -> u8 { x } }\npub mod bad { pub fn a(x: u8) -> u8 { if x > 1 { crate::run(x - 1) } else { x } } }\n";
+    let generic = "pub struct G<T>(T);\nimpl G<u8> { pub fn a(x: u8) -> u8 { x } }\nimpl G<u16> { pub fn a(x: u8) -> u8 { if x > 1 { run(x - 1) } else { x } } }\n";
+    let run = |first: &str, second: &str| {
+        format!("pub fn run(x: u8) -> u8 {{ if x > 1 {{ {first} }} else {{ {second} }} }}\n")
+    };
+    let cases = [
+        (
+            mods,
+            "use crate::safe::a; a(x - 1)",
+            "use crate::bad::a; a(x - 1)",
+            ["bad::a", "run"],
+        ),
+        (
+            mods,
+            "use crate::safe::a as invoke; invoke(x - 1)",
+            "use crate::bad::a as invoke; invoke(x - 1)",
+            ["bad::a", "run"],
+        ),
+        (
+            mods,
+            "use crate::safe as m; m::a(x - 1)",
+            "use crate::bad as m; m::a(x - 1)",
+            ["bad::a", "run"],
+        ),
+        (
+            generic,
+            "G::<u8>::a(x - 1)",
+            "G::<u16>::a(x - 1)",
+            ["G<u16>::a", "run"],
+        ),
+    ];
+    for (items, one, other, expected) in cases {
+        for (first, second) in [(one, other), (other, one)] {
+            let code = format!("{items}{}", run(first, second));
+            assert_eq!(
+                super::violations_in(&[("src/lib.rs", &code)]),
+                expected,
+                "{code}"
+            );
+            let drawn = super::callees_of(&code, "run");
+            assert_eq!(drawn.len(), 2, "{code}: {drawn:?}");
+        }
+    }
+    // A plain call and an imported one of the same name.
+    let mixed = "pub fn a(x: u8) -> u8 { if x > 1 { run(x - 1) } else { x } }\npub mod safe { pub fn a(x: u8) -> u8 { x } }\n";
+    for (first, second) in [
+        ("use safe::a; a(x - 1)", "a(x - 1)"),
+        ("a(x - 1)", "use safe::a; a(x - 1)"),
+    ] {
+        let code = format!("{mixed}{}", run(first, second));
+        assert_eq!(
+            super::violations_in(&[("src/lib.rs", &code)]),
+            ["a", "run"],
+            "{code}"
+        );
+    }
+}
+
+/// `Self::a` that a trait of the type answers, beside another module's
+/// `S::a`, is drawn to the trait's function (R5-17).
+#[test]
+fn self_answered_by_a_trait_is_drawn_to_it() {
+    let code = "pub struct S;pub trait T{fn a(x:u8)->u8{x}}\nimpl T for S{}\nimpl S{pub fn run(x:u8)->u8{if x>1{Self::a(x-1)}else{x}}}\n\
+                pub mod other{pub struct S;impl S{pub fn a(x:u8)->u8{if x>1{Self::b(x-1)}else{x}} pub fn b(x:u8)->u8{if x>1{Self::a(x-1)}else{x}}}}\n";
+    for code in [
+        code.to_string(),
+        code.replacen("Self::a(x-1)", "<Self as T>::a(x-1)", 1),
+    ] {
+        let drawn = super::callees_of(&code, "S::run");
+        let lines: Vec<usize> = drawn.iter().map(|p| p.line).collect();
+        assert_eq!(lines, [1], "{code}");
     }
 }
 

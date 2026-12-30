@@ -231,10 +231,22 @@ impl<'a> BodyVisitor<'a> {
 
     /// The path a call's function expression names, as written: through
     /// parentheses and a reference (`(a)(x)`, `(&a)(x)`), with the type of a
-    /// qualified path in front (`S::a` for `<S>::a` and `<S as T>::a`), raw
-    /// identifiers as their names (`a` for `r#a`).
-    /// Operation: peel the wrappers, then join the segments.
+    /// qualified path in front, its whole path (`m::S::a` for `<m::S>::a`,
+    /// `S::a` for `<S as T>::a`), raw identifiers as their names (`a` for
+    /// `r#a`).
+    /// Operation: one join over the segments.
     pub(super) fn extract_call_name(expr: &syn::Expr) -> Option<String> {
+        let segments = Self::call_segments(expr)?;
+        let names: Vec<&str> = segments.iter().map(|(name, _)| name.as_str()).collect();
+        Some(names.join("::"))
+    }
+
+    /// The segments of the path a call's function expression names, as
+    /// `extract_call_name` reads them, each with the arguments it is written
+    /// with, whitespace left out (`u16` of `G::<u16>`, of `<G<u16>>`).
+    /// Operation: peel the wrappers, then splice the qualified type in.
+    pub(super) fn call_segments(expr: &syn::Expr) -> Option<Vec<(String, Option<String>)>> {
+        use quote::ToTokens;
         use syn::ext::IdentExt;
         let mut expr = expr;
         loop {
@@ -248,19 +260,28 @@ impl<'a> BodyVisitor<'a> {
         let syn::Expr::Path(syn::ExprPath { qself, path, .. }) = expr else {
             return None;
         };
-        let mut segments: Vec<String> = path
-            .segments
-            .iter()
-            .map(|s| s.ident.unraw().to_string())
-            .collect();
+        let segment = |s: &syn::PathSegment| {
+            let args = match &s.arguments {
+                syn::PathArguments::AngleBracketed(args) => {
+                    let args = args.args.to_token_stream().to_string();
+                    Some(args.chars().filter(|c| !c.is_whitespace()).collect())
+                }
+                _ => None,
+            };
+            (s.ident.unraw().to_string(), args)
+        };
+        let mut segments: Vec<(String, Option<String>)> =
+            path.segments.iter().map(segment).collect();
         if let Some(q) = qself {
             let syn::Type::Path(ty) = &*q.ty else {
                 return None;
             };
-            let named = ty.path.segments.last()?.ident.unraw().to_string();
-            segments.splice(..q.position.min(segments.len()), [named]);
+            let leading = ty.path.leading_colon.map(|_| (String::new(), None));
+            let named = ty.path.segments.iter().map(segment);
+            let named: Vec<_> = leading.into_iter().chain(named).collect();
+            segments.splice(..q.position.min(segments.len()), named);
         }
-        Some(segments.join("::"))
+        Some(segments)
     }
 
     pub(super) fn is_iterator_method(method_name: &str) -> bool {

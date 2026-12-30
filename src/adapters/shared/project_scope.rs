@@ -203,8 +203,8 @@ fn specialisation(args: &syn::PathArguments, generics: &syn::Generics) -> Specia
         .params
         .iter()
         .filter_map(|p| match p {
-            syn::GenericParam::Type(t) => Some(t.ident.to_string()),
-            syn::GenericParam::Const(c) => Some(c.ident.to_string()),
+            syn::GenericParam::Type(t) => Some(syn::ext::IdentExt::unraw(&t.ident).to_string()),
+            syn::GenericParam::Const(c) => Some(syn::ext::IdentExt::unraw(&c.ident).to_string()),
             syn::GenericParam::Lifetime(_) => None,
         })
         .collect();
@@ -237,8 +237,9 @@ impl ScopeCollector {
     /// A type the workspace declares.
     /// Trivial: two inserts.
     fn declare(&mut self, name: &syn::Ident) {
-        self.types.insert(name.to_string());
-        self.own_types.insert(name.to_string());
+        let name = syn::ext::IdentExt::unraw(name).to_string();
+        self.types.insert(name.clone());
+        self.own_types.insert(name);
     }
 
     /// Record a method of an `impl` of `owner` (its bare name and the
@@ -284,9 +285,10 @@ impl<'ast> Visit<'ast> for ScopeCollector {
     fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
         let owner = match &*node.self_ty {
             syn::Type::Path(tp) => tp.path.segments.last().map(|seg| {
-                self.types.insert(seg.ident.to_string());
+                self.types
+                    .insert(syn::ext::IdentExt::unraw(&seg.ident).to_string());
                 let spec = specialisation(&seg.arguments, &node.generics);
-                (seg.ident.to_string(), spec)
+                (syn::ext::IdentExt::unraw(&seg.ident).to_string(), spec)
             }),
             _ => None,
         };

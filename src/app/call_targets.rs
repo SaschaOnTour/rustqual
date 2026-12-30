@@ -3,13 +3,53 @@
 
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
 use crate::adapters::shared::reachability::ModulePlaces;
-use crate::app::call_resolution::{Resolver, Target};
+use crate::app::call_resolution::Resolver;
 use crate::domain::FunctionPlace;
+
+/// What an own call reaches, functions given by their index in the results.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Target {
+    /// Nothing analysed: an `extern` function, a re-export of `std`, a
+    /// name no analysed function has (what a macro writes, a parameter).
+    Nothing,
+    /// What the module its path names declares under the item's name.
+    Exact(Vec<usize>),
+    /// What a module of that name in the caller's crate declares: a module a
+    /// `use` the path does not show brings in.
+    Imported(Vec<usize>),
+    /// Every function of the item's name: a method call, whose receiver's
+    /// type is not known, or a path through a re-export.
+    Guess(Vec<usize>),
+}
+
+impl Target {
+    /// The same kind of target, its functions put through `narrow`.
+    /// Operation: match.
+    pub(crate) fn narrowed(self, narrow: impl Fn(Vec<usize>) -> Vec<usize>) -> Self {
+        match self {
+            Self::Exact(found) => Self::Exact(narrow(found)),
+            Self::Imported(found) => Self::Imported(narrow(found)),
+            Self::Guess(found) => Self::Guess(narrow(found)),
+            Self::Nothing => Self::Nothing,
+        }
+    }
+
+    /// The functions it certainly reaches: all of an exact or imported
+    /// target, a guess only where one function has that name.
+    /// Operation: match.
+    pub(crate) fn certain(&self) -> &[usize] {
+        match self {
+            Self::Exact(found) | Self::Imported(found) => found,
+            Self::Guess(found) if found.len() == 1 => found,
+            Self::Guess(_) | Self::Nothing => &[],
+        }
+    }
+}
 
 /// What each call of each function reaches, by the function's index.
 pub(crate) struct CallTargets<'m> {
     pub(crate) resolver: Resolver<'m>,
-    targets: Vec<Vec<(String, Target)>>,
+    targets: Vec<Vec<(String, Vec<Target>)>>,
 }
 
 impl<'m> CallTargets<'m> {
@@ -25,12 +65,14 @@ impl<'m> CallTargets<'m> {
         Self { resolver, targets }
     }
 
-    /// What the call `call` of function `i` reaches; `None` for a call it
-    /// was not resolved for.
+    /// What the calls `call` of function `i` stands for reach, one target
+    /// per path they are written as; empty for a call it was not resolved
+    /// for.
     /// Operation: lookup.
-    pub(crate) fn target(&self, i: usize, call: &str) -> Option<&Target> {
+    pub(crate) fn targets(&self, i: usize, call: &str) -> &[Target] {
         let calls = self.targets.get(i).into_iter().flatten();
-        calls.into_iter().find(|(c, _)| c == call).map(|(_, t)| t)
+        let found = calls.into_iter().find(|(c, _)| c == call);
+        found.map_or(&[], |(_, t)| t.as_slice())
     }
 }
 
@@ -60,9 +102,10 @@ pub(crate) fn record_callees(results: &mut [FunctionAnalysis], calls: &CallTarge
 }
 
 /// The functions the calls of `results[i]` reach, as the graph draws them.
-/// A target the call resolves to with certainty is drawn as it is; of a
-/// method call, or `Self::f`, the caller's own impl first, then its type;
-/// of a guess, those in the caller's file first.
+/// An exact or imported target is drawn as it is, for a method call or
+/// `Self::f` narrowed to the caller's own impl first, then its type; of a
+/// guess, those of the caller's own impl, then its type, in the caller's
+/// module first, then anywhere, and of those the ones in the caller's file.
 /// Operation: filters per call, own calls in closures.
 fn drawn(results: &[FunctionAnalysis], calls: &CallTargets<'_>, i: usize) -> Vec<usize> {
     let caller = &results[i];
@@ -73,13 +116,9 @@ fn drawn(results: &[FunctionAnalysis], calls: &CallTargets<'_>, i: usize) -> Vec
         .flat_map(|l| l.places.iter().filter_map(at));
     let bare = |t: &str| t.split('<').next().unwrap_or(t).trim().to_string();
     let own_type = caller.parent_type.as_deref().map(bare);
-    type Near<'a> = &'a dyn Fn(&FunctionAnalysis) -> bool;
+    type Near<'a> = &'a dyn Fn(usize) -> bool;
     let among = |found: &[usize], near: Near<'_>| -> Vec<usize> {
-        found
-            .iter()
-            .copied()
-            .filter(|&j| near(&results[j]))
-            .collect()
+        found.iter().copied().filter(|&j| near(j)).collect()
     };
     let first_of = |found: &[usize], tiers: &[Near<'_>]| {
         let mut nearest = tiers.iter().map(|near| among(found, *near));
@@ -89,22 +128,34 @@ fn drawn(results: &[FunctionAnalysis], calls: &CallTargets<'_>, i: usize) -> Vec
     };
     let spelled = caller.own_calls.iter().flat_map(|call| {
         let own_kind = call.starts_with('.') || call.starts_with("Self::");
-        let impl_of = |f: &FunctionAnalysis| own_kind && f.parent_type == caller.parent_type;
-        let type_of = |f: &FunctionAnalysis| {
-            own_kind && own_type.is_some() && f.parent_type.as_deref().map(bare) == own_type
+        let impl_of = |j: usize| own_kind && results[j].parent_type == caller.parent_type;
+        let type_of = |j: usize| {
+            let parent = results[j].parent_type.as_deref().map(bare);
+            own_kind && own_type.is_some() && parent == own_type
         };
-        let same_file = |f: &FunctionAnalysis| f.file == caller.file;
-        match calls.target(i, call) {
-            Some(Target::Exact(found) | Target::Imported(found)) => {
+        let here = |j: usize| calls.resolver.same_module(i, j);
+        let impl_here = |j: usize| impl_of(j) && here(j);
+        let type_here = |j: usize| type_of(j) && here(j);
+        let same_file = |j: usize| results[j].file == caller.file;
+        let each = move |target: &Target| match target {
+            Target::Exact(found) | Target::Imported(found) => {
                 first_of(found, &[&impl_of, &type_of])
             }
-            // Of a guess, the nearest, and of those the caller's file's.
-            Some(Target::Guess(found)) => {
-                let near = first_of(found, &[&impl_of, &type_of]);
+            // Of a guess, the nearest: in the caller's module first, of
+            // those the caller's own impl's, then its type's; then the
+            // caller's file's.
+            Target::Guess(found) => {
+                let tiers: &[Near<'_>] = &[&impl_here, &type_here, &here, &impl_of, &type_of];
+                let near = first_of(found, tiers);
                 first_of(&near, &[&same_file])
             }
-            Some(Target::Nothing) | None => Vec::new(),
-        }
+            Target::Nothing => Vec::new(),
+        };
+        calls
+            .targets(i, call)
+            .iter()
+            .flat_map(each)
+            .collect::<Vec<_>>()
     });
     local.chain(spelled).collect()
 }

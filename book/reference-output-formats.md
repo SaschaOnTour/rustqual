@@ -206,15 +206,21 @@ against its limits; the functions of a file stand in a cluster labelled
 with the file's length; a file without functions gets a "no functions"
 node, since Graphviz draws no empty cluster. A function whose IOSP
 violation is excused is drawn too, marked "iosp allowed". Edges follow
-`own_calls` from each function's body, by name: a call reaches the
-functions of that name in the caller's file, or all of them; `Self::f`
-and a call into a generic `impl` (`G::mk`) reach that type's function,
-`Self::f` the caller's own `impl` first (`G::f` not: it is recorded
-without the arguments it may name, as in `G::<u16>::f()`). A method call
-(`x.f()`) reaches only functions that take `self`, those of the caller's
-type first, whatever type `x` has, since the call records only the
-name; of two types of one name in two files, the one in the caller's
-file. A call to nothing the graph knows draws no edge.
+`own_calls` from each function's body, resolved as IOSP's leaf
+reclassification and `qual:recursive` resolve them: a call through a path
+reaches what the module it names declares (`crate::m::f()`, `super::f()`,
+an import or alias of the path), `Self::f` the caller's own `impl`, and a
+call into a generic `impl` the `impl` its arguments name
+(`G::<u16>::mk()`, `<G<u16>>::mk()`); `<S as T>::f()` reaches `T`'s `f`
+for `S`, or `T`'s default `f`, `S::f()` the inherent one where `S` has
+both in one module. A function
+declared in a body is called from that body alone. Where a call cannot
+be placed (a method call `x.f()`, which records only the name and
+reaches only functions that take `self`, or a re-export), it reaches the
+functions of that name of the caller's own `impl`, then its type, in the
+caller's module first, then anywhere, and of those the ones in the
+caller's file. A call to nothing the graph
+knows draws no edge.
 
 ```bash
 rustqual --format dot | dot -Tpng -o callgraph.png

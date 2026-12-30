@@ -166,9 +166,11 @@ pub struct FunctionAnalysis {
     /// The own calls that see a function declared in a body around them,
     /// resolved by where they stand.
     pub local_calls: Vec<crate::domain::analysis_data::LocalCall>,
-    /// For an own call its imports write otherwise, that path, by the call
-    /// as written (`invoke` → `crate::m::a`): what it is resolved as.
-    pub call_paths: std::collections::BTreeMap<String, String>,
+    /// Each own call as its imports write it, by the call as written
+    /// (`invoke` → `crate::m::a`), every distinct path in the order of the
+    /// calls: two calls written alike under different imports are two
+    /// calls. A call no import rewrites is there as written.
+    pub call_paths: std::collections::BTreeMap<String, Vec<String>>,
     /// Where the functions its calls reach stand, as the call graph draws
     /// them: filled once every call is resolved (`app::call_targets`).
     pub callees: Vec<crate::domain::FunctionPlace>,

@@ -129,7 +129,7 @@ impl<'ast> Visit<'ast> for DeclaredFnCollector {
         self.is_trait_impl = node.trait_.is_some();
         if let syn::Type::Path(tp) = &*node.self_ty {
             if let Some(seg) = tp.path.segments.last() {
-                self.parent_type = Some(seg.ident.to_string());
+                self.parent_type = Some(syn::ext::IdentExt::unraw(&seg.ident).to_string());
             }
         }
 

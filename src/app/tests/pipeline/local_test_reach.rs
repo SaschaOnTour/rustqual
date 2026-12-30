@@ -267,3 +267,79 @@ fn a_turbofish_on_the_function_keeps_it_the_blocks() {
         .filter(|m| m.contains("leaf — only called from test code"));
     assert_eq!((only_tests.count(), messages.len()), (1, 1), "{messages:?}");
 }
+
+/// A call of an outer function by its bare name counts for a function a
+/// block declares under the same name too (R5-05): the local `q` is not
+/// reported dead when only the outer one is called, nor untested when only
+/// the outer one is tested. The bare-name grain cannot tell the two apart
+/// (a method call records no key, and a macro may make a method of the local
+/// function), so by the fallback's contract both are alive: missed findings.
+#[test]
+fn an_outer_namesake_counts_for_a_local_function_known_limit() {
+    let shapes = [
+        ("fn q()->u8{1}", "q()", "pub fn q()->u8{1}", "q()"),
+        (
+            "mod inner{pub fn q()->u8{1}}",
+            "inner::q()",
+            "pub fn q()->u8{1}",
+            "q()",
+        ),
+        (
+            "struct S;impl S{fn q()->u8{1}}",
+            "S::q()",
+            "pub struct S;impl S{pub fn q()->u8{1}}",
+            "S::q()",
+        ),
+    ];
+    for (decl, call, outer, ext) in shapes {
+        let code = |body: &str| {
+            format!("{outer}\n// qual:api\npub fn run()->u8{{{decl}{body}}}\n// qual:api\npub fn other()->u8{{{ext}}}\n#[cfg(test)]\nmod tests {{\n    #[test]\n    fn t() {{ assert_eq!(super::other(), 1); }}\n}}\n")
+        };
+        let dead = code("1");
+        assert_eq!(super::dead_and_stale(&dead), (0, 0), "{dead}");
+        let untested = code(call);
+        let findings = super::analysed_as("src/lib.rs", &untested).findings;
+        let kind = crate::domain::findings::TqFindingKind::Untested;
+        let found = findings
+            .test_quality
+            .iter()
+            .filter(|f| f.kind == kind)
+            .count();
+        assert_eq!(found, 0, "{untested}");
+    }
+}
+
+/// A function a block declares under `#[cfg(test)]` is not there in a
+/// production build: a call there is the outer function's (R5-06).
+#[test]
+fn a_test_only_local_function_hides_nothing_from_production() {
+    // `a` calls `run`, so the marker on `run` is spent either way.
+    let code = "pub fn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n// qual:api\npub fn run(x:u8)->u8{#[cfg(test)]fn a(x:u8)->u8{x} if x>1{a(x-1)}else{x}}\n";
+    assert_eq!(super::dead_and_stale(code).0, 0, "{code}");
+    // A `#[cfg(test)]` module or `impl` hides nothing either.
+    for code in [
+        "pub mod m { pub fn a() -> u8 { 1 } }\n// qual:api\npub fn run() -> u8 { #[cfg(test)] mod m { pub fn a() -> u8 { 2 } } m::a() }\n",
+        "pub struct S; impl S { pub fn a() -> u8 { 1 } }\n// qual:api\npub fn run() -> u8 { #[cfg(test)] struct S; #[cfg(test)] impl S { fn a() -> u8 { 2 } } S::a() }\n",
+    ] {
+        assert_eq!(super::dead_and_stale(code), (0, 0), "{code}");
+    }
+}
+
+/// A method a block's `impl` declares is reached by a method call, which
+/// records no key: an outer namesake does not take that use away.
+#[test]
+fn a_local_method_beside_an_outer_namesake_stays_used() {
+    let code = "pub struct V;\nimpl V { pub fn take(&self) -> u8 { 1 } }\n// qual:api\npub fn other() -> u8 { V.take() }\n\
+                // qual:api\npub fn run() -> u8 { struct B(u8); impl B { fn take(&mut self) -> u8 { self.0 } } let mut b = B(2); b.take() }\n";
+    assert_eq!(super::dead_and_stale(code), (0, 0), "{code}");
+}
+
+/// A macro may make a method of a function (`#[bindgen] mod js { fn
+/// create_element() }`, called as `channel.create_element()`): a method
+/// call still reaches a local function beside an outer namesake.
+#[test]
+fn a_method_call_may_reach_a_local_function_a_macro_rewrites() {
+    let code = "pub fn create_element() -> u8 { 1 }\n// qual:api\npub fn other() -> u8 { create_element() }\n\
+                pub struct C;\n// qual:api\npub fn run(c: C) -> u8 { #[bindgen] mod js { fn create_element(id: u16) {} } c.create_element() }\n";
+    assert_eq!(super::dead_and_stale(code).0, 0, "{code}");
+}

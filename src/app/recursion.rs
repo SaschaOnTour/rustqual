@@ -8,8 +8,10 @@ use std::collections::{HashMap, HashSet};
 
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
 use crate::adapters::shared::marked_declaration::{marker_of, MarkerLines};
-use crate::app::call_resolution::{item_spellings, Resolver, Target};
+use crate::app::call_resolution::Resolver;
+use crate::app::call_spellings::item_spellings;
 use crate::app::call_targets::CallTargets;
+use crate::app::call_targets::Target;
 use crate::domain::analysis_data::LocalCall;
 
 /// Remove the calls of a recursion from the functions marked with
@@ -52,16 +54,11 @@ struct Calls<'r> {
 }
 
 impl Calls<'_> {
-    /// What the call `call` of function `i` reaches.
+    /// What the calls `call` of function `i` stands for certainly reach.
     /// Operation: lookup.
-    fn target(&self, i: usize, call: &str) -> Option<&Target> {
-        self.targets.target(i, call)
-    }
-
-    /// What the call `call` of function `i` certainly reaches.
-    /// Operation: lookup.
-    fn certain(&self, i: usize, call: &str) -> &[usize] {
-        self.target(i, call).map_or(&[], Target::certain)
+    fn certain(&self, i: usize, call: &str) -> Vec<usize> {
+        let targets = self.targets.targets(i, call).iter();
+        targets.flat_map(|t| t.certain().to_vec()).collect()
     }
 
     /// Whether the call `call` of function `i` may reach `i` itself: it
@@ -73,13 +70,20 @@ impl Calls<'_> {
     /// Operation: lookup + comparisons.
     fn may_be_itself(&self, i: usize, f: &FunctionAnalysis, call: &str) -> bool {
         let own_kind = call.starts_with('.') || call.starts_with("Self::");
-        let found = match self.target(i, call) {
-            Some(Target::Exact(found) | Target::Imported(found) | Target::Guess(found)) => found,
-            Some(Target::Nothing) | None => return false,
+        let targets = self.targets.targets(i, call);
+        let items = self.targets.resolver.item_of(f, call);
+        let spellings = item_spellings(f);
+        // Every path the name is written as must be a self-call: one that
+        // reaches another function keeps the call.
+        let itself = |(target, item): (&Target, &String)| {
+            let found = match target {
+                Target::Exact(found) | Target::Imported(found) | Target::Guess(found) => found,
+                Target::Nothing => return false,
+            };
+            found.contains(&i)
+                && ((own_kind && f.parent_type.is_some()) || spellings.contains(item))
         };
-        let item = self.targets.resolver.item_of(f, call);
-        let spells_itself = item_spellings(f).contains(&item);
-        found.contains(&i) && ((own_kind && f.parent_type.is_some()) || spells_itself)
+        !targets.is_empty() && targets.iter().zip(&items).all(itself)
     }
 }
 

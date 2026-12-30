@@ -48,7 +48,7 @@ pub(crate) fn classify_from_findings(
 pub(crate) type OwnCalls = (
     Vec<String>,
     Vec<LocalCall>,
-    std::collections::BTreeMap<String, String>,
+    std::collections::BTreeMap<String, Vec<String>>,
 );
 
 /// Build classification result from a BodyVisitor's collected data. A call
@@ -101,16 +101,21 @@ pub fn classify_function(
     visitor.visible.push(declared_in(body));
     body.stmts.iter().for_each(|stmt| visitor.visit_stmt(stmt));
     let fixed = is_fixed_value(declared.sig, body);
-    let mut paths = std::mem::take(&mut visitor.call_paths);
+    let paths = std::mem::take(&mut visitor.call_paths);
     let (logic, own_calls, metrics) = measured(visitor, body, fixed);
     let (classification, metrics, mut own) = build_classification_result(logic, own_calls, metrics);
-    // The first path a name is written as stands for it, as the first call
-    // of a name does.
-    paths.reverse();
-    own.2 = paths
+    // Every distinct path a name is written as, in the order of the calls.
+    let mut by_name = std::collections::BTreeMap::<String, Vec<String>>::new();
+    paths
         .into_iter()
         .filter(|(name, _)| own.0.contains(name))
-        .collect();
+        .for_each(|(name, path)| {
+            let known = by_name.entry(name).or_default();
+            if !known.contains(&path) {
+                known.push(path);
+            }
+        });
+    own.2 = by_name;
     (classification, metrics, own)
 }
 

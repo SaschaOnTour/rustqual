@@ -181,6 +181,99 @@ const PAIRS: &[Pair] = &[
         (&["run"], &[]),
         (None, None),
     ),
+    // Two a symbol cannot tell apart that both never ran: neither did.
+    (
+        &[
+            ("_RNvNvCs4q5wbpfGIrs_5probe3run1q", 2, 0),
+            ("_RNvNvCs4q5wbpfGIrs_5probe3runs_1q", 2, 0),
+        ],
+        (&["run"], &[]),
+        (&["run"], &[]),
+        (Some(0), Some(0)),
+    ),
+    // Arguments are compared whole, not by their last name (R5-03).
+    (
+        &[
+            ("<probe::B<alloc::vec::Vec<u8>>>::q", 2, 1),
+            ("<probe::B<alloc::vec::Vec<u16>>>::q", 2, 0),
+        ],
+        (&["B"], &["Vec < u8 >"]),
+        (&["B"], &["Vec < u16 >"]),
+        (Some(1), Some(0)),
+    ),
+    (
+        &[
+            ("<probe::B<probe::m::C>>::q", 2, 1),
+            ("<probe::B<probe::n::C>>::q", 2, 0),
+        ],
+        (&["B"], &["m :: C"]),
+        (&["B"], &["n :: C"]),
+        (Some(1), Some(0)),
+    ),
+    (
+        &[
+            ("<probe::B<*const u8>>::q", 2, 1),
+            ("<probe::B<*mut u8>>::q", 2, 0),
+        ],
+        (&["B"], &["* const u8"]),
+        (&["B"], &["* mut u8"]),
+        (Some(1), Some(0)),
+    ),
+    (
+        &[
+            ("<probe::B<[u8; 2]>>::q", 2, 1),
+            ("<probe::B<[u8; 3]>>::q", 2, 0),
+        ],
+        (&["B"], &["[u8 ; 2]"]),
+        (&["B"], &["[u8 ; 3]"]),
+        (Some(1), Some(0)),
+    ),
+    (
+        &[("<probe::B<&u8>>::q", 2, 1), ("<probe::B<&u16>>::q", 2, 0)],
+        (&["B"], &["& 'static u8"]),
+        (&["B"], &["& 'static u16"]),
+        (Some(1), Some(0)),
+    ),
+    // A name outside ASCII is no place to cut a text (R5-01).
+    (
+        &[
+            ("<probe::B<probe::Ä>>::q", 2, 1),
+            ("<probe::B<probe::Boo>>::q", 2, 0),
+        ],
+        (&["B"], &["Ä"]),
+        (&["B"], &["Boo"]),
+        (Some(1), Some(0)),
+    ),
+    (
+        &[("<probe::Größe>::q", 2, 1), ("probe::q", 2, 0)],
+        (&["Größe"], &[]),
+        (&[], &[]),
+        (Some(1), Some(0)),
+    ),
+    // `crate::` names where a path starts, not a module the symbol has.
+    (
+        &[
+            ("<probe::B<probe::m::C>>::q", 2, 1),
+            ("<probe::B<probe::n::C>>::q", 2, 0),
+        ],
+        (&["B"], &["crate::m::C"]),
+        (&["B"], &["self::n::C"]),
+        (Some(1), Some(0)),
+    ),
+    // A run a namesake fits better is that one's, though it never ran: it
+    // says nothing about the other, which has no run of its own.
+    (
+        &[("<probe::B<u16>>::q", 2, 0)],
+        (&["B"], &["u8"]),
+        (&["B"], &["u16"]),
+        (None, Some(0)),
+    ),
+    (
+        &[("<probe::B>::q", 2, 0)],
+        (&[], &[]),
+        (&["B"], &[]),
+        (None, Some(0)),
+    ),
 ];
 
 #[test]

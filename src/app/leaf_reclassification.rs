@@ -5,8 +5,9 @@
 //! module its path names.
 
 use crate::adapters::analyzers::iosp::{Classification, FunctionAnalysis};
-use crate::app::call_resolution::{Resolver, Target};
+use crate::app::call_resolution::Resolver;
 use crate::app::call_targets::CallTargets;
+use crate::app::call_targets::Target;
 
 /// What a call can be excused by, in one round of leaf reclassification.
 struct Excuses {
@@ -89,8 +90,13 @@ impl Excuses {
         let mut resolved = caller.local_calls.iter().filter(|l| l.only);
         resolved.all(|l| self.all_placed_safe(resolver, caller, &l.places))
             && caller.own_calls.iter().all(|call| {
-                let target = calls.target(i, call);
-                self.excuse(resolver, caller, call, target)
+                // Each path a name is written as is a call of its own.
+                match calls.targets(i, call) {
+                    [] => self.excuse(resolver, caller, call, None),
+                    targets => targets
+                        .iter()
+                        .all(|t| self.excuse(resolver, caller, call, Some(t))),
+                }
             })
     }
 }

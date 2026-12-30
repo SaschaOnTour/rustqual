@@ -158,7 +158,7 @@ pub(crate) fn answering_both(mut owners: Vec<String>) -> Vec<String> {
 /// for a method with a receiver method calls.
 /// Trivial: one list.
 pub(crate) fn item_owners(name: &syn::Ident, form: CallForm) -> Vec<String> {
-    let name = name.to_string();
+    let name = syn::ext::IdentExt::unraw(name).to_string();
     let keyed = declaration_key(&name, form);
     std::iter::once(name).chain(keyed).collect()
 }

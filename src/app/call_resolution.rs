@@ -8,39 +8,17 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
+use crate::adapters::shared::path_segments;
 use crate::adapters::shared::reachability::{Module, ModulePlaces};
 use crate::app::call_modules::{
     is_unplaced, module_segments, modules_of, named_module, names_a_foreign_function,
 };
+use crate::app::call_spellings::{
+    item_spellings, with_own_type, without_roots, without_type_arguments, written_as,
+};
+use crate::app::call_targets::Target;
 
-/// What an own call reaches, functions given by their index in the results.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Target {
-    /// Nothing analysed: an `extern` function, a re-export of `std`, a
-    /// name no analysed function has (what a macro writes, a parameter).
-    Nothing,
-    /// What the module its path names declares under the item's name.
-    Exact(Vec<usize>),
-    /// What a module of that name in the caller's crate declares: a module a
-    /// `use` the path does not show brings in.
-    Imported(Vec<usize>),
-    /// Every function of the item's name: a method call, whose receiver's
-    /// type is not known, or a path through a re-export.
-    Guess(Vec<usize>),
-}
-
-impl Target {
-    /// The functions it certainly reaches: all of an exact or imported
-    /// target, a guess only where one function has that name.
-    /// Operation: match.
-    pub(crate) fn certain(&self) -> &[usize] {
-        match self {
-            Self::Exact(found) | Self::Imported(found) => found,
-            Self::Guess(found) if found.len() == 1 => found,
-            Self::Guess(_) | Self::Nothing => &[],
-        }
-    }
-}
+mod traits;
 
 /// The functions callable from anywhere by the item names a call ends in,
 /// and the modules each function stands in.
@@ -61,72 +39,8 @@ pub(crate) struct Resolver<'m> {
     /// The functions of traits and trait `impl`s, by name: what `Self::x`
     /// may reach beside an inherent `x`.
     of_traits: HashMap<String, Vec<usize>>,
-}
-
-/// The names a call can end in for `f`: a free function's name, a method's
-/// type and name and `.name()` if it takes `self`; raw names without `r#`.
-/// Operation: string building.
-pub(crate) fn item_spellings(f: &FunctionAnalysis) -> Vec<String> {
-    let name = f.name.trim_start_matches("r#");
-    match f.parent_type.as_deref() {
-        None => vec![name.to_string()],
-        Some(parent) => {
-            let bare = parent.split('<').next().unwrap_or(parent).trim();
-            let method = f.has_receiver.then(|| format!(".{name}()"));
-            std::iter::once(format!("{bare}::{name}"))
-                .chain(method)
-                .collect()
-        }
-    }
-}
-
-/// A call's path with `Self::` written as the caller's type (`S::b`).
-/// Operation: prefix replacement.
-fn with_own_type(path: &str, caller: &FunctionAnalysis) -> String {
-    let own = caller.parent_type.as_deref();
-    match (path.strip_prefix("Self::"), own) {
-        (Some(rest), Some(own)) => {
-            let bare = own.split('<').next().unwrap_or(own).trim();
-            format!("{bare}::{rest}")
-        }
-        _ => path.to_string(),
-    }
-}
-
-/// A path without the arguments of its segments, and the segment in front of
-/// the name with them, if it has any: `G<u8>::mk` → (`G::mk`, `G<u8>`).
-/// `None` where an argument holds `::` (`G<a::B>`), which splitting at `::`
-/// cannot take apart.
-/// Operation: segment scan.
-fn without_type_arguments(path: &str) -> Option<(String, Option<String>)> {
-    let segments: Vec<&str> = path.split("::").collect();
-    let balanced = |s: &&str| s.matches('<').count() == s.matches('>').count();
-    if !segments.iter().all(balanced) {
-        return None;
-    }
-    let plain = |s: &&str| s.split('<').next().unwrap_or(s).to_string();
-    let typed = segments
-        .len()
-        .checked_sub(2)
-        .map(|at| segments[at])
-        .filter(|s| s.contains('<'));
-    Some((
-        segments.iter().map(plain).collect::<Vec<_>>().join("::"),
-        typed.map(str::to_string),
-    ))
-}
-
-/// A path without the roots it starts from (`crate::m::g` → `m::g`).
-/// Operation: prefix stripping.
-fn without_roots(path: &str) -> &str {
-    let mut rest = path;
-    while let Some(next) = ["crate::", "self::", "super::"]
-        .iter()
-        .find_map(|root| rest.strip_prefix(root))
-    {
-        rest = next;
-    }
-    rest
+    /// The trait of each function of a trait or a trait `impl`, by its index.
+    traits: Vec<Option<String>>,
 }
 
 impl<'m> Resolver<'m> {
@@ -155,6 +69,11 @@ impl<'m> Resolver<'m> {
             .map(|(i, f)| ((f.file.clone(), f.line, f.column), i))
             .collect();
         let parents = results.iter().map(|f| f.parent_type.clone()).collect();
+        let trait_of = |f: &FunctionAnalysis| match f.is_trait_impl {
+            true => f.symbol_path.last().cloned(),
+            false => None,
+        };
+        let traits = results.iter().map(trait_of).collect();
         let module_names = stands
             .iter()
             .flatten()
@@ -168,7 +87,14 @@ impl<'m> Resolver<'m> {
             parents,
             module_names,
             of_traits,
+            traits,
         }
+    }
+
+    /// Whether functions `a` and `b` stand in one module.
+    /// Operation: comparison.
+    pub(crate) fn same_module(&self, a: usize, b: usize) -> bool {
+        self.stands(a).iter().any(|m| self.stands(b).contains(m))
     }
 
     /// The function whose name stands at `place` in `file`.
@@ -198,7 +124,7 @@ impl<'m> Resolver<'m> {
     /// answers to both (`c32::make`, `Config::from`).
     /// Operation: scan over the segments.
     fn split<'p>(&self, rest: &'p str) -> (Vec<&'p str>, String) {
-        let segments: Vec<&str> = rest.split("::").collect();
+        let segments = path_segments::segments(rest);
         let last = segments.len().saturating_sub(1);
         let is_module =
             |s: &&&str| !s.starts_with(char::is_uppercase) || self.module_names.contains(**s);
@@ -225,13 +151,51 @@ impl<'m> Resolver<'m> {
         )
     }
 
-    /// What `call` of `results[caller]` reaches: of the functions its path
-    /// names, those of the `impl` its type's arguments name, where it
-    /// writes them and one has them (`G::<u8>::mk`).
+    /// What each call `call` of `results[caller]` stands for reaches, one
+    /// target per path its imports write it as (`written_as`).
+    /// Integration: one resolution per path.
+    pub(crate) fn resolve(&self, caller: usize, f: &FunctionAnalysis, call: &str) -> Vec<Target> {
+        let one = |written: &String| self.resolve_written(caller, f, call, written);
+        written_as(f, call).iter().map(one).collect()
+    }
+
+    /// What `call` of `results[caller]`, written as `written`, reaches: of
+    /// the functions its path names, those of the `impl` its type's
+    /// arguments name, where it writes them and one has them (`G::<u8>::mk`).
     /// Integration: a method call or a path, then the arguments.
-    pub(crate) fn resolve(&self, caller: usize, f: &FunctionAnalysis, call: &str) -> Target {
-        let written = f.call_paths.get(call).map_or(call, String::as_str);
-        let (path, typed) = without_type_arguments(written).unwrap_or((call.to_string(), None));
+    fn resolve_written(
+        &self,
+        caller: usize,
+        f: &FunctionAnalysis,
+        call: &str,
+        written: &str,
+    ) -> Target {
+        let (written, named_trait) = match written.split_once('@') {
+            Some((path, name)) => (path, Some(name)),
+            None => (written, None),
+        };
+        let target = self.resolve_path(caller, f, call, written);
+        let (plain, _) = without_type_arguments(written);
+        let item = path_segments::segments(&plain)
+            .last()
+            .map(|s| s.to_string());
+        match (written.starts_with('.'), named_trait) {
+            (true, _) => target,
+            (false, Some(name)) => self.of_trait(target, name, item.as_deref().unwrap_or(call)),
+            (false, None) => self.before_traits(target),
+        }
+    }
+
+    /// What `call`, written as the path `written`, reaches.
+    /// Integration: a method call or a path, then the arguments.
+    fn resolve_path(
+        &self,
+        caller: usize,
+        f: &FunctionAnalysis,
+        call: &str,
+        written: &str,
+    ) -> Target {
+        let (path, typed) = without_type_arguments(written);
         let path = path.as_str();
         // `Self::` as written: an import of the type may have rewritten it.
         let target = match (path.strip_prefix('.'), call.starts_with("Self::")) {
@@ -261,12 +225,7 @@ impl<'m> Resolver<'m> {
                 false => of_type,
             }
         };
-        match target {
-            Target::Exact(found) => Target::Exact(narrow(found)),
-            Target::Imported(found) => Target::Imported(narrow(found)),
-            Target::Guess(found) => Target::Guess(narrow(found)),
-            Target::Nothing => Target::Nothing,
-        }
+        target.narrowed(narrow)
     }
 
     /// `Self::f`: the `f` of the caller's own `impl` (`G<u8>` for one in
@@ -306,7 +265,8 @@ impl<'m> Resolver<'m> {
         };
         // An `S::x` in another module may be another `S`'s: the type's own
         // traits may answer `Self::x` as well (`impl Tr for S {}`).
-        let name = typed.rsplit("::").next().unwrap_or(&typed);
+        let typed_segments = path_segments::segments(&typed);
+        let name = typed_segments.last().copied().unwrap_or(&typed);
         let traits = self.of_traits.get(name).map_or(&[][..], Vec::as_slice);
         match found {
             Target::Exact(v) | Target::Imported(v) | Target::Guess(v) if !traits.is_empty() => {
@@ -381,15 +341,19 @@ impl<'m> Resolver<'m> {
         }
     }
 
-    /// The item name `call` of `f` ends in, as `by_item` has it.
-    /// Operation: path rewriting + split.
-    pub(crate) fn item_of(&self, f: &FunctionAnalysis, call: &str) -> String {
-        let written = f.call_paths.get(call).map_or(call, String::as_str);
-        let path = without_type_arguments(written).map_or(call.to_string(), |(p, _)| p);
-        if path.starts_with('.') {
-            return path;
-        }
-        let path = with_own_type(&path, f);
-        self.split(without_roots(&path)).1
+    /// The item names each path `call` of `f` is written as ends in, as
+    /// `by_item` has them, in the order of `resolve`.
+    /// Operation: path rewriting + split per path.
+    pub(crate) fn item_of(&self, f: &FunctionAnalysis, call: &str) -> Vec<String> {
+        let item = |written: &String| {
+            let written = written.split('@').next().unwrap_or(written);
+            let (path, _) = without_type_arguments(written);
+            if path.starts_with('.') {
+                return path;
+            }
+            let path = with_own_type(&path, f);
+            self.split(without_roots(&path)).1
+        };
+        written_as(f, call).iter().map(item).collect()
     }
 }

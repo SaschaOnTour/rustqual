@@ -80,6 +80,17 @@ pub(super) fn violations_in(files: &[(&str, &str)]) -> Vec<String> {
     found
 }
 
+/// The places the function `name` of `code` (as `src/lib.rs`) has edges to
+/// in the call graph.
+pub(super) fn callees_of(code: &str, name: &str) -> Vec<crate::domain::FunctionPlace> {
+    let result = analysed_files(&[("src/lib.rs", code)]);
+    let caller = result.results.iter().find(|f| f.qualified_name == name);
+    let mut places = caller.map(|f| f.callees.clone()).unwrap_or_default();
+    places.sort_by_key(|p| (p.line, p.column));
+    places.dedup();
+    places
+}
+
 /// `files`, parsed as the analysis takes them.
 pub(super) fn parsed(files: &[(&str, &str)]) -> Vec<(String, String, syn::File)> {
     let parse = |(path, code): &(&str, &str)| {

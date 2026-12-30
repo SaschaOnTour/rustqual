@@ -7,6 +7,7 @@ pub(crate) mod lcov;
 mod named_items;
 pub(crate) mod sut;
 pub(crate) mod symbols;
+mod type_arguments;
 pub(crate) mod untested;
 
 use crate::adapters::analyzers::dry::call_kinds::declaration_key;

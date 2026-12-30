@@ -103,10 +103,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   namesake ran. Where the report has no run of a function, TQ-003 falls back to the
   call graph for it. A report merged from one with `FN` lines and one without
   adds the runs without a line to those of the same symbol with one. The
-  arguments of an `impl` are compared in their places (`B<u8, u16>` is not
-  `B<u16, u8>`), and two functions a symbol cannot tell apart (two local `q` of
-  one body on one line) get no runs at all, since a run of the one would count
-  for both.
+  arguments of an `impl` are compared whole and in their places (`B<u8, u16>`
+  is not `B<u16, u8>`, `B<Vec<u8>>` not `B<Vec<u16>>`, `B<m::C>` not
+  `B<n::C>`; pointers, arrays and lifetimes likewise), a type named in other
+  scripts (`B<Größe>`) included, and two functions a symbol cannot tell apart
+  (two local `q` of one body on one line) get no runs at all, since a run of
+  the one would count for both; where none of them ran, both never ran.
 - **The `dot` graph draws what leaf reclassification and `qual:recursive` read:**
   every call is resolved once, and all three follow the result, so the graph no
   longer guesses on its own (it preferred the caller's file to the module a path
@@ -154,13 +156,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a body call each other as in any module, `self::b()` and `m::n::b()` there
   included. A call is read as it is written however it is written: through
   parentheses or a reference (`(a)(x)`, `(&a)(x)`), through a qualified type
-  (`<S>::a()`), through a raw identifier (`r#a()`), and through an import or an
-  alias (`use crate::m::a as invoke; invoke()`). A parameter, a `let`, a
+  (`<S>::a()`, `<m::S>::a()` the `a` of `m`'s `S`; `<S as T>::a()` the trait's,
+  its `impl`'s for `S` or the trait's default, while `S::a()` is the inherent
+  one where `S` has both in one module), through a raw
+  identifier (`r#a()`, `r#S::a()`, `impl r#type`), and through an import or an
+  alias (`use crate::m::a as invoke; invoke()`); two calls written alike in two
+  scopes (`invoke()` after two different `use … as invoke`) each keep what they
+  name. A parameter, a `let`, a
   closure parameter or a pattern of `for`, `match` or `if let` of a function's
   name (`a: fn(u8) -> u8`, `let a = |v| v;`, `for a in handlers`) is a value,
   and a call of it is no own call; an `if let` binds in its own branch, not
   in the `else`, and a `#[cfg(test)] let` not in the production code after
-  it; a `#[cfg(test)] use` imports nothing for production calls. A type and its function are read as such
+  it; a `#[cfg(test)] use`, `fn` or `mod` hides nothing from production calls. A type and its function are read as such
   even where a module of the type's name exists elsewhere (`Config::from`
   beside a `mod Config`). A call through a `type` alias
   (`type Alias = S; Alias::a()`) is not followed, a known limit.
@@ -189,7 +196,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   module. All that module declares under the name for one `impl` type must be
   safe (`cfg` twins: each build has one of them; of `impl G<u8>` and
   `impl G<u16>` a call reaches one, and `G::<u16>::mk()` that of `G<u16>`
-  alone, also where `G` is imported). A module
+  alone, also where `G` is imported, written `<G<u16>>::mk()`,
+  `(G::<u16>::mk)()` or through an alias of `G`, and with a path in the
+  argument, `G::<m::Two>::mk()`). A module
   of that name in the caller's crate a `use` the path does not show may bring
   in (`clip::render` after `use crate::clip;`, also from a file a macro mounts)
   excuses the call with any safe function there. Only where no module of that
@@ -248,9 +257,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the inner type; a trait `impl` in a body is not the body's, since an
   inherent function of the type outranks it, nor an `impl crate::a::S`, whose
   `S` may be another type there, nor an `impl S<u8>` (`S::<u16>::q` may be
-  another `impl`'s); a type a nearer block declares is another `S`. A raw identifier is its name
-  (`r#q()` calls `q`, `use m::r#match as pick` renames `match`, also in a
-  macro's own syntax) for DRY-002 and TQ-003 alike.
+  another `impl`'s); a type a nearer block declares is another `S`; a
+  function under `#[cfg(test)]` in a body hides nothing from the production
+  code there. A call by a bare name a function outside every block also has
+  still counts for the local one, a known limit: a method call says nothing
+  of which, and a macro may turn the local function into a method. A raw
+  identifier is its name (`r#q()` calls `q`, `use m::r#match as pick` renames
+  `match`, `struct r#S` is used by `S::q()`, a test through `r#wrap()` tests
+  what `wrap` calls, also in a macro's own syntax) for DRY-002, DRY-006 and
+  TQ-003 alike.
 - **GitHub Actions on Node.js 24:** `actions/checkout@v7` and
   `softprops/action-gh-release@v3`, which run on Node.js 24; the book's CI recipes name
   `actions/checkout@v7`, `actions/upload-artifact@v7` and

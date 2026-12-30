@@ -7,6 +7,7 @@ use crate::adapters::analyzers::iosp::FunctionAnalysis;
 
 use super::lcov::LcovFileData;
 use super::symbols::{function_of, impl_arguments, type_arguments};
+use super::type_arguments::same_argument;
 
 /// One function of a report: where it starts, the names its symbol has in
 /// front of its own, and how often it ran.
@@ -33,8 +34,8 @@ pub(crate) struct Declared {
     /// The names rustc writes in front of its own, in order: inline modules,
     /// outer functions, the type and the trait of its `impl`.
     pub(crate) path: Vec<String>,
-    /// The arguments of its `impl`'s type, in order, by their last names
-    /// (`u8`, `u16` of `impl B<u8, u16>`).
+    /// The arguments of its `impl`'s type, in order, as written
+    /// (`u8`, `u16` of `impl B<u8, u16>`), compared by `same_argument`.
     pub(crate) arguments: Vec<String>,
 }
 
@@ -57,7 +58,9 @@ impl Declared {
         let mut words = run.path.iter();
         let ordered = self.path.iter().all(|name| words.any(|w| w == name));
         let pairs = self.arguments.iter().zip(&run.arguments);
-        let shared = pairs.filter(|(own, theirs)| own == theirs).count();
+        let shared = pairs
+            .filter(|(own, theirs)| same_argument(own, theirs))
+            .count();
         ordered.then_some((self.path.len(), shared))
     }
 }
@@ -119,13 +122,23 @@ impl Executions {
             true => candidates = runs.iter().filter(lineless).collect(),
             false => candidates.extend(runs.iter().filter(of_these)),
         }
+        let closest = |run: &Run| rivals.iter().filter_map(|rival| rival.names(run)).max();
         let mine = |run: &&Run| {
-            let closest = rivals.iter().filter_map(|rival| rival.names(run)).max();
             me.names(run)
-                .is_some_and(|own| closest.is_none_or(|theirs| own > theirs))
+                .is_some_and(|own| closest(run).is_none_or(|theirs| own > theirs))
         };
-        let fitting: Vec<&Run> = candidates.into_iter().filter(mine).collect();
-        (!fitting.is_empty()).then(|| fitting.iter().map(|r| r.hits).sum())
+        let fitting: Vec<&Run> = candidates.iter().copied().filter(mine).collect();
+        // Runs a rival fits exactly as closely say nothing, unless none of
+        // them ran: then neither did this function. One a rival fits better
+        // is the rival's.
+        let tied = |run: &&Run| me.names(run).is_some_and(|own| closest(run) == Some(own));
+        let unclear: Vec<&Run> = candidates.into_iter().filter(tied).collect();
+        let never = !unclear.is_empty() && unclear.iter().all(|r| r.hits == 0);
+        match (fitting.is_empty(), never) {
+            (false, _) => Some(fitting.iter().map(|r| r.hits).sum()),
+            (true, true) => Some(0),
+            (true, false) => None,
+        }
     }
 }
 

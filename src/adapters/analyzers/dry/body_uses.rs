@@ -166,14 +166,14 @@ impl CallTargetCollector {
         if has_test_attr(&node.attrs) && self.surroundings == Surroundings::Code {
             self.of_one_test(name, inner);
         } else {
-            let mut owners = vec![name.to_string(), free_key(&name.to_string())];
+            // A call names `r#match` as `match`: so does its body's owner.
+            let plain = syn::ext::IdentExt::unraw(name).to_string();
+            let mut owners = vec![plain.clone(), free_key(&plain)];
             // A function a block declares is also reached by its own key.
             let start = name.span().start();
-            let at = self
-                .locals
-                .function_at(&name.to_string(), self.names.in_test);
+            let at = self.locals.function_at(&plain, self.names.in_test);
             if at == Some((start.line, start.column)) {
-                let key = scoped_key(&name.to_string(), &self.file, (start.line, start.column));
+                let key = scoped_key(&plain, &self.file, (start.line, start.column));
                 owners.extend([free_key(&key), key]);
             }
             self.of_function(name, |v| v.of_one_function(owners, inner));
@@ -295,7 +295,8 @@ impl CallTargetCollector {
             let skipped = usize::from(!itself);
             let named = path.segments.iter().rev().skip(skipped);
             let named = named.take(2 - skipped);
-            self.types.extend(named.map(|s| s.ident.to_string()));
+            self.types
+                .extend(named.map(|s| syn::ext::IdentExt::unraw(&s.ident).to_string()));
         }
     }
 }
