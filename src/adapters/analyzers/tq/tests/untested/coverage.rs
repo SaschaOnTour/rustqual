@@ -1,5 +1,5 @@
-//! What a coverage report contributes: the seeded tested set, symbol
-//! demangling, and which findings the report actually answered.
+//! What a coverage report contributes: the seeded tested set and which
+//! findings the report actually answered.
 
 use std::collections::{HashMap, HashSet};
 
@@ -27,7 +27,7 @@ fn runs(list: &[(usize, u64)]) -> HashMap<(String, usize, usize), u64> {
 
 #[test]
 fn coverage_seeds_the_tested_set() {
-    // `FNDA:1,name` says a test ran the function. That is measurement, not
+    // A run of the function says a test ran it. That is measurement, not
     // inference — it settles the cases the call graph cannot follow (a macro it
     // does not expand, a trait object, generated code) without any heuristic.
     let declared = [declared_at("ran", 1), declared_at("never", 2)];
@@ -42,26 +42,6 @@ fn coverage_seeds_the_tested_set() {
         crate::adapters::analyzers::tq::executed_under_test(&declared, &HashMap::new()).is_empty(),
         "no report, no change to the call-graph answer"
     );
-}
-
-#[test]
-fn mangled_coverage_symbols_yield_their_function_name() {
-    use crate::adapters::analyzers::tq::symbols::{function_name, run_key};
-    // `llvm-cov` writes v0-mangled symbols, so comparing them to a declared
-    // function's bare name never matched — the report was read and then thrown
-    // away.
-    let sym = "_RNvNtNtCs569pcWMmiue_17sv_test_contracts6suites19credential_provider20capture_secret_event";
-    assert_eq!(function_name(sym).as_deref(), Some("capture_secret_event"));
-    // A trait impl inside the function is that impl's method, not the function.
-    let nested = "_RNvXNvNtNtCs569pcWMmiue_17sv_test_contracts6suites19credential_provider20capture_secret_eventNtB2_9BufWriterNtNtCsjk69aaednnH_3std2io5Write5flush";
-    assert_eq!(function_name(nested).as_deref(), Some("flush"));
-    // A plain name is a linker symbol, filed apart from Rust names.
-    assert_eq!(run_key("plain_name").as_deref(), Some("@plain_name"));
-    // LCOV records one symbol per instantiation, and the name runs straight
-    // into the type arguments. Full line coverage then cleared nothing,
-    // because no key ever matched.
-    let generic = "_RINvNtNtCs569pcWMmiue_17sv_test_contracts6suites15run_event_store12append_ticksNtNtCs7gCM0XvToDQ_21sv_adp_storage_sqlite7adapter13SqliteStorageEB1j_";
-    assert_eq!(function_name(generic).as_deref(), Some("append_ticks"));
 }
 
 #[test]

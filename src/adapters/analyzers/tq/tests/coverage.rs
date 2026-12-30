@@ -1,62 +1,67 @@
 use crate::adapters::analyzers::iosp::{
-    test_support::make_result, Classification, ComplexityMetrics, FunctionAnalysis, LogicOccurrence,
+    test_support::make_result, Classification, ComplexityMetrics, EvaluatedLogic, FunctionAnalysis,
 };
 use crate::adapters::analyzers::tq::coverage;
 use crate::adapters::analyzers::tq::executions::runs_by_place;
-use crate::adapters::analyzers::tq::lcov::LcovFileData;
+use crate::adapters::analyzers::tq::llvm_json::FileCoverage;
 use crate::adapters::analyzers::tq::{TqWarning, TqWarningKind};
 use std::collections::HashMap;
 
 /// TQ-004 over `report`, its runs placed as the analysis places them.
 fn detect_uncovered_functions(
     results: &[FunctionAnalysis],
-    report: &HashMap<String, LcovFileData>,
+    report: &HashMap<String, FileCoverage>,
 ) -> Vec<TqWarning> {
     coverage::detect_uncovered_functions(results, &runs_by_place(results, report))
 }
 
 /// TQ-005 over `report`, its runs placed as the analysis places them.
-fn detect_untested_logic(
+pub(super) fn detect_untested_logic(
     results: &[FunctionAnalysis],
-    report: &HashMap<String, LcovFileData>,
+    report: &HashMap<String, FileCoverage>,
 ) -> Vec<TqWarning> {
     coverage::detect_untested_logic(results, report, &runs_by_place(results, report))
 }
 
+/// `name` in `file`, its header on `line` up to its `{`.
 fn make_func(name: &str, file: &str, line: usize) -> FunctionAnalysis {
     FunctionAnalysis {
         file: file.to_string(),
         line,
+        header: (line, 0),
+        body: (line, 20),
         ..make_result(name, Classification::Operation)
     }
 }
 
-/// An lcov file's data: each function by its Rust path (`probe::name`), as
-/// a demangled report writes it; a bare name would be a linker symbol.
-fn make_lcov_data(fn_hits: &[(&str, u64)], line_hits: &[(usize, u64)]) -> LcovFileData {
-    LcovFileData {
-        functions: fn_hits
-            .iter()
-            .map(|(n, c)| ((format!("probe::{n}"), None, None), *c))
-            .collect(),
+/// A report's data of a file: a run at the start of each line `runs`
+/// names, as `make_func` places a function there.
+fn file_data(runs: &[(usize, u64)], line_hits: &[(usize, u64)]) -> FileCoverage {
+    FileCoverage {
+        functions: runs.iter().map(|(line, c)| ((*line, 1), *c)).collect(),
         line_hits: line_hits.iter().copied().collect(),
+        places: Vec::new(),
     }
 }
 
-/// An LCOV result holding one record, for `src/lib.rs`.
-fn lib_lcov(fn_hits: &[(&str, u64)], line_hits: &[(usize, u64)]) -> HashMap<String, LcovFileData> {
-    HashMap::from([("src/lib.rs".to_string(), make_lcov_data(fn_hits, line_hits))])
+/// A report of `src/lib.rs` alone.
+pub(super) fn lib_report(
+    runs: &[(usize, u64)],
+    line_hits: &[(usize, u64)],
+) -> HashMap<String, FileCoverage> {
+    HashMap::from([("src/lib.rs".to_string(), file_data(runs, line_hits))])
 }
 
 /// A function at `src/lib.rs:10` with the given `(kind, line)` logic.
-fn func_with_logic(name: &str, logic: &[(&str, usize)]) -> FunctionAnalysis {
+pub(super) fn func_with_logic(name: &str, logic: &[(&str, usize)]) -> FunctionAnalysis {
     let mut func = make_func(name, "src/lib.rs", 10);
     func.complexity = Some(ComplexityMetrics {
         logic_occurrences: logic
             .iter()
-            .map(|(kind, line)| LogicOccurrence {
+            .map(|(kind, line)| EvaluatedLogic {
                 kind: kind.to_string(),
                 line: *line,
+                at: (*line, 0),
             })
             .collect(),
         ..Default::default()
@@ -66,15 +71,15 @@ fn func_with_logic(name: &str, logic: &[(&str, usize)]) -> FunctionAnalysis {
 
 /// TQ-004 warnings for `func` when the report records zero hits for it.
 fn uncovered_at_zero_hits(func: FunctionAnalysis) -> Vec<TqWarning> {
-    let lcov = lib_lcov(&[(func.name.as_str(), 0)], &[]);
-    detect_uncovered_functions(&[func], &lcov)
+    let report = lib_report(&[(func.line, 0)], &[]);
+    detect_uncovered_functions(&[func], &report)
 }
 
 /// TQ-005 warnings for `func` under a report with the given line hits, in
 /// which `func` ran: TQ-005 judges only a function the report has a run of.
 fn untested_logic_of(func: FunctionAnalysis, line_hits: &[(usize, u64)]) -> Vec<TqWarning> {
-    let lcov = lib_lcov(&[(func.name.as_str(), 1)], line_hits);
-    detect_untested_logic(&[func], &lcov)
+    let report = lib_report(&[(func.line, 1)], line_hits);
+    detect_untested_logic(&[func], &report)
 }
 
 // ── TQ-004 tests ────────────────────────────────────────
@@ -90,12 +95,8 @@ fn uncovered_function_is_flagged_regardless_of_name() {
         ("production fn named like a test", "test_connection"),
     ] {
         let results = vec![make_func(fn_name, "src/lib.rs", 10)];
-        let mut lcov = HashMap::new();
-        lcov.insert(
-            "src/lib.rs".to_string(),
-            make_lcov_data(&[(fn_name, 0)], &[]),
-        );
-        let warnings = detect_uncovered_functions(&results, &lcov);
+        let report = lib_report(&[(10, 0)], &[]);
+        let warnings = detect_uncovered_functions(&results, &report);
         assert_eq!(warnings.len(), 1, "case {label}");
         assert_eq!(warnings[0].kind, TqWarningKind::Uncovered, "case {label}");
     }
@@ -104,60 +105,53 @@ fn uncovered_function_is_flagged_regardless_of_name() {
 #[test]
 fn test_covered_function_no_warning() {
     let results = vec![make_func("process", "src/lib.rs", 10)];
-    let mut lcov = HashMap::new();
-    lcov.insert(
-        "src/lib.rs".to_string(),
-        make_lcov_data(&[("process", 5)], &[]),
-    );
-    let warnings = detect_uncovered_functions(&results, &lcov);
+    let report = lib_report(&[(10, 5)], &[]);
+    let warnings = detect_uncovered_functions(&results, &report);
     assert!(warnings.is_empty());
 }
 
 #[test]
-fn test_function_not_in_lcov_no_warning() {
+fn test_function_not_in_the_report_no_warning() {
     let results = vec![make_func("process", "src/lib.rs", 10)];
-    let lcov = HashMap::new();
-    let warnings = detect_uncovered_functions(&results, &lcov);
+    let report = HashMap::new();
+    let warnings = detect_uncovered_functions(&results, &report);
     assert!(warnings.is_empty());
 }
 
 #[test]
-fn cfg_excluded_fn_present_in_results_but_absent_from_lcov_not_flagged() {
+fn cfg_excluded_fn_present_in_results_but_absent_from_the_report_not_flagged() {
     // Repro for the wasm-only / cfg-gated coverage discrepancy: rustqual parses
     // source cfg-agnostically (so `excluded_fn` IS in `all_results`), but the
     // coverage run built a target where it was cfg'd out — so the file IS in the
-    // LCOV (its sibling `native_fn` was covered) while `excluded_fn` appears in
-    // NEITHER function_hits NOR line_hits. It must NOT be reported as Uncovered
+    // report (its sibling `native_fn` was covered) while `excluded_fn` appears in
+    // NEITHER its functions NOR its line hits. It must NOT be reported as Uncovered
     // (TQ-004) or UntestedLogic (TQ-005): "not built in this target" ≠ "0 hits".
     let native = make_func("native_fn", "src/lib.rs", 5);
     let mut excluded = make_func("excluded_fn", "src/lib.rs", 12);
     excluded.complexity = Some(ComplexityMetrics {
-        logic_occurrences: vec![LogicOccurrence {
+        logic_occurrences: vec![EvaluatedLogic {
             kind: "if".to_string(),
             line: 13,
+            at: (13, 4),
         }],
         ..Default::default()
     });
     let results = vec![native, excluded];
-    let mut lcov = HashMap::new();
     // Only native_fn is in the coverage artifact (hit + its line); excluded_fn
     // and its lines are entirely absent, exactly as llvm-cov emits when the
     // function is cfg'd out of the built target.
-    lcov.insert(
-        "src/lib.rs".to_string(),
-        make_lcov_data(&[("native_fn", 3)], &[(5, 3)]),
-    );
-    let uncovered = detect_uncovered_functions(&results, &lcov);
+    let report = lib_report(&[(5, 3)], &[(5, 3)]);
+    let uncovered = detect_uncovered_functions(&results, &report);
     assert!(
         !uncovered.iter().any(|w| w.function_name == "excluded_fn"),
-        "cfg-excluded fn absent from LCOV must not be Uncovered, got {uncovered:?}"
+        "cfg-excluded fn absent from the report must not be Uncovered, got {uncovered:?}"
     );
-    let untested_logic = detect_untested_logic(&results, &lcov);
+    let untested_logic = detect_untested_logic(&results, &report);
     assert!(
         !untested_logic
             .iter()
             .any(|w| w.function_name == "excluded_fn"),
-        "cfg-excluded fn's logic lines absent from LCOV must not be UntestedLogic, got {untested_logic:?}"
+        "cfg-excluded fn's logic lines absent from the report must not be UntestedLogic, got {untested_logic:?}"
     );
 }
 
@@ -225,15 +219,15 @@ fn test_covered_logic_no_warning() {
 #[test]
 fn logic_of_a_function_without_a_run_is_not_judged() {
     let func = func_with_logic("process", &[("if", 15)]);
-    let warnings = detect_untested_logic(&[func], &lib_lcov(&[], &[(15, 0)]));
+    let warnings = detect_untested_logic(&[func], &lib_report(&[], &[(15, 0)]));
     assert!(warnings.is_empty(), "{warnings:?}");
 }
 
 #[test]
-fn test_logic_line_not_in_lcov_no_warning() {
+fn test_logic_line_not_in_the_report_no_warning() {
     let results = vec![func_with_logic("process", &[("if", 15)])];
-    let lcov = HashMap::new(); // no LCOV data at all
-    let warnings = detect_untested_logic(&results, &lcov);
+    let report = HashMap::new(); // no coverage data at all
+    let warnings = detect_untested_logic(&results, &report);
     assert!(warnings.is_empty());
 }
 
@@ -241,9 +235,8 @@ fn test_logic_line_not_in_lcov_no_warning() {
 fn test_no_logic_no_warning() {
     let func = make_func("process", "src/lib.rs", 10);
     let results = vec![func];
-    let mut lcov = HashMap::new();
-    lcov.insert("src/lib.rs".to_string(), make_lcov_data(&[], &[(15, 0)]));
-    let warnings = detect_untested_logic(&results, &lcov);
+    let report = lib_report(&[], &[(15, 0)]);
+    let warnings = detect_untested_logic(&results, &report);
     assert!(warnings.is_empty());
 }
 
@@ -262,29 +255,4 @@ fn test_multiple_uncovered_logic_lines_one_warning() {
         }
         _ => panic!("expected UntestedLogic"),
     }
-}
-
-#[test]
-fn coverage_lookup_aggregates_monomorphisations() {
-    use crate::adapters::analyzers::tq::executions::Executions;
-    use crate::adapters::analyzers::tq::lcov::LcovFileData;
-    // TQ-004 looked a function up by its bare name in a map keyed by mangled
-    // symbols, so it matched nothing and never fired. Instantiations aggregate
-    // onto the function: if any of them ran, the function ran.
-    let a = "_RINvNtNtCs569pcWMmiue_17sv_test_contracts6suites15run_event_store12append_ticksNtNtCs7gCM0XvToDQ_21sv_adp_storage_sqlite7adapter13SqliteStorageEB1j_";
-    let b = "_RINvNtNtCsgRGDab5B9eV_17sv_test_contracts6suites15run_event_store12append_ticksNtNtB4_21run_event_store_tests19InlineRunEventStoreEB6_";
-    let functions = [
-        ((a.to_string(), Some(4), None), 2u64),
-        ((b.to_string(), Some(4), None), 3u64),
-    ];
-    let runs = Executions::of(&LcovFileData {
-        functions: functions.into_iter().collect(),
-        line_hits: HashMap::new(),
-    });
-    let declared = crate::adapters::analyzers::tq::executions::Declared {
-        key: Some("append_ticks".to_string()),
-        start: (4, 0),
-        body: (4, 30),
-    };
-    assert_eq!(runs.runs_of(&[declared]), [Some(5)], "both instantiations");
 }

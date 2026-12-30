@@ -1,31 +1,35 @@
-//! A coverage report names files as the tool that wrote it saw them:
-//! `cargo llvm-cov` writes absolute paths, others paths relative to where
-//! they ran. Either way they are the files under analysis.
+//! A coverage report names files as it was made: `cargo llvm-cov` writes
+//! absolute paths, a merged or hand-made export may hold paths relative to
+//! where it was made. Either way they are the files under analysis.
+
+mod json_export;
 
 use std::path::Path;
 use std::process::Command;
+
+use json_export::{entry, export};
 
 /// `f` runs, but not the line of its branch; `g` never runs.
 const LIB: &str = "pub fn f(a: bool) -> u8 {\n    if a {\n        return 1;\n    }\n    2\n}\n\
                    pub fn g() -> u8 {\n    3\n}\n";
 
-/// The report for `LIB` under the path `sf`.
-fn lcov(sf: &str) -> String {
-    format!(
-        "SF:{sf}\nFN:1,_ZN6sample1f17h0123456789abcdefE\nFN:7,_ZN6sample1g17h0123456789abcdefE\n\
-         FNDA:1,_ZN6sample1f17h0123456789abcdefE\nFNDA:0,_ZN6sample1g17h0123456789abcdefE\n\
-         DA:1,1\nDA:2,0\nDA:3,0\nDA:5,1\nDA:7,0\nDA:8,0\nend_of_record\n"
-    )
+/// The lines of `LIB` as the report counts them.
+const LINES: [(usize, u64); 6] = [(1, 1), (2, 0), (3, 0), (5, 1), (7, 0), (8, 0)];
+
+/// The report for `LIB` under the path `file`: `f` ran, its branch did
+/// not, `g` never ran.
+fn report(file: &str) -> String {
+    export(&[entry(file, &[("f", 1, 1, 1), ("g", 7, 1, 0)], &LINES)])
 }
 
-/// The project in `dir/proj`, with its report at `dir/lcov.info`.
-fn project(sf: impl Fn(&Path) -> String) -> tempfile::TempDir {
+/// The project in `dir/proj`, with its report at `dir/coverage.json`.
+fn project(named: impl Fn(&Path) -> String) -> tempfile::TempDir {
     let dir = tempfile::Builder::new().prefix("test_").tempdir().unwrap();
     let proj = dir.path().join("proj");
     std::fs::create_dir_all(proj.join("src")).unwrap();
     std::fs::write(proj.join("src/lib.rs"), LIB).unwrap();
     std::fs::write(proj.join("rustqual.toml"), "").unwrap();
-    std::fs::write(dir.path().join("lcov.info"), lcov(&sf(&proj))).unwrap();
+    std::fs::write(dir.path().join("coverage.json"), report(&named(&proj))).unwrap();
     dir
 }
 
@@ -34,7 +38,7 @@ fn project(sf: impl Fn(&Path) -> String) -> tempfile::TempDir {
 fn coverage_findings(dir: &Path, cwd: &Path, root: &str) -> (Vec<(String, String)>, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_rustqual"))
         .args([root, "--no-fail", "--format", "json", "--coverage"])
-        .arg(dir.join("lcov.info"))
+        .arg(dir.join("coverage.json"))
         .current_dir(cwd)
         .output()
         .expect("rustqual runs");
@@ -98,10 +102,13 @@ fn a_file_named_twice_in_a_report_adds_up() {
     let dir = project(|_| "src/lib.rs".into());
     let proj = dir.path().join("proj");
     let absolute = proj.canonicalize().unwrap().join("src/lib.rs");
-    let idle = "SF:src/lib.rs\nFN:1,_ZN6sample1f17h0123456789abcdefE\n\
-                FNDA:0,_ZN6sample1f17h0123456789abcdefE\nDA:1,0\nDA:5,0\nend_of_record\n";
-    let report = format!("{idle}{}", lcov(&absolute.display().to_string()));
-    std::fs::write(dir.path().join("lcov.info"), report).unwrap();
+    let idle = entry("src/lib.rs", &[("f", 1, 1, 0)], &[(1, 0), (5, 0)]);
+    let ran = entry(
+        &absolute.display().to_string(),
+        &[("f", 1, 1, 1), ("g", 7, 1, 0)],
+        &LINES,
+    );
+    std::fs::write(dir.path().join("coverage.json"), export(&[idle, ran])).unwrap();
     for _ in 0..8 {
         let (found, _) = coverage_findings(dir.path(), &proj, ".");
         assert_eq!(found, expected());
@@ -130,34 +137,28 @@ fn a_relative_path_names_the_file_where_the_report_was_made() {
 }
 
 /// A run of the free `q` is no run of the method `B::q`: the report keeps
-/// them apart by line; on one line lcov cannot, and says nothing of either.
+/// them apart by where each starts, on lines of their own or on one.
 #[test]
 fn a_function_is_not_covered_by_a_namesake() {
-    let symbol = |path: &str| format!("_ZN6sample{path}17h0123456789abcdefE");
-    let (method, free) = (symbol("1B1q"), symbol("1q"));
     let cases = [
         (
             "pub struct B;\nimpl B { pub fn q(&self) -> u8 { 1 } }\npub fn q() -> u8 { 2 }\n",
-            (2, 3),
+            [(2, 10), (3, 1)],
         ),
         (
             "pub struct B; impl B { pub fn q(&self) -> u8 { 1 } } pub fn q() -> u8 { 2 }\n",
-            (1, 1),
+            [(1, 24), (1, 54)],
         ),
     ];
-    for (lib, (method_line, free_line)) in cases {
-        let apart = method_line != free_line;
+    for (lib, [(method_line, method), (free_line, free)]) in cases {
         let dir = project(|_| String::new());
         let proj = dir.path().join("proj");
         std::fs::write(proj.join("src/lib.rs"), lib).unwrap();
-        let report = format!(
-            "SF:src/lib.rs\nFN:{method_line},{method}\nFN:{free_line},{free}\n\
-             FNDA:0,{method}\nFNDA:1,{free}\nend_of_record\n"
-        );
-        std::fs::write(dir.path().join("lcov.info"), report).unwrap();
+        let runs = [("B::q", method_line, method, 0), ("q", free_line, free, 1)];
+        let report = export(&[entry("src/lib.rs", &runs, &[])]);
+        std::fs::write(dir.path().join("coverage.json"), report).unwrap();
         let (found, _) = coverage_findings(dir.path(), &proj, ".");
         let uncovered = vec![("uncovered".to_string(), "B::q".to_string())];
-        let expected = if apart { uncovered } else { Vec::new() };
-        assert_eq!(found, expected, "{lib}");
+        assert_eq!(found, uncovered, "{lib}");
     }
 }

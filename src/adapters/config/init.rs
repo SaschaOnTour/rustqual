@@ -116,8 +116,8 @@ check_sdp = true
 
 [test_quality]
 enabled = true
-# Optional: path to a coverage report (llvm-cov JSON export or LCOV)
-# for TQ-004/TQ-005 checks.
+# Optional: path to a coverage report (llvm-cov's JSON export,
+# `cargo llvm-cov --json --output-path coverage.json`) for TQ-004/TQ-005.
 # coverage_file = "coverage.json"
 
 # ── Test-Code Thresholds ───────────────────────────────────────────────

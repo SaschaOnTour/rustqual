@@ -359,8 +359,8 @@ impl Default for StructuralConfig {
 #[serde(default, deny_unknown_fields)]
 pub struct TestConfig {
     pub enabled: bool,
-    /// Optional path to a coverage report (`llvm-cov` JSON export or LCOV)
-    /// for TQ-004/TQ-005 checks.
+    /// Optional path to a coverage report (`llvm-cov`'s JSON export,
+    /// `cargo llvm-cov --json`) for TQ-004/TQ-005 checks.
     pub coverage_file: Option<String>,
     /// Extra macro names (beyond `assert*`) to recognize as assertions in TQ-001.
     pub extra_assertion_macros: Vec<String>,

@@ -25,9 +25,14 @@ pub(crate) struct BodyVisitor<'a> {
     pub config: &'a Config,
     pub scope: &'a ProjectScope,
     pub logic: Vec<LogicOccurrence>,
+    /// Where each of `logic` is evaluated: line, 0-based column.
+    pub logic_at: Vec<(usize, usize)>,
     pub own_calls: Vec<CallOccurrence>,
     /// For an own call its imports write otherwise, the call and that path.
     pub call_paths: Vec<(String, crate::adapters::analyzers::iosp::types::WrittenCall)>,
+    /// The names of the calls through a trait (`<S as T>::a` → `a`): links
+    /// of a `qual:recursive` ring, no own calls by themselves.
+    pub trait_calls: Vec<String>,
     /// Current nesting depth for closures (to optionally skip them)
     pub(super) closure_depth: usize,
     /// Whether we're inside a for-loop's iterator expression (skip logic there)
@@ -84,8 +89,10 @@ impl<'a> BodyVisitor<'a> {
             config,
             scope,
             logic: Vec::new(),
+            logic_at: Vec::new(),
             own_calls: Vec::new(),
             call_paths: Vec::new(),
+            trait_calls: Vec::new(),
             closure_depth: 0,
             in_for_iter: false,
             nesting_depth: 0,
@@ -208,25 +215,6 @@ impl<'a> BodyVisitor<'a> {
     /// Operation: boolean logic.
     pub(super) fn in_lenient_nested_context(&self) -> bool {
         !self.config.strict_closures && (self.closure_depth > 0 || self.async_block_depth > 0)
-    }
-
-    /// Record a logic occurrence, respecting closure depth in lenient mode.
-    /// Operation: contains logic (if, &&) but no own calls.
-    pub(super) fn record_logic(&mut self, kind: &str, span: proc_macro2::Span) {
-        if !self.config.strict_closures && self.closure_depth > 0 {
-            return;
-        }
-        if self.in_for_iter {
-            return;
-        }
-        // Async blocks are treated like closures in lenient mode
-        if self.async_block_depth > 0 && !self.config.strict_closures {
-            return;
-        }
-        self.logic.push(LogicOccurrence {
-            kind: kind.to_string(),
-            line: span.start().line,
-        });
     }
 
     /// The path a call's function expression names, as written: through

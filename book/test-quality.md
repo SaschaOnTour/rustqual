@@ -2,7 +2,7 @@
 
 Coverage is a number; *test quality* is whether the tests actually catch regressions. A 95%-covered codebase with assertion-free tests is worse than a 60%-covered one with sharp ones — the former gives false confidence, the latter is honest about what's checked.
 
-rustqual's Test Quality dimension measures both. It runs static checks on every test function (assertion presence, SUT calls, untested production functions) and — when coverage data is supplied (`llvm-cov`'s JSON export or LCOV) — adds branch-level uncovered-logic detection.
+rustqual's Test Quality dimension measures both. It runs static checks on every test function (assertion presence, SUT calls, untested production functions) and — when coverage data is supplied (`llvm-cov`'s JSON export) — adds branch-level uncovered-logic detection.
 
 ## What goes wrong
 
@@ -19,7 +19,7 @@ rustqual's Test Quality dimension measures both. It runs static checks on every 
 | `TQ-002` | Test function does not call any production function |
 | `TQ-003` | Production function is untested (no test anywhere calls it) |
 | `TQ-004` | Production function has no coverage (requires `--coverage`) |
-| `TQ-005` | Untested logic branches — covered function with uncovered lines |
+| `TQ-005` | Untested logic branches — logic that never ran in a function that did |
 
 `TQ-001`, `TQ-002`, `TQ-003` are static and run on every analysis. `TQ-004` and `TQ-005` need coverage data.
 
@@ -73,7 +73,7 @@ pub fn install_signal_handlers() { /* … */ }
 
 ## Coverage-based checks
 
-For TQ-004 and TQ-005, supply coverage data, best as `llvm-cov`'s JSON export (an LCOV file works too):
+For TQ-004 and TQ-005, supply coverage data as `llvm-cov`'s JSON export:
 
 ```bash
 cargo install cargo-llvm-cov
@@ -81,9 +81,24 @@ cargo llvm-cov --json --output-path coverage.json
 rustqual --coverage coverage.json
 ```
 
-rustqual tells the two apart by their content, whatever the file is called.
 
-The report's file paths are read relative to the working directory, or as given if absolute, and matched against the analysed files, so a report made at the workspace root serves `rustqual crates/core` too. A report that names none of the analysed files is no measurement: rustqual warns, TQ-003 falls back to the call graph and TQ-004/TQ-005 do not run. Functions are matched by where they start, never by what their symbols spell. A JSON export gives each function's line and column (where its header starts, `pub` or `fn`, attributes left out), so a function gets its own runs, also beside a namesake on the same line (`impl T<u8> for B` and `impl T<u16> for B`, a free `q` and a method `q`, two instances of one generic function, whose runs add up). A JSON run belongs to the function whose header, from `pub` or `fn` to the body's `{`, holds where the run starts (`#[async_trait]` and attribute macros that wrap the body start it at the `{`), the innermost one where such spans nest (an `impl` in a `const` block of a signature), whatever its symbol spells; a run that starts in no header belongs to no function, and the functions of a file the export leaves out (`--ignore-filename-regex`) are not read. An LCOV file gives the line only: a record of a Rust symbol counts for a function of its name (`r#q` is `q`) whose header holds that line, and where a namesake's header holds it too, for neither: rustqual says nothing rather than guess (reading the owner out of the symbol was tried and took one function for the other in every way it was tried). A record without a line counts only where the function has no namesake in its file. A linker symbol (what `#[no_mangle]` and `#[export_name]` write) counts only for a `#[no_mangle]` function of exactly that name; an export name may spell anything, so a function `#[export_name]` renames gets no LCOV run at all (also behind a `cfg_attr`, whatever its condition), and the JSON export is the format to use for such code. Two known limits of LCOV: a function that a `cfg` leaves out of the test build takes the run of a namesake a macro writes on its line, and an export name written like a Rust path or a mangled symbol (`"m::q"`) is read as one, its run going to a function `q` on its line. Columns are counted in characters, a byte-order mark left out, as rustc counts them. A record on another line says nothing about a function. Records of one file named twice add up. A function the report has no run for is judged by the call graph (TQ-003) and left out of TQ-004 and TQ-005, since its lines may hold another function's zero; one that never ran counts all its logic as untested, whatever a namesake on the same line ran.
+The report's file paths are read relative to the working directory, or as given if absolute, and matched against the analysed files, so a report made at the workspace root serves `rustqual crates/core` too. A report that names none of the analysed files is no measurement: rustqual warns, TQ-003 falls back to the call graph and TQ-004/TQ-005 do not run. Functions are matched by where they start, never by what their symbols spell: the export gives each function's line and column (where its header starts, `pub` or `fn`, attributes left out), so a function gets its own runs, also beside a namesake on the same line (`impl T<u8> for B` and `impl T<u16> for B`, a free `q` and a method `q`, two instances of one generic function, whose runs add up), and `#[no_mangle]`, `#[export_name]` or a `cfg` change nothing. A run belongs to the function whose header, from `pub` or `fn` to the body's `{`, holds where the run starts (`#[async_trait]` and attribute macros that wrap the body start it at the `{`), the innermost one where such spans nest (an `impl` in a `const` block of a signature); a run that starts in no header belongs to no function, and the functions of a file the export leaves out (`--ignore-filename-regex`) are not read. Columns are counted in characters, a byte-order mark left out, as rustc counts them. Records of one file named twice add up. A function the report has no run for is judged by the call graph (TQ-003) and left out of TQ-004 and TQ-005, since its lines may hold another function's zero; one that never ran counts all its logic as untested, whatever a namesake on the same line ran.
+
+A known limit: a closure in the body of a function declared inside another function's signature (`fn q(_: [u8; { impl S { fn z() { let f = || 2; … } } 1 }])`) starts in no span but `q`'s, so its run counts for `q`. That can only hide a finding.
+
+### From LCOV
+
+Up to 1.13, rustqual read LCOV too. An LCOV file gives a line and a symbol for each function, and which function wrote a symbol depends on the build: a `cfg` that leaves one out, `#[no_mangle]` or `#[export_name]` that rename one, a macro that writes a namesake on the same line. Every rule for telling them apart took one function for another somewhere, and a run of 0 given to the wrong function is a false finding. A JSON export says where each function starts, which no build changes.
+
+A run handed an LCOV file stops with exit code 2 and says what to write instead; a report that is missing is a warning, as before. With `cargo llvm-cov`, write the export instead of the LCOV file; one test run can write both, if another tool reads LCOV:
+
+```bash
+cargo llvm-cov --no-report nextest
+cargo llvm-cov report --json --output-path coverage.json   # for rustqual
+cargo llvm-cov report --lcov --output-path lcov.info       # for other tools
+```
+
+`grcov` and `cargo-tarpaulin` write no such export. With rustc's source-based coverage (`-C instrument-coverage`, which grcov reads), `llvm-cov export` writes it from the same profile: `llvm-profdata merge -sparse *.profraw -o coverage.profdata`, then `llvm-cov export -format=text -instr-profile=coverage.profdata --object <each test binary> > coverage.json`. Otherwise run without `--coverage`: TQ-003 then follows the call graph, and TQ-004 and TQ-005 do not run.
 
 ### TQ-004 — uncovered production functions
 
@@ -91,7 +106,9 @@ A `pub fn` whose lines never executed during tests. Differs from `TQ-003` in tha
 
 ### TQ-005 — uncovered logic branches
 
-The most surgical of the test-quality checks. For functions that *are* covered, find the **uncovered lines** and report them as "untested logic". This is where coverage gaps actually hurt: a 95%-covered function whose 5% is the error-handling branch is one production incident away from a regression.
+The most surgical of the test-quality checks. For functions that *did* run, find the **logic that never ran** and report it as "untested logic". This is where coverage gaps actually hurt: a 95%-covered function whose 5% is the error-handling branch is one production incident away from a regression.
+
+Each piece of logic is judged where it is evaluated, at the count the export gives that place: the condition of an `if` or `while`, the scrutinee of a `match`, the iterator of a `for`, the first statement of a `loop`, the expression in front of a `?`, the left operand of an operator. So `if method == "fmt" && args.len() == 1` is untested logic when `method` was never `"fmt"`, although its line ran. Where the export counts no region at that place, the line's count decides. The finding names the line of the keyword or operator.
 
 ```
 ⚠ TQ-005  src/auth/login.rs::authenticate (line 48)

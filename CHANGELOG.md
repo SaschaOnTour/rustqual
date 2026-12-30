@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.14.0] - 2026-12-28
 
+### Removed
+- **LCOV is no longer read (#89):** `--coverage` (and `[test_quality] coverage_file`)
+  takes `llvm-cov`'s JSON export alone. An LCOV file gives a line and a symbol for
+  each function, and which function wrote a symbol depends on the build: a `cfg`
+  that leaves one out, `#[no_mangle]` or `#[export_name]` that rename one, a macro
+  that writes a namesake on the same line. Every rule for telling them apart took
+  one function for another in review, and a run of 0 given to the wrong function
+  is a false finding. A run handed an LCOV file now stops with exit code 2 and
+  says what to write instead (`--explain` is not stopped); a report that is
+  missing or cannot be read is a warning, as before. With `cargo llvm-cov`,
+  `--json --output-path coverage.json` replaces `--lcov`; one test run writes both
+  (`cargo llvm-cov --no-report nextest`, then `cargo llvm-cov report --json …` and
+  `report --lcov …`). For grcov's source-based coverage, `llvm-cov export` writes the
+  export from the same profile; without one, run without `--coverage` (TQ-003 then
+  follows the call graph, TQ-004 and TQ-005 do not run). The `rustc-demangle`
+  dependency is gone with it.
+
 ### Changed
 - **A function is identified by where its name stands (#89):** file, line and column
   of the `fn`'s name, from the analysis to every format. Two functions can share a
@@ -90,46 +107,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `const`, a `static`, an array length, a discriminant) is test code.
 - **A coverage report is matched to the analysed files by path:** absolute paths and
   paths relative to the working directory are read relative to the analysed
-  directory, so `rustqual sub --coverage lcov.info` finds the functions of `sub`. A
+  directory, so `rustqual sub --coverage coverage.json` finds the functions of `sub`. A
   report that names none of the analysed files is not taken as measured coverage,
   and a warning says so; one that cannot be read (a truncated export, one made
   with `--summary-only`) says why. Records of one file named twice add up. Its runs are
-  told apart by where each function starts, never by what its symbol spells.
-  An `llvm-cov` JSON export (`cargo llvm-cov --json`, now recommended; a report
-  is read by its content, whatever the file is called) gives the line and
-  column of each function's header, so namesakes on one line each get their own
-  runs (a free `q` and a method `q`, `impl T<u8> for B` beside `impl T<u16> for
-  B`, the instances of one generic function adding up); its byte columns are
-  counted in characters (`Größe`, a byte-order mark left out). A JSON run
+  told apart by where each function starts, never by what its symbol spells:
+  the export gives the line and column of each function's header, so namesakes
+  on one line each get their own runs (a free `q` and a method `q`, `impl T<u8>
+  for B` beside `impl T<u16> for B`, the instances of one generic function adding
+  up), and `cfg`, `#[no_mangle]` and `#[export_name]` change nothing; its byte
+  columns are counted in characters (`Größe`, a byte-order mark left out). A run
   belongs to the function whose header, from `pub` or `fn` to the body's `{`,
   holds where the run starts (`#[async_trait]` and attribute macros that wrap
   the body start it at the `{`), the innermost one where such spans nest (an
-  `impl` in a `const` block of a signature), whatever its symbol spells, so
-  `#[export_name]`, a function a macro writes on the same line and a closure
-  take nothing from it; the functions of a file the export leaves out
-  (`--ignore-filename-regex`) are not read. An LCOV file gives the line only:
-  a record of a Rust symbol counts for the function of its name (`r#q` and `q`
-  are one name) whose header holds that line, for neither where a namesake's
-  header holds it too, and without a line only where the function has no
-  namesake in its file. A linker symbol (what `#[no_mangle]` and
-  `#[export_name]` write, a C function) counts only for a `#[no_mangle]`
-  function of exactly that name: an export name may spell anything, `r#q` or
-  another function's name, so a function `#[export_name]` renames gets no LCOV
-  run at all, not even one of a namesake a macro writes on its line (JSON
-  places it). Both attributes count behind a `cfg_attr` whatever its
-  condition, since that can only cost a measurement. Known limits of LCOV: a function that a `cfg`
-  leaves out of the test build takes the run of a namesake a macro writes on
-  its line, and an export name written like a Rust path or a mangled symbol
-  (`"m::q"`) is read as one, its run going to a function `q` on its line. The runs are
+  `impl` in a `const` block of a signature), so a function a macro writes on the
+  same line and a closure take nothing from it; the functions of a file the
+  export leaves out (`--ignore-filename-regex`) are not read. The runs are
   placed once per analysis and shared by TQ-003, TQ-004 and TQ-005. Reading
   the owner and the arguments out of the symbol was tried first and took one
   function for another in every way the reviews tried (escapes, lifetimes, raw
-  names, modules, aliases). TQ-005 reads the line counts of either format alike
-  (`llvm-cov`'s own rule; on rustqual's test run 31,166 lines and 12,195
-  functions read the same from both). A function that never ran counts all of
+  names, modules, aliases). **TQ-005 judges logic by where it is evaluated**,
+  no longer by its line: the condition of an `if`/`while`, the scrutinee of a
+  `match`, the iterator of a `for`, the first statement of a `loop`, the
+  expression in front of a `?`, the left operand of an operator, read at the
+  count the export gives that place. A branch that never ran on a line that
+  did (`if a && b > 1` where `b > 1` never ran, a `match` in a branch that
+  never ran, `x - 1` in an `else` that never ran) was
+  tested logic by its line; on rustqual's own run it found two such gaps.
+  `llvm-cov` counts no `if` or `match` keyword and counts the `?` itself on
+  the way out, hence the start of the expression. Where the export counts no
+  region at that place, the line decides as before (its count as `llvm-cov`'s
+  `LineCoverageStats` gives it; on rustqual's test run 31,166 lines read the
+  same as `llvm-cov`'s own lcov), and a report of another version of the file
+  (a place that is none in the source) leaves only the lines. The line shown
+  is still the keyword's. A function that never ran counts all of
   its logic as untested (TQ-005), whatever lines a namesake ran. Where the
   report has no run of a function, TQ-003 falls back to the call graph for it
-  and TQ-005 says nothing: its lines may hold another function's zero.
+  and TQ-005 says nothing: its lines may hold another function's zero. A known
+  limit: a closure in a function declared inside another function's signature
+  starts in no span but the outer one's, and its run counts for it.
 - **The `dot` graph draws what leaf reclassification and `qual:recursive` read:**
   every call is resolved once, and all three follow the result, so the graph no
   longer guesses on its own (it preferred the caller's file to the module a path
@@ -211,12 +227,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   another module's `S::a`), and `G::<u8>::a()` reaches the `impl`s of the
   module the path names alone, not `mod ext { impl crate::G<u8> { … } }`
   (as on main). A call through a trait (`<S as T>::a()`, however written)
-  reaches nothing analysed: which `impl` or default answers it is the
-  compiler's choice, and every rule by name picked a wrong one in review (a
+  may reach every function of its name: which `impl` or default answers it is
+  the compiler's choice, and every rule by name picked a wrong one in review (a
   blanket or an empty `impl`, an alias of the trait at the call or at the
-  `impl`, a macro's `impl`, a derive); on 1,403 published crates no finding
-  changed by dropping it. So a ring through such a call is missed and a
-  violating `impl` it calls is not blamed. A call through type arguments
+  `impl`, a macro's `impl`, a derive). It is read in the direction that only
+  takes findings away: it excuses its caller and is drawn to nothing, so a
+  violating `impl` it calls is not blamed and an unmarked ring through it is
+  missed, but a ring of `qual:recursive` may run through any of those
+  functions. It is an own call only where the same call written without the
+  trait is one (`<u64 as From<u8>>::from(100)` is none, as `u64::from` is
+  none, so a fixed value made by it keeps its exemption from magic numbers),
+  and in a body it is no call of an inherent namesake the body declares
+  (`<S as T>::a` beside a local `impl S { fn a }`). A call through type arguments
   reaches every candidate alike (`G::<u16>::a()` beside `impl G<u8>`, with a
   `char`, a raw name, a root or an alias in the argument too): a ring through
   one of them is missed, and a caller of a violating one beside a safe one is
@@ -278,7 +300,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   out, as a self-call always was; a ring with one unmarked link stays a violation.
   A call counts for a ring where one of the functions it may reach (the
   resolver above) is in it, whatever else it may reach: a `cfg` twin's name,
-  `G::<u8>::f` beside `impl G<u16>`'s `f`, a method call. A call that certainly
+  `G::<u8>::f` beside `impl G<u16>`'s `f`, a method call, a call through a
+  trait. A call that certainly
   reaches another function does not, so two rings of one name in two modules,
   each marked only in part, do not excuse each other, and `crate::a()` from
   `m::a` is no self-call.

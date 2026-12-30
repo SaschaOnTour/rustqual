@@ -54,29 +54,31 @@ pub(super) const CARDS: &[RuleCard] = &[
     RuleCard {
         id: "TQ-004",
         title: "Production function has no coverage",
-        detects: "A production function with zero covered lines in the LCOV \
-            file passed via --coverage (functions absent from the LCOV data \
-            are skipped, not flagged).",
+        detects: "A production function the coverage report passed via \
+            --coverage records as never run (functions the report does not \
+            record are skipped, not flagged).",
         why: "Call-graph reachability says a test could reach the function; \
             coverage says none actually did — the stronger signal.",
         fix: "Exercise the function in a test that actually runs it; if it \
             is only reachable behind a cfg/feature, run the suite with that \
             configuration.",
         suppress: "// qual:allow(test_quality, uncovered) reason: \"…\".",
-        config: "--coverage <lcov file> enables the check; [test_quality] \
-            coverage_file sets a default path.",
+        config: "--coverage <llvm-cov JSON export> enables the check; \
+            [test_quality] coverage_file sets a default path.",
     },
     RuleCard {
         id: "TQ-005",
-        title: "Untested logic branches (uncovered lines)",
-        detects: "A covered production function that still has uncovered \
-            lines — branches the suite never takes (requires --coverage).",
+        title: "Untested logic branches",
+        detects: "A production function that ran but holds logic that never \
+            did — a condition, scrutinee or operand the suite never \
+            evaluates (requires --coverage).",
         why: "The uncovered branches are usually the error paths and edge \
             cases — exactly where defects live.",
         fix: "Add cases for the uncovered branches: error returns, else \
-            arms, early exits. The finding lists the uncovered lines.",
+            arms, early exits, the logic behind `&&`/`||`. The finding \
+            lists the lines of the logic that never ran.",
         suppress: "// qual:allow(test_quality, untested_logic) reason: \"…\".",
-        config: "--coverage <lcov file> enables the check; [test_quality] \
-            coverage_file sets a default path.",
+        config: "--coverage <llvm-cov JSON export> enables the check; \
+            [test_quality] coverage_file sets a default path.",
     },
 ];

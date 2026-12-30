@@ -3,11 +3,9 @@ pub(crate) mod coverage;
 pub(crate) mod coverage_paths;
 pub(crate) mod dispatch;
 pub(crate) mod executions;
-pub(crate) mod lcov;
 pub(crate) mod llvm_json;
 mod named_items;
 pub(crate) mod sut;
-pub(crate) mod symbols;
 pub(crate) mod untested;
 
 use crate::adapters::analyzers::dry::call_kinds::declaration_key;
@@ -48,9 +46,10 @@ pub enum TqWarningKind {
     /// "a report was read" cannot stand in for it — a report covering some other
     /// function proves nothing about this one.
     Untested { measured: bool },
-    /// TQ-004: Production function has 0 execution count in LCOV data.
+    /// TQ-004: Production function has 0 execution count in the coverage report.
     Uncovered,
-    /// TQ-005: Logic occurrence at a line that is uncovered in LCOV data.
+    /// TQ-005: Logic that never ran, by the count at the place it is
+    /// evaluated (its line's where the report counts no region there).
     UntestedLogic {
         uncovered_lines: Vec<(String, usize)>,
     },
@@ -169,9 +168,9 @@ pub(crate) fn analyze_test_quality(ctx: &TqContext<'_>) -> TqAnalysis {
     );
     warnings.extend(untested_fns);
 
-    coverage.iter().for_each(|lcov_data| {
+    coverage.iter().for_each(|report| {
         let uncovered = coverage::detect_uncovered_functions(ctx.all_results, &runs);
-        let untested_logic = coverage::detect_untested_logic(ctx.all_results, lcov_data, &runs);
+        let untested_logic = coverage::detect_untested_logic(ctx.all_results, report, &runs);
         warnings.extend(uncovered);
         warnings.extend(untested_logic);
     });
@@ -183,7 +182,7 @@ pub(crate) fn analyze_test_quality(ctx: &TqContext<'_>) -> TqAnalysis {
 /// Operation: option handling, own call in the closure.
 fn runs_of(
     all_results: &[FunctionAnalysis],
-    coverage: Option<&HashMap<String, lcov::LcovFileData>>,
+    coverage: Option<&HashMap<String, llvm_json::FileCoverage>>,
 ) -> HashMap<executions::Place, u64> {
     let by_place = |report| executions::runs_by_place(all_results, report);
     coverage.map(by_place).unwrap_or_default()
@@ -191,16 +190,16 @@ fn runs_of(
 
 /// Whether a coverage report at `path` answered anything.
 ///
-/// Not "can it be read": any text file parses into an empty result, so an
-/// LLVM-IR dump or a stale artefact handed to `--coverage` reported
-/// `"coverage": "measured"` while the analysis had fallen back to the call
-/// graph entirely — the belief the flag exists to prevent.
+/// Not "can it be read": an export that parses may still name none of the
+/// analysed files (a stale artefact, another project's), and claiming
+/// `"coverage": "measured"` while the analysis has fallen back to the call
+/// graph entirely is the belief the flag exists to prevent.
 ///
 /// A finding is `Measured` only when the report has a run of its function,
 /// which needs a function record in its file; so asking whether the report
 /// records any function of an analysed file cannot contradict it. Asking
 /// for a *positive* hit instead looked stricter and was wrong —
-/// `FNDA:0,target` is an answer, not a silence, and the run-level flag then
+/// a run of 0 is an answer, not a silence, and the run-level flag then
 /// said "call-graph-only" about a finding it had itself marked measured.
 /// Why not, where the report cannot be read.
 /// Operation: parse, then one emptiness check.

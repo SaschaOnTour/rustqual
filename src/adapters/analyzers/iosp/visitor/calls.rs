@@ -24,40 +24,32 @@ pub(super) fn walk_call(v: &mut BodyVisitor<'_>, expr: &Expr) {
         }
         let name = BodyVisitor::extract_call_name(func)?;
         let recursive = s.config.allow_recursion && s.is_recursive_call(&name);
-        // `<S>::a` has a leading `::` to syn too, behind its type.
-        let extern_path =
-            matches!(func, Expr::Path(p) if p.path.leading_colon.is_some() && p.qself.is_none());
-        let own_as = |call: &str| {
-            s.scope.is_own_function(call) && !s.imported_from_outside(call, extern_path)
-        };
-        // `Self::new` in an `impl` of an imported `S` is that import's `S::new`.
-        let own_type = s.parent_type.as_deref().map(|t| {
-            t.split('<')
-                .next()
-                .unwrap_or(t)
-                .trim()
-                .trim_start_matches("r#")
-        });
-        let typed = name
-            .strip_prefix("Self::")
-            .zip(own_type)
-            .map(|(rest, own)| format!("{own}::{rest}"));
+        let typed = with_own_type(s, &name);
         let through = through_imports(&s.visible, typed.as_deref().unwrap_or(&name));
         let path = through.and_then(|(p, within)| s.own_through(&p, within).then_some(p));
         let value = names_a_value(&s.visible, &name);
-        let own = !value && (path.is_some() || own_as(&name));
+        let through_trait = through_trait(func);
+        let own = !value && (path.is_some() || own_as_written(s, func, &name));
         let written = WrittenCall {
             path: completed(func, path).unwrap_or_else(|| name.clone()),
-            through_trait: through_trait(func),
+            through_trait,
         };
+        // A call through a trait is no call of what a body declares under
+        // the name it is read as (`<S as T>::a` is read `S::a`, an inherent
+        // `S::a` of the body beside it): it goes to the resolver, which
+        // knows it goes through a trait.
         let occurrence = CallOccurrence {
-            local: s.local_target(&name),
+            local: (!through_trait).then(|| s.local_target(&name)).flatten(),
             name,
             line: func.span().start().line,
         };
         (!recursive && own).then_some((occurrence, written))
     };
+    let through = |s: &BodyVisitor<'_>, func: &Expr| trait_call(s, func);
     if let Expr::Call(ExprCall { func, .. }) = expr {
+        if let Some(name) = through(v, func) {
+            v.trait_calls.push(name);
+        }
         if let Some((occ, written)) = resolve(v, func) {
             // A call only a function declared in a body answers is drawn by
             // its place; its spelling says nothing of a namesake's call.
@@ -71,6 +63,22 @@ pub(super) fn walk_call(v: &mut BodyVisitor<'_>, expr: &Expr) {
     syn::visit::visit_expr(v, expr);
 }
 
+/// `Self::new` in an `impl` of `S` as `S::new`, which an import of `S`
+/// rewrites as it would `S::new`; `None` for a call not through `Self::`.
+/// Operation: string surgery.
+fn with_own_type(s: &BodyVisitor<'_>, name: &str) -> Option<String> {
+    let own_type = s.parent_type.as_deref().map(|t| {
+        t.split('<')
+            .next()
+            .unwrap_or(t)
+            .trim()
+            .trim_start_matches("r#")
+    });
+    name.strip_prefix("Self::")
+        .zip(own_type)
+        .map(|(rest, own)| format!("{own}::{rest}"))
+}
+
 /// The path a call is resolved as, with what its imports leave out: the
 /// type's arguments (`G::<u8>::mk`, also behind an import:
 /// `crate::model::G<u8>::mk`). They keep two calls written with different
@@ -82,6 +90,36 @@ fn completed(func: &Expr, path: Option<String>) -> Option<String> {
         (Some(path), Some(typed)) => Some(retyped(&path, &typed)),
         (path, typed) => path.or(typed),
     }
+}
+
+/// Whether the call of `func`, written `name`, is the workspace's as it is
+/// written: a path the scope knows that no `use` brings in from outside.
+/// Operation: a shape test and lookups.
+fn own_as_written(s: &BodyVisitor<'_>, func: &Expr, name: &str) -> bool {
+    // `<S>::a` has a leading `::` to syn too, behind its type.
+    let extern_path =
+        matches!(func, Expr::Path(p) if p.path.leading_colon.is_some() && p.qself.is_none());
+    s.scope.is_own_function(name) && !s.imported_from_outside(name, extern_path)
+}
+
+/// The name a call through a trait calls (`a` of `<S as T>::r#a`), where
+/// the walk counts calls. It is an own call only as the same call written
+/// without the trait would be (`<u64 as From<u8>>::from` is no more one
+/// than `u64::from`); the name is kept apart as a link of a ring.
+/// Operation: shape tests, own calls in closures.
+fn trait_call(s: &BodyVisitor<'_>, func: &Expr) -> Option<String> {
+    let name = BodyVisitor::extract_call_name(func)?;
+    let traced = !s.in_lenient_nested_context() && through_trait(func);
+    let last = |name: &str| last_segment(name);
+    traced.then(|| last(&name))
+}
+
+/// The function a path names: `a` of `S::a` (`extract_call_name` has
+/// unrawed it).
+/// Operation: string slicing.
+fn last_segment(name: &str) -> String {
+    let segments = path_segments::segments(name);
+    segments.last().map_or("", |s| s).to_string()
 }
 
 /// Whether a qualified path names a trait (`<S as T>::a`, not `<S>::a`),

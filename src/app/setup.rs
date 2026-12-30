@@ -3,9 +3,9 @@
 //! `setup_config` is the orchestrator the composition root calls right
 //! after CLI parsing. It loads the file (explicit path or auto-discovered),
 //! pre-compiles globs, folds CLI overrides into the struct, runs the
-//! cross-field validation and reads the SCIP index if there is one. All errors
-//! are translated into the caller's preferred exit-code shape
-//! (`Result<_, i32>`).
+//! cross-field validation, checks the coverage report and reads the SCIP
+//! index if there are any. All errors are translated into the caller's
+//! preferred exit-code shape (`Result<_, i32>`).
 
 use crate::cli::Cli;
 use crate::config::{self, Config};
@@ -18,6 +18,7 @@ pub(crate) fn setup_config(cli: &Cli) -> Result<Config, i32> {
     config.compile();
     apply_cli_overrides(&mut config, cli);
     validate_config(&config)?;
+    check_coverage_report(&config, cli)?;
     config.read_index(&cli.path).map_err(report_config_error)?;
     config.root = cli.path.clone();
     Ok(config)
@@ -71,6 +72,18 @@ fn validate_config(config: &Config) -> Result<(), i32> {
         .and_then(|()| config::validate_boilerplate(config))
         .and_then(|()| config::validate_thresholds(config))
         .map_err(report_config_error)
+}
+
+/// A coverage report that was asked for and is no JSON export (LCOV, which
+/// is no longer read) stops the run, as an index does; `--explain` reads no
+/// report and is not stopped by one.
+/// Operation: a mode test, the check delegated in a closure.
+fn check_coverage_report(config: &Config, cli: &Cli) -> Result<(), i32> {
+    use crate::adapters::analyzers::tq::llvm_json::check_export;
+    let check = |path: &String| check_export(Path::new(path));
+    let read = config.test_quality.coverage_file.iter();
+    let mut analysed = read.filter(|_| cli.explain.is_none());
+    analysed.try_for_each(check).map_err(report_config_error)
 }
 
 /// Apply CLI flag overrides to config.

@@ -77,7 +77,7 @@ impl Excuses {
         };
         seen_safe
             || match target {
-                None | Some(Target::Nothing) => local.is_empty(),
+                None | Some(Target::Nothing | Target::Through) => local.is_empty(),
                 Some(Target::Exact(found)) => all_of_a_type(found),
                 Some(Target::Imported(found) | Target::Guess(found)) => found.iter().any(safe),
             }

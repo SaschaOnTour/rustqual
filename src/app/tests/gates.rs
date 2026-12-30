@@ -180,6 +180,38 @@ fn a_scip_index_that_cannot_be_read_stops_the_run() {
     }
 }
 
+/// A coverage report that is LCOV, which is no longer read, stops the run
+/// and says what to write instead; a JSON export passes, and so does a
+/// report that is missing (the analysis warns and does without, as a
+/// `coverage_file` a CI job writes is missing locally). `--explain` reads no
+/// report and is never stopped by one.
+#[test]
+fn a_coverage_report_that_is_no_export_stops_the_run() {
+    let dir = tempfile::Builder::new().prefix("cov_").tempdir().unwrap();
+    let path = |name: &str| dir.path().join(name).to_str().unwrap().to_string();
+    let setup = |args: &[&str]| crate::app::setup::setup_config(&Cli::parse_from(args)).err();
+    std::fs::write(
+        path("lcov.info"),
+        "TN:\nSF:src/lib.rs\nFNDA:1,q\nend_of_record\n",
+    )
+    .unwrap();
+    std::fs::write(path("coverage.json"), "\n {\"data\":[]}").unwrap();
+    assert_eq!(setup(&["test", "--coverage", &path("lcov.info")]), Some(2));
+    assert_eq!(setup(&["test", "--coverage", &path("coverage.json")]), None);
+    assert_eq!(setup(&["test", "--coverage", &path("none.json")]), None);
+    // An empty file is no export either, nor is one of blanks alone.
+    std::fs::write(path("empty.json"), " \n").unwrap();
+    assert_eq!(setup(&["test", "--coverage", &path("empty.json")]), Some(2));
+    let explain = [
+        "test",
+        "--coverage",
+        &path("lcov.info"),
+        "--explain",
+        "TQ-004",
+    ];
+    assert_eq!(setup(&explain), None);
+}
+
 #[test]
 fn an_index_that_is_not_used_is_a_warning() {
     let mut config = Config::default();

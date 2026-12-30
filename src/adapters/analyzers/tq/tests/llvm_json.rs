@@ -1,10 +1,9 @@
 //! Reading an `llvm-cov` JSON export: each function where it starts, each
-//! line with the count `llvm-cov` gives it for lcov.
+//! line with the count `llvm-cov` gives it.
 
 use std::collections::HashMap;
 
-use crate::adapters::analyzers::tq::lcov::{parse_lcov, LcovFileData};
-use crate::adapters::analyzers::tq::llvm_json::parse_export;
+use crate::adapters::analyzers::tq::llvm_json::{parse_export, read_export, FileCoverage};
 
 /// An export of one file whose segments are `segments` and whose functions
 /// are `functions`, both as JSON text.
@@ -25,15 +24,10 @@ fn a_function_starts_at_its_first_region_of_code() {
          "regions":[[3,32,3,50,0,0,0,0]]}
     ]"#;
     let report = parse_export(&export("[]", functions)).unwrap();
-    let data = &report["/w/src/lib.rs"];
-    let at = |symbol: &str| {
-        data.functions
-            .iter()
-            .find(|((s, _, _), _)| s == symbol)
-            .map(|((_, line, column), hits)| (*line, *column, *hits))
-    };
-    assert_eq!(at("_RNvCs1_5probe3one"), Some((Some(3), Some(1), 2)));
-    assert_eq!(at("_RNvCs1_5probe3two"), Some((Some(3), Some(32), 0)));
+    let functions = &report["/w/src/lib.rs"].functions;
+    assert_eq!(functions.len(), 2, "{functions:?}");
+    assert_eq!(functions.get(&(3, 1)), Some(&2));
+    assert_eq!(functions.get(&(3, 32)), Some(&0));
 }
 
 /// The cases of `llvm-cov`'s `LineCoverageStats`, segment by segment:
@@ -78,6 +72,16 @@ fn an_export_that_is_no_json_is_an_error() {
     assert!(parse_export(summary).is_err());
 }
 
+/// LCOV is no longer read: the error says what to write instead, so a run
+/// that used to pass one does not lose its measurement unnoticed.
+#[test]
+fn an_lcov_report_is_an_error_naming_the_export() {
+    let lcov = "TN:\nSF:src/lib.rs\nFN:1,q\nFNDA:1,q\nDA:1,1\nend_of_record\n";
+    let why = parse_export(lcov).unwrap_err();
+    assert!(why.contains("cargo llvm-cov --json"), "{why}");
+    assert!(why.contains("LCOV"), "{why}");
+}
+
 /// One function `probe::q` starting at 1:1 in `/w/src/lib.rs`, counted
 /// `count` times, as one `data` entry.
 fn data_entry(count: u64) -> String {
@@ -93,8 +97,7 @@ fn records_of_one_function_at_one_place_add_up() {
     let export = format!(r#"{{"data":[{},{}]}}"#, data_entry(3), data_entry(0));
     let report = parse_export(&export).unwrap();
     let data = &report["/w/src/lib.rs"];
-    let key = ("probe::q".to_string(), Some(1), Some(1));
-    assert_eq!(data.functions.get(&key), Some(&3));
+    assert_eq!(data.functions.get(&(1, 1)), Some(&3));
 }
 
 /// A segment that resumes a region (has a count, starts none) gives its
@@ -118,7 +121,7 @@ fn an_export_after_blank_space_is_read_as_json() {
     let path = tmp.path().join("coverage.json");
     let export = format!("\n  {{\"data\":[{}]}}", data_entry(2));
     std::fs::write(&path, export).unwrap();
-    let report: HashMap<String, LcovFileData> = parse_lcov(&path).unwrap();
+    let report: HashMap<String, FileCoverage> = read_export(&path).unwrap();
     let data = &report["/w/src/lib.rs"];
     assert_eq!(data.functions.values().sum::<u64>(), 2);
 }
@@ -138,4 +141,89 @@ fn the_functions_of_a_file_the_export_leaves_out_are_left_out() {
         "{:?}",
         report.keys()
     );
+}
+
+/// A merged export can name one file in two `data` entries: its lines add
+/// up, in either order, so a line that ran in either ran. Keeping the last
+/// record's count reported a line that ran as untested (TQ-005).
+#[test]
+fn records_of_one_file_add_up_line_by_line() {
+    let entry = |count: u64| {
+        format!(
+            r#"{{"files":[{{"filename":"/w/src/lib.rs","segments":[[2,1,{count},true,true,false]]}}],"functions":[]}}"#
+        )
+    };
+    for (first, second) in [(3, 0), (0, 3)] {
+        let export = format!(r#"{{"data":[{},{}]}}"#, entry(first), entry(second));
+        let report = parse_export(&export).unwrap();
+        let hits = &report["/w/src/lib.rs"].line_hits;
+        assert_eq!(hits.get(&2), Some(&3), "{first} then {second}");
+    }
+}
+
+/// `llvm-cov` counts columns in bytes: read against the source, a run
+/// behind multi-byte text stands at the character it starts at, and a run
+/// at a place the source does not have (a report of another version of the
+/// file) is dropped, never kept at its byte column.
+#[test]
+fn a_report_is_read_in_characters_and_drops_what_the_source_lacks() {
+    use crate::adapters::analyzers::tq::coverage_paths::read_report;
+    let dir = tempfile::Builder::new().prefix("test_").tempdir().unwrap();
+    let source = "/* ääääääääääääääääääääääääää */ pub fn q() -> u8 { 1 }\n";
+    let lib = dir.path().join("src/lib.rs");
+    std::fs::create_dir_all(lib.parent().unwrap()).unwrap();
+    std::fs::write(&lib, source).unwrap();
+    let byte = source.find("pub fn q").unwrap() + 1;
+    let character = source[..byte - 1].chars().count() + 1;
+    let function = |line: usize, column: usize, count: u64| {
+        format!(
+            r#"{{"name":"probe::f{line}_{column}","count":{count},"filenames":["{}"],"regions":[[{line},{column},{line},{},{count},0,0,0]]}}"#,
+            lib.display(),
+            column + 1
+        )
+    };
+    let export = format!(
+        r#"{{"data":[{{"files":[{{"filename":"{}","segments":[]}}],"functions":[{},{},{}]}}]}}"#,
+        lib.display(),
+        function(1, byte, 1),
+        function(1, 500, 0),
+        function(9, 1, 0)
+    );
+    let path = dir.path().join("coverage.json");
+    std::fs::write(&path, export).unwrap();
+    let analysed = HashMap::from([("src/lib.rs", source)]);
+    let report = read_report(&path, dir.path(), &analysed).unwrap();
+    let functions = &report["src/lib.rs"].functions;
+    assert_eq!(functions, &HashMap::from([((1, character), 1)]));
+}
+
+/// Whether a report measured the analysed `src/lib.rs`: only a run of one
+/// of its functions is a measurement, a run of 0 included; lines alone are
+/// none, and an export cut short is an error, not a silence.
+#[test]
+fn a_report_measures_a_file_by_the_runs_it_holds() {
+    use crate::adapters::analyzers::tq::coverage_is_measured;
+    let dir = tempfile::Builder::new().prefix("test_").tempdir().unwrap();
+    let source = "pub fn q() {}\n";
+    let lib = dir.path().join("src/lib.rs");
+    std::fs::create_dir_all(lib.parent().unwrap()).unwrap();
+    std::fs::write(&lib, source).unwrap();
+    let path = dir.path().join("coverage.json");
+    let analysed = HashMap::from([("src/lib.rs", source)]);
+    let measured = |functions: &str| {
+        let export = format!(
+            r#"{{"data":[{{"files":[{{"filename":"{0}","segments":[[1,1,1,true,true,false]]}}],"functions":{functions}}}]}}"#,
+            lib.display()
+        );
+        std::fs::write(&path, export).unwrap();
+        coverage_is_measured(&path, dir.path(), &analysed)
+    };
+    assert_eq!(measured("[]"), Ok(false), "lines alone");
+    let never_ran = format!(
+        r#"[{{"name":"probe::q","count":0,"filenames":["{}"],"regions":[[1,1,1,14,0,0,0,0]]}}]"#,
+        lib.display()
+    );
+    assert_eq!(measured(&never_ran), Ok(true), "a run of 0");
+    std::fs::write(&path, "{\"data\": [").unwrap();
+    assert!(coverage_is_measured(&path, dir.path(), &analysed).is_err());
 }

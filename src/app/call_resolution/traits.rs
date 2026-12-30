@@ -29,7 +29,7 @@ impl Resolver<'_> {
             }
         };
         match target {
-            Target::Guess(_) | Target::Nothing => target,
+            Target::Guess(_) | Target::Nothing | Target::Through => target,
             target => target.narrowed(narrow),
         }
     }

@@ -10,10 +10,15 @@ use crate::domain::FunctionPlace;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Target {
     /// Nothing analysed: an `extern` function, a re-export of `std`, a
-    /// name no analysed function has (what a macro writes, a parameter), a
-    /// call through a trait (`<S as T>::a`, whose `impl` only the compiler
-    /// knows).
+    /// name no analysed function has (what a macro writes, a parameter).
     Nothing,
+    /// A call through a trait (`<S as T>::a`), whose `impl` or default only
+    /// the compiler knows: every function of the name may be it. It is
+    /// read in the direction that only takes findings away: it excuses
+    /// like `Nothing` and is drawn to nothing; a ring of `qual:recursive`
+    /// may run through any function of the name, a link `recursion` takes
+    /// from `FunctionAnalysis.trait_calls`. #95 resolves it.
+    Through,
     /// What the module its path names declares under the item's name.
     Exact(Vec<usize>),
     /// What a module of that name in the caller's crate declares: a module a
@@ -32,7 +37,7 @@ impl Target {
             Self::Exact(found) => Self::Exact(narrow(found)),
             Self::Imported(found) => Self::Imported(narrow(found)),
             Self::Guess(found) => Self::Guess(narrow(found)),
-            Self::Nothing => Self::Nothing,
+            unknown @ (Self::Nothing | Self::Through) => unknown,
         }
     }
 }
@@ -155,7 +160,7 @@ fn drawn(results: &[FunctionAnalysis], calls: &CallTargets<'_>, i: usize) -> Vec
                 let near = first_of(found, tiers);
                 first_of(&near, &[&same_file])
             }
-            Target::Nothing => Vec::new(),
+            Target::Nothing | Target::Through => Vec::new(),
         };
         calls
             .targets(i, call)

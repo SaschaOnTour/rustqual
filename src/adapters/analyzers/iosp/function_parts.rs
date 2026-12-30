@@ -73,7 +73,7 @@ pub(super) fn build_function_analysis(parts: FunctionParts) -> FunctionAnalysis 
         classification,
         parent_type,
         complexity,
-        own_calls: (own_calls, local_calls, call_paths),
+        own_calls: (own_calls, local_calls, call_paths, trait_calls),
     } = parts;
     let qualified_name = parent_type
         .as_ref()
@@ -91,7 +91,6 @@ pub(super) fn build_function_analysis(parts: FunctionParts) -> FunctionAnalysis 
         column,
         header: (line, column),
         body: (line, column),
-        symbol: Default::default(),
         classification,
         parent_type,
         iosp_suppressed: false,
@@ -108,6 +107,7 @@ pub(super) fn build_function_analysis(parts: FunctionParts) -> FunctionAnalysis 
         own_calls,
         local_calls,
         call_paths,
+        trait_calls,
         callees: Vec::new(),
         parameter_count: 0,
         is_trait_impl: false,

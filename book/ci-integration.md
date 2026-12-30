@@ -30,7 +30,7 @@ That's all. If any dimension flags a finding, the job fails.
 
 ## GitHub Actions — with coverage
 
-The Test Quality dimension can use coverage data to detect untested logic. `llvm-cov`'s JSON export gives where each function starts, so two functions of one name on one line are told apart; an LCOV file works too, but leaves those unmeasured:
+The Test Quality dimension can use coverage data to detect untested logic. It reads `llvm-cov`'s JSON export, which gives where each function starts, so two functions of one name on one line are told apart (LCOV is not read, see [from LCOV](./test-quality.md#from-lcov)):
 
 ```yaml
 - run: cargo install rustqual cargo-llvm-cov

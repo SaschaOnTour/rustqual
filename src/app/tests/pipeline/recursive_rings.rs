@@ -111,3 +111,68 @@ fn a_ring_through_one_of_several_exact_candidates_is_a_recursion() {
         Vec::<String>::new()
     );
 }
+
+/// A ring through a call through a trait (`<S as T>::a`): the call may
+/// reach every function of its name, so the marked ring stands, and only
+/// the calls out of it stay violations. Taking it for a call that reaches
+/// nothing left the way back through the `impl` and blamed it (#89 R10-01).
+#[test]
+fn a_ring_through_a_call_through_a_trait_is_a_recursion() {
+    let side = "pub struct S;impl S{\npub fn a(x:u8)->u8{x}\n}\npub trait T{fn a(x:u8)->u8;}\nimpl T for S{\n// qual:recursive\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\n// qual:recursive\npub fn run(x:u8)->u8{if x>1{<S as T>::a(x-1)}else{bad(x)}}\npub fn bad(x:u8)->u8{if x>1{worse(x-1)}else{x}}\npub fn worse(x:u8)->u8{if x>1{bad(x-1)}else{x}}\n";
+    let three = "pub struct S;\npub trait T{fn a(x:u8)->u8;}\nimpl T for S{\n// qual:recursive\nfn a(x:u8)->u8{if x>1{middle(x-1)}else{x}}\n}\n// qual:recursive\npub fn middle(x:u8)->u8{if x>1{run(x-1)}else{x}}\n// qual:recursive\npub fn run(x:u8)->u8{if x>1{(&<S as T>::a)(x-1)}else{bad(x)}}\npub fn bad(x:u8)->u8{if x>1{worse(x-1)}else{x}}\npub fn worse(x:u8)->u8{if x>1{bad(x-1)}else{x}}\n";
+    for code in [side, three] {
+        assert_eq!(
+            violations_in(&[("src/lib.rs", code)]),
+            ["bad", "run", "worse"],
+            "{code}"
+        );
+    }
+}
+
+/// `bad` and `worse` close a ring of their own that nothing marks.
+const UNMARKED: &str = "pub fn bad(x:u8)->u8{if x>1{worse(x-1)}else{x}}\npub fn worse(x:u8)->u8{if x>1{bad(x-1)}else{x}}\n";
+
+/// The way back of a ring through a call through a trait counts only where
+/// it is production code outside a closure, as any call does: a link in a
+/// `#[cfg(test)]` statement or in a closure closes no ring, and the marked
+/// `impl` that calls `run` stays a violation.
+#[test]
+fn a_link_through_a_trait_in_test_code_or_a_closure_closes_no_ring() {
+    let ring = |back: &str| {
+        format!("pub struct S;\npub trait T{{fn a(x:u8)->u8;}}\nimpl T for S{{\n// qual:recursive\nfn a(x:u8)->u8{{if x>1{{run(x-1)}}else{{x}}}}\n}}\n// qual:recursive\npub fn run(x:u8)->u8{{{back}\nif x>1{{bad(x-1)}}else{{x}}}}\n{UNMARKED}")
+    };
+    for back in [
+        "#[cfg(test)]\nlet _ = <S as T>::a(x);",
+        "let f = |y: u8| <S as T>::a(y);\nlet _ = f;",
+    ] {
+        let found = violations_in(&[("src/lib.rs", &ring(back))]);
+        assert_eq!(found, ["S::a", "bad", "run", "worse"], "{back}");
+    }
+}
+
+/// A raw name on either side of a ring through a trait (`fn r#a`, `<S as
+/// T>::r#a`) is the name `a`: the ring stands.
+#[test]
+fn a_raw_name_through_a_trait_is_its_name() {
+    let ring = |declared: &str, called: &str| {
+        format!("pub struct S;\npub trait T{{fn {declared}(x:u8)->u8;}}\nimpl T for S{{\n// qual:recursive\nfn {declared}(x:u8)->u8{{if x>1{{run(x-1)}}else{{x}}}}\n}}\n// qual:recursive\npub fn run(x:u8)->u8{{if x>1{{<S as T>::{called}(x-1)}}else{{bad(x)}}}}\n{UNMARKED}")
+    };
+    for (declared, called) in [("r#a", "a"), ("a", "r#a")] {
+        assert_eq!(
+            violations_in(&[("src/lib.rs", &ring(declared, called))]),
+            ["bad", "run", "worse"],
+            "{declared} called {called}"
+        );
+    }
+}
+
+/// The `impl` a call through a trait reaches may be declared in a body:
+/// the marked ring through it stands.
+#[test]
+fn a_ring_through_a_trait_impl_in_a_body_is_a_recursion() {
+    let code = format!("// qual:recursive\npub fn run(x:u8)->u8{{\nstruct S;\ntrait T{{fn a(x:u8)->u8;}}\nimpl T for S{{\n// qual:recursive\nfn a(x:u8)->u8{{if x>1{{crate::run(x-1)}}else{{x}}}}\n}}\nif x>1{{<S as T>::a(x-1)}}else{{bad(x)}}}}\n{UNMARKED}");
+    assert_eq!(
+        violations_in(&[("src/lib.rs", &code)]),
+        ["bad", "run", "worse"]
+    );
+}

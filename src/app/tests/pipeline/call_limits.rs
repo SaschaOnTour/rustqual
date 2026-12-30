@@ -57,12 +57,13 @@ fn a_path_to_a_namesake_elsewhere_is_misread_known_limit() {
 }
 
 /// Calls through a trait whose `impl` or default closes a ring with the
-/// caller: it is missed. A call through a trait (`<S as T>::a`, however
-/// written: in parentheses, by reference, through an alias, a raw name, with
-/// arguments or a path) reaches nothing analysed, so no `impl` is blamed for
-/// it, no ring through it is found and `dot` draws no edge for it. Every
-/// rule by name picked a wrong `impl` somewhere (#89 R4 to R9); #95 knows
-/// which one the compiler takes.
+/// caller, none of it marked: it is missed. A call through a trait
+/// (`<S as T>::a`, however written: in parentheses, by reference, through an
+/// alias, a raw name, with arguments or a path) may reach every function of
+/// its name and excuses its caller, so no `impl` is blamed for it, an
+/// unmarked ring through it is not found and `dot` draws no edge for it
+/// (a marked ring is, `recursive_rings`). Every rule by name picked a wrong
+/// `impl` somewhere (#89 R4 to R9); #95 knows which one the compiler takes.
 const THROUGH_A_TRAIT: &[(&str, &str)] = &[
     ("tr_ring_wrap", "pub struct S;pub trait T{fn a(x:u8)->u8;}\nimpl T for S{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl S{\npub fn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{(<S as T>::a)(x-1)}else{x}}\n"),
     ("tr_ring_ref", "pub struct S;pub trait T{fn a(x:u8)->u8;}\nimpl T for S{\nfn a(x:u8)->u8{if x>1{run(x-1)}else{x}}\n}\nimpl S{\npub fn a(x:u8)->u8{x}\n}\npub fn run(x:u8)->u8{if x>1{(&<S as T>::a)(x-1)}else{x}}\n"),
@@ -78,6 +79,29 @@ const THROUGH_A_TRAIT: &[(&str, &str)] = &[
     ("trait_default_bad", "pub trait T { fn b(n: u8) -> u8 { if n > 0 { crate::q(n - 1) } else { 0 } } }\npub struct S;\nimpl S { pub fn b(n: u8) -> u8 { n } }\nimpl T for S {}\npub fn q(n: u8) -> u8 { if n > 1 { <S as T>::b(n - 1) } else { 0 } }\n"),
     ("trait_default_bad_impl_in_a_body", "pub trait T { fn b(n: u8) -> u8 { if n > 0 { crate::q(n - 1) } else { 0 } } }\npub struct S;\nimpl S { pub fn b(n: u8) -> u8 { impl T for S {} n } }\npub fn q(n: u8) -> u8 { if n > 1 { <S as T>::b(n - 1) } else { 0 } }\n"),
 ];
+
+/// A trait, its `impl` and an inherent namesake declared in a body: a call
+/// through the trait is no call of the inherent function, however the body
+/// spells both as `S::a` (#89 R10-06). Without the trait the cycle stays.
+#[test]
+fn a_call_through_a_trait_in_a_body_reaches_no_inherent_namesake() {
+    let body = |call: &str| {
+        format!(
+            "// qual:api\npub fn run(x:u8)->u8{{\nstruct S;\npub trait T{{fn a(x:u8)->u8;}}\nimpl T for S{{\nfn a(x:u8)->u8{{x}}\n}}\nimpl S{{pub fn a(x:u8)->u8{{if x>1{{crate::run(x-1)}}else{{x}}}}\n}}\nif x>1{{{call}(x-1)}}else{{x}}}}\n"
+        )
+    };
+    let through = body("<S as T>::a");
+    assert_eq!(
+        super::violations_in(&[("src/lib.rs", &through)]),
+        Vec::<String>::new()
+    );
+    assert!(super::callees_of(&through, "run").is_empty());
+    let inherent = body("S::a");
+    assert_eq!(
+        super::violations_in(&[("src/lib.rs", &inherent)]),
+        ["S::a", "run"]
+    );
+}
 
 #[test]
 fn a_ring_through_a_trait_is_missed_known_limit() {

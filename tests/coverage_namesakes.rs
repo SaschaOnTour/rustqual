@@ -1,19 +1,11 @@
-//! A coverage report speaks of each function by its symbol and where it
-//! starts; namesakes — a method and a free function of one name — are told
-//! apart by that place alone: an `llvm-cov` JSON export gives the column,
-//! lcov the line only, and what cannot be told apart is no measurement.
+//! A coverage report speaks of each function by where it starts; namesakes
+//! (a method and a free function of one name) are told apart by that place
+//! alone, the column included.
 
 mod coverage_support;
+mod json_export;
 
-use coverage_support::{json_report, pairs, tq_findings};
-
-/// The 1-based column where the `nth` (0-based) `needle` starts on `line`
-/// (1-based) of `lib`.
-fn column_of(lib: &str, line: usize, needle: &str, nth: usize) -> usize {
-    let text = lib.lines().nth(line - 1).unwrap();
-    let at = text.match_indices(needle).nth(nth).unwrap().0;
-    at + 1
-}
+use coverage_support::{column_of, json_report, pairs, tq_findings};
 
 /// The method's branch and the free function share line 2; the free one
 /// ran, the method did not. Real v0 symbols.
@@ -22,30 +14,11 @@ impl B { pub fn q(&self) -> u8 { if self.0>1 {1}else{0} } } pub fn q() -> u8 { 1
 // qual:api\npub fn run() -> u8 { B(1).q() + q() }\n\
 #[cfg(test)] mod tests {\n\n#[test]fn check(){assert_eq!(super::q(),1);}\n}\n";
 
-const SAME_LINE_REPORT: &str = "SF:src/lib.rs\n\
-FN:4,_RNvCs4q5wbpfGIrs_14probe_cov_same3run\n\
-FN:2,_RNvMCs4q5wbpfGIrs_14probe_cov_sameNtB2_1B1q\n\
-FN:7,_RNvNtCs4q5wbpfGIrs_14probe_cov_same5testss_5check\n\
-FN:2,_RNvCs4q5wbpfGIrs_14probe_cov_same1q\n\
-FNDA:0,_RNvCs4q5wbpfGIrs_14probe_cov_same3run\n\
-FNDA:0,_RNvMCs4q5wbpfGIrs_14probe_cov_sameNtB2_1B1q\n\
-FNDA:1,_RNvNtCs4q5wbpfGIrs_14probe_cov_same5testss_5check\n\
-FNDA:1,_RNvCs4q5wbpfGIrs_14probe_cov_same1q\n\
-DA:2,1\nDA:4,0\nDA:7,1\nend_of_record\n";
-
-/// The method never ran. lcov places both on line 2 and so says nothing
-/// about either: the method's finding comes from the call graph. A JSON export places
-/// each by its column: the method is uncovered, its logic untested whatever
-/// the shared line says, and the test of the free function tests not it.
+/// The method never ran. The export places each by its column: the method
+/// is uncovered, its logic untested whatever the shared line says, and the
+/// test of the free function tests not it.
 #[test]
 fn a_method_beside_a_free_namesake_is_measured_on_its_own() {
-    let found = tq_findings(SAME_LINE, SAME_LINE_REPORT);
-    let expected = pairs(&[
-        ("uncovered", "run"),
-        ("untested", "B::q"),
-        ("untested_logic", "run"),
-    ]);
-    assert_eq!(found, expected, "lcov");
     let method = column_of(SAME_LINE, 2, "pub fn q", 0);
     let free = column_of(SAME_LINE, 2, "pub fn q", 1);
     let report = json_report(
@@ -69,21 +42,25 @@ fn a_method_beside_a_free_namesake_is_measured_on_its_own() {
         ("uncovered", "run"),
         ("untested_logic", "run"),
     ]);
-    assert_eq!(tq_findings(SAME_LINE, &report), expected, "json");
+    assert_eq!(tq_findings(SAME_LINE, &report), expected);
 }
 
-/// A generic function is one symbol per instantiation, its name followed by
-/// the type arguments.
+/// A generic function is one record per instantiation, all where it
+/// starts.
 #[test]
 fn a_generic_function_is_measured() {
     let lib = "pub struct Input;\npub fn foo<T>(_:T){}\n// qual:api\npub fn run(){foo(Input)}\n\
                // qual:api\npub fn other()->u8{1}\n\
                #[cfg(test)] mod tests {\n\n#[test]fn check(){assert_eq!(super::other(),1);}\n}\n";
-    let report = "SF:src/lib.rs\nFN:2,_RINvCs3g0yFHUHh70_13probe_cov_gen3foopEB2_\n\
-                  FN:6,_RNvCs3g0yFHUHh70_13probe_cov_gen5other\n\
-                  FNDA:0,_RINvCs3g0yFHUHh70_13probe_cov_gen3foopEB2_\n\
-                  FNDA:1,_RNvCs3g0yFHUHh70_13probe_cov_gen5other\nDA:2,0\nDA:6,1\nend_of_record\n";
-    let found = tq_findings(lib, report);
+    let report = json_report(
+        &[
+            ("_RINvCs3g0yFHUHh70_13probe_cov_gen3foopEB2_", 2, 1, 0),
+            ("_RINvCs3g0yFHUHh70_13probe_cov_gen3foohEB2_", 2, 1, 0),
+            ("_RNvCs3g0yFHUHh70_13probe_cov_gen5other", 6, 1, 1),
+        ],
+        &[(2, 0), (6, 1)],
+    );
+    let found = tq_findings(lib, &report);
     assert!(
         found.contains(&("uncovered".into(), "foo".into())),
         "{found:?}"
@@ -97,28 +74,28 @@ fn a_record_of_another_line_says_nothing_about_a_function() {
     let lib = "pub struct B(pub u8);\nimpl B { pub fn q(&self) -> u8 { self.0 } }\n\
                pub fn q() -> u8 { 1 }\n// qual:api\npub fn run() -> u8 { B(1).q() + q() }\n\
                #[cfg(test)] mod tests {\n\n#[test]fn check(){assert_eq!(super::q(),1);}\n}\n";
-    let report = "SF:src/lib.rs\nFN:3,probe::q\nFNDA:0,probe::q\nend_of_record\n";
-    let found = tq_findings(lib, report);
+    let report = json_report(&[("probe::q", 3, 1, 0)], &[]);
+    let found = tq_findings(lib, &report);
     let expected = pairs(&[("uncovered", "q"), ("untested", "B::q")]);
     assert_eq!(found, expected);
 }
 
 /// Functions only a run vouches for, no test calling them: the report's
-/// runs decide, matched at the line the record names (a `pub(crate)` on
-/// the line above the name included). Run, they are tested; never run,
+/// runs decide, matched where the header starts (a `pub(crate)` on the
+/// line above the name included). Run, they are tested; never run,
 /// they are untested.
 #[test]
 fn a_run_alone_says_whether_a_function_is_tested() {
     let lib = "pub fn helper() -> u8 { 1 }\npub mod m {\n    pub struct B;\n    impl B {\n        pub(crate)\n        \
                fn work(&self) -> u8 { 2 }\n    }\n}\n// qual:api\npub fn run() -> u8 { helper() + m::B.work() }\n\
                #[cfg(test)]\nmod tests {\n    #[test]\n    fn t() { assert!(true); }\n}\n";
-    let report = |helper: u32, work: u32| {
-        format!(
-            "SF:src/lib.rs\nFN:1,_ZN6sample6helper17h0123456789abcdefE\n\
-             FN:5,_ZN6sample1m1B4work17h0123456789abcdefE\n\
-             FNDA:{helper},_ZN6sample6helper17h0123456789abcdefE\n\
-             FNDA:{work},_ZN6sample1m1B4work17h0123456789abcdefE\n\
-             DA:1,{helper}\nDA:6,{work}\nend_of_record\n"
+    let report = |helper: u64, work: u64| {
+        json_report(
+            &[
+                ("_ZN6sample6helper17h0123456789abcdefE", 1, 1, helper),
+                ("_ZN6sample1m1B4work17h0123456789abcdefE", 5, 9, work),
+            ],
+            &[(1, helper), (6, work)],
         )
     };
     let untested = |found: Vec<(String, String)>| -> Vec<String> {
@@ -136,8 +113,7 @@ fn a_run_alone_says_whether_a_function_is_tested() {
 }
 
 /// `impl T<u8> for B` and `impl T<u16> for B` on one line: only the second
-/// never ran. lcov cannot say which run is whose, what the symbols spell
-/// notwithstanding (#89 R6-11, R7-02); a JSON export can.
+/// never ran, and the column says which run is whose (#89 R6-11, R7-02).
 #[test]
 fn the_column_tells_two_impls_on_one_line_apart() {
     let lib = "pub trait T<A>{fn q()->u8;}\n\
@@ -148,11 +124,6 @@ fn the_column_tells_two_impls_on_one_line_apart() {
         "_RNvXCs5kkBy80SqlW_14probe_traitgenNtB2_1BINtB2_1ThE1q",
         "_RNvXs_Cs5kkBy80SqlW_14probe_traitgenNtB4_1BINtB4_1TtE1q",
     );
-    let lcov = format!(
-        "SF:src/lib.rs\nFN:2,{u8_impl}\nFN:2,{u16_impl}\nFNDA:1,{u8_impl}\nFNDA:0,{u16_impl}\n\
-         DA:2,1\nend_of_record\n"
-    );
-    assert_eq!(tq_findings(lib, &lcov), pairs(&[]), "lcov");
     let json = json_report(
         &[
             (u8_impl, 2, column_of(lib, 2, "fn q", 0), 1),
@@ -160,11 +131,7 @@ fn the_column_tells_two_impls_on_one_line_apart() {
         ],
         &[(2, 1)],
     );
-    assert_eq!(
-        tq_findings(lib, &json),
-        pairs(&[("uncovered", "B::q")]),
-        "json"
-    );
+    assert_eq!(tq_findings(lib, &json), pairs(&[("uncovered", "B::q")]));
 }
 
 /// `llvm-cov` counts columns in bytes, the analysis in characters (`Größe`
@@ -205,4 +172,15 @@ fn a_column_in_bytes_finds_its_function() {
         let expected = pairs(&[("uncovered", unrun), ("untested", unrun)]);
         assert_eq!(tq_findings(lib, &json), expected, "{unrun}");
     }
+}
+
+/// A run at a place the source does not have is of another version of the
+/// file: it is dropped, so the function it would land in is not judged by
+/// it. Kept at its byte column, it fell into `q`'s header-to-`{` span and
+/// reported a function a test calls as uncovered.
+#[test]
+fn a_run_at_no_place_of_the_source_is_no_measurement() {
+    let lib = "pub fn q() -> u8\n{ 1 }\n#[test] fn t() { assert_eq!(q(), 1); }\n";
+    let json = json_report(&[("probe::q", 1, 200, 0)], &[]);
+    assert_eq!(tq_findings(lib, &json), pairs(&[]));
 }

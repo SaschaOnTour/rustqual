@@ -153,7 +153,6 @@ impl<'a> Analyzer<'a> {
         fa.is_test = in_test || is_test_scope(&item_fn.attrs, true);
         fa.header = header_start(&item_fn.vis, &item_fn.sig);
         fa.body = opening(&item_fn.block);
-        fa.symbol = symbol(&item_fn.attrs);
         fa
     }
 
@@ -186,7 +185,6 @@ impl<'a> Analyzer<'a> {
                     fa.is_test = in_test || is_test_scope(&method.attrs, true);
                     fa.header = header_start(&method.vis, &method.sig);
                     fa.body = opening(&method.block);
-                    fa.symbol = symbol(&method.attrs);
                     Some(fa)
                 } else {
                     None
@@ -224,7 +222,6 @@ impl<'a> Analyzer<'a> {
                     fa.is_test = in_test || is_test_scope(&method.attrs, true);
                     fa.header = header_start(&syn::Visibility::Inherited, &method.sig);
                     fa.body = opening(block);
-                    fa.symbol = symbol(&method.attrs);
                     Some(fa)
                 } else {
                     None
@@ -275,33 +272,6 @@ pub(super) fn module_scope(items: &[Item], in_body: bool) -> Vec<LocalFn> {
 fn opening(block: &syn::Block) -> (usize, usize) {
     let at = block.brace_token.span.open().start();
     (at.line, at.column)
-}
-
-/// What `#[no_mangle]` or `#[export_name = "…"]` (also inside `unsafe(…)`)
-/// make of a function's symbol. Behind a `cfg_attr` they count whatever its
-/// condition: taking a function for one with a linker symbol only leaves
-/// a run of it unmatched, while taking it for a Rust function gave it a
-/// namesake's run.
-/// Operation: attribute scan.
-fn symbol(attrs: &[syn::Attribute]) -> Symbol {
-    use crate::adapters::shared::cfg_test::applied_metas;
-    let inner = |meta: &syn::Meta| match meta {
-        syn::Meta::List(list) if list.path.is_ident("unsafe") => {
-            list.parse_args::<syn::Meta>().ok()
-        }
-        other => Some(other.clone()),
-    };
-    let metas: Vec<syn::Meta> = attrs
-        .iter()
-        .flat_map(applied_metas)
-        .filter_map(|(meta, _)| inner(&meta))
-        .collect();
-    let named = |name: &str| metas.iter().any(|m| m.path().is_ident(name));
-    match (named("export_name"), named("no_mangle")) {
-        (true, _) => Symbol::Exported,
-        (false, true) => Symbol::Unmangled,
-        (false, false) => Symbol::Mangled,
-    }
 }
 
 /// Where a function's header starts: the line and 0-based column of its

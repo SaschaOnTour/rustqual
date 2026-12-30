@@ -3,12 +3,13 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use super::lcov::{parse_lcov, LcovFileData};
+use super::llvm_json::{read_export, FileCoverage};
 
 /// The report at `path`, with each file named as the analysis of `root`
 /// names it, and only the files under analysis. `cargo llvm-cov` writes
-/// absolute paths, other tools paths relative to where they ran; looked up
-/// as written, they matched nothing and the checks never fired. Why not, if
+/// absolute paths, a merged or hand-made export may hold paths relative to
+/// where it was made; looked up as written, they matched nothing and the
+/// checks never fired. Why not, if
 /// the report cannot be read. `analysed` holds each file's source, which
 /// turns a JSON export's byte columns into the analysis's character ones.
 /// Integration: parse, then re-key, then count columns in characters.
@@ -16,45 +17,25 @@ pub(crate) fn read_report(
     path: &Path,
     root: &Path,
     analysed: &HashMap<&str, &str>,
-) -> Result<HashMap<String, LcovFileData>, String> {
-    let report = parse_lcov(path)?;
+) -> Result<HashMap<String, FileCoverage>, String> {
+    let report = read_export(path)?;
     let mut keyed = keyed_by_analysed_file(report, root, analysed);
     keyed.iter_mut().for_each(|(file, data)| {
         if let Some(source) = analysed.get(file.as_str()) {
-            in_characters(data, source);
+            data.in_characters(source);
         }
     });
     Ok(keyed)
-}
-
-/// The 1-based column `llvm-cov` gives in bytes, counted in characters as
-/// the analysis counts them (`Größe` is five characters, seven bytes). A
-/// column that is no place in `source` is dropped: the run is then placed
-/// by its line alone.
-/// Operation: one pass over the runs.
-fn in_characters(data: &mut LcovFileData, source: &str) {
-    // rustc and `syn` leave a byte-order mark out of line 1.
-    let lines: Vec<&str> = source.trim_start_matches('\u{feff}').lines().collect();
-    let counted = |line: Option<usize>, column: Option<usize>| -> Option<usize> {
-        let text = lines.get(line?.checked_sub(1)?)?;
-        let before = text.get(..column?.checked_sub(1)?)?;
-        Some(before.chars().count() + 1)
-    };
-    let functions = std::mem::take(&mut data.functions);
-    for ((symbol, line, column), hits) in functions {
-        let column = column.and_then(|c| counted(line, Some(c)));
-        *data.functions.entry((symbol, line, column)).or_insert(0) += hits;
-    }
 }
 
 /// The report's files renamed by `seen_from_root`, those not analysed left
 /// out. Two spellings of one file become one entry, their runs added up.
 /// Operation: one pass over the files.
 fn keyed_by_analysed_file(
-    report: HashMap<String, LcovFileData>,
+    report: HashMap<String, FileCoverage>,
     root: &Path,
     analysed: &HashMap<&str, &str>,
-) -> HashMap<String, LcovFileData> {
+) -> HashMap<String, FileCoverage> {
     // An empty root (a `Config` no CLI filled in) is the working directory.
     let root = match root.as_os_str().is_empty() {
         true => Path::new("."),
@@ -63,7 +44,7 @@ fn keyed_by_analysed_file(
     let base = root.canonicalize().ok();
     let cwd = std::env::current_dir().ok();
     let rename = |file: &str| seen_from_root(file, root, base.as_deref(), cwd.as_deref());
-    let mut out: HashMap<String, LcovFileData> = HashMap::new();
+    let mut out: HashMap<String, FileCoverage> = HashMap::new();
     report
         .into_iter()
         .map(|(file, data)| (rename(&file), data))

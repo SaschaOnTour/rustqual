@@ -9,7 +9,7 @@ use super::fixed_value::is_fixed_value;
 use super::local_items::{declared_in, LocalFn};
 use super::nested::lines_of_items;
 use super::types::{
-    CallOccurrence, Classification, ComplexityMetrics, LogicOccurrence, WrittenCall,
+    CallOccurrence, Classification, ComplexityMetrics, EvaluatedLogic, LogicOccurrence, WrittenCall,
 };
 use super::value_bindings::parameters_of;
 use super::visitor::BodyVisitor;
@@ -46,11 +46,13 @@ pub(crate) fn classify_from_findings(
 /// A function's own calls: those its spelling resolves, as written once
 /// each, those that see a function declared in a body around them, and for
 /// a call its imports write otherwise, that path (`invoke` →
-/// `crate::m::a`).
+/// `crate::m::a`); then the names of its calls through a trait, links of a
+/// ring only.
 pub(crate) type OwnCalls = (
     Vec<String>,
     Vec<LocalCall>,
     std::collections::BTreeMap<String, Vec<WrittenCall>>,
+    Vec<String>,
 );
 
 /// Build classification result from a BodyVisitor's collected data. A call
@@ -74,7 +76,11 @@ pub(crate) fn build_classification_result(
     let local: Vec<LocalCall> = deduped.iter().filter_map(|c| c.local.clone()).collect();
     let classification = classify_from_findings(logic, deduped);
     let paths = std::collections::BTreeMap::new();
-    (classification, Some(metrics), (names, local, paths))
+    (
+        classification,
+        Some(metrics),
+        (names, local, paths, Vec::new()),
+    )
 }
 
 /// What a function body is classified against: its name, the type its
@@ -104,6 +110,7 @@ pub fn classify_function(
     body.stmts.iter().for_each(|stmt| visitor.visit_stmt(stmt));
     let fixed = is_fixed_value(declared.sig, body);
     let paths = std::mem::take(&mut visitor.call_paths);
+    let trait_calls = std::mem::take(&mut visitor.trait_calls);
     let (logic, own_calls, metrics) = measured(visitor, body, fixed);
     let (classification, metrics, mut own) = build_classification_result(logic, own_calls, metrics);
     // Every distinct path a name is written as, in the order of the calls.
@@ -118,6 +125,7 @@ pub fn classify_function(
             }
         });
     own.2 = by_name;
+    own.3 = trait_calls;
     (classification, metrics, own)
 }
 
@@ -145,11 +153,13 @@ fn measured(
     let inside = |line: &&usize| (open_line + 1..close_line).contains(*line);
     let theirs = items.iter().filter(inside).count();
     let function_lines = close_line.saturating_sub(open_line) + 1 - theirs;
-    let logic_occurrences: Vec<LogicOccurrence> = logic
+    let logic_occurrences: Vec<EvaluatedLogic> = logic
         .iter()
-        .map(|lo| LogicOccurrence {
+        .zip(&visitor.logic_at)
+        .map(|(lo, at)| EvaluatedLogic {
             kind: lo.kind.clone(),
             line: lo.line,
+            at: *at,
         })
         .collect();
     let metrics = ComplexityMetrics {

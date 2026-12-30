@@ -42,6 +42,9 @@ pub(crate) struct Resolver<'m> {
     /// Whether each function is one of a trait or a trait `impl`, by its
     /// index.
     in_traits: Vec<bool>,
+    /// Every function by its name, a function declared in a body too: what
+    /// a call through a trait may reach.
+    by_name: HashMap<String, Vec<usize>>,
 }
 
 impl<'m> Resolver<'m> {
@@ -71,6 +74,11 @@ impl<'m> Resolver<'m> {
             .collect();
         let parents = results.iter().map(|f| f.parent_type.clone()).collect();
         let in_traits = results.iter().map(|f| f.is_trait_impl).collect();
+        let mut by_name: HashMap<String, Vec<usize>> = HashMap::new();
+        results.iter().enumerate().for_each(|(i, f)| {
+            let name = f.name.trim_start_matches("r#").to_string();
+            by_name.entry(name).or_default().push(i);
+        });
         let module_names = stands
             .iter()
             .flatten()
@@ -85,6 +93,7 @@ impl<'m> Resolver<'m> {
             module_names,
             of_traits,
             in_traits,
+            by_name,
         }
     }
 
@@ -156,14 +165,22 @@ impl<'m> Resolver<'m> {
         written_as(f, call).iter().map(one).collect()
     }
 
+    /// Every function named `name` (unrawed), one declared in a body too:
+    /// what a call through a trait may reach.
+    /// Operation: lookup.
+    pub(crate) fn named(&self, name: &str) -> &[usize] {
+        self.by_name.get(name).map_or(&[], Vec::as_slice)
+    }
+
     /// What `call` of `results[caller]`, written as `written`, reaches: the
     /// functions its path names, whatever type arguments it writes
     /// (`G::<u8>::mk` reaches every `impl` of `G`), an inherent `impl`'s
-    /// before a trait's. A call through a trait (`<S as T>::a`) reaches
-    /// nothing analysed: which `impl` or default answers is the compiler's
-    /// choice, and every name rule for it picked a wrong one somewhere
-    /// (blanket and empty `impl`s, aliases, a macro's `impl`); on 1,403
-    /// published crates no finding depended on it. #95 resolves it.
+    /// before a trait's. A call through a trait (`<S as T>::a`) may reach
+    /// any function of its name (`Target::Through`, its links of a ring are
+    /// `Resolver::named`): which `impl` or
+    /// default answers is the compiler's choice, and every name rule for it
+    /// picked a wrong one somewhere (blanket and empty `impl`s, aliases, a
+    /// macro's `impl`). #95 resolves it.
     /// Integration: a path, then the inherent `impl`.
     fn resolve_written(
         &self,
@@ -173,7 +190,7 @@ impl<'m> Resolver<'m> {
         written: &WrittenCall,
     ) -> Target {
         if written.through_trait {
-            return Target::Nothing;
+            return Target::Through;
         }
         let target = self.resolve_path(caller, f, call, &written.path);
         match written.path.starts_with('.') {

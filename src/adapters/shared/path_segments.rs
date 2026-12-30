@@ -1,6 +1,6 @@
 //! The segments of a path written as text, where type arguments may hold
 //! paths of their own: a call path as the IOSP visitor records it
-//! (`G<m::Two>::a`), a demangled symbol.
+//! (`G<m::Two>::a`).
 
 /// `path` cut at every `::` outside angle brackets: `G<m::Two>::a` gives
 /// `G<m::Two>` and `a`. The `>` of an arrow (`fn(u8) -> u8`) closes nothing,

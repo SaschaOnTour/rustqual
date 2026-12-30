@@ -61,8 +61,24 @@ pub struct ComplexityMetrics {
     pub panic_count: usize,
     /// Number of `todo!`/`unimplemented!` macro invocations.
     pub todo_count: usize,
-    /// All logic occurrences with their line numbers (for TQ-005 coverage analysis).
-    pub logic_occurrences: Vec<LogicOccurrence>,
+    /// All logic occurrences with their line numbers and where each is
+    /// evaluated (for TQ-005 coverage analysis).
+    pub logic_occurrences: Vec<EvaluatedLogic>,
+}
+
+/// A logic occurrence and where it is evaluated: TQ-005 asks a coverage
+/// report how often that place ran.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EvaluatedLogic {
+    pub kind: String,
+    /// The line it is shown at (its keyword or operator).
+    pub line: usize,
+    /// Line and 0-based column where its evaluation starts: the condition of
+    /// an `if`/`while`, the scrutinee of a `match`, the iterator of a `for`,
+    /// the first statement of a `loop`, the expression in front of a `?`,
+    /// the left operand of an operator. `llvm-cov` counts a keyword in no
+    /// region, and the `?` itself in the region of its way out.
+    pub at: (usize, usize),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, derive_more::Display)]
@@ -102,19 +118,6 @@ impl WrittenCall {
             through_trait: false,
         }
     }
-}
-
-/// What a function's symbol is in a coverage report.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Symbol {
-    /// Mangled: the report names it by its path.
-    #[default]
-    Mangled,
-    /// `#[no_mangle]`: the linker symbol is its name.
-    Unmangled,
-    /// `#[export_name]`: the linker symbol is whatever the attribute
-    /// spells, `r#q` or another function's name.
-    Exported,
 }
 
 /// Compute severity from a classification's violation data.
@@ -170,9 +173,6 @@ pub struct FunctionAnalysis {
     /// Where its body's `{` stands: line and 0-based column. A coverage
     /// report records a function a macro wraps there (`#[async_trait]`).
     pub body: (usize, usize),
-    /// How an lcov report knows it: by a Rust path, by its own name
-    /// (`#[no_mangle]`), or by a name it chooses (`#[export_name]`).
-    pub symbol: Symbol,
     pub classification: Classification,
     /// Optional: the parent impl type (e.g. "MyStruct")
     pub parent_type: Option<String>,
@@ -210,6 +210,12 @@ pub struct FunctionAnalysis {
     /// calls: two calls written alike under different imports are two
     /// calls. A call no import rewrites is there as written.
     pub call_paths: std::collections::BTreeMap<String, Vec<WrittenCall>>,
+    /// The names of its calls through a trait (`<S as T>::a` → `a`), whose
+    /// `impl` or default only the compiler knows: no own calls by
+    /// themselves (`<u64 as From<u8>>::from` is none, as `u64::from` is
+    /// none), but each may be a link of a `qual:recursive` ring to any
+    /// function of its name (`app::recursion`).
+    pub trait_calls: Vec<String>,
     /// Where the functions its calls reach stand, as the call graph draws
     /// them: filled once every call is resolved (`app::call_targets`).
     pub callees: Vec<crate::domain::FunctionPlace>,

@@ -94,7 +94,8 @@ impl Calls<'_> {
 fn candidates(target: &Target) -> &[usize] {
     match target {
         Target::Exact(found) | Target::Imported(found) | Target::Guess(found) => found,
-        Target::Nothing => &[],
+        // Its links are `FunctionAnalysis.trait_calls` (`Rings::of`).
+        Target::Nothing | Target::Through => &[],
     }
 }
 
@@ -131,7 +132,11 @@ impl Rings {
                 let f = &results[i];
                 let spelled = f.own_calls.iter().flat_map(|c| calls.possible(i, c));
                 let local = f.local_calls.iter().flat_map(|l| placed.of(f, &l.places));
-                (i, spelled.chain(local).filter(is_marked).collect())
+                // A call through a trait is no own call, but a link to any
+                // function of its name.
+                let traits = f.trait_calls.iter().flat_map(|n| placed.0.named(n));
+                let links = spelled.chain(local).chain(traits.copied());
+                (i, links.filter(is_marked).collect())
             })
             .collect();
         let mut of: HashMap<usize, HashSet<usize>> = HashMap::new();

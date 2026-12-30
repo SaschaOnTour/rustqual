@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 
-use crate::adapters::analyzers::iosp::FunctionAnalysis;
+use crate::adapters::analyzers::iosp::{EvaluatedLogic, FunctionAnalysis};
 
 use super::executions::Place;
-use super::lcov::LcovFileData;
+use super::llvm_json::FileCoverage;
 use super::{TqWarning, TqWarningKind};
 
 /// Detect production functions with 0 execution count (TQ-004). `runs` is
@@ -29,18 +29,19 @@ pub(crate) fn detect_uncovered_functions(
         .collect()
 }
 
-/// Detect logic occurrences at uncovered lines (TQ-005).
-/// Operation: cross-references logic occurrences with LCOV line hits.
+/// Detect logic that never ran in a function that did (TQ-005).
+/// Operation: cross-references logic occurrences with the report's counts
+/// at the places they are evaluated, their lines where it has none.
 pub(crate) fn detect_untested_logic(
     all_results: &[FunctionAnalysis],
-    lcov_data: &HashMap<String, LcovFileData>,
+    report: &HashMap<String, FileCoverage>,
     runs: &HashMap<Place, u64>,
 ) -> Vec<TqWarning> {
     all_results
         .iter()
         .filter(|fa| !fa.is_test)
         .filter_map(|fa| {
-            let file_data = lcov_data.get(&fa.file)?;
+            let file_data = report.get(&fa.file)?;
             let complexity = fa.complexity.as_ref()?;
             // Only a function the report has a run of is judged: a line it
             // shares with another function may be that one's alone (one
@@ -49,18 +50,18 @@ pub(crate) fn detect_untested_logic(
             let ran = runs.get(&(fa.file.clone(), fa.line, fa.column))?;
             let never_ran = *ran == 0;
 
-            // Collect logic occurrence lines that are uncovered
+            // Logic is untested where the place it is evaluated at never
+            // ran (a branch on a line that did); where the report counts
+            // no region there, where its line never ran; a line the report
+            // has not says nothing.
+            let never = |lo: &&EvaluatedLogic| match file_data.count_at((lo.at.0, lo.at.1 + 1)) {
+                Some(count) => count == 0,
+                None => file_data.line_hits.get(&lo.line) == Some(&0),
+            };
             let uncovered: Vec<(String, usize)> = complexity
                 .logic_occurrences
                 .iter()
-                .filter(|lo| {
-                    never_ran
-                        || file_data
-                            .line_hits
-                            .get(&lo.line)
-                            .map(|&count| count == 0)
-                            .unwrap_or(false) // skip if line not in LCOV
-                })
+                .filter(|lo| never_ran || never(lo))
                 .map(|lo| (lo.kind.clone(), lo.line))
                 .collect();
 

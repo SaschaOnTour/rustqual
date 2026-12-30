@@ -205,9 +205,9 @@ fn finalize_summary(
     parsed: &[(String, String, syn::File)],
 ) {
     // Not `is_some()`, and not "does it parse" either: a path that is missing,
-    // unreadable, or readable but carries no executed function — an LLVM-IR
-    // dump parses into an empty report — leaves the analysis on the call graph,
-    // and claiming "measured" there is the belief this field exists to prevent.
+    // unreadable, or an export that names none of the analysed files leaves
+    // the analysis on the call graph, and claiming "measured" there is the
+    // belief this field exists to prevent.
     let analysed: std::collections::HashMap<&str, &str> = parsed
         .iter()
         .map(|(path, source, _)| (path.as_str(), source.as_str()))

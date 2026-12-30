@@ -1,5 +1,6 @@
 //! What the coverage integration tests share: a run over one `src/lib.rs`
-//! with a coverage report, and an `llvm-cov` JSON export written for it.
+//! with a coverage report, and an `llvm-cov` JSON export written for it
+//! (each test binary declares `mod json_export;` beside this module).
 
 use std::process::Command;
 
@@ -13,7 +14,7 @@ pub fn tq_findings(lib: &str, report: &str) -> Vec<(String, String)> {
         "[duplicates]\nenabled = false\n",
     )
     .unwrap();
-    std::fs::write(dir.path().join("lcov.info"), report).unwrap();
+    std::fs::write(dir.path().join("coverage.json"), report).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rustqual"))
         .args([
             ".",
@@ -21,7 +22,7 @@ pub fn tq_findings(lib: &str, report: &str) -> Vec<(String, String)> {
             "--format",
             "json",
             "--coverage",
-            "lcov.info",
+            "coverage.json",
         ])
         .current_dir(dir.path())
         .output()
@@ -43,22 +44,16 @@ pub fn tq_findings(lib: &str, report: &str) -> Vec<(String, String)> {
 /// `(symbol, line, 1-based column, hits)` where its header starts, each
 /// line as `(line, hits)`, no other line mapped.
 pub fn json_report(functions: &[(&str, usize, usize, u64)], lines: &[(usize, u64)]) -> String {
-    let function = |(name, line, column, count): &(&str, usize, usize, u64)| {
-        format!(
-            r#"{{"name":"{name}","count":{count},"filenames":["src/lib.rs"],"regions":[[{line},{column},{line},{},{count},0,0,0]]}}"#,
-            column + 1
-        )
-    };
-    let segment = |(line, count): &(usize, u64)| {
-        format!("[{line},1,{count},true,true,false],[{line},999,0,false,false,false]")
-    };
-    let functions: Vec<String> = functions.iter().map(function).collect();
-    let segments: Vec<String> = lines.iter().map(segment).collect();
-    format!(
-        r#"{{"data":[{{"files":[{{"filename":"src/lib.rs","segments":[{}]}}],"functions":[{}]}}]}}"#,
-        segments.join(","),
-        functions.join(",")
-    )
+    use crate::json_export::{entry, export};
+    export(&[entry("src/lib.rs", functions, lines)])
+}
+
+/// The 1-based column where the `nth` (0-based) `needle` starts on `line`
+/// (1-based) of `lib`, in bytes, as `llvm-cov` counts.
+pub fn column_of(lib: &str, line: usize, needle: &str, nth: usize) -> usize {
+    let text = lib.lines().nth(line - 1).unwrap();
+    let at = text.match_indices(needle).nth(nth).unwrap().0;
+    at + 1
 }
 
 /// The findings `list` as sorted (kind, function) pairs.

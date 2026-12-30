@@ -89,7 +89,7 @@ This writes a `rustqual.toml` next to `Cargo.toml`, with thresholds calibrated t
 | `--no-fail` | Local exploration; don't exit non-zero |
 | `--verbose` | Show every function, not just findings |
 | `--findings` | One finding per line: `file:line category in fn_name` |
-| `--coverage <FILE>` | Include coverage-based test-quality checks (`llvm-cov` JSON export or LCOV) |
+| `--coverage <FILE>` | Include coverage-based test-quality checks (`llvm-cov`'s JSON export) |
 | `--scip <INDEX>` | Find dead code that shares its name with something in use |
 | `--init` | Generate a config tailored to your codebase |
 | `--watch` | Re-analyse on file changes |

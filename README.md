@@ -64,7 +64,7 @@ rustqual addresses each of these patterns through a separate quality dimension. 
 | **DRY** | Duplicate functions, fragments, dead code, unread fields, boilerplate (10 BP-* rules), repeated match patterns. |
 | **SRP** | Struct cohesion (LCOM4), module length, function clusters, module names without a topic, structural method-checks (BTC, SLM, NMS). |
 | **Coupling** | Module instability, fan-in and fan-out, circular deps, Stable Dependencies Principle, structural checks (OI, SIT, DEH, IET). |
-| **Test Quality** | Assertion density, no-SUT tests, untested functions, optional coverage gaps from an `llvm-cov` report (JSON or LCOV). |
+| **Test Quality** | Assertion density, no-SUT tests, untested functions, optional coverage gaps from `llvm-cov`'s JSON export. |
 | **Architecture** | Layer rules, forbidden edges, symbol patterns, trait contracts, **call parity** across adapters. |
 
 Each dimension contributes to the aggregated quality score with a configurable weight (defaults to a balanced split summing to 1.0). Each dimension can also be tuned or disabled in `rustqual.toml` — full reference: [book/reference-configuration.md](./book/reference-configuration.md).
