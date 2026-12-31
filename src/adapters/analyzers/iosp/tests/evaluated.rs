@@ -56,16 +56,13 @@ pub(super) fn assert_asked(code: &str, expected: &[Expected]) {
 /// last argument of a call (`x?.checked_add(1)?` is asked at the `1`, which
 /// never runs when `x` is `None`), never a closure (it counts its calls); a
 /// block at its first expression; `&&` at its left operand alone (the
-/// right one may not run); a `loop` past an empty statement; a macro that
-/// may leave early (any but the standard library's plain ones) where it
-/// stands, then for a run inside it; where the awaited code may leave early
-/// (a `?`, such a macro), every place is one where only a zero decides, and
-/// a run inside a macro says only that it began.
+/// right one may not run); a `loop` past an empty statement; a macro where
+/// it stands, then for a run inside it.
 #[test]
 fn logic_is_asked_where_its_expression_runs() {
     let plain = "fn f(a: u8, s: &str) -> Option<u8> {\n    if let Some(x) = s.parse::<u8>().ok() { return Some(x); }\n    let _m = match a { 0 => 1, _ => 2 };\n    for _ in 0..a { let _b = a == 1; }\n    loop { let _ = a; break; }\n    let v: u8 = s\n        .parse().ok()?;\n    Some(a * v)\n}\n";
     let waiting = "fn f(x: Option<u8>, b: bool) -> Option<u8> {\n    let y = x?.checked_add(1)?;\n    if {b} { return None; }\n    let _ = x.filter(|_| b)?;\n    if b && y > 1 { return None; }\n    loop { ; break; }\n    if id!(b) { return None; }\n    Some(y)\n}\n";
-    let unwrapped: &[Ask] = &[Ask::Begun((2, 27)), Ask::Begun((2, 12))];
+    let unwrapped: &[Ask] = &[Ask::At((2, 27)), Ask::At((2, 12))];
     let cases: [(&str, &[Expected]); 2] = [
         (
             plain,
@@ -88,11 +85,7 @@ fn logic_is_asked_where_its_expression_runs() {
                 ("if", 5, &[&[Ask::At((5, 7))]]),
                 ("boolean_op", 5, &[&[Ask::At((5, 7))]]),
                 ("loop", 6, &[&[Ask::At((6, 13)), Ask::At((6, 4))]]),
-                (
-                    "if",
-                    7,
-                    &[&[Ask::Begun((7, 7)), Ask::Entered((7, 7), (7, 13))]],
-                ),
+                ("if", 7, &[&[Ask::At((7, 7)), Ask::Within((7, 7), (7, 13))]]),
             ],
         ),
     ];
@@ -156,18 +149,10 @@ impl Probe<'_> {
     pub(super) fn at(&self, line: usize, needle: &str) -> Ask {
         Ask::At(place(self.0, line, needle))
     }
-    pub(super) fn begun(&self, line: usize, needle: &str) -> Ask {
-        Ask::Begun(place(self.0, line, needle))
-    }
     /// From where `text` starts on `line` to its end.
     pub(super) fn within(&self, line: usize, text: &str) -> Ask {
         let start = place(self.0, line, text);
         Ask::Within(start, (line, start.1 + text.chars().count()))
-    }
-    /// The same span, in code that may have left early.
-    pub(super) fn entered(&self, line: usize, text: &str) -> Ask {
-        let start = place(self.0, line, text);
-        Ask::Entered(start, (line, start.1 + text.chars().count()))
     }
 }
 
@@ -258,17 +243,19 @@ fn a_loop_is_asked_where_its_body_begins() {
             ("loop", 5, &[&[at(5, "g("), at(5, "loop")], &nested]),
             ("loop", 6, &[&[at(6, "h("), at(6, "loop")]]),
             ("loop", 7, &[&[at(7, "k("), at(7, "loop")]]),
-            ("if", 8, &[&[probe.begun(8, "g(")]]),
+            ("if", 8, &[&[at(8, "g(")]]),
             ("loop", 9, &[&tail_macro]),
         ],
     );
 }
 
-/// A right operand or last argument that ends in a `?` may have left early,
-/// so only a zero where it runs decides (`Begun`, #89 R12-05/06), and a run
-/// inside a macro there is no run of the operator.
+/// A right operand or last argument that ends in a `?` is asked like any
+/// other: at the code it waits for, then where the operator starts. That
+/// its code ran says the logic ran; the `?` may have left before (`1 + x?`
+/// with `x` always `None`), a missed finding only. A zero says the code
+/// never ran, wherever the `?` stands.
 #[test]
-fn an_operand_that_ends_in_a_question_mark_decides_by_a_zero_alone() {
+fn an_operand_that_ends_in_a_question_mark_is_asked_like_any_other() {
     let lines = [
         "fn f(x: Option<u8>) -> Option<u8> {",
         "    let _ = 1 + x? * (x + const { 2 });",
@@ -279,31 +266,27 @@ fn an_operand_that_ends_in_a_question_mark_decides_by_a_zero_alone() {
         "}",
     ];
     let probe = Probe(&lines);
-    let (at, begun) = (|l, n| probe.at(l, n), |l, n| probe.begun(l, n));
-    let chain = [begun(2, "x + c"), begun(2, "x?"), begun(2, "1 +")];
-    let outer = [begun(4, "x?"), begun(4, "g("), begun(4, "Some")];
+    let at = |l, n| probe.at(l, n);
+    let chain = [at(2, "x + c"), at(2, "x?"), at(2, "1 +")];
+    let outer = [at(4, "x?"), at(4, "g("), at(4, "Some")];
     assert_asked(
         &probe.code(),
         &[
             (
                 "arithmetic",
                 2,
-                &[
-                    &chain,
-                    &[begun(2, "x + c"), begun(2, "x?")],
-                    &[at(2, "x + c")],
-                ],
+                &[&chain, &[at(2, "x + c"), at(2, "x?")], &[at(2, "x + c")]],
             ),
-            ("arithmetic", 3, &[&[begun(3, "x?"), begun(3, "1 +")]]),
+            ("arithmetic", 3, &[&[at(3, "x?"), at(3, "1 +")]]),
             (
                 "?",
                 4,
-                &[&outer, &[begun(4, "x?"), begun(4, "g(")], &[at(4, "x?")]],
+                &[&outer, &[at(4, "x?"), at(4, "g(")], &[at(4, "x?")]],
             ),
             (
                 "arithmetic",
                 5,
-                &[&[begun(5, "id!"), probe.entered(5, "id!(x)"), begun(5, "1 +")]],
+                &[&[at(5, "id!"), probe.within(5, "id!(x)"), at(5, "1 +")]],
             ),
         ],
     );

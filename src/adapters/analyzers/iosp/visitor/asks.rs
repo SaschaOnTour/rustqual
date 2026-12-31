@@ -6,11 +6,10 @@
 //! starts a region of its own. So a piece of logic that decides on a value
 //! is asked, in order, at the places that run only once what comes before
 //! them has run: the right operand of an operator that needs both, the last
-//! argument of a call, then where its expression starts. Where that code
-//! may leave early (`?`, `return`, `break`, a macro that may hold one,
-//! `exits.rs`), a run anywhere in it says only that it began: all its
-//! places are `Begun` or `Entered`, where only a zero decides. A `loop` decides on
-//! nothing: it ran once its body was entered, so it is asked where its
+//! argument of a call, then where its expression starts. A run there says
+//! the logic ran, though code that may leave early (`1 + x?`) may have left
+//! before it: a missed finding at most; a zero says it never ran. A `loop`
+//! decides on nothing: it ran once its body was entered, so it is asked where its
 //! first statement begins. Blocks (labelled or `unsafe` too), parentheses,
 //! `let`, `if`, `match` and the loops are looked into down to the code
 //! evaluated first; a statement that evaluates nothing (`let y;`, a closure
@@ -23,12 +22,13 @@
 //! each is a fallback for the one before, and a long chain of operators
 //! would otherwise copy its places at every level.
 
-use proc_macro2::Span;
+use proc_macro2::{Delimiter, Span, TokenTree};
+use quote::ToTokens;
 use syn::spanned::Spanned;
 use syn::{BinOp, Expr, Stmt};
 
-use super::exits::may_exit;
 use crate::adapters::analyzers::iosp::types::Ask;
+use crate::adapters::shared::cfg_test::applied_metas;
 use crate::adapters::shared::item_shape::stmt_attrs;
 
 /// How many places a piece of logic is asked at, at most.
@@ -42,23 +42,13 @@ enum Until {
     Begun,
 }
 
-/// The places to ask about `expr`, the most telling first. Where `expr`
-/// may leave early (a `?`, a `return`, a macro), a run anywhere in it says
-/// only that it began: every place is `Begun` then, and every span inside
-/// a macro `Entered`.
-/// Operation: the collection delegated, the places mapped.
+/// The places to ask about `expr`, the most telling first.
+/// Operation: the collection delegated.
 pub(super) fn asks(expr: &Expr) -> Vec<Ask> {
     let mut places = Vec::new();
     collect(expr, Until::Done, &mut places);
     places.truncate(MOST);
-    if !may_exit(expr) {
-        return places;
-    }
-    let begun = |ask| match ask {
-        Ask::At(place) | Ask::Begun(place) => Ask::Begun(place),
-        Ask::Within(from, to) | Ask::Entered(from, to) => Ask::Entered(from, to),
-    };
-    places.into_iter().map(begun).collect()
+    places
 }
 
 /// A `loop`'s places: where its first statement that evaluates something
@@ -97,7 +87,7 @@ fn collect(expr: &Expr, until: Until, places: &mut Vec<Ask>) {
         Expr::Binary(binary) => operands(binary, until, places),
         Expr::Call(call) => called(call.args.last(), expr, until, places),
         Expr::MethodCall(call) => called(call.args.last(), expr, until, places),
-        other => places.push(at(other.span())),
+        other => places.push(at_expression(other)),
     }
 }
 
@@ -123,12 +113,12 @@ fn called(last: Option<&Expr>, call: &Expr, until: Until, places: &mut Vec<Ask>)
     if let (Some(argument), Until::Done) = (last, until) {
         collect(argument, until, places);
     }
-    places.push(at(call.span()));
+    places.push(at_expression(call));
 }
 
 /// The places of a block: those of its first statement that evaluates
-/// something. A statement under a `cfg` (or a `cfg_attr`, which may give
-/// one) may be absent from the build, and where it stands the last region
+/// something. A statement under a `cfg` (or a `cfg_attr` that gives one)
+/// may be absent from the build, and where it stands the last region
 /// before it answers: another branch's. A statement macro may expand to
 /// nothing, the same way. So the run of such statements before the first
 /// other one is asked as one, for a run inside it, then that statement;
@@ -168,12 +158,12 @@ fn statements(stmts: &[Stmt], until: Until, places: &mut Vec<Ask>) {
 }
 
 /// Whether a statement stands under a `cfg`, or a `cfg_attr` that may give
-/// it one.
-/// Operation: attribute tests.
+/// it one at any depth; one that only sets a lint leaves it in every build.
+/// Operation: attribute tests, the unwrapping delegated.
 fn configured(stmt: &Stmt) -> bool {
-    let conditional =
-        |a: &&syn::Attribute| a.path().is_ident("cfg") || a.path().is_ident("cfg_attr");
-    stmt_attrs(stmt).iter().any(|a| conditional(&a))
+    let gives_cfg =
+        |metas: Vec<(syn::Meta, bool)>| metas.iter().any(|(m, _)| m.path().is_ident("cfg"));
+    stmt_attrs(stmt).iter().any(|a| gives_cfg(applied_metas(a)))
 }
 
 /// The span of a statement that is a macro call.
@@ -207,6 +197,26 @@ fn statement(stmt: &Stmt, until: Until, places: &mut Vec<Ask>) {
 fn at(span: Span) -> Ask {
     let start = span.start();
     Ask::At((start.line, start.column))
+}
+
+/// Where `expr`'s code starts: after the attributes in front of it, which
+/// run nothing, whichever node syn hangs them on (a statement's go to the
+/// inner expression of a cast or the left side of an assignment). No
+/// expression starts with `#` otherwise, so every leading `#` and the
+/// brackets after it are skipped.
+/// Operation: token reading.
+fn at_expression(expr: &Expr) -> Ask {
+    let mut tokens = expr.to_token_stream().into_iter().peekable();
+    while let Some(TokenTree::Punct(hash)) = tokens.peek() {
+        if hash.as_char() != '#' {
+            break;
+        }
+        tokens.next();
+        tokens.next_if(|t| matches!(t, TokenTree::Group(g) if g.delimiter() == Delimiter::Bracket));
+    }
+    at(tokens
+        .next()
+        .map_or_else(|| expr.span(), |token| token.span()))
 }
 
 /// A macro's places as an expression: where the call stands, which is plain

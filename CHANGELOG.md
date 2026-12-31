@@ -137,16 +137,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   then where it starts, a block at its first statement that evaluates
   something (a `let` without a value and an item passed over; a statement
   macro asked for a run inside, then the next
-  statement, then where it stands; the `cfg`/`cfg_attr` statements and
-  statement macros before the first other statement asked as one, up to an
-  item, for a run inside), a closure, `async` or `const` block
-  never, a macro where it stands and then for a run anywhere inside it
-  (nothing in a macro has a place of its own); where the awaited code may
-  leave early (`?`, `return`, `break`, a macro other than std's plain
-  ones, also inside one of those), a run in it says only that it began, and only a zero decides; a
-  zero after a place that ran is another code's count and says nothing.
-  At most eight places are asked, so a long chain of operators costs no
-  more than a short one. A branch
+  statement, then where it stands; the statements under a `cfg` (or a
+  `cfg_attr` that gives one) and statement macros before the first other
+  statement asked as one, up to an item, for a run inside), a closure,
+  `async` or `const` block never, a macro where it stands and then for a
+  run anywhere inside it (nothing in a macro has a place of its own); an
+  expression after its attributes. At most eight places are asked, so a
+  long chain of operators costs each operator no more than a short one. A branch
   that never ran on a line that did (`if a && b > 1` where `b > 1` never ran,
   a `match` in a branch that never ran, `x - 1` in an `else` that never ran,
   `x? + 1` and `x?.checked_add(1)?` where `x` was always `None`, `if {b}` in
@@ -158,9 +155,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Known limits, missed findings only: a zero inside a macro is not taken for
   one, a method call without arguments or with a closure last is asked where
   the call starts, `1 + x?` and `x? + const { 1 }` are not judged where
-  `x` began, and an `if` whose
+  `x` began, an `if` whose
   condition is a closure call, a `const` block or a macro is not judged on a
-  line whose branch never ran. Where the export counts places but none of
+  line whose branch never ran, and eight runs of such statements, each
+  ended by an item, leave no place for the statement after them. Where the export counts places but none of
   these, nothing is reported (the line's count may be another branch's
   zero); only an export without places leaves the line to decide (its count
   as `llvm-cov`'s
@@ -177,9 +175,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instance beside it does not make up for it: no zero is made up. **The report
   is read once per run**: one arriving through a pipe (`--coverage
   /dev/stdin`) was used up by the format check and measured nothing; watch
-  mode reads the report again on every run (only a pipe that is a pipe
-  still once; a deleted one or a directory says so) and stops a run handed
-  LCOV as the first run does, where it took it without a word; a report
+  mode reads the report again on every run, from a file only (a pipe or a
+  device it does not open, which would block the run and give its text
+  once: the run warns as for a missing report; a deleted one or a directory
+  says so too) and stops a run handed LCOV as the first run does, where it took it without a word; a report
   that is no UTF-8 text (Latin-1, UTF-16, a NUL byte) is stopped too, never
   repaired, since a repaired path may name another file. **A file
   written after the report is left out of it**, with a warning naming the file:
@@ -187,8 +186,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   finding about other code; a `qual:allow(test_quality, uncovered)` marker
   is judged stale only where every function it reaches that is no test got
   a run, so no longer without a report (where it was judged before) nor
-  above an `impl` whose method a test build leaves out; the check groups
-  the functions by file once, so many markers cost no more than few. A
+  above an `impl` whose method a test build leaves out. A
   `qual:allow(test_quality, untested_logic)` marker is no longer judged
   stale at all: that logic ran is more than a report of where code began
   can show (`a? + b?` begins both operands and may never add them), and

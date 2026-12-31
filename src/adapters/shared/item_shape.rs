@@ -195,8 +195,9 @@ pub(crate) fn pat_attrs(pat: &syn::Pat) -> &[syn::Attribute] {
 }
 
 /// The attribute a statement carries when it is an expression. `syn` binds it
-/// to the **first operand** of an assignment or a binary expression rather than
-/// to the expression itself (`#[cfg(test)] x = 1;` puts it on the path `x`), so
+/// to the **first operand** of an assignment or a binary expression, and to the
+/// inner expression of a cast, rather than to the expression itself
+/// (`#[cfg(test)] x = 1;` puts it on the path `x`), so
 /// recovering what rustc sees as the statement's attribute means following that
 /// edge. Rust has no way to attribute an operand on its own, so descending
 /// cannot pick up something that was not the statement's.
@@ -206,6 +207,7 @@ fn statement_expr_attrs(expr: &syn::Expr) -> &[syn::Attribute] {
     match expr {
         syn::Expr::Assign(e) if e.attrs.is_empty() => statement_expr_attrs(&e.left),
         syn::Expr::Binary(e) if e.attrs.is_empty() => statement_expr_attrs(&e.left),
+        syn::Expr::Cast(e) if e.attrs.is_empty() => statement_expr_attrs(&e.expr),
         other => expr_attrs(other),
     }
 }

@@ -91,57 +91,18 @@ fn logic_ran(file: &FileCoverage, logic: &EvaluatedLogic) -> Option<bool> {
 /// Whether a piece of logic ran, by the first of its places the report
 /// counts (`asks` hold 0-based columns, the report 1-based ones); `None`
 /// where none of them says. Inside a macro only a run counts: what its
-/// expansion does with the code there is not seen; where the code may
-/// have left early (`Begun`, `Entered`) only a zero. The places come in the order
-/// opposite to the code's, so once one began, a zero further on is code
-/// that must have run: another code's count, which says nothing.
-/// Operation: a walk over the places.
+/// expansion does with the code there is not seen. The places come in the
+/// order opposite to the code's, so a zero after a place that ran, another
+/// code's count, is never read.
+/// Operation: a lookup per place, the first answer kept.
 fn ran_by_places(file: &FileCoverage, asks: &[Ask]) -> Option<bool> {
-    let mut began = false;
-    for ask in asks {
-        match answer(file, ask) {
-            Answer::Ran => return Some(true),
-            Answer::Never => return (!began).then_some(false),
-            Answer::Began => began = true,
-            Answer::Silent => {}
-        }
-    }
-    None
-}
-
-/// What one place says about the code there.
-enum Answer {
-    /// It ran.
-    Ran,
-    /// It never ran.
-    Never,
-    /// It began, and may have left early.
-    Began,
-    /// Nothing.
-    Silent,
-}
-
-/// What the report says at one place (`asks` hold 0-based columns, the
-/// report 1-based ones).
-/// Operation: a lookup per kind of place.
-fn answer(file: &FileCoverage, ask: &Ask) -> Answer {
     let counted = |(line, column): (usize, usize)| file.count_at((line, column + 1));
     let ran_within = |(line, column): (usize, usize), (to_line, to_column): (usize, usize)| {
         file.runs_within((line, column + 1), (to_line, to_column + 1))
     };
-    match *ask {
-        Ask::At(place) => match counted(place) {
-            Some(0) => Answer::Never,
-            Some(_) => Answer::Ran,
-            None => Answer::Silent,
-        },
-        Ask::Begun(place) => match counted(place) {
-            Some(0) => Answer::Never,
-            Some(_) => Answer::Began,
-            None => Answer::Silent,
-        },
-        Ask::Within(from, to) if ran_within(from, to) => Answer::Ran,
-        Ask::Entered(from, to) if ran_within(from, to) => Answer::Began,
-        Ask::Within(..) | Ask::Entered(..) => Answer::Silent,
-    }
+    let answer = |ask: &Ask| match *ask {
+        Ask::At(place) => counted(place).map(|count| count > 0),
+        Ask::Within(from, to) => ran_within(from, to).then_some(true),
+    };
+    asks.iter().find_map(answer)
 }

@@ -87,13 +87,6 @@ pub enum Ask {
     /// macro, whose expansion is not seen, so only a run inside it says
     /// anything.
     Within((usize, usize), (usize, usize)),
-    /// Whether the code at this place never ran: code that may have left
-    /// early, so only a zero says anything.
-    Begun((usize, usize)),
-    /// Whether any code from the first place up to the second ran, in a
-    /// macro of code that may have left early: a run says only that it
-    /// began, so a zero further on is another code's count.
-    Entered((usize, usize), (usize, usize)),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, derive_more::Display)]

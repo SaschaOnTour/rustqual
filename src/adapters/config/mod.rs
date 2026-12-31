@@ -282,12 +282,18 @@ impl Config {
         Ok(())
     }
 
-    /// Read the coverage report `test_quality.coverage_file` names, if any,
-    /// unless the one read before is still as it was.
+    /// Read the coverage report `test_quality.coverage_file` names, if any.
     /// Operation: option mapping, the read delegated.
     pub fn read_coverage(&mut self) {
-        let earlier = self.coverage.take();
-        let read = |path: &String| CoverageFile::current(path, earlier.as_ref());
+        let read = |path: &String| Arc::new(CoverageFile::read(path));
+        self.coverage = self.test_quality.coverage_file.as_ref().map(read);
+    }
+
+    /// Read it for watch mode, which reads it again on every run: from a
+    /// file only (`CoverageFile::read_in_watch`).
+    /// Operation: option mapping, the read delegated.
+    pub fn read_coverage_in_watch(&mut self) {
+        let read = |path: &String| Arc::new(CoverageFile::read_in_watch(path));
         self.coverage = self.test_quality.coverage_file.as_ref().map(read);
     }
 

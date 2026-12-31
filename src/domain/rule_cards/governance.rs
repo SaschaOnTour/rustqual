@@ -28,7 +28,12 @@ pub(super) const CARDS: &[RuleCard] = &[
             qual:test_helper on a function production already calls (the \
             'nothing calls it' excuse is spent), and a qual:api on an item \
             no outside consumer can name — behind a private mod or not pub \
-            — where the marker never applied at all.",
+            — where the marker never applied at all. Not judged where \
+            nothing could have found the finding: a qual:allow(test_quality, \
+            uncovered) only where every function it reaches that is no test \
+            got a run from the coverage report, a qual:allow(test_quality, \
+            untested_logic) never (that logic ran is more than a report of \
+            where code began can show), nor a module-global coupling pin.",
         why: "A stale marker silently pre-authorizes a future regression; \
             a too-loose pin absorbs growth up to its ceiling without \
             anyone deciding that. An unverified qual:api is worse: it \

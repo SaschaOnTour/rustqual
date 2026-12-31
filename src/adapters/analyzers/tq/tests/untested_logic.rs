@@ -148,37 +148,30 @@ fn the_line_decides_only_where_the_report_counts_no_places() {
     assert!(!reported(Vec::new(), nothing_asked, 0), "no place asked");
 }
 
-/// Where code that may leave early runs says only that it began
-/// (`Begun`): a zero decides, a run asks the next place, and a gap says
-/// nothing. The places come opposite to the code's order, so a zero after
-/// a run is code that must have run: another code's count, no finding
-/// (#89 R13-01).
+/// The first place the report counts decides: a zero says the code there
+/// never ran, a run that it did, and a gap or a macro nothing ran in asks
+/// the next place. The places come opposite to the code's order, so a zero
+/// after a run is never read (#89 R13-01: `a? + b?`).
 #[test]
-fn before_a_question_mark_only_a_zero_decides() {
+fn the_first_place_the_report_counts_decides() {
     // The operand at the report's column 10, the call around it at 5.
-    let asks = || vec![Ask::Begun((11, 9)), Ask::Begun((11, 4))];
+    let asks = || vec![Ask::At((11, 9)), Ask::At((11, 4))];
     let places = |call, operand| vec![((11, 5), Some(call)), ((11, 10), operand)];
     assert!(reported(asks(), places(4, Some(0)), 3), "a zero decides");
-    assert!(!reported(asks(), places(4, Some(2)), 3), "began: unknown");
+    assert!(!reported(asks(), places(4, Some(2)), 3), "a run decides");
     assert!(
         !reported(asks(), places(0, Some(2)), 3),
         "a zero after a run"
     );
     assert!(reported(asks(), places(0, None), 3), "a gap asks on");
     assert!(!reported(asks(), places(4, None), 0), "a gap asks on");
-    let at_first = vec![Ask::Begun((11, 9)), Ask::At((11, 4))];
+    let within = || vec![Ask::Within((11, 9), (11, 12)), Ask::At((11, 4))];
     assert!(
-        !reported(at_first, places(0, Some(2)), 3),
-        "also at an `At`"
-    );
-    // A run inside a macro that may leave early says it began, too.
-    let entered = || vec![Ask::Entered((11, 9), (11, 12)), Ask::Begun((11, 4))];
-    assert!(
-        !reported(entered(), places(0, Some(2)), 3),
-        "a zero after it"
+        !reported(within(), places(0, Some(2)), 3),
+        "a run inside a macro"
     );
     assert!(
-        reported(entered(), places(0, Some(0)), 3),
+        reported(within(), places(0, Some(0)), 3),
         "nothing ran in it"
     );
 }

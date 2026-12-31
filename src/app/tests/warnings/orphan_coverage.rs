@@ -114,3 +114,44 @@ fn a_run_of_another_function_at_the_same_line_or_column_does_not_count() {
     let itself = FunctionPlace::new("src/x.rs", 9, 4);
     assert_eq!(judged(itself), 1, "{target}: its own run");
 }
+
+/// A marker reaches the functions up to its item's end, the last line
+/// included: one without a run whose name stands there keeps the marker
+/// from being judged; one behind the item's end on that line is another
+/// item's (#89 R14-05, where only the lines in reach are looked at).
+#[test]
+fn a_coverage_marker_reaches_up_to_its_items_end() {
+    use crate::domain::{FunctionPlace, MarkerSpot};
+    let judged = |unmeasured_column: usize| {
+        let spot = MarkerSpot {
+            line: 5,
+            start: 6,
+            header: 6,
+            header_column: Some(4),
+            last: 9,
+            end_column: Some(20),
+            inner_items: Vec::new(),
+        };
+        let sups = std::collections::HashMap::from([(
+            "src/x.rs".to_string(),
+            vec![crate::findings::Suppression {
+                spot,
+                dimensions: vec![Dimension::TestQuality],
+                reason: Some("r".to_string()),
+                target: Some(target_of("uncovered", None)),
+            }],
+        )]);
+        let mut a = super::orphan_support::empty_analysis();
+        let live = super::make_fa_with_complexity("src/x.rs", 6, Default::default());
+        let mut last = super::make_fa_with_complexity("src/x.rs", 9, Default::default());
+        last.column = unmeasured_column;
+        a.results.extend([live, last]);
+        a.summary.measured_functions = vec![FunctionPlace::new("src/x.rs", 6, 0)];
+        let config = crate::config::Config::default();
+        let empty = std::collections::HashMap::new();
+        crate::app::orphan_suppressions::detect_orphan_suppressions(&sups, &empty, &a, &config)
+            .len()
+    };
+    assert_eq!(judged(8), 0, "on the last line, inside the item");
+    assert_eq!(judged(24), 1, "on the last line, behind the item");
+}

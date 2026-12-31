@@ -13,7 +13,7 @@ mod complexity_predicates;
 mod dry_positions;
 mod positions;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
 use crate::adapters::suppression::qual_allow::InvalidQualAllow;
 use crate::domain::findings::{OrphanKind, OrphanSuppression};
@@ -196,7 +196,7 @@ struct Found<'a> {
 }
 
 /// Functions by file, as the line and column of their names.
-type ByFile<'a> = HashMap<&'a str, HashSet<(usize, usize)>>;
+type ByFile<'a> = HashMap<&'a str, BTreeSet<(usize, usize)>>;
 
 /// A function's file, and the line and column of its name.
 /// Operation: field access.
@@ -223,7 +223,7 @@ fn by_file<'a>(places: impl Iterator<Item = (&'a str, (usize, usize))>) -> ByFil
 /// of missing data. A marker for untested logic is never judged: that logic
 /// ran is more than a report of where code began can show (`a? + b?` began
 /// both operands and never added), until branch coverage tells (#97).
-/// Operation: membership tests over the functions in reach.
+/// Operation: membership tests over the functions on the lines it spans.
 fn measurable(file: &str, sup: &Suppression, found: &Found<'_>) -> bool {
     match sup.target.as_ref().map(|t| t.name()) {
         Some("untested_logic") => return false,
@@ -233,14 +233,17 @@ fn measurable(file: &str, sup: &Suppression, found: &Found<'_>) -> bool {
     let window = crate::app::suppression_windows::TQ;
     let in_reach =
         |&&(line, column): &&(usize, usize)| sup.spot.reaches(line, Some(column), window);
-    let empty = HashSet::new();
+    let empty = BTreeSet::new();
     let measured = found.measured.get(file).unwrap_or(&empty);
     let functions = found.functions.get(file).unwrap_or(&empty);
-    let all_ran = functions
-        .iter()
-        .filter(in_reach)
-        .all(|place| measured.contains(place));
-    measured.iter().any(|place| in_reach(&place)) && all_ran
+    // Only the lines from the marker to its item's end can be reached, so
+    // many markers in one file look at their own functions alone.
+    let lines = (sup.spot.line, 0)..=(sup.spot.last, usize::MAX);
+    let some_ran = measured.range(lines.clone()).any(|place| in_reach(&place));
+    some_ran
+        && (functions.range(lines))
+            .filter(in_reach)
+            .all(|place| measured.contains(place))
 }
 
 /// True if the suppression can be verified against line-anchored findings:

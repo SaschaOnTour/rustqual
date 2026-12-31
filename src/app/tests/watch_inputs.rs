@@ -27,8 +27,7 @@ fn watch_mode_reads_and_checks_the_coverage_report_on_every_run() {
 
 /// A file is read again on every run, though its time is the same: a
 /// report replaced by another of the same time (`mv` of a copy) is new
-/// (#89 R12-01). Only what is no file is kept, a pipe read twice being
-/// empty; `/dev/null` stands for one here.
+/// (#89 R12-01).
 #[test]
 fn watch_mode_reads_a_file_again_whatever_its_time() {
     let dir = tempfile::Builder::new().prefix("test_").tempdir().unwrap();
@@ -48,19 +47,6 @@ fn watch_mode_reads_a_file_again_whatever_its_time() {
     let text = again.coverage.as_ref().map(|c| c.text.clone());
     assert_eq!(text, Some(Ok("{ }".to_string())));
 
-    config.test_quality.coverage_file = Some("/dev/null".to_string());
-    config.read_coverage();
-    let first = config.coverage.clone().unwrap();
-    let kept =
-        crate::adapters::source::coverage_file::CoverageFile::current("/dev/null", Some(&first));
-    assert!(std::sync::Arc::ptr_eq(&first, &kept), "no file: kept");
-
-    config.test_quality.coverage_file = Some(path.display().to_string());
-    config.read_coverage();
-    let file = config.coverage.clone().unwrap();
-    let other =
-        crate::adapters::source::coverage_file::CoverageFile::current("/dev/null", Some(&file));
-    assert!(!std::sync::Arc::ptr_eq(&file, &other), "another path: read");
     std::fs::remove_file(&path).unwrap();
     let gone = with_current_inputs(&config, dir.path()).unwrap();
     let text = gone.coverage.as_ref().map(|c| c.text.is_err());
@@ -136,33 +122,74 @@ fn a_report_of_another_path_is_read_anew() {
     assert_eq!(text, Some(Ok("{\"b\": 2}".to_string())));
 }
 
-/// Only what was read from a stream and is a stream still is kept: a file
-/// that became one is read anew, and so is a stream that became a
-/// directory (#89 R13-03).
+/// Watch mode reads the report again on every run, which a pipe or a
+/// device cannot give: it opens none (a pipe would block the run until
+/// something writes to it, and hand over its text once), and the run goes
+/// on without a measurement, with a warning, as for a missing report; a
+/// stream read before is not kept, whatever stands at the path now (#89
+/// R14-01/02). A single run reads one as any file.
 #[cfg(unix)]
 #[test]
-fn only_a_stream_read_before_and_still_one_is_kept() {
+fn watch_mode_reads_the_report_from_a_file_only() {
     use crate::adapters::source::coverage_file::CoverageFile;
     let dir = tempfile::Builder::new().prefix("test_").tempdir().unwrap();
+    let fifo = dir.path().join("fifo.json");
+    let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+    assert!(made.is_ok_and(|status| status.success()), "mkfifo");
+    let device = dir.path().join("device.json");
+    std::os::unix::fs::symlink("/dev/null", &device).unwrap();
+    let mut config = Config::default();
+    for path in [&fifo, &device] {
+        config.test_quality.coverage_file = Some(path.display().to_string());
+        let current = with_current_inputs(&config, dir.path()).expect("runs");
+        let why = current
+            .coverage
+            .as_ref()
+            .map(|c| c.text.clone().unwrap_err());
+        assert!(
+            why.is_some_and(|why| why.contains("watch mode")),
+            "{path:?}"
+        );
+    }
+    let once = CoverageFile::read(&device.display().to_string());
+    assert_eq!(once.text, Ok(String::new()), "a single run reads it");
+
+    // What was read from a stream before is read anew: a file now.
     let path = dir.path().join("coverage.json");
-    let name = path.display().to_string();
-    std::fs::write(&path, "{}").unwrap();
-    let file = std::sync::Arc::new(CoverageFile::read(&name));
-    assert!(!file.stream, "a file is no stream");
-    std::fs::remove_file(&path).unwrap();
     std::os::unix::fs::symlink("/dev/null", &path).unwrap();
-    let now = CoverageFile::current(&name, Some(&file));
-    assert_eq!(now.text, Ok(String::new()), "a file before: read again");
-    let stream = std::sync::Arc::new(CoverageFile::read(&name));
-    assert!(stream.stream, "a device is one");
-    let kept = CoverageFile::current(&name, Some(&stream));
-    assert!(
-        std::sync::Arc::ptr_eq(&kept, &stream),
-        "a stream still: kept"
-    );
+    config.test_quality.coverage_file = Some(path.display().to_string());
+    config.read_coverage();
     std::fs::remove_file(&path).unwrap();
-    std::fs::create_dir(&path).unwrap();
-    let now = CoverageFile::current(&name, Some(&stream));
-    assert!(!std::sync::Arc::ptr_eq(&now, &stream), "a directory now");
-    assert!(now.text.is_err(), "{now:?}");
+    std::fs::write(&path, "{\"data\": []}").unwrap();
+    let current = with_current_inputs(&config, dir.path()).unwrap();
+    let text = current.coverage.as_ref().map(|c| c.text.clone());
+    assert_eq!(text, Some(Ok("{\"data\": []}".to_string())));
+}
+
+/// At the start too, watch mode opens no pipe or device: the first read of
+/// a `--watch` run would block on a pipe until something writes to it
+/// (#89 R14-01). A single run reads it, and an empty one is no export.
+#[cfg(unix)]
+#[test]
+fn watch_mode_starts_without_opening_a_stream() {
+    use clap::Parser;
+    let dir = tempfile::Builder::new().prefix("test_").tempdir().unwrap();
+    let device = dir.path().join("device.json");
+    std::os::unix::fs::symlink("/dev/null", &device).unwrap();
+    let (root, report) = (
+        dir.path().display().to_string(),
+        device.display().to_string(),
+    );
+    let args = |watch: bool| {
+        let mut args = vec!["rustqual", &root, "--coverage", &report];
+        args.extend(watch.then_some("--watch"));
+        crate::cli::Cli::parse_from(args)
+    };
+    let watched = crate::app::setup::setup_config(&args(true)).expect("starts");
+    let why = watched
+        .coverage
+        .as_ref()
+        .map(|c| c.text.clone().unwrap_err());
+    assert!(why.is_some_and(|why| why.contains("watch mode")));
+    assert_eq!(crate::app::setup::setup_config(&args(false)).err(), Some(2));
 }

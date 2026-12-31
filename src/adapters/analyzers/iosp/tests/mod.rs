@@ -1,5 +1,5 @@
 mod classify;
-mod early_exits;
 mod evaluated;
 mod root;
+mod skipped_statements;
 mod types;

@@ -26,9 +26,9 @@ pub(crate) fn setup_config(cli: &Cli) -> Result<Config, i32> {
 
 /// `config` with the index and the coverage report as they are now. Watch
 /// mode runs for as long as the code changes; the index is judged by its
-/// age, and a coverage report written meanwhile is read again and checked
-/// as at the start: one that is no JSON export skips the run with the
-/// error (`None`) instead of a run without its measurement.
+/// age, and the coverage report is read again, from a file only, and
+/// checked as at the start: one that is no JSON export skips the run with
+/// the error (`None`) instead of a run without its measurement.
 /// Operation: clone and read, errors are only reported.
 pub(crate) fn with_current_inputs(config: &Config, path: &Path) -> Option<Config> {
     let mut config = config.clone();
@@ -36,7 +36,7 @@ pub(crate) fn with_current_inputs(config: &Config, path: &Path) -> Option<Config
     if let Err(error) = read(&mut config) {
         eprintln!("Warning: {error}");
     }
-    config.read_coverage();
+    config.read_coverage_in_watch();
     let checked = check_coverage(&config);
     checked.map_err(|error| eprintln!("Error: {error}")).ok()?;
     Some(config)
@@ -80,15 +80,19 @@ fn validate_config(config: &Config) -> Result<(), i32> {
         .map_err(report_config_error)
 }
 
-/// Read the coverage report asked for, once: a report that is no JSON
-/// export (LCOV, which is no longer read) stops the run, as an index does;
+/// Read the coverage report asked for, once (in watch mode from a file
+/// only, as every run reads it again): a report that is no JSON export
+/// (LCOV, which is no longer read) stops the run, as an index does;
 /// `--explain` reads no report and is not stopped by one.
-/// Operation: a mode test, the read and the check delegated.
+/// Operation: mode tests, the read and the check delegated.
 fn read_coverage_report(config: &mut Config, cli: &Cli) -> Result<(), i32> {
     if cli.explain.is_some() {
         return Ok(());
     }
-    config.read_coverage();
+    match cli.watch {
+        true => config.read_coverage_in_watch(),
+        false => config.read_coverage(),
+    }
     check_coverage(config).map_err(report_config_error)
 }
 
