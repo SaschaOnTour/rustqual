@@ -1,7 +1,10 @@
 mod assertions;
 mod coverage;
 mod dispatch;
-mod lcov;
+mod executions;
+mod llvm_json;
+mod llvm_json_places;
 mod root;
 mod sut;
 mod untested;
+mod untested_logic;

@@ -43,8 +43,13 @@ pub(crate) struct BoilerplateRow {
     /// `None` when the finding has no struct context (rendered as
     /// "(anonymous)" by the human-facing formatters).
     pub struct_name: Option<String>,
+    /// The method the finding is about, `None` for one about a whole `impl`
+    /// or struct.
+    pub function: Option<String>,
     pub file: String,
     pub line: usize,
+    /// 1-based column of what the finding is about, as `Finding::shown_column`.
+    pub column: Option<usize>,
     pub message: String,
     pub suggestion: String,
 }
@@ -54,6 +59,11 @@ pub(crate) struct WildcardRow {
     pub module_path: String,
     pub file: String,
     pub line: usize,
+    /// 1-based column of the `use`.
+    pub column: Option<usize>,
+    /// The function whose body holds the import, and where its name stands;
+    /// `None` at module level.
+    pub function: Option<(String, crate::domain::FunctionPlace)>,
 }
 
 /// The DRY buckets, reporter-agnostic. Dead functions and dead types share
@@ -122,19 +132,13 @@ fn build_duplicate_groups(findings: &[DryFinding]) -> Vec<DryGroupRow> {
         (
             DryFindingKind::DuplicateExact | DryFindingKind::DuplicateSimilar,
             DryFindingDetails::Duplicate { participants, .. },
-        ) => {
-            let key: Vec<(String, usize)> = participants
-                .iter()
-                .map(|p| (p.file.clone(), p.line))
-                .collect();
-            Some((
-                DryGroupRow {
-                    kind_label: f.kind.meta().html_kind_label.to_string(),
-                    participants: dup_participants(participants),
-                },
-                key,
-            ))
-        }
+        ) => Some((
+            DryGroupRow {
+                kind_label: f.kind.meta().html_kind_label.to_string(),
+                participants: dup_participants(participants),
+            },
+            f.group_id(),
+        )),
         _ => None,
     })
 }
@@ -144,19 +148,14 @@ fn build_fragment_groups(findings: &[DryFinding]) -> Vec<DryGroupRow> {
         DryFindingDetails::Fragment {
             participants,
             statement_count,
-        } => {
-            let key: Vec<(String, usize)> = participants
-                .iter()
-                .map(|p| (p.file.clone(), p.line))
-                .collect();
-            Some((
-                DryGroupRow {
-                    kind_label: format!("{statement_count} stmts"),
-                    participants: frag_participants(participants),
-                },
-                key,
-            ))
-        }
+            ..
+        } => Some((
+            DryGroupRow {
+                kind_label: format!("{statement_count} stmts"),
+                participants: frag_participants(participants),
+            },
+            f.group_id(),
+        )),
         _ => None,
     })
 }
@@ -166,25 +165,14 @@ fn build_repeated_match_groups(findings: &[DryFinding]) -> Vec<DryGroupRow> {
         DryFindingDetails::RepeatedMatch {
             enum_name,
             participants,
-        } => {
-            // Mirror JSON's grouping: `(enum_name, sorted locations)`.
-            // Without `enum_name` two distinct repeated patterns over
-            // the same participant set collapse into one group; without
-            // sorting, the same group emitted with participants in
-            // different order would dedupe as separate groups.
-            let mut locations: Vec<(String, usize)> = participants
-                .iter()
-                .map(|p| (p.file.clone(), p.line))
-                .collect();
-            locations.sort();
-            Some((
-                DryGroupRow {
-                    kind_label: enum_name.clone(),
-                    participants: rep_participants(participants),
-                },
-                (enum_name.clone(), locations),
-            ))
-        }
+            ..
+        } => Some((
+            DryGroupRow {
+                kind_label: enum_name.clone(),
+                participants: rep_participants(participants),
+            },
+            f.group_id(),
+        )),
         _ => None,
     })
 }
@@ -231,11 +219,14 @@ pub(crate) fn boilerplate_rows(findings: &[DryFinding]) -> Vec<BoilerplateRow> {
                 pattern_id,
                 struct_name,
                 suggestion,
+                function,
             } => Some(BoilerplateRow {
                 pattern_id: pattern_id.clone(),
                 struct_name: struct_name.clone(),
+                function: function.clone(),
                 file: f.common.file.clone(),
                 line: f.common.line,
+                column: f.common.shown_column(),
                 message: f.common.message.clone(),
                 suggestion: suggestion.clone(),
             }),
@@ -249,10 +240,16 @@ pub(crate) fn wildcard_rows(findings: &[DryFinding]) -> Vec<WildcardRow> {
         .iter()
         .filter(|f| !f.common.suppressed)
         .filter_map(|f| match &f.details {
-            DryFindingDetails::Wildcard { module_path } => Some(WildcardRow {
+            DryFindingDetails::Wildcard {
+                module_path,
+                function,
+                function_at,
+            } => Some(WildcardRow {
                 module_path: module_path.clone(),
                 file: f.common.file.clone(),
                 line: f.common.line,
+                column: f.common.shown_column(),
+                function: function.clone().zip(function_at.clone()),
             }),
             _ => None,
         })

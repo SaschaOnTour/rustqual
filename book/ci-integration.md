@@ -12,7 +12,7 @@ jobs:
   quality:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo install rustqual
       - run: rustqual
@@ -30,12 +30,12 @@ That's all. If any dimension flags a finding, the job fails.
 
 ## GitHub Actions — with coverage
 
-The Test Quality dimension can use LCOV coverage data to detect untested logic:
+The Test Quality dimension can use coverage data to detect untested logic. It reads `llvm-cov`'s JSON export, which gives where each function starts, so two functions of one name on one line are told apart (LCOV is not read, see [from LCOV](./test-quality.md#from-lcov)):
 
 ```yaml
 - run: cargo install rustqual cargo-llvm-cov
-- run: cargo llvm-cov --lcov --output-path lcov.info
-- run: rustqual --coverage lcov.info --format github
+- run: cargo llvm-cov --json --output-path coverage.json
+- run: rustqual --coverage coverage.json --format github
 ```
 
 This enables TQ-005 (uncovered logic detection) on top of the static checks (assertion-free tests, no-SUT tests, untested public functions).
@@ -90,7 +90,7 @@ Update it intentionally as part of refactor PRs.
 
 ```yaml
 - run: rustqual --format sarif > rustqual.sarif
-- uses: github/codeql-action/upload-sarif@v3
+- uses: github/codeql-action/upload-sarif@v4
   with:
     sarif_file: rustqual.sarif
 ```
@@ -140,7 +140,7 @@ The flags compose. A typical "production-grade" CI step:
 ```yaml
 - run: |
     rustqual \
-      --coverage lcov.info \
+      --coverage coverage.json \
       --min-quality-score 90 \
       --fail-on-warnings \
       --format github

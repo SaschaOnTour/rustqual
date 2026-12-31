@@ -78,7 +78,7 @@ fn cfg_test_mod_child_files_not_flagged() {
         let warnings =
             dead_code_warnings(&parse2(parent_path, parent_code, child_path, child_code));
         assert!(
-            !warnings.iter().any(|w| w.function_name == *fn_name),
+            !warnings.iter().any(|w| w.function_name() == *fn_name),
             "case {label}: {fn_name} in a #[cfg(test)] mod child must not be flagged; got {warnings:?}"
         );
     }
@@ -128,14 +128,14 @@ fn test_cfg_test_mod_calls_classified_as_test() {
     assert!(
         test_only
             .iter()
-            .any(|w| w.function_name == "used_by_test_helpers"),
+            .any(|w| w.function_name() == "used_by_test_helpers"),
         "Function called only from cfg(test) file should be flagged as test-only"
     );
     // used_by_production is called from production code → not flagged
     assert!(
         !warnings
             .iter()
-            .any(|w| w.function_name == "used_by_production"),
+            .any(|w| w.function_name() == "used_by_production"),
         "Function called from production should not be flagged"
     );
 }

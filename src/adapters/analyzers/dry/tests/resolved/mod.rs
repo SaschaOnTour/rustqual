@@ -41,7 +41,19 @@ fn verdict_on(code: &Indexed, name: &str) -> Verdict {
             .any(|w| kinds.contains(&w[0]) && w[1] == name)
     };
     let line = source.lines().position(declares).expect("a declaration") + 1;
-    let declaration = (path.as_str(), line, name);
+    // Where the name stands after its keyword, in characters.
+    let text = source.lines().nth(line - 1).unwrap_or_default();
+    let starts_name = |(at, _): &(usize, char)| {
+        let rest: String = text.chars().skip(*at).collect();
+        let before = text.chars().take(*at).collect::<String>();
+        rest.starts_with(name) && before.ends_with(' ')
+    };
+    let column = text
+        .char_indices()
+        .enumerate()
+        .map(|(i, (_, c))| (i, c))
+        .find(starts_name);
+    let declaration = (path.as_str(), (line, column.map_or(0, |(i, _)| i)), name);
     let resolved = resolved_of(&code.index, &code.parsed, &tests, &[declaration]);
     resolved.verdict(declaration)
 }

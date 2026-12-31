@@ -27,6 +27,7 @@ pub(crate) fn detect_iet(
             let mut types: Vec<String> = error_types.into_iter().collect();
             types.sort();
             warnings.push(StructuralWarning {
+                function_column: None,
                 file: path.clone(),
                 line: 1,
                 name: path.clone(),

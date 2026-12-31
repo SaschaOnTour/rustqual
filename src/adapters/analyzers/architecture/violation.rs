@@ -151,8 +151,8 @@ pub struct MatchLocation {
     pub file: String,
     /// 1-based line number of the offending token.
     pub line: usize,
-    /// 0-based column of the offending token.
-    pub column: usize,
+    /// 0-based column of the offending token; `None` where there is none.
+    pub column: Option<usize>,
     /// Specific match details.
     pub kind: ViolationKind,
 }

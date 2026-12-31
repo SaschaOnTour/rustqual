@@ -41,7 +41,7 @@ fn allow_dead_code_is_inherited_from_an_enclosing_impl() {
         &HashSet::new(),
     );
     assert!(
-        found.iter().all(|w| w.function_name != "helper"),
+        found.iter().all(|w| w.function_name() != "helper"),
         "impl-level allow covers its methods: {found:?}"
     );
 }

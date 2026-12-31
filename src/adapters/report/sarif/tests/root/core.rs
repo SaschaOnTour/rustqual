@@ -26,6 +26,7 @@ fn test_print_sarif_emits_violation_with_location() {
             call_locations: vec![CallOccurrence {
                 name: "helper".into(),
                 line: 6,
+                local: None,
             }],
         },
     )]);
@@ -67,14 +68,17 @@ fn test_print_sarif_severity_for_many_violations_is_error_or_warning() {
                 CallOccurrence {
                     name: "a".into(),
                     line: 4,
+                    local: None,
                 },
                 CallOccurrence {
                     name: "b".into(),
                     line: 5,
+                    local: None,
                 },
                 CallOccurrence {
                     name: "c".into(),
                     line: 6,
+                    local: None,
                 },
             ],
         },
@@ -107,6 +111,7 @@ fn test_print_sarif_multiple_violations() {
                 call_locations: vec![CallOccurrence {
                     name: "a".into(),
                     line: 2,
+                    local: None,
                 }],
             },
         ),
@@ -120,6 +125,7 @@ fn test_print_sarif_multiple_violations() {
                 call_locations: vec![CallOccurrence {
                     name: "b".into(),
                     line: 12,
+                    local: None,
                 }],
             },
         ),

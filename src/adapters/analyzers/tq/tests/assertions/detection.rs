@@ -163,3 +163,57 @@ fn method_call_only_no_warning() {
     );
     assert!(warnings.is_empty());
 }
+
+/// An item the test declares is not the test: what it asserts or calls counts
+/// only through a call from the test, and that call counts already.
+#[test]
+fn an_item_declared_in_a_test_lends_it_no_assertion() {
+    for item in [
+        "fn hidden() { assert!(true); }",
+        "struct H; impl H { fn check() { assert!(true); } }",
+        "trait T { fn check() { assert!(true); } }",
+        "mod m { fn check() { assert!(true); } }",
+        "fn hidden() { run(); }",
+        // A local variable of its name runs nothing (#89 R3-12).
+        "fn hidden() { assert!(true); } let hidden = 0; let _ = hidden + 1;",
+        "fn hidden() { assert!(true); } let hidden = 0; let _ = format!(\"{}{hidden}\", hidden);",
+        "fn hidden() { assert!(true); } for hidden in 0..2 { let _ = hidden; }",
+        "fn hidden() { assert!(true); } let f = |hidden: u8| hidden; let _ = f;",
+        "fn hidden() { assert!(true); } if let [hidden] = [1] { let _ = hidden; }",
+        "fn hidden() { assert!(true); } match 1 { hidden => { let _ = hidden; } }",
+        "fn hidden() { assert!(true); } while let Some(hidden) = None::<u8> { let _ = hidden; }",
+        // Marked unused or not, it never runs.
+        "fn _compiles() { run(); }",
+        "#[allow(dead_code)] fn compiles() { assert!(true); }",
+    ] {
+        let code = format!("#[test]\nfn t() {{ {item} }}\n");
+        let warnings = parse_and_detect(&code);
+        assert_eq!(warnings.len(), 1, "{item}");
+    }
+    let called = "#[test]\nfn t() { fn check() { assert!(true); } check(); }\n";
+    assert!(parse_and_detect(called).is_empty());
+}
+
+#[test]
+fn an_item_the_test_names_lends_it_what_it_asserts() {
+    // A value of a local type runs its `Drop`; a function handed to a macro
+    // by name may be called there; one local function may call another.
+    for code in [
+        "struct G; impl Drop for G { fn drop(&mut self) { assert!(true); } } let _g = G;",
+        "fn go() -> u8 { run() } check!(go);",
+        "const C: () = assert!(true);",
+        "fn outer() { inner() } fn inner() { assert!(true); } outer();",
+        "mod m { pub fn check() { assert!(true); } } m::check();",
+        "fn range(x: i32) -> bool { run(x) } macro_rules! t { ($x:expr) => {{ assert!(range($x)); }}; } t!(1);",
+        "fn go() { run() } const F: fn() = go; F();",
+        // A binding in another block hides nothing here.
+        "fn hidden() { assert!(true); } { let hidden = 0; let _ = hidden; } hidden();",
+        "fn hidden() { assert!(true); } let f = hidden; let hidden = 0; let _ = hidden; f();",
+        "fn hidden() { assert!(true); } let hidden = hidden; hidden();",
+        // A trait impl implements the trait, named or not.
+        "struct L; impl Tr for L { fn go(&self) { run(); } }",
+    ] {
+        let code = format!("#[test]\nfn t() {{ {code} }}\n");
+        assert!(parse_and_detect(&code).is_empty(), "{code}");
+    }
+}

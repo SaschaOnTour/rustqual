@@ -6,7 +6,7 @@
 //! own per-finding data; the wrapping `DryFinding` keeps a uniform surface for
 //! collection and rendering.
 
-use crate::domain::Finding;
+use crate::domain::{Finding, FunctionPlace};
 
 /// Sub-category of DRY finding. Mirrors the rule-id last segment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +73,8 @@ impl DryFindingKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DuplicateParticipant {
     pub function_name: String,
+    /// Where the function's name stands: which function it is.
+    pub function_at: FunctionPlace,
     pub file: String,
     pub line: usize,
     /// Which side of a near-duplicate finding this function is on (1 or 2);
@@ -85,8 +87,12 @@ pub struct DuplicateParticipant {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FragmentParticipant {
     pub function_name: String,
+    /// Where the function's name stands: which function the fragment is in.
+    pub function_at: FunctionPlace,
     pub file: String,
     pub line: usize,
+    /// 0-based column of the fragment's first statement.
+    pub column: usize,
     pub end_line: usize,
     /// Lines of the markers in this file that excused a pair of the group:
     /// they are in use, whichever place they sit above.
@@ -97,10 +103,21 @@ pub struct FragmentParticipant {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepeatedMatchParticipant {
     pub function_name: String,
+    /// Where the function's name stands: which function the match is in.
+    pub function_at: FunctionPlace,
     pub file: String,
     pub line: usize,
     /// Number of arms in this occurrence's match expression.
     pub arm_count: usize,
+}
+
+/// The group a DRY finding belongs to and the place in it the finding is
+/// about. `id` is unique among the groups of one kind in a run; `index` is
+/// the place's position in the group's participants.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct GroupMember {
+    pub id: usize,
+    pub index: usize,
 }
 
 /// Per-variant detail for a DRY finding.
@@ -108,12 +125,14 @@ pub struct RepeatedMatchParticipant {
 pub enum DryFindingDetails {
     Duplicate {
         participants: std::sync::Arc<[DuplicateParticipant]>,
+        member: GroupMember,
         /// Similarity score for near-duplicate groups (0.0..=1.0).
         /// `None` for exact duplicates — they don't need a score.
         similarity: Option<f64>,
     },
     Fragment {
         participants: std::sync::Arc<[FragmentParticipant]>,
+        member: GroupMember,
         statement_count: usize,
     },
     DeadCode {
@@ -135,15 +154,23 @@ pub enum DryFindingDetails {
     },
     Wildcard {
         module_path: String,
+        /// The function whose body holds the import, as the analysis names
+        /// it; `None` at module level.
+        function: Option<String>,
+        /// Where that function's name stands: it may be on another line.
+        function_at: Option<FunctionPlace>,
     },
     Boilerplate {
         pattern_id: String,
         struct_name: Option<String>,
         suggestion: String,
+        /// The function it is about, if one: its name as the analysis gives it.
+        function: Option<String>,
     },
     RepeatedMatch {
         enum_name: String,
-        participants: Vec<RepeatedMatchParticipant>,
+        participants: std::sync::Arc<[RepeatedMatchParticipant]>,
+        member: GroupMember,
     },
 }
 
@@ -159,21 +186,62 @@ pub struct DryFinding {
 }
 
 impl DryFinding {
-    /// The function of the participant this finding is reported at. A group
-    /// finding sits at a participant's own place, which for a fragment lies
-    /// inside a body, so a lookup by function start line cannot find it.
-    /// Operation: search over the participants.
-    pub fn participant_name(&self) -> Option<&str> {
-        let at = |file: &str, line: usize| file == self.common.file && line == self.common.line;
+    /// Whether the participant at `index` of the group is the place this
+    /// finding is reported for. Two places of a group can share function and
+    /// line (a fragment twice on one line), never the index.
+    /// Operation: comparison.
+    pub fn is_own(&self, index: usize) -> bool {
+        self.member().is_some_and(|g| g.index == index)
+    }
+
+    /// The group the finding belongs to, `None` for a finding of no group.
+    /// Two groups can have all their places in the same functions on the
+    /// same lines, so only the number tells them apart.
+    /// Operation: field access.
+    pub fn group_id(&self) -> Option<usize> {
+        self.member().map(|g| g.id)
+    }
+
+    /// The group and place of a finding of a group.
+    /// Operation: dispatch on the details.
+    fn member(&self) -> Option<GroupMember> {
         match &self.details {
-            DryFindingDetails::Duplicate { participants, .. } => participants
-                .iter()
-                .find(|p| at(&p.file, p.line))
+            DryFindingDetails::Duplicate { member, .. }
+            | DryFindingDetails::Fragment { member, .. }
+            | DryFindingDetails::RepeatedMatch { member, .. } => Some(*member),
+            _ => None,
+        }
+    }
+
+    /// The name of the function the finding is about, as every finding
+    /// about it shows it; none for a finding about no function.
+    /// Operation: dispatch on the details, search over the participants.
+    pub fn function(&self) -> Option<&str> {
+        match &self.details {
+            DryFindingDetails::DeadCode { qualified_name, .. } => Some(qualified_name),
+            DryFindingDetails::Duplicate {
+                participants,
+                member,
+                ..
+            } => participants
+                .get(member.index)
                 .map(|p| p.function_name.as_str()),
-            DryFindingDetails::Fragment { participants, .. } => participants
-                .iter()
-                .find(|p| at(&p.file, p.line))
+            DryFindingDetails::Fragment {
+                participants,
+                member,
+                ..
+            } => participants
+                .get(member.index)
                 .map(|p| p.function_name.as_str()),
+            DryFindingDetails::RepeatedMatch {
+                participants,
+                member,
+                ..
+            } => participants
+                .get(member.index)
+                .map(|p| p.function_name.as_str()),
+            DryFindingDetails::Boilerplate { function, .. }
+            | DryFindingDetails::Wildcard { function, .. } => function.as_deref(),
             _ => None,
         }
     }

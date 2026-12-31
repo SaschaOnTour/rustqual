@@ -54,6 +54,10 @@ pub(crate) struct DeclaredNames {
     pub(crate) traits: HashSet<String>,
     /// The structs of the workspace.
     pub(crate) structs: HashSet<String>,
+    /// Its unions and type aliases, and every name a `use … as` gives a type
+    /// (`use B as Alias`): types too, for whether a qualifier is a module
+    /// (`path_uses`).
+    pub(crate) other_types: HashSet<String>,
     /// Every `use … as`, (alias, original).
     pub(crate) renames: Vec<(String, String)>,
 }
@@ -112,10 +116,14 @@ pub(crate) fn collect_declared_names(parsed: &[(String, String, syn::File)]) -> 
         .into_iter()
         .map(|(alias, original)| (original, alias))
         .collect();
-    widen_by(
-        &mut collector.names.modules,
-        &aliased.iter().collect::<Vec<_>>(),
-    );
+    let aliased: Vec<&(String, String)> = aliased.iter().collect();
+    widen_by(&mut collector.names.modules, &aliased);
+    // The same for a type: `use B as Alias` names `B` by another name.
+    let names = &collector.names;
+    let mut types: HashSet<String> = names.structs.iter().chain(&names.traits).cloned().collect();
+    types.extend(names.enums.keys().chain(&names.other_types).cloned());
+    widen_by(&mut types, &aliased);
+    collector.names.other_types.extend(types);
     collector.names
 }
 
@@ -177,6 +185,18 @@ impl<'ast> Visit<'ast> for DeclaredNamesCollector {
     fn visit_item_struct(&mut self, node: &'ast syn::ItemStruct) {
         self.names.structs.insert(node.ident.to_string());
         syn::visit::visit_item_struct(self, node);
+    }
+
+    /// Operation: one set insert, then the default walk.
+    fn visit_item_union(&mut self, node: &'ast syn::ItemUnion) {
+        self.names.other_types.insert(node.ident.to_string());
+        syn::visit::visit_item_union(self, node);
+    }
+
+    /// Operation: one set insert, then the default walk.
+    fn visit_item_type(&mut self, node: &'ast syn::ItemType) {
+        self.names.other_types.insert(node.ident.to_string());
+        syn::visit::visit_item_type(self, node);
     }
 
     /// Operation: one set insert, then the default walk.
@@ -264,9 +284,9 @@ impl<'ast> Visit<'ast> for GeneratedUses {
 // qual:recursive
 fn use_roots(tree: &syn::UseTree) -> Vec<String> {
     match tree {
-        syn::UseTree::Path(p) => vec![p.ident.to_string()],
-        syn::UseTree::Name(n) => vec![n.ident.to_string()],
-        syn::UseTree::Rename(r) => vec![r.ident.to_string()],
+        syn::UseTree::Path(p) => vec![syn::ext::IdentExt::unraw(&p.ident).to_string()],
+        syn::UseTree::Name(n) => vec![syn::ext::IdentExt::unraw(&n.ident).to_string()],
+        syn::UseTree::Rename(r) => vec![syn::ext::IdentExt::unraw(&r.ident).to_string()],
         syn::UseTree::Group(g) => g.items.iter().flat_map(use_roots).collect(),
         syn::UseTree::Glob(_) => Vec::new(),
     }
@@ -321,7 +341,7 @@ pub(crate) fn leaf_head<'a>(
 /// Kept as the raw leaves rather than resolved on the spot, because what a
 /// member leaf implies depends on a declaration that may come later or sit in
 /// another file.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct ContextUses {
     pub(crate) production: UseLeaves,
     pub(crate) tests: UseLeaves,

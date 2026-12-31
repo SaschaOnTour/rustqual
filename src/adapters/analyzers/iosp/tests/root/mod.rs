@@ -13,6 +13,7 @@ mod classification_predicate;
 mod classify_basics;
 mod complexity_and_metadata;
 mod dispatch_and_getters;
+mod headers;
 mod is_test;
 mod metrics_exact;
 mod own_call_resolution;
@@ -30,8 +31,10 @@ pub(super) fn parse_and_analyze(code: &str) -> Vec<FunctionAnalysis> {
     let mut results = analyzer.analyze_file(&syntax, "test.rs");
     let parsed = vec![("test.rs".to_string(), code.to_string(), syntax)];
     let recursive_lines = crate::adapters::source::markers::collect_recursive_lines(&parsed);
-    crate::app::warnings::apply_recursive_annotations(&mut results, &recursive_lines);
-    crate::app::warnings::apply_leaf_reclassification(&mut results);
+    let modules = crate::adapters::shared::reachability::module_places(&parsed);
+    let mut calls = crate::app::call_targets::CallTargets::of(&results, &modules);
+    crate::app::recursion::apply_recursive_annotations(&mut results, &recursive_lines, &mut calls);
+    crate::app::leaf_reclassification::apply_leaf_reclassification(&mut results, &calls);
     results
 }
 

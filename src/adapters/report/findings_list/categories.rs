@@ -89,7 +89,7 @@ pub(super) fn dry_category_detail(f: &DryFinding) -> (&'static str, String) {
         (DryFindingKind::FieldTestOnly, DryFindingDetails::DeadType { name, hint, .. }) => {
             ("UNREAD_FIELD", format!("testonly {name}{hint}"))
         }
-        (DryFindingKind::Wildcard, DryFindingDetails::Wildcard { module_path }) => {
+        (DryFindingKind::Wildcard, DryFindingDetails::Wildcard { module_path, .. }) => {
             ("WILDCARD", module_path.clone())
         }
         (DryFindingKind::Boilerplate, DryFindingDetails::Boilerplate { pattern_id, .. }) => {

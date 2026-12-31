@@ -13,7 +13,7 @@ fn common(_dim: Dimension, file: &str, suppressed: bool) -> Finding {
     Finding {
         file: file.into(),
         line: 5,
-        column: 0,
+        column: None,
         rule_id: "r".into(),
         message: "fallback".into(),
         severity: Severity::Medium,
@@ -34,7 +34,9 @@ fn dry_messages_per_kind_and_suppressed_dropped() {
     let dup = dry(
         DryFindingKind::DuplicateExact,
         DryFindingDetails::Duplicate {
+            member: crate::domain::findings::GroupMember { id: 0, index: 0 },
             participants: vec![DuplicateParticipant {
+                function_at: crate::domain::FunctionPlace::default(),
                 function_name: "dupfn".into(),
                 file: "d.rs".into(),
                 line: 1,
@@ -47,10 +49,13 @@ fn dry_messages_per_kind_and_suppressed_dropped() {
     let frag = dry(
         DryFindingKind::Fragment,
         DryFindingDetails::Fragment {
+            member: crate::domain::findings::GroupMember { id: 0, index: 0 },
             participants: vec![FragmentParticipant {
+                function_at: crate::domain::FunctionPlace::default(),
                 function_name: "fragfn".into(),
                 file: "f.rs".into(),
                 line: 2,
+                column: 0,
                 end_line: 6,
                 used_markers: vec![],
             }]
@@ -72,6 +77,7 @@ fn dry_messages_per_kind_and_suppressed_dropped() {
 
 fn srp(kind: SrpFindingKind, details: SrpFindingDetails) -> SrpFinding {
     SrpFinding {
+        function: None,
         common: common(Dimension::Srp, "s.rs", false),
         kind,
         details,
@@ -180,6 +186,7 @@ fn coupling_messages_and_cycle_has_no_file_location() {
 fn complexity_level_maps_kind_to_annotation_level() {
     // Threshold breaches → ::notice, smells → ::warning (pins complexity_level).
     let cx = |kind| ComplexityFinding {
+        function_at: crate::domain::FunctionPlace::default(),
         function: String::new(),
         common: common(Dimension::Complexity, "c.rs", false),
         kind,

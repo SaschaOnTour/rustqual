@@ -146,7 +146,7 @@ impl TypeReferenceCollector {
     fn self_type_path(&mut self, path: &syn::Path) {
         let last = path.segments.len().saturating_sub(1);
         path.segments.iter().enumerate().for_each(|(i, seg)| {
-            let prefix = (i != last).then(|| seg.ident.to_string());
+            let prefix = (i != last).then(|| syn::ext::IdentExt::unraw(&seg.ident).to_string());
             self.record_in(self.names.in_test, prefix);
             self.visit_path_arguments(&seg.arguments);
         });
@@ -188,7 +188,7 @@ fn local_path_tail(ty: &syn::Type) -> Option<String> {
     unambiguous
         .then(|| tp.path.segments.last())
         .flatten()
-        .map(|s| s.ident.to_string())
+        .map(|s| syn::ext::IdentExt::unraw(&s.ident).to_string())
 }
 
 /// Whether `name` is one of this block's own type parameters.
@@ -209,7 +209,11 @@ impl<'ast> Visit<'ast> for TypeReferenceCollector {
     /// the rule. Every segment is still a reference; only the heads drive the
     /// implications.
     fn visit_path(&mut self, node: &'ast syn::Path) {
-        let names: Vec<String> = node.segments.iter().map(|s| s.ident.to_string()).collect();
+        let names: Vec<String> = node
+            .segments
+            .iter()
+            .map(|s| syn::ext::IdentExt::unraw(&s.ident).to_string())
+            .collect();
         self.record_heads(heads_of(&names, &self.declared.modules));
         syn::visit::visit_path(self, node);
     }
@@ -222,12 +226,12 @@ impl<'ast> Visit<'ast> for TypeReferenceCollector {
     /// the original alive, which only ever suppresses a finding. Telling the
     /// two apart is the resolver's job, not a token's.
     fn visit_pat_ident(&mut self, node: &'ast syn::PatIdent) {
-        self.record_heads(Some(node.ident.to_string()));
+        self.record_heads(Some(syn::ext::IdentExt::unraw(&node.ident).to_string()));
         syn::visit::visit_pat_ident(self, node);
     }
 
     fn visit_item_struct(&mut self, node: &'ast syn::ItemStruct) {
-        let previous = self.enter_owner(Some(node.ident.to_string()));
+        let previous = self.enter_owner(Some(syn::ext::IdentExt::unraw(&node.ident).to_string()));
         self.around(&node.attrs, &node.generics);
         self.visit_fields(&node.fields);
         self.leave_owner(previous);
@@ -243,28 +247,28 @@ impl<'ast> Visit<'ast> for TypeReferenceCollector {
     }
 
     fn visit_item_enum(&mut self, node: &'ast syn::ItemEnum) {
-        let previous = self.enter_owner(Some(node.ident.to_string()));
+        let previous = self.enter_owner(Some(syn::ext::IdentExt::unraw(&node.ident).to_string()));
         self.around(&node.attrs, &node.generics);
         node.variants.iter().for_each(|v| self.visit_variant(v));
         self.leave_owner(previous);
     }
 
     fn visit_item_union(&mut self, node: &'ast syn::ItemUnion) {
-        let previous = self.enter_owner(Some(node.ident.to_string()));
+        let previous = self.enter_owner(Some(syn::ext::IdentExt::unraw(&node.ident).to_string()));
         self.around(&node.attrs, &node.generics);
         self.visit_fields_named(&node.fields);
         self.leave_owner(previous);
     }
 
     fn visit_item_type(&mut self, node: &'ast syn::ItemType) {
-        let previous = self.enter_owner(Some(node.ident.to_string()));
+        let previous = self.enter_owner(Some(syn::ext::IdentExt::unraw(&node.ident).to_string()));
         self.around(&node.attrs, &node.generics);
         self.visit_type(&node.ty);
         self.leave_owner(previous);
     }
 
     fn visit_item_const(&mut self, node: &'ast syn::ItemConst) {
-        let previous = self.enter_owner(Some(node.ident.to_string()));
+        let previous = self.enter_owner(Some(syn::ext::IdentExt::unraw(&node.ident).to_string()));
         self.around(&node.attrs, &node.generics);
         self.visit_type(&node.ty);
         self.visit_expr(&node.expr);
@@ -272,7 +276,7 @@ impl<'ast> Visit<'ast> for TypeReferenceCollector {
     }
 
     fn visit_item_static(&mut self, node: &'ast syn::ItemStatic) {
-        let previous = self.enter_owner(Some(node.ident.to_string()));
+        let previous = self.enter_owner(Some(syn::ext::IdentExt::unraw(&node.ident).to_string()));
         node.attrs.iter().for_each(|a| self.visit_attribute(a));
         self.visit_type(&node.ty);
         self.visit_expr(&node.expr);

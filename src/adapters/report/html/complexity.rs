@@ -10,15 +10,14 @@ use super::views::{
 use crate::domain::analysis_data::{ComplexityMetricsRecord, FunctionRecord};
 use crate::domain::findings::{ComplexityFinding, ComplexityFindingKind};
 
-/// Project ComplexityFindings into a list of (file, line, kind) lookup
+/// Project ComplexityFindings into a list of (function, line, kind) lookup
 /// keys. A magic number's line is its own, not the function's.
 pub(super) fn build_complexity_view(findings: &[ComplexityFinding]) -> HtmlComplexityView {
     let flagged_keys = findings
         .iter()
         .map(|f| HtmlComplexityKey {
-            file: f.common.file.clone(),
+            function_at: f.function_at.clone(),
             line: f.common.line,
-            function: f.function.clone(),
             kind: f.kind,
         })
         .collect();
@@ -40,6 +39,7 @@ pub(super) fn build_complexity_data_view(functions: &[FunctionRecord]) -> HtmlCo
                 qualified_name: f.qualified_name.clone(),
                 file: f.file.clone(),
                 line: f.line,
+                place: f.place(),
                 cognitive: count(|m| m.cognitive_complexity),
                 cyclomatic: count(|m| m.cyclomatic_complexity),
                 max_nesting: count(|m| m.max_nesting),
@@ -65,10 +65,7 @@ pub(super) fn build_complexity_data_view(functions: &[FunctionRecord]) -> HtmlCo
 /// number, or an `unwrap` in a test, is no issue.
 /// Operation: matching and formatting, no own calls.
 fn issues_of(keys: &[HtmlComplexityKey], row: &HtmlComplexityFunctionRow) -> Option<String> {
-    let in_file = || {
-        keys.iter()
-            .filter(|k| k.file == row.file && k.function == row.qualified_name)
-    };
+    let in_file = || keys.iter().filter(|k| k.function_at == row.place);
     let at_row =
         |kind: ComplexityFindingKind| in_file().any(|k| k.line == row.line && k.kind == kind);
     let is_magic = |k: &&HtmlComplexityKey| k.kind == ComplexityFindingKind::MagicNumber;

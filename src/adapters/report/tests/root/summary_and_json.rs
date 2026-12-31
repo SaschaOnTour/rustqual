@@ -18,6 +18,7 @@ fn test_summary_counts() {
                 call_locations: vec![CallOccurrence {
                     name: "foo".into(),
                     line: 6,
+                    local: None,
                 }],
             },
         ),
@@ -154,6 +155,7 @@ fn test_json_violation_has_logic_and_calls() {
             call_locations: vec![CallOccurrence {
                 name: "helper".into(),
                 line: 5,
+                local: None,
             }],
         },
     )];

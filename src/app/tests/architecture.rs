@@ -9,7 +9,7 @@ fn arch_finding(line: usize, suppressed: bool) -> Finding {
     Finding {
         file: "src/x.rs".into(),
         line,
-        column: 0,
+        column: None,
         rule_id: "architecture/layer".into(),
         message: String::new(),
         severity: Severity::Medium,

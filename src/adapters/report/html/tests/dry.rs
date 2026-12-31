@@ -34,8 +34,10 @@ fn dry_section_total_and_every_category_table() {
         boilerplate: vec![BoilerplateRow {
             pattern_id: "BP-001".into(),
             struct_name: Some("Foo".into()),
+            function: None,
             file: "b.rs".into(),
             line: 3,
+            column: None,
             message: "boiler".into(),
             suggestion: "derive".into(),
         }],
@@ -43,6 +45,8 @@ fn dry_section_total_and_every_category_table() {
             module_path: "m::*".into(),
             file: "w.rs".into(),
             line: 5,
+            column: None,
+            function: None,
         }],
     };
     let html = format_dry_section(&view);

@@ -4,6 +4,7 @@
 //! over a function whose own-calls include its own name & qualified name.
 use super::*;
 use crate::adapters::analyzers::iosp::ComplexityMetrics;
+use crate::app::recursion::apply_recursive_annotations;
 use crate::findings::{Dimension, Suppression};
 
 /// Whether a function at `fa_line` is excused for IOSP by a single
@@ -54,19 +55,25 @@ fn suppression_below_function_does_not_apply() {
 
 #[test]
 fn recursive_annotation_drops_self_calls_only() {
-    // A `qual:recursive`-marked fn (name `f`, qualified `Foo::f`) keeps only the
-    // non-self call. Guards `call != self_name && call != qualified` against the
-    // `!=`→`==` and `&&`→`||` mutations (each would keep a self-call).
+    // A `qual:recursive`-marked method `Foo::f` keeps only the call that is
+    // not itself: `Self::f` and `Foo::f` are, `other` is not.
     let mut fa = make_func_with_metrics(ComplexityMetrics::default());
     fa.name = "f".to_string();
     fa.qualified_name = "Foo::f".to_string();
+    fa.parent_type = Some("Foo".to_string());
     fa.line = 7;
-    fa.own_calls = vec!["f".to_string(), "Foo::f".to_string(), "other".to_string()];
+    fa.own_calls = vec![
+        "Self::f".to_string(),
+        "Foo::f".to_string(),
+        "other".to_string(),
+    ];
     let recursive_lines: MarkerLines = [(
         "test.rs".to_string(),
         vec![crate::report::test_support::marker_above(7)],
     )]
     .into();
-    apply_recursive_annotations(std::slice::from_mut(&mut fa), &recursive_lines);
+    let modules = crate::adapters::shared::reachability::ModulePlaces::default();
+    let mut calls = crate::app::call_targets::CallTargets::of(std::slice::from_ref(&fa), &modules);
+    apply_recursive_annotations(std::slice::from_mut(&mut fa), &recursive_lines, &mut calls);
     assert_eq!(fa.own_calls, vec!["other".to_string()]);
 }

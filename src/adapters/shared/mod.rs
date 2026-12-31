@@ -22,9 +22,11 @@ pub(crate) mod macro_samples;
 pub mod macro_tokens;
 pub(crate) mod marked_declaration;
 pub mod normalize;
+pub(crate) mod path_segments;
 pub mod project_scope;
 pub(crate) mod reachability;
 pub(crate) mod text_names;
+mod trivial_accessors;
 pub mod use_tree;
 
 #[cfg(test)]

@@ -79,10 +79,11 @@ fn check_impl(imp: &syn::ItemImpl, path: &str, warnings: &mut Vec<StructuralWarn
         .iter()
         .filter(|m| is_stub_body(&m.block))
         .for_each(|m| {
-            let line = m.sig.ident.span().start().line;
+            let start = m.sig.ident.span().start();
             warnings.push(StructuralWarning {
                 file: path.to_string(),
-                line,
+                line: start.line,
+                function_column: Some(start.column),
                 name: m.sig.ident.to_string(),
                 kind: StructuralWarningKind::BrokenTraitContract {
                     trait_name: trait_name.clone(),

@@ -6,6 +6,7 @@ mod called_positions;
 mod component_contexts;
 mod component_names;
 mod components;
+mod forwarded_positions;
 mod indirect_calls;
 mod lint_exemptions;
 mod macro_bodies;
@@ -18,8 +19,8 @@ mod use_exposure;
 mod value_uses;
 mod value_uses_in_macros;
 
-use crate::adapters::analyzers::dry::call_targets::collect_function_uses;
 use crate::adapters::analyzers::dry::dead_code::*;
+use crate::adapters::analyzers::dry::function_uses::collect_function_uses;
 use crate::adapters::analyzers::dry::usage::Usage;
 use crate::adapters::analyzers::dry::use_bindings::collect_declared_names;
 use crate::adapters::shared::cfg_test_files::collect_cfg_test_file_paths;
@@ -121,6 +122,18 @@ fn names_of_kind(warnings: &[DeadCodeWarning], kind: DeadCodeKind) -> Vec<&str> 
     warnings
         .iter()
         .filter(|w| w.kind == kind)
-        .map(|w| w.function_name.as_str())
+        .map(|w| w.function_name())
         .collect()
+}
+
+/// A dead function's bare name, which is what these tests ask about.
+trait BareName {
+    fn function_name(&self) -> &str;
+}
+
+impl BareName for DeadCodeWarning {
+    fn function_name(&self) -> &str {
+        let qualified = self.qualified_name.as_str();
+        qualified.rsplit("::").next().unwrap_or(qualified)
+    }
 }

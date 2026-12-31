@@ -18,9 +18,7 @@ pub(super) fn check_clone_heavy_conversion(
                 .items
                 .iter()
                 .flat_map(super::item_fns)
-                .filter_map(|(sig, block)| {
-                    clone_heavy_find(block, file, sig.ident.span().start().line)
-                })
+                .filter_map(|(sig, block)| clone_heavy_find(block, file, sig.ident.span().start()))
                 .collect::<Vec<_>>()
         })
         .collect()
@@ -29,10 +27,14 @@ pub(super) fn check_clone_heavy_conversion(
 /// Find the first statement in `block` whose value is a struct construction with
 /// `>= MIN_CLONE_FIELDS` cloned fields, as a BP-008 find.
 /// Operation: statement scan via closures.
-fn clone_heavy_find(block: &syn::Block, file: &str, line: usize) -> Option<BoilerplateFind> {
+fn clone_heavy_find(
+    block: &syn::Block,
+    file: &str,
+    at: proc_macro2::LineColumn,
+) -> Option<BoilerplateFind> {
     block.stmts.iter().find_map(|stmt| {
         let clones = count_field_clones(stmt_value(stmt)?);
-        (clones >= MIN_CLONE_FIELDS).then(|| bp008(file, line, clones))
+        (clones >= MIN_CLONE_FIELDS).then(|| bp008(file, at, clones))
     })
 }
 
@@ -47,13 +49,15 @@ fn stmt_value(stmt: &syn::Stmt) -> Option<&syn::Expr> {
     }
 }
 
-/// Build the BP-008 finding for `clones` cloned fields at `file:line`.
+/// Build the BP-008 finding for `clones` cloned fields in the function
+/// named at `at`.
 /// Operation: struct construction, no own calls.
-fn bp008(file: &str, line: usize, clones: usize) -> BoilerplateFind {
+fn bp008(file: &str, at: proc_macro2::LineColumn, clones: usize) -> BoilerplateFind {
     BoilerplateFind {
         pattern_id: "BP-008".to_string(),
         file: file.to_string(),
-        line,
+        line: at.line,
+        function_column: Some(at.column),
         struct_name: None,
         description: format!(
             "Struct construction with {clones} .clone() calls — consider Into/From or ownership transfer"

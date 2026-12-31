@@ -17,7 +17,7 @@ fn a_coupling_breach_names_module_and_limit() {
         common: Finding {
             file: String::new(),
             line: 0,
-            column: 0,
+            column: None,
             rule_id: "coupling/threshold".into(),
             message: String::new(),
             severity: Severity::Medium,

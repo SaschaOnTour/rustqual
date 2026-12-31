@@ -14,7 +14,7 @@ fn common(_dim: Dimension, line: usize, suppressed: bool) -> Finding {
     Finding {
         file: "lib.rs".into(),
         line,
-        column: 0,
+        column: None,
         rule_id: "r".into(),
         message: "m".into(),
         severity: Severity::Medium,
@@ -92,6 +92,7 @@ fn coupling_split_buckets_cycles_always_sdp_and_structural_filtered() {
 
 fn srp(kind: SrpFindingKind, details: SrpFindingDetails) -> SrpFinding {
     SrpFinding {
+        function: None,
         common: common(Dimension::Srp, 1, false),
         kind,
         details,

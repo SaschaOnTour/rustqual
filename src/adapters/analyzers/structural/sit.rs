@@ -58,6 +58,7 @@ pub(crate) fn detect_sit(
             return;
         }
         warnings.push(StructuralWarning {
+            function_column: None,
             file: info.file.clone(),
             line: info.line,
             name: trait_name.clone(),

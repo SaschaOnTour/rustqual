@@ -69,8 +69,10 @@ fn dry_dead_code_boilerplate_wildcard_render() {
     v.boilerplate = vec![BoilerplateRow {
         pattern_id: "BP-001".into(),
         struct_name: Some("Foo".into()),
+        function: None,
         file: "b.rs".into(),
         line: 4,
+        column: None,
         message: "boilerplate msg".into(),
         suggestion: "sug".into(),
     }];
@@ -84,6 +86,8 @@ fn dry_dead_code_boilerplate_wildcard_render() {
         module_path: "foo::*".into(),
         file: "w.rs".into(),
         line: 5,
+        column: None,
+        function: None,
     }];
     assert!(
         format_dry_section(&v).contains("Wildcard import: foo::*"),

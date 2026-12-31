@@ -92,9 +92,9 @@ fn helper_reached_via_trait_blanket_dispatch_is_not_dead_code() {
         &std::collections::HashSet::new(),
     );
     assert!(
-        !warnings.iter().any(|w| w.function_name == "sarif_rules"),
+        !warnings.iter().any(|w| w.function_name() == "sarif_rules"),
         "sarif_rules is reached via trait-blanket dispatch and must not be flagged dead-code, got: {:?}",
-        warnings.iter().map(|w| (&w.function_name, &w.kind)).collect::<Vec<_>>()
+        warnings.iter().map(|w| (w.function_name(), &w.kind)).collect::<Vec<_>>()
     );
 }
 
@@ -121,7 +121,7 @@ fn fn_called_only_in_repeat_macro_arg_not_dead_code() {
     let parsed = parse(code);
     let warnings = dead_code_warnings(&parsed);
     assert!(
-        !warnings.iter().any(|w| w.function_name == "helper"),
+        !warnings.iter().any(|w| w.function_name() == "helper"),
         "helper() called inside a vec![_; n] repeat macro must not be flagged dead, got {warnings:?}"
     );
 }
@@ -141,7 +141,9 @@ fn component_referenced_only_in_dsl_macro_not_dead_code() {
     let parsed = parse(code);
     let warnings = dead_code_warnings(&parsed);
     assert!(
-        !warnings.iter().any(|w| w.function_name == "LiveLogViewer"),
+        !warnings
+            .iter()
+            .any(|w| w.function_name() == "LiveLogViewer"),
         "component referenced only inside an rsx! DSL macro must not be dead, got {warnings:?}"
     );
 }
@@ -160,7 +162,7 @@ fn fn_named_like_a_lowercase_dsl_tag_is_still_dead_code() {
     let parsed = parse(code);
     let warnings = dead_code_warnings(&parsed);
     assert!(
-        warnings.iter().any(|w| w.function_name == "view"),
+        warnings.iter().any(|w| w.function_name() == "view"),
         "a fn matching only a lowercase DSL tag must still be flagged dead, got {warnings:?}"
     );
 }
@@ -180,7 +182,7 @@ fn fn_named_like_a_dsl_prop_key_is_still_dead_code() {
     let parsed = parse(code);
     let warnings = dead_code_warnings(&parsed);
     assert!(
-        warnings.iter().any(|w| w.function_name == "render_label"),
+        warnings.iter().any(|w| w.function_name() == "render_label"),
         "a fn matching only a DSL prop key must still be flagged dead, got {warnings:?}"
     );
 }
@@ -204,7 +206,7 @@ fn fn_called_via_bound_local_not_dead_code_control() {
     let parsed = parse(code);
     let warnings = dead_code_warnings(&parsed);
     assert!(
-        !warnings.iter().any(|w| w.function_name == "helper"),
+        !warnings.iter().any(|w| w.function_name() == "helper"),
         "helper() via a bound local must not be flagged dead, got {warnings:?}"
     );
 }
@@ -220,7 +222,7 @@ fn test_only_called_fn_is_not_uncalled() {
     assert!(
         !warnings
             .iter()
-            .any(|w| w.function_name == "helper" && matches!(w.kind, DeadCodeKind::Uncalled)),
+            .any(|w| w.function_name() == "helper" && matches!(w.kind, DeadCodeKind::Uncalled)),
         "a test-only fn must not be reported as Uncalled, got {warnings:?}"
     );
 }

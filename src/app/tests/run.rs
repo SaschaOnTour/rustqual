@@ -195,10 +195,14 @@ fn test_extract_init_metrics_empty() {
 #[test]
 fn test_extract_init_metrics_with_complexity() {
     let fa = crate::adapters::analyzers::iosp::FunctionAnalysis {
+        enclosing: None,
         has_receiver: false,
         name: "f".into(),
         file: "test.rs".into(),
         line: 1,
+        column: 0,
+        header: (1, 0),
+        body: (1, 0),
         classification: crate::adapters::analyzers::iosp::Classification::Operation,
         parent_type: None,
         iosp_suppressed: false,
@@ -219,6 +223,10 @@ fn test_extract_init_metrics_with_complexity() {
         unsafe_warning: false,
         error_handling_warning: false,
         own_calls: vec![],
+        local_calls: vec![],
+        call_paths: Default::default(),
+        trait_calls: Vec::new(),
+        callees: Vec::new(),
         parameter_count: 0,
         is_trait_impl: false,
         is_test: false,

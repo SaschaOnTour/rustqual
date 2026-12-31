@@ -10,6 +10,7 @@ use crate::report::Summary;
 
 fn warning(line: usize, dim: Dimension, suppressed: bool) -> StructuralWarning {
     StructuralWarning {
+        function_column: None,
         file: "test.rs".to_string(),
         line,
         name: "m".to_string(),

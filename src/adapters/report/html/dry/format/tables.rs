@@ -29,7 +29,15 @@ pub(super) fn format_boilerplate_table(rows: &[BoilerplateRow]) -> String {
     let esc = |s: &str| html_escape(s);
     render_table(
         "Boilerplate",
-        &["Pattern", "Struct", "File", "Line", "Message", "Suggestion"],
+        &[
+            "Pattern",
+            "Struct",
+            "Function",
+            "File",
+            "Line",
+            "Message",
+            "Suggestion",
+        ],
         rows,
         |r| {
             let name = r
@@ -38,10 +46,11 @@ pub(super) fn format_boilerplate_table(rows: &[BoilerplateRow]) -> String {
                 .filter(|s| !s.is_empty())
                 .unwrap_or("(anonymous)");
             format!(
-                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td>\
+                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td>\
                  <td>{}</td><td>{}</td></tr>\n",
                 esc(&r.pattern_id),
                 esc(name),
+                esc(r.function.as_deref().unwrap_or("")),
                 esc(&r.file),
                 r.line,
                 esc(&r.message),
@@ -53,10 +62,13 @@ pub(super) fn format_boilerplate_table(rows: &[BoilerplateRow]) -> String {
 
 pub(super) fn format_wildcard_table(rows: &[WildcardRow]) -> String {
     let esc = |s: &str| html_escape(s);
-    render_table("Wildcard Imports", &["Module", "File", "Line"], rows, |r| {
+    let headers = ["Module", "Function", "File", "Line"];
+    render_table("Wildcard Imports", &headers, rows, |r| {
+        let owner = r.function.as_ref().map_or("", |(name, _)| name.as_str());
         format!(
-            "<tr><td>{}</td><td>{}</td><td>{}</td></tr>\n",
+            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>\n",
             esc(&r.module_path),
+            esc(owner),
             esc(&r.file),
             r.line,
         )

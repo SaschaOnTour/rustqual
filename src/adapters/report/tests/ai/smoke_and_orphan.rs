@@ -24,7 +24,6 @@ fn ai_toon_render_on_empty_analysis_emits_zero_findings() {
         config: &config,
         coverage_mode: "call-graph-only",
         index_not_used: false,
-        data: &analysis.data,
         summary: &analysis.summary,
         format: AiOutputFormat::Toon,
     };
@@ -54,11 +53,12 @@ fn ai_json_render_on_empty_analysis_emits_zero_findings() {
 fn ai_value_includes_complexity_finding_metric_and_location() {
     let mut analysis = empty_analysis();
     analysis.findings.complexity = vec![ComplexityFinding {
+        function_at: crate::domain::FunctionPlace::default(),
         function: String::new(),
         common: Finding {
             file: "test.rs".into(),
             line: 4,
-            column: 0,
+            column: None,
             rule_id: "complexity/magic_number".into(),
             message: "magic number 42 in f".into(),
             severity: crate::domain::Severity::Medium,

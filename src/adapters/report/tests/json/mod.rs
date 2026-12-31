@@ -8,6 +8,7 @@ pub(super) use crate::adapters::analyzers::iosp::{
 pub(super) use crate::adapters::report::test_support::{make_analysis, make_result};
 pub(super) use crate::report::AnalysisResult;
 
+mod dead_types;
 mod functions;
 mod limits;
 mod sections;

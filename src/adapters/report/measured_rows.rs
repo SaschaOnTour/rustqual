@@ -22,6 +22,7 @@ pub(crate) fn function_rows(functions: &[FunctionRecord]) -> Vec<Value> {
                 "fn": f.qualified_name,
                 "file": f.file,
                 "line": f.line,
+                "column": f.column + 1,
                 "class": crate::adapters::report::json::classification_str(f.classification),
                 "iosp_allowed": f.iosp_suppressed,
                 "lines": value(|m| m.function_lines),

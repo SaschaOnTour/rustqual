@@ -13,7 +13,7 @@ mod complexity_predicates;
 mod dry_positions;
 mod positions;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use crate::adapters::suppression::qual_allow::InvalidQualAllow;
 use crate::domain::findings::{OrphanKind, OrphanSuppression};
@@ -50,10 +50,18 @@ pub(crate) fn detect_orphan_suppressions(
 ) -> Vec<OrphanSuppression> {
     let positions = enumerate_finding_positions(analysis, config);
     let headroom = config.suppression.pin_headroom;
+    let found = Found {
+        measured: by_file(analysis.summary.measured_functions.iter().map(place_of)),
+        functions: by_file(
+            (analysis.results.iter().filter(|f| !f.is_test))
+                .map(|f| (f.file.as_str(), (f.line, f.column))),
+        ),
+    };
     let mut orphans: Vec<OrphanSuppression> = suppression_lines
         .iter()
         .flat_map(|(file, sups)| {
             sups.iter()
+                .filter(|sup| measurable(file, sup, &found))
                 .filter_map(|sup| classify_marker(file, sup, &positions, headroom))
                 .collect::<Vec<_>>()
         })
@@ -179,6 +187,65 @@ fn invalid_marker_orphans(
         .collect()
 }
 
+/// What the coverage report found, for the markers of its findings.
+struct Found<'a> {
+    /// The functions it gave a run.
+    measured: ByFile<'a>,
+    /// Every function that is no test.
+    functions: ByFile<'a>,
+}
+
+/// Functions by file, as the line and column of their names.
+type ByFile<'a> = HashMap<&'a str, BTreeSet<(usize, usize)>>;
+
+/// A function's file, and the line and column of its name.
+/// Operation: field access.
+fn place_of(place: &crate::domain::FunctionPlace) -> (&str, (usize, usize)) {
+    (place.file.as_str(), (place.line, place.column))
+}
+
+/// Places grouped by their file.
+/// Operation: a grouping.
+fn by_file<'a>(places: impl Iterator<Item = (&'a str, (usize, usize))>) -> ByFile<'a> {
+    let mut grouped = ByFile::new();
+    for (file, place) in places {
+        grouped.entry(file).or_default().insert(place);
+    }
+    grouped
+}
+
+/// Whether a finding the marker excuses could have been found: a marker for
+/// an uncovered function only where it reaches a function the report
+/// measured and none that is no test without a run. Without a report, where
+/// the file was left out of it, or for a method a test build compiles out
+/// (its marker above the `impl` reaching others that ran), nothing could
+/// find the finding, and calling the marker stale would be a finding made
+/// of missing data. A marker for untested logic is never judged: that logic
+/// ran is more than a report of where code began can show (`a? + b?` began
+/// both operands and never added), until branch coverage tells (#97).
+/// Operation: membership tests over the functions on the lines it spans.
+fn measurable(file: &str, sup: &Suppression, found: &Found<'_>) -> bool {
+    match sup.target.as_ref().map(|t| t.name()) {
+        Some("untested_logic") => return false,
+        Some("uncovered") => {}
+        _ => return true,
+    }
+    let window = crate::app::suppression_windows::TQ;
+    let in_reach =
+        |&&(line, column): &&(usize, usize)| sup.spot.reaches(line, Some(column), window);
+    let empty = BTreeSet::new();
+    let measured = found.measured.get(file).unwrap_or(&empty);
+    let functions = found.functions.get(file).unwrap_or(&empty);
+    // Only the lines from the marker to its item's end can be reached, so
+    // many markers in one file look at their own functions alone.
+    let lines = (sup.spot.line, 0)..=(sup.spot.last, usize::MAX);
+    let some_ran = measured.range(lines.clone()).any(|place| in_reach(&place));
+    some_ran
+        && (functions.range(lines))
+            .filter(in_reach)
+            .all(|place| measured.contains(place))
+}
+
 /// True if the suppression can be verified against line-anchored findings:
 /// every marker but one naming a *module-global* coupling target (the
 /// fan-in/out and instability metrics, or the boolean sdp check), which has
@@ -230,7 +297,7 @@ fn has_matching_finding(
 /// is decided separately by `too_loose_value`.
 /// Operation: dimension + target + window predicate, no own calls.
 fn position_matches(sup: &Suppression, p: &FindingPosition) -> bool {
-    if !sup.covers(p.dim) || !mode_accepts(sup.spot, p.line, p.mode) {
+    if !sup.covers(p.dim) || !mode_accepts(&sup.spot, (p.line, p.column), p.mode) {
         return false;
     }
     match &sup.target {
@@ -239,13 +306,17 @@ fn position_matches(sup: &Suppression, p: &FindingPosition) -> bool {
     }
 }
 
-/// True if a suppression at `spot` accepts a finding at
-/// `finding_line` under the given match mode.
+/// True if a suppression at `spot` accepts a finding at `(line, column)`
+/// under the given match mode.
 /// Operation: match on mode + comparison.
-fn mode_accepts(spot: MarkerSpot, finding_line: usize, mode: MatchMode) -> bool {
+fn mode_accepts(
+    spot: &MarkerSpot,
+    (finding_line, column): (usize, Option<usize>),
+    mode: MatchMode,
+) -> bool {
     match mode {
         MatchMode::FileScope => true,
-        MatchMode::LineWindow(n) => spot.reaches(finding_line, n),
+        MatchMode::LineWindow(n) => spot.reaches(finding_line, column, n),
         MatchMode::MarkerLine => spot.line == finding_line,
     }
 }

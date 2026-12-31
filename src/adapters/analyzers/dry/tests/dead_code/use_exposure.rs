@@ -26,7 +26,7 @@ fn a_re_export_is_exposure_not_consumption() {
     // territory, and a spent `qual:api` is already a finding.
     for (label, code) in REEXPORT_ONLY {
         let found = dead_code_warnings(&parse(code));
-        let names: Vec<&str> = found.iter().map(|w| w.function_name.as_str()).collect();
+        let names: Vec<&str> = found.iter().map(|w| w.function_name()).collect();
         assert!(
             names.contains(&"do_work"),
             "{label}: re-exported but never called is dead: {found:?}"
@@ -123,7 +123,7 @@ fn a_function_consumed_through_what_exposes_it_is_alive() {
     for (label, code) in CONSUMED_THROUGH_EXPOSURE {
         let found = dead_code_warnings(&parse(code));
         assert!(
-            !found.iter().any(|w| w.function_name == "do_work"),
+            !found.iter().any(|w| w.function_name() == "do_work"),
             "{label}: {found:?}"
         );
     }
@@ -139,7 +139,7 @@ fn two_renames_to_one_alias_keep_both_originals() {
         mod two { use crate::w::other_work as run; pub fn b() { run(); } }\n\
         fn main() { one::a(); two::b(); }";
     let found = dead_code_warnings(&parse(code));
-    let names: Vec<&str> = found.iter().map(|w| w.function_name.as_str()).collect();
+    let names: Vec<&str> = found.iter().map(|w| w.function_name()).collect();
     assert!(
         !names.contains(&"work") && !names.contains(&"other_work"),
         "{found:?}"
@@ -156,7 +156,7 @@ fn a_rename_in_one_file_serves_a_call_site_in_another() {
     );
     let found = dead_code_warnings(&parsed);
     assert!(
-        !found.iter().any(|w| w.function_name == "work"),
+        !found.iter().any(|w| w.function_name() == "work"),
         "{found:?}"
     );
 }
@@ -195,7 +195,7 @@ fn a_helper_reached_only_through_a_test_alias_is_test_only() {
         let found = dead_code_warnings(&parse(code));
         let verdict = found
             .iter()
-            .find(|w| w.function_name == "helper")
+            .find(|w| w.function_name() == "helper")
             .map(|w| w.kind.clone());
         assert_eq!(verdict, Some(DeadCodeKind::TestOnly), "{label}: {found:?}");
     }
@@ -210,7 +210,7 @@ fn test_private_use_does_not_count_as_reexport() {
     "#;
     let warnings = detect_unmarked(code);
     assert!(
-        warnings.iter().any(|w| w.function_name == "helper"),
+        warnings.iter().any(|w| w.function_name() == "helper"),
         "private use import (no call) should still be flagged as uncalled"
     );
 }

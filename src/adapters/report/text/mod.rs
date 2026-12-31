@@ -63,7 +63,7 @@ impl<'a> ReporterImpl for TextReporter<'a> {
     type ArchitectureView = ArchitectureView;
     type OrphanView = Vec<FindingEntry>;
     type IospDataView = ();
-    type ComplexityDataView = std::collections::HashMap<(String, usize, String), Vec<String>>;
+    type ComplexityDataView = std::collections::HashMap<crate::domain::FunctionPlace, Vec<String>>;
     type CouplingDataView = CouplingTableView;
     type FilesDataView = FileLengths;
 
@@ -91,11 +91,10 @@ impl<'a> ReporterImpl for TextReporter<'a> {
     fn build_complexity_data(
         &self,
         functions: &[FunctionRecord],
-    ) -> std::collections::HashMap<(String, usize, String), Vec<String>> {
+    ) -> std::collections::HashMap<crate::domain::FunctionPlace, Vec<String>> {
         let mut by_key: std::collections::HashMap<_, Vec<String>> = Default::default();
         functions.iter().for_each(|f| {
-            let key = (f.file.clone(), f.line, f.qualified_name.clone());
-            by_key.entry(key).or_default().push(measured_line(f));
+            by_key.entry(f.place()).or_default().push(measured_line(f));
         });
         by_key
     }
@@ -211,7 +210,7 @@ fn coverage_hint(call_graph_only: usize) -> String {
     format!(
         "\n── Coverage did not answer {call_graph_only} of the TQ_UNTESTED findings above: no\n   \
          report names those functions, so the call graph decided alone. A\n   \
-         --coverage <lcov> report that covers them would settle it — a function\n   \
+         --coverage <file> report that covers them would settle it — a function\n   \
          a test reaches only through a macro, a trait object or generated code\n   \
          is invisible here, but recorded there.\n"
     )

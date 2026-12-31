@@ -8,10 +8,14 @@ use super::{compute_severity, Classification, FunctionAnalysis};
 pub(crate) fn make_result(name: &str, classification: Classification) -> FunctionAnalysis {
     let severity = compute_severity(&classification);
     FunctionAnalysis {
+        enclosing: None,
         has_receiver: false,
         name: name.to_string(),
         file: "test.rs".to_string(),
         line: 1,
+        column: 0,
+        header: (1, 0),
+        body: (1, 0),
         classification,
         iosp_suppressed: false,
         complexity: None,
@@ -25,6 +29,10 @@ pub(crate) fn make_result(name: &str, classification: Classification) -> Functio
         unsafe_warning: false,
         error_handling_warning: false,
         own_calls: vec![],
+        local_calls: vec![],
+        call_paths: Default::default(),
+        trait_calls: Vec::new(),
+        callees: Vec::new(),
         parameter_count: 0,
         parent_type: None,
         is_trait_impl: false,

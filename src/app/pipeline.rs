@@ -1,6 +1,5 @@
 use super::architecture::collect_architecture_findings;
 use super::secondary::{run_secondary_analysis, SecondaryContext, SecondaryResults};
-use super::warnings;
 
 use crate::adapters::source::filesystem::{collect_filtered_files, read_and_parse_files};
 use crate::adapters::source::markers;
@@ -55,8 +54,11 @@ fn run_primary_analysis(
         .collect();
     exclude_test_violations(&mut all_results);
     let recursive_lines = markers::collect_recursive_lines(parsed);
-    warnings::apply_recursive_annotations(&mut all_results, &recursive_lines);
-    warnings::apply_leaf_reclassification(&mut all_results);
+    let modules = crate::adapters::shared::reachability::module_places(parsed);
+    let mut calls = super::call_targets::CallTargets::of(&all_results, &modules);
+    super::recursion::apply_recursive_annotations(&mut all_results, &recursive_lines, &mut calls);
+    super::leaf_reclassification::apply_leaf_reclassification(&mut all_results, &calls);
+    super::call_targets::record_callees(&mut all_results, &calls);
     let mut summary = Summary::from_results(&all_results);
     apply_complexity_warnings(&mut all_results, config, &mut summary, &suppression_lines);
     let unsafe_allow_lines = markers::collect_unsafe_allow_lines(parsed);
@@ -105,7 +107,13 @@ pub(crate) fn run_analysis(
     let mut secondary = run_secondary_analysis(&secondary_ctx, &mut summary);
     let architecture_findings =
         collect_architecture_findings(parsed, config, &suppression_lines, &mut summary);
-    finalize_summary(&mut summary, config, &suppression_lines, parsed);
+    finalize_summary(
+        &mut summary,
+        config,
+        &suppression_lines,
+        parsed,
+        secondary.tq.as_ref(),
+    );
     // Taken before `secondary` is moved into the result: stale `qual:api` /
     // `qual:test_helper` markers are found during the TQ pass (that is where
     // the marked declarations and the production-call set already exist) and
@@ -143,17 +151,22 @@ fn build_result(
     architecture_findings: Vec<crate::domain::Finding>,
     config: &crate::config::Config,
 ) -> AnalysisResult {
+    let names = super::projection::FunctionNames::new(all_results);
     let findings = crate::domain::AnalysisFindings {
         iosp: super::projection::project_iosp(all_results),
         complexity: super::projection::project_complexity(all_results, config),
         architecture: super::projection::project_architecture(&architecture_findings),
-        dry: super::projection::project_dry(&secondary),
-        srp: super::projection::project_srp(secondary.srp.as_ref(), secondary.structural.as_ref()),
+        dry: super::projection::project_dry(&secondary, &names),
+        srp: super::projection::project_srp(
+            secondary.srp.as_ref(),
+            secondary.structural.as_ref(),
+            &names,
+        ),
         coupling: super::projection::project_coupling(
             secondary.coupling.as_ref(),
             secondary.structural.as_ref(),
         ),
-        test_quality: super::projection::project_tq(secondary.tq.as_ref()),
+        test_quality: super::projection::project_tq(secondary.tq.as_ref(), &names),
         orphan_suppressions: Vec::new(),
     };
     let data = super::projection::project_data(
@@ -170,23 +183,56 @@ fn build_result(
     }
 }
 
-/// Compute quality score and suppression ratio for the final summary.
+/// The warnings about a coverage report: it cannot be read, or it measures
+/// none of the analysed functions, and the analysed files written after it,
+/// whose data is left out.
+/// Operation: message formatting.
+pub(crate) fn coverage_warnings(used: &crate::adapters::analyzers::tq::CoverageUse) -> Vec<String> {
+    let path = &used.path;
+    let left_out = match used.stale.is_empty() {
+        true => "",
+        false => " as they are now",
+    };
+    let reason = match &used.answer {
+        Ok(true) => None,
+        Ok(false) => Some(format!("measures none of the analysed functions{left_out}")),
+        Err(why) => Some(format!("is no coverage report ({why})")),
+    };
+    let unused = reason.map(|reason| {
+        format!(
+            "Warning: the coverage report {path} {reason}; \
+             TQ-003 falls back to the call graph, TQ-004 and TQ-005 do not run"
+        )
+    });
+    let changed = (!used.stale.is_empty()).then(|| {
+        format!(
+            "Warning: {} changed after the coverage report {path} was written; \
+             its data for them is left out: run the coverage again",
+            used.stale.join(", ")
+        )
+    });
+    unused.into_iter().chain(changed).collect()
+}
+
+/// Compute quality score and suppression ratio for the final summary, and
+/// say what the coverage report measured.
 /// Operation: arithmetic + threshold checks on summary fields.
 fn finalize_summary(
     summary: &mut Summary,
     config: &Config,
     suppression_lines: &std::collections::HashMap<String, Vec<crate::findings::Suppression>>,
     parsed: &[(String, String, syn::File)],
+    tq: Option<&crate::adapters::analyzers::tq::TqAnalysis>,
 ) {
-    // Not `is_some()`, and not "does it parse" either: a path that is missing,
-    // unreadable, or readable but carries no executed function — an LLVM-IR
-    // dump parses into an empty report — leaves the analysis on the call graph,
-    // and claiming "measured" there is the belief this field exists to prevent.
-    summary.coverage_measured = config
-        .test_quality
-        .coverage_file
-        .as_ref()
-        .is_some_and(|p| crate::adapters::analyzers::tq::coverage_is_measured(Path::new(p)));
+    // What the TQ pass placed, not what a second read finds: a report that
+    // parses may measure none of the analysed functions (other files,
+    // another version of these), and claiming "measured" there is the belief
+    // this field exists to prevent. Without the TQ pass nothing is measured.
+    let used = tq.and_then(|tq| tq.coverage.as_ref());
+    summary.coverage_measured = used.is_some_and(|used| used.answer == Ok(true));
+    summary.measured_functions = used.map(|used| used.measured.clone()).unwrap_or_default();
+    let warnings = used.map(coverage_warnings).unwrap_or_default();
+    warnings.iter().for_each(|w| eprintln!("{w}"));
     summary.compute_quality_score(&config.weights.as_array());
     summary.all_suppressions = count_all_suppressions(suppression_lines, parsed);
     summary.suppression_ratio_exceeded = check_suppression_ratio(
@@ -231,7 +277,6 @@ pub(crate) fn output_results(
     config: &crate::config::Config,
 ) {
     use crate::report;
-    use crate::report::findings_list::collect_all_findings;
     match output_format {
         crate::cli::OutputFormat::Json => report::print_json(analysis),
         crate::cli::OutputFormat::Github => report::print_github(analysis),
@@ -240,12 +285,20 @@ pub(crate) fn output_results(
         crate::cli::OutputFormat::Html => report::print_html(analysis),
         crate::cli::OutputFormat::Ai => report::print_ai(analysis, config),
         crate::cli::OutputFormat::AiJson => report::print_ai_json(analysis, config),
-        crate::cli::OutputFormat::Text => {
-            let findings_entries = collect_all_findings(analysis);
-            crate::report::text::print_text(analysis, &findings_entries, verbose, None);
-            if suggestions {
-                report::print_suggestions(&analysis.results);
-            }
-        }
+        crate::cli::OutputFormat::Text => print_text_report(analysis, verbose, suggestions),
+    }
+}
+
+/// The text report, and the suggestions after it if they are asked for.
+/// Operation: one condition, own calls in closures.
+fn print_text_report(analysis: &AnalysisResult, verbose: bool, suggestions: bool) {
+    let text = || {
+        let entries = crate::report::findings_list::collect_all_findings(analysis);
+        crate::report::text::print_text(analysis, &entries, verbose, None);
+    };
+    let suggest = || crate::report::print_suggestions(&analysis.results);
+    text();
+    if suggestions {
+        suggest();
     }
 }

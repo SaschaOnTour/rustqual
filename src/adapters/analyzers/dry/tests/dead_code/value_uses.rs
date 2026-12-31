@@ -14,7 +14,7 @@ pub(super) fn check(cases: &[&str], expected: Option<DeadCodeKind>) {
         .map(|code| {
             let judged = detect_unmarked(code)
                 .into_iter()
-                .find(|w| w.function_name == "work")
+                .find(|w| w.function_name() == "work")
                 .map(|w| format!("{:?}", w.kind));
             (code, judged)
         })
@@ -160,7 +160,7 @@ fn a_foreign_parameter_does_not_hide_a_function_of_another_file() {
     );
     let found = dead_code_warnings(&parsed);
     assert!(
-        !found.iter().any(|w| w.function_name == "work"),
+        !found.iter().any(|w| w.function_name() == "work"),
         "{found:?}"
     );
 }

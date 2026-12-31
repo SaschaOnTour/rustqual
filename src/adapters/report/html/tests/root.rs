@@ -97,6 +97,7 @@ fn test_html_with_violations_table() {
             call_locations: vec![CallOccurrence {
                 name: "helper".into(),
                 line: 6,
+                local: None,
             }],
         },
     )]);
@@ -207,7 +208,7 @@ fn test_html_renders_architecture_findings() {
         common: crate::domain::Finding {
             file: "src/cli/handlers.rs".into(),
             line: 17,
-            column: 0,
+            column: None,
             rule_id: "architecture/call_parity/no_delegation".into(),
             message: "cli pub fn delegates to no application function".into(),
             severity: crate::domain::Severity::Medium,

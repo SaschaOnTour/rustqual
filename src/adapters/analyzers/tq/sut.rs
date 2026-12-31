@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use crate::adapters::analyzers::dry::body_uses::TestUses;
-use crate::adapters::shared::declared_function::DeclaredFunction;
+use crate::adapters::shared::declared_function::{unscoped, DeclaredFunction};
 use crate::adapters::shared::project_scope::ProjectScope;
 
 use super::{TqWarning, TqWarningKind};
@@ -21,9 +21,11 @@ pub(crate) fn detect_no_sut_tests(
         .map(|f| f.name.as_str())
         .collect();
     // `Meters(1)` calls a constructor, and so counts as the type it builds.
+    // A function the test declares counts as a helper beside it would, by
+    // its name, whatever it uses.
     let is_sut = |name: &String| {
         prod_fn_names.contains(name.as_str())
-            || scope.functions.contains(name)
+            || scope.functions.contains(&unscoped(name))
             || scope.methods.contains(name)
             || reaches_prod.contains(name)
             || scope.types.contains(name)
@@ -37,6 +39,7 @@ pub(crate) fn detect_no_sut_tests(
         .map(|test| TqWarning {
             file: test.file.clone(),
             line: test.line,
+            column: test.column,
             function_name: test.name.clone(),
             kind: TqWarningKind::NoSut,
             suppressed: false,

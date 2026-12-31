@@ -10,7 +10,7 @@ Annotation forms, ordered from most-restricted to least:
 | `// qual:api` | Excludes from `DRY-002`, `DRY-006`, `DRY-007`, `TQ-003` | No |
 | `// qual:test_helper` | Excludes from `DRY-002` / `DRY-006` / `DRY-007` (test-only), `TQ-003` | No |
 | `// qual:inverse(<fn>)` | Suppresses `DRY-001` (exact and near-duplicate) for inverse pairs | No |
-| `// qual:recursive` | Removes self-calls from own-calls before leaf reclassification | No |
+| `// qual:recursive` | Removes self-calls (and calls around a ring of marked functions) from own-calls before leaf reclassification | No |
 
 Each annotation lives in a `//`-comment block immediately above the item it applies to. The block extends upward until a blank line or a non-`//` line breaks it. `#[derive(...)]` and other attributes between the comment block and the item are fine, however many lines they take.
 
@@ -18,6 +18,7 @@ A marker holds for that item and never for the one after it:
 
 - `// qual:api`, `// qual:test_helper`, `// qual:recursive` and `// qual:inverse(…)` name the one declaration below them. Above a `pub use`, a module, a trait or an `impl` they do nothing; `qual:api` and `qual:test_helper` are then reported as not attached. Put the marker on the function or type itself, not on its re-export.
 - `// qual:allow(<dim>, <target>)` and `// qual:allow(unsafe)` cover what is reported on the first lines of the item, also at something inside it: above an `impl From<…>` it covers the boilerplate finding at `fn from`.
+- An item ends with its last token, not with its line: above `pub fn a() {} pub fn b() {}` a marker is about `a` alone, and `b` is judged on its own. A function declared inside another one is an item of its own, too: a marker above `outer` does not cover what is reported in any `fn inner` within it, wherever it stands in the body, a marker above `inner` does. A DRY marker likewise excuses no wildcard import, repeated match or fragment that stands behind its item on the same line.
 
 **Removed in 1.2.3:** the bare `// qual:allow` (no parens) and `// qual:allow()` forms no longer suppress anything — they're silently ignored.
 
@@ -135,7 +136,7 @@ fn collect_descendants(node: &Node, out: &mut Vec<Id>) {
 }
 ```
 
-Removes self-calls from `own_calls` before the leaf-reclassification pass. Useful for tree/graph helpers that don't otherwise violate IOSP. Doesn't count against `max_suppression_ratio`.
+Removes self-calls from `own_calls` before the leaf-reclassification pass. Useful for tree/graph helpers that don't otherwise violate IOSP. Mutual recursion works the same way when every function of the ring carries the marker: a call to a marked function that leads back to the caller through marked functions alone is left out. A ring with one unmarked function keeps all its calls. Doesn't count against `max_suppression_ratio`.
 
 ## Module-level suppression
 
@@ -168,6 +169,8 @@ Don't silently raise it to make the warning go away. The whole point of the cap 
 A `// qual:allow(...)` marker emits `ORPHAN-001` when it is *stale* — doesn't match a finding in its window — or *too-loose* (a metric pin sitting too far above the value it covers; see below). The stale case catches annotations left behind after a refactor — the underlying issue is gone, but the suppression is still there.
 
 The detector reads raw complexity metrics against config thresholds, not the `*_warning` flags that suppressions clear. So if you bump a threshold, the finding stops firing, *and* the orphan check then flags the now-redundant suppression. Coupling markers for a module-global target (the `max_fan_in`/`max_fan_out`/`max_instability` metrics or the boolean `sdp` check) are skipped — those warnings are module-global with no line anchor; the structural coupling targets (`oi`/`sit`/`deh`/`iet`) are line-anchored and orphan-checked like any other.
+
+**Only where the finding could have been found.** A marker is called stale only where the finding it excuses could have been seen; missing data never makes one. A `qual:allow(test_quality, uncovered)` is judged only where every function it reaches that is no test got a run from the coverage report: without a report, in a file the report leaves out, or above an `impl` whose method a test build compiles out, it stays. A `qual:allow(test_quality, untested_logic)` is never judged: that a piece of logic ran is more than a report of where code began can show (`a? + b?` begins both operands and may never add them). Branch coverage may judge it again (#97). See [test-quality.md](./test-quality.md).
 
 **Target-aware.** A *targeted* marker is checked against a finding of its **own** kind: a `// qual:allow(srp, file_length=400)` parked next to a god-struct finding (but no module-length finding) is still an orphan — the unrelated finding doesn't satisfy it. A blanket marker (where the dimension allows one, i.e. `iosp`) still matches any finding of its dimension.
 

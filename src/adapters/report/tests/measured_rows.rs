@@ -5,10 +5,10 @@ use crate::domain::analysis_data::{FunctionClassification, FunctionRecord};
 
 fn record(name: &str, iosp_suppressed: bool) -> FunctionRecord {
     FunctionRecord {
-        has_receiver: false,
         name: name.into(),
         file: "src/lib.rs".into(),
         line: 1,
+        column: 0,
         qualified_name: name.into(),
         parent_type: None,
         classification: FunctionClassification::Violation,
@@ -16,7 +16,7 @@ fn record(name: &str, iosp_suppressed: bool) -> FunctionRecord {
         complexity: None,
         limits: Default::default(),
         parameter_count: 0,
-        own_calls: vec![],
+        callees: vec![],
         is_trait_impl: false,
         effort_score: None,
         iosp_suppressed,

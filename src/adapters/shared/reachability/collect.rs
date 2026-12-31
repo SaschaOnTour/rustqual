@@ -11,12 +11,17 @@ use std::collections::{HashMap, HashSet};
 
 use super::super::child_paths::{inline_dir, ChildPathResolver, ParsedRefs};
 use super::super::crate_roots::{crate_root_of, CrateRootKind};
+use super::keys::{candidate_paths, module_key};
 
 /// One `pub use path::Name` (or `… as Alias`). `targets` holds every module
 /// key the path might mean — an unprefixed path can be local or crate-root
 /// under uniform paths, and guessing one would drop valid re-exports.
 pub(super) struct ReexportUse {
     pub file: String,
+    /// The key of the module the `pub use` stands in.
+    pub module: String,
+    /// Whether the path starts at `std`, `core` or `alloc`.
+    pub from_std: bool,
     /// Whether the inline-module chain around the `pub use` is public. The
     /// declaring file can be reachable while the `mod hidden { … }` holding
     /// the re-export is not — then nothing is exposed.
@@ -59,6 +64,8 @@ pub(super) struct ModuleTree {
     pub placements: Vec<(String, String, bool)>,
     /// How many modules each file is.
     pub mounts: HashMap<String, usize>,
+    /// (module key, name) of every function an `extern` block declares.
+    pub foreign: Vec<(String, String)>,
 }
 
 /// Where the walk currently is.
@@ -176,6 +183,14 @@ impl Walk<'_> {
                 syn::Item::Use(u) if is_pub(&u.vis) => {
                     collect_use(&u.tree, scope, &mut Vec::new(), &mut self.tree);
                 }
+                syn::Item::ForeignMod(block) => {
+                    let key = module_key(scope.root, scope.mod_path);
+                    let functions = block.items.iter().filter_map(|item| match item {
+                        syn::ForeignItem::Fn(f) => Some((key.clone(), f.sig.ident.to_string())),
+                        _ => None,
+                    });
+                    self.tree.foreign.extend(functions);
+                }
                 other => self.named_item(scope, other),
             }
         }
@@ -232,6 +247,7 @@ impl Walk<'_> {
     /// One `mod` item: an inline block continues in the same file, an
     /// out-of-line one resolves to its implementing file through the shared
     /// resolver. Integration: shape dispatch + recursion.
+    // qual:recursive
     fn module(&mut self, scope: Scope<'_>, m: &syn::ItemMod) {
         let mut nested = scope.mod_path.to_vec();
         nested.push(m.ident.to_string());
@@ -338,6 +354,11 @@ fn push_reexport(
 ) {
     tree.reexports.push(ReexportUse {
         file: scope.file.to_string(),
+        module: module_key(scope.root, scope.mod_path),
+        from_std: matches!(
+            prefix.first().map(String::as_str),
+            Some("std" | "core" | "alloc")
+        ),
         scope_is_pub: scope.inline_is_pub,
         targets: target_keys(scope, prefix),
         exported: exported.to_string(),
@@ -357,35 +378,6 @@ fn target_keys(scope: Scope<'_>, prefix: &[String]) -> Vec<String> {
         .collect::<HashSet<_>>()
         .into_iter()
         .collect()
-}
-
-/// The absolute module paths a `use` prefix may resolve to.
-/// Operation: head-segment dispatch, no own calls.
-fn candidate_paths(mod_path: &[String], prefix: &[String]) -> Vec<Vec<String>> {
-    let local = |rest: &[String]| {
-        let mut p = mod_path.to_vec();
-        p.extend_from_slice(rest);
-        p
-    };
-    match prefix.first().map(String::as_str) {
-        Some("crate") => vec![prefix[1..].to_vec()],
-        Some("self") => vec![local(&prefix[1..])],
-        Some("super") => {
-            let climbs = prefix.iter().take_while(|s| s.as_str() == "super").count();
-            let mut climbed = mod_path.to_vec();
-            climbed.truncate(mod_path.len().saturating_sub(climbs));
-            climbed.extend_from_slice(&prefix[climbs..]);
-            vec![climbed]
-        }
-        _ => vec![local(prefix), prefix.to_vec()],
-    }
-}
-
-/// A module's identity: its crate root plus its logical path, so two workspace
-/// crates with the same module names stay distinct.
-/// Operation: string join, no own calls.
-fn module_key(root: &str, path: &[String]) -> String {
-    format!("{root}|{}", path.join("::"))
 }
 
 /// The name a `pub` item publishes, or `None` when it is not public or has no

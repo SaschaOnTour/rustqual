@@ -109,13 +109,16 @@ fn try_postconfig_modes(cli: &Cli, config: &config::Config) -> Option<Result<(),
     if cli.watch {
         let output_format = determine_output_format(cli);
         return Some(watch::run_watch_mode(&cli.path, || {
-            app::analyze_and_output(
-                &cli.path,
-                &app::setup::with_current_index(config, &cli.path),
-                &output_format,
-                cli.verbose,
-                cli.suggestions,
-            );
+            let current = app::setup::with_current_inputs(config, &cli.path);
+            current.iter().for_each(|config| {
+                app::analyze_and_output(
+                    &cli.path,
+                    config,
+                    &output_format,
+                    cli.verbose,
+                    cli.suggestions,
+                );
+            });
         }));
     }
     None

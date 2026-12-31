@@ -68,6 +68,10 @@ const TOUCHES: &[&str] = &[
     "let e: syn::Expr = syn::parse_quote!(Pair::default()); assert!(eval(e));",
     "run(quote! { let p: Pair = Default::default(); });",
     "run(quote! { match x { Pair::A => 1 } });",
+    // A helper the test declares and calls counts as a helper beside it does,
+    // whatever it uses (#89 R3-13: such a call is recorded by its own key).
+    "fn check(x: u8) { assert_eq!(x, 1); } check(1);",
+    "fn compute<T: Copy>(x: T) -> T { x } assert_eq!(compute(1), 1);",
 ];
 
 #[test]
@@ -188,7 +192,7 @@ fn a_function_a_macro_writes_for_production_is_contact() {
     // A helper only the tests have.
     let test = "#[cfg(test)] mod t { macro_rules! getter { ($n:ident) => { fn $n() -> u8 { 7 } } } getter!(foo); \
                 #[test] fn unit() { assert_eq!(foo(), 7); } }";
-    assert_eq!(without_sut(test), ["unit"]);
+    assert_eq!(without_sut(test), ["t::unit"]);
 }
 
 #[test]

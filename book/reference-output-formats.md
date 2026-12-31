@@ -45,6 +45,9 @@
 
 A value without a limit (a trait method's parameters, a switched-off check) stands
 alone. `--findings` collapses to one finding per line for piping, and shows no values.
+Each line starts with `file:line:column` where the finding has a column (the
+function's name, an import's `use`, a fragment's first statement), as rustc
+writes it, so two functions of one name on one line stay two lines.
 
 ## Measured values, in every format
 
@@ -87,7 +90,8 @@ flat array. Top-level keys:
     /* ... per-dimension counters ... */
   },
   "functions": [
-    { "name": "process_payment", "file": "src/order.rs", "line": 48,
+    { "name": "process_payment", "qualified_name": "process_payment",
+      "file": "src/order.rs", "line": 48, "column": 8,
       "parent_type": null, "classification": "violation",
       "severity": "medium", "suppressed": false,
       "logic": [{ "kind": "if", "line": "50" }],
@@ -105,6 +109,7 @@ flat array. Top-level keys:
   "complexity_findings": [
     { "file": "src/order.rs", "line": 48,
       "message": "cognitive complexity 16 in process_payment",
+      "function": "process_payment", "function_line": 48, "function_column": 8,
       "kind": "cognitive_complexity", "value": 16, "max": 15 }
   ],
   "coupling": {
@@ -135,6 +140,20 @@ flat array. Top-level keys:
 }
 ```
 
+A wildcard import in a function's body names that function (`function`,
+`function_line`, `function_column` in `wildcard_warnings`).
+
+A function is identified by where its name stands: `line` and `column` (both
+1-based) of the `fn`'s name. Two functions can share a line, never that place.
+Every finding about a function names it the same way, with the inline modules
+and the type around it (`cache::Cache<K>::get`: the entry's `qualified_name`),
+in this format and in every other. An entry that names a function gives the
+place of its name too: `line` and `column` where the entry stands at the
+function, `function_line` and `function_column` where it stands in its body
+(a fragment, a repeated match) and in every `complexity_findings` entry, whose
+`line` is where the finding stands. The exception is functions a macro writes, which can share a
+place: there a finding keeps the name its own check gives.
+
 Use this for custom dashboards, regression tracking, or piping into shell tooling:
 
 ```bash
@@ -147,12 +166,13 @@ rustqual --format json | jq '.architecture_findings[] | select(.severity == "hig
 GitHub Actions workflow-command annotations. Inline on the PR diff:
 
 ```
-::error file=src/order.rs,line=48::IOSP violation: logic=[if (line 50)], calls=[helper (line 53)]
+::error file=src/order.rs,line=48,col=8::IOSP violation: logic=[if (line 50)], calls=[helper (line 53)]
 ::warning file=src/utils/legacy.rs,line=12::Dead code detected: legacy::unused
 ::warning file=src/payment.rs,line=88::Stale qual:allow(complexity, max_cyclomatic=20) marker — no finding in window.
 ```
 
-The annotation format is `::{level} file=<path>,line=<n>::{message}` —
+The annotation format is `::{level} file=<path>,line=<n>[,col=<n>]::{message}`,
+with the 1-based column where the finding has one —
 GitHub does not show a structured rule-code title for these formats,
 so the rule context is folded into the message text. The trailing
 summary annotation (`::error::Quality analysis: N finding(s)…` or
@@ -166,12 +186,14 @@ SARIF v2.1.0. Designed for GitHub Code Scanning, but consumed by Azure DevOps, S
 
 ```yaml
 - run: rustqual --format sarif > rustqual.sarif
-- uses: github/codeql-action/upload-sarif@v3
+- uses: github/codeql-action/upload-sarif@v4
   with:
     sarif_file: rustqual.sarif
 ```
 
 Findings show up in the **Security** tab as Code Scanning alerts. Each rule has a stable rule ID (`CX-001`, `DRY-002`, etc.) so dismissals persist across runs.
+
+A result that stands at a function's name carries its `startColumn` (1-based), and the run declares `columnKind: unicodeCodePoints`, since rustqual counts columns in characters.
 
 The measured values stand in the run's `properties` bag, as `functions` and `files` in the
 rows `ai-json` uses; a consumer that reads only `results` is not affected.
@@ -185,15 +207,23 @@ against its limits; the functions of a file stand in a cluster labelled
 with the file's length; a file without functions gets a "no functions"
 node, since Graphviz draws no empty cluster. A function whose IOSP
 violation is excused is drawn too, marked "iosp allowed". Edges follow
-`own_calls` from each function's body, by name: a call reaches the
-functions of that name in the caller's file, or all of them; `Self::f`
-and a call into a generic `impl` (`G::mk`) reach that type's function,
-`Self::f` the caller's own `impl` first (`G::f` not: it is recorded
-without the arguments it may name, as in `G::<u16>::f()`). A method call
-(`x.f()`) reaches only functions that take `self`, those of the caller's
-type first, whatever type `x` has, since the call records only the
-name; of two types of one name in two files, the one in the caller's
-file. A call to nothing the graph knows draws no edge.
+`own_calls` from each function's body, resolved as IOSP's leaf
+reclassification and `qual:recursive` resolve them: a call through a path
+reaches what the module it names declares (`crate::m::f()`, `super::f()`,
+an import or alias of the path), `Self::f` the caller's own `impl`, and a
+call into a generic `impl` (`G::<u16>::mk()`) every `impl` of `G`, since
+the arguments as written prove no type; `S::f()` the inherent one where `S`
+has both in one module. A call through a trait (`<S as T>::f()`) draws no
+edge: which `impl` or default answers it is the compiler's choice, which only
+a resolver knows (#95). A recursion `qual:recursive` takes out
+draws no edge, while another call of the same name keeps its own. A function
+declared in a body is called from that body alone. Where a call cannot
+be placed (a method call `x.f()`, which records only the name and
+reaches only functions that take `self`, or a re-export), it reaches the
+functions of that name of the caller's own `impl`, then its type, in the
+caller's module first, then anywhere, and of those the ones in the
+caller's file. A call to nothing the graph
+knows draws no edge.
 
 ```bash
 rustqual --format dot | dot -Tpng -o callgraph.png
@@ -211,7 +241,7 @@ Self-contained HTML report — no external CSS/JS, no network required. Embed in
 
 ```yaml
 - run: rustqual --format html > quality.html
-- uses: actions/upload-artifact@v4
+- uses: actions/upload-artifact@v7
   with:
     name: quality-report
     path: quality.html
@@ -251,12 +281,12 @@ writes it, a `functions` table (each function's values with their limits,
     "findings": 2,
     "findings_by_file": {
       "src/order.rs": [
-        { "category": "violation", "line": 48,
+        { "category": "violation", "line": 48, "column": 8,
           "fn": "order::process_payment",
           "detail": "logic + calls (logic lines 50, call lines 53)" }
       ],
       "<workspace>": [
-        { "category": "cycle", "line": 0, "fn": "",
+        { "category": "cycle", "line": 0, "column": null, "fn": "",
           "detail": "a -> b -> a" }
       ]
     }
@@ -266,8 +296,10 @@ writes it, a `functions` table (each function's values with their limits,
   The grouping key is the file path (`<workspace>` for findings
   without a file location). Each entry has `category` (a stable
   per-dim slug like `violation`, `cognitive_complexity`, `cycle`,
-  `architecture`, `orphan_suppression`), `line`, `fn` (qualified
-  function name, empty for module-level findings), and `detail`
+  `architecture`, `orphan_suppression`), `line`, `column` (1-based, `null`
+  where the finding has none), `fn` (qualified
+  function name such as `Cache<K>::get`, the same in every format; empty for a
+  finding about no function, such as a struct, a module or a cycle), and `detail`
   (one-line description of the finding). Same content as `ai`,
   different encoding.
 

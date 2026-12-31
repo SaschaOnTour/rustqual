@@ -21,6 +21,7 @@ mod extended_warnings;
 mod flag_application;
 mod orphan_basics_and_suppression;
 mod orphan_complexity_thresholds;
+mod orphan_coverage;
 mod orphan_dry_and_disabled;
 mod orphan_mod_internals;
 mod orphan_module_tq_arch;
@@ -77,11 +78,15 @@ pub(super) fn make_fa_with_complexity(
     metrics: crate::adapters::analyzers::iosp::ComplexityMetrics,
 ) -> FunctionAnalysis {
     FunctionAnalysis {
+        enclosing: None,
         has_receiver: false,
         name: "f".into(),
         qualified_name: "f".into(),
         file: file.into(),
         line,
+        column: 0,
+        header: (1, 0),
+        body: (1, 0),
         classification: Classification::Operation,
         parent_type: None,
         iosp_suppressed: false,
@@ -95,6 +100,10 @@ pub(super) fn make_fa_with_complexity(
         unsafe_warning: false,
         error_handling_warning: false,
         own_calls: vec![],
+        local_calls: vec![],
+        call_paths: Default::default(),
+        trait_calls: Vec::new(),
+        callees: Vec::new(),
         parameter_count: 0,
         is_trait_impl: false,
         is_test: false,

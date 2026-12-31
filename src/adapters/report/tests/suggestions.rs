@@ -24,6 +24,7 @@ fn test_print_suggestions_with_if_logic() {
             call_locations: vec![CallOccurrence {
                 name: "helper".into(),
                 line: 2,
+                local: None,
             }],
         },
     )];
@@ -42,6 +43,7 @@ fn test_print_suggestions_with_loop_logic() {
             call_locations: vec![CallOccurrence {
                 name: "helper".into(),
                 line: 2,
+                local: None,
             }],
         },
     )];
@@ -60,6 +62,7 @@ fn test_print_suggestions_with_arithmetic_logic() {
             call_locations: vec![CallOccurrence {
                 name: "helper".into(),
                 line: 2,
+                local: None,
             }],
         },
     )];
@@ -84,6 +87,7 @@ fn violation(logic_kind: &str, with_calls: bool) -> FunctionAnalysis {
                 vec![CallOccurrence {
                     name: "helper".into(),
                     line: 2,
+                    local: None,
                 }]
             } else {
                 vec![]

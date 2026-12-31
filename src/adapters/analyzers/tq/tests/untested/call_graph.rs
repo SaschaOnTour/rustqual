@@ -51,7 +51,7 @@ fn test_empty_call_graph_falls_back_to_direct() {
     let prod_calls: HashSet<String> = ["a", "b"].iter().map(|s| s.to_string()).collect();
     let tested: HashSet<String> = ["a".to_string()].into();
 
-    let warnings = detect_untested_functions(&declared, &prod_calls, &tested, &[], &HashSet::new());
+    let warnings = detect_untested_functions(&declared, &prod_calls, &tested, &[], &HashMap::new());
     assert_eq!(warnings.len(), 1);
     assert_eq!(warnings[0].function_name, "b");
 }
@@ -97,5 +97,6 @@ fn full_call_graph_recovers_repeat_form_macro_call_edge() {
     let uses_of = |name: &String| graph.get(name).cloned().unwrap_or_default();
     let body = uses_of(&"caller".to_string());
     let uses: Vec<String> = body.iter().flat_map(uses_of).collect();
-    assert!(uses.contains(&"helper".to_string()), "{uses:?}");
+    // A free call leads to `helper()`, what the free `helper` answers to.
+    assert!(uses.contains(&"helper()".to_string()), "{uses:?}");
 }

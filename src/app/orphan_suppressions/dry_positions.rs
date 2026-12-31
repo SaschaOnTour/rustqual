@@ -37,10 +37,14 @@ pub(super) fn collect_dry_positions<F>(
         let Some((m, target)) = suppressible(f.kind) else {
             return;
         };
+        // Each stands where its column says: a duplicate at its function's
+        // name, a fragment at its first statement, a match at its `match`, an
+        // import at its `use`.
         push(
             &f.common.file,
             FindingPosition {
                 line: f.common.line,
+                column: f.common.known_column(),
                 dim: Dimension::Dry,
                 mode: m,
                 target: Some(target),
@@ -69,6 +73,7 @@ fn used_positions<'a>(
         p.used_markers.iter().map(move |&line| {
             let position = FindingPosition {
                 line,
+                column: None,
                 dim: crate::findings::Dimension::Dry,
                 mode: MatchMode::MarkerLine,
                 target: Some(target),

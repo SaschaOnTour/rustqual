@@ -1,5 +1,8 @@
+use std::collections::HashSet;
+
 use syn::visit::Visit;
 
+use super::named_items::{item_name, reached_names};
 use super::{TqWarning, TqWarningKind};
 
 /// Core assertion macros from std. Detection uses prefix matching (`assert*`, `debug_assert*`)
@@ -27,9 +30,13 @@ pub(crate) fn detect_assertion_free_tests(
         let mut collector = TestFunctionCollector::default();
         collector.visit_file(syntax);
         for test_fn in &collector.test_fns {
+            let reached = reached_names(&test_fn.body);
             let mut visitor = TestAssertionVisitor {
                 extra_macros: extra_assertion_macros,
-                ..Default::default()
+                reached: &reached,
+                has_assertion: false,
+                has_panic: false,
+                has_call: false,
             };
             visitor.visit_block(&test_fn.body);
             if !(visitor.has_assertion
@@ -40,6 +47,7 @@ pub(crate) fn detect_assertion_free_tests(
                 warnings.push(TqWarning {
                     file: path.clone(),
                     line: test_fn.line,
+                    column: test_fn.column,
                     function_name: test_fn.name.clone(),
                     kind: TqWarningKind::NoAssertion,
                     suppressed: false,
@@ -54,6 +62,7 @@ pub(crate) fn detect_assertion_free_tests(
 struct TestFnInfo {
     name: String,
     line: usize,
+    column: usize,
     body: syn::Block,
     should_panic: bool,
     /// Return type is `bool` — a quickcheck-style property whose boolean
@@ -80,10 +89,11 @@ impl<'ast> Visit<'ast> for TestFunctionCollector {
 
     fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
         if has_test_attr(&node.attrs) {
-            let line = node.sig.ident.span().start().line;
+            let start = node.sig.ident.span().start();
             self.test_fns.push(TestFnInfo {
                 name: node.sig.ident.to_string(),
-                line,
+                line: start.line,
+                column: start.column,
                 body: (*node.block).clone(),
                 should_panic: has_should_panic_attr(&node.attrs),
                 returns_bool: is_bool_return(&node.sig.output),
@@ -94,7 +104,6 @@ impl<'ast> Visit<'ast> for TestFunctionCollector {
 }
 
 /// Visits a function body looking for assertion macro calls and function calls.
-#[derive(Default)]
 struct TestAssertionVisitor<'cfg> {
     has_assertion: bool,
     has_panic: bool,
@@ -102,6 +111,9 @@ struct TestAssertionVisitor<'cfg> {
     has_call: bool,
     /// Extra macro names (beyond `assert*` prefix) to treat as assertions.
     extra_macros: &'cfg [String],
+    /// The names the test reaches (`named_items::reached_names`): an item
+    /// declared in the test counts only if one of them names it.
+    reached: &'cfg HashSet<String>,
 }
 
 /// Check if a macro name is an assertion: `assert*`, `debug_assert*` or
@@ -146,6 +158,15 @@ impl<'ast> Visit<'ast> for TestAssertionVisitor<'_> {
     fn visit_expr_method_call(&mut self, node: &'ast syn::ExprMethodCall) {
         self.has_call = true;
         syn::visit::visit_expr_method_call(self, node);
+    }
+
+    /// An item declared in the test is not the test: what it asserts or
+    /// calls counts only if the test names it or it is part of the body
+    /// (`named_items`).
+    fn visit_item(&mut self, item: &'ast syn::Item) {
+        if item_name(item).is_none_or(|n| self.reached.contains(&n)) {
+            syn::visit::visit_item(self, item);
+        }
     }
 }
 

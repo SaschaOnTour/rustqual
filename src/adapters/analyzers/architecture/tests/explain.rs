@@ -220,7 +220,7 @@ fn layer_violation() -> MatchLocation {
     MatchLocation {
         file: "src/x.rs".into(),
         line: 5,
-        column: 0,
+        column: None,
         kind: ViolationKind::LayerViolation {
             from_layer: "application".into(),
             to_layer: "domain".into(),
@@ -262,7 +262,7 @@ fn forbidden_violation_line_rendered() {
     r.forbidden_violations = vec![MatchLocation {
         file: "src/x.rs".into(),
         line: 9,
-        column: 0,
+        column: None,
         kind: ViolationKind::ForbiddenEdge {
             reason: "no outward imports".into(),
             imported_path: "crate::app::Z".into(),
@@ -288,4 +288,39 @@ fn import_entry_renders_tail() {
     }];
     let text = r.render();
     assert!(text.contains("ignored (std)"), "import tail: {text}");
+}
+
+/// Every kind of import says where it leads, or that it leads nowhere known.
+#[test]
+fn every_import_kind_renders_its_tail() {
+    let crate_internal = |target_layer: Option<&str>| ImportKind::CrateInternal {
+        target_segment: "domain".into(),
+        target_layer: target_layer.map(Into::into),
+    };
+    let external = |resolved_layer: Option<&str>| ImportKind::ExternalCrate {
+        crate_name: "serde".into(),
+        resolved_layer: resolved_layer.map(Into::into),
+    };
+    let cases = [
+        (
+            crate_internal(Some("domain")),
+            "crate::domain → layer domain",
+        ),
+        (crate_internal(None), "crate::domain → unresolved"),
+        (
+            external(Some("adapters")),
+            "external serde → layer adapters",
+        ),
+        (external(None), "external serde → no mapping"),
+    ];
+    for (kind, tail) in cases {
+        let mut r = base_report();
+        r.imports = vec![ImportEntry {
+            line: 1,
+            rendered: "use x;".into(),
+            kind,
+        }];
+        let text = r.render();
+        assert!(text.contains(tail), "{tail}: {text}");
+    }
 }

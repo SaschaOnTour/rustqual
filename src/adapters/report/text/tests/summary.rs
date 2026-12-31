@@ -11,6 +11,7 @@ fn entry(file: &str, line: usize, category: &'static str, function_name: &str) -
     FindingEntry {
         file: file.into(),
         line,
+        column: None,
         category,
         detail: String::new(),
         function_name: function_name.into(),

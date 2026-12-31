@@ -80,10 +80,11 @@ impl FunctionLimits {
 /// State record for a single analyzed function.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FunctionRecord {
-    /// Function identity.
+    /// Function identity: file, line and column of its name.
     pub name: String,
     pub file: String,
     pub line: usize,
+    pub column: usize,
     /// Pre-computed `MyStruct::method` or `free_fn` form.
     pub qualified_name: String,
     /// Parent impl type when the function is a method (e.g. `MyStruct`).
@@ -104,10 +105,9 @@ pub struct FunctionRecord {
 
     /// Function shape.
     pub parameter_count: usize,
-    /// Whether the function takes `self`: only such a one can be called as
-    /// a method (`x.f()`).
-    pub has_receiver: bool,
-    pub own_calls: Vec<String>,
+    /// Where the functions its calls reach stand, resolved once for every
+    /// reader: what the call graph draws.
+    pub callees: Vec<crate::domain::FunctionPlace>,
     pub is_trait_impl: bool,
     /// Refactoring effort estimate, populated for violations only.
     pub effort_score: Option<f64>,
@@ -115,4 +115,25 @@ pub struct FunctionRecord {
     /// Whether `// qual:allow(iosp)` excuses the IOSP violation; it excuses
     /// nothing else.
     pub iosp_suppressed: bool,
+}
+
+/// An own call that sees functions declared in a body around it: what it
+/// reaches is known by where it stands, not by its name alone.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LocalCall {
+    /// The call as written: `b`, `.b()`, `S::b`.
+    pub name: String,
+    /// Where the names of the functions it can reach stand (line, 0-based
+    /// column, in the caller's file).
+    pub places: Vec<(usize, usize)>,
+    /// Whether it reaches nothing else: a local `fn b` hides every other
+    /// `b`. A method call (`x.b()`) may still be another type's method.
+    pub only: bool,
+}
+
+impl FunctionRecord {
+    /// Where its name stands: what a finding about it names.
+    pub fn place(&self) -> crate::domain::FunctionPlace {
+        crate::domain::FunctionPlace::new(&self.file, self.line, self.column)
+    }
 }

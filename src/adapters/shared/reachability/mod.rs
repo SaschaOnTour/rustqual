@@ -29,10 +29,13 @@
 //! `dry::call_targets`), so declarations alone cannot attribute a call.
 
 mod collect;
+mod keys;
+mod module_places;
 
 use std::collections::{HashMap, HashSet};
 
 use collect::{walk_crate_tree, GlobUse, ModuleTree, ReexportUse};
+pub(crate) use module_places::{module_places, Module, ModulePlaces};
 
 /// Which items a consumer outside the crate can name.
 pub(crate) struct ExternalReach {

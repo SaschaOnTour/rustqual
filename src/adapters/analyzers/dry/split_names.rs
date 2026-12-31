@@ -13,6 +13,7 @@ use syn::visit::Visit;
 
 use crate::adapters::shared::use_tree::UseLeaves;
 
+use super::call_kinds::{CallKind, ContextKinds};
 use super::use_bindings::ContextUses;
 
 use super::{has_cfg_test, is_test_scope};
@@ -47,7 +48,7 @@ impl ContextRefs {
 }
 
 /// The two sets plus the switch between them.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct SplitNames {
     pub(crate) refs: ContextRefs,
     /// The subset of `refs` used *unqualified*: a bare `perform()`, the first
@@ -56,6 +57,8 @@ pub(crate) struct SplitNames {
     /// `use` bound, so only these drive the implications.
     pub(crate) heads: ContextRefs,
     pub(crate) uses: ContextUses,
+    /// What the calls of each name say about what it runs — see `call_kinds`.
+    pub(crate) kinds: ContextKinds,
     pub(crate) in_test: bool,
 }
 
@@ -90,11 +93,19 @@ impl SplitNames {
         self.heads.tests.extend(other.heads.tests);
         self.uses.production.extend(other.uses.production);
         self.uses.tests.extend(other.uses.tests);
+        self.kinds.absorb(&other.kinds);
+    }
+
+    /// Note what one use of `name` says about what it runs.
+    /// Trivial: delegates with the current context.
+    pub(crate) fn note_kind(&mut self, name: &str, kind: CallKind) {
+        self.kinds.note(self.in_test, name, kind);
     }
 
     /// Record a name that is both a reference and a head.
     /// Operation: two inserts, no own calls.
     pub(crate) fn record_head(&mut self, name: String) {
+        self.note_kind(&name, CallKind::Either);
         self.heads.set(self.in_test).insert(name.clone());
         self.refs.set(self.in_test).insert(name);
     }

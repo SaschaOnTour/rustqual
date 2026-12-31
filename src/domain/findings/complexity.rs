@@ -74,10 +74,12 @@ impl ComplexityFindingKind {
 pub struct ComplexityFinding {
     /// Common metadata.
     pub common: Finding,
-    /// The function's qualified name. File and line do not say which
-    /// function it is: two can share a line, and a magic number stands at
-    /// its own line.
+    /// The function's qualified name, as every finding about it shows it.
     pub function: String,
+    /// Where the function's name stands: which function it is. The finding's
+    /// own line does not say, two functions can share a line, and a magic
+    /// number stands at its own line.
+    pub function_at: crate::domain::FunctionPlace,
     /// Which threshold this finding describes.
     pub kind: ComplexityFindingKind,
     /// The actual measured value (e.g. cognitive complexity = 23).

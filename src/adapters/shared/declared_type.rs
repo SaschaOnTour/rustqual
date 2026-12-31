@@ -36,6 +36,9 @@ pub struct DeclaredType {
     pub kind: TypeItemKind,
     pub file: String,
     pub line: usize,
+    /// 0-based column of the name, in characters: with file and line where
+    /// the name stands.
+    pub column: usize,
     /// Declared in test code — a `#[cfg(test)]` module or a test-only file.
     pub is_test: bool,
     /// Excused from the dead-code question by an attribute: an

@@ -32,7 +32,7 @@ pub use coupling::{
 };
 pub use dry::{
     DryFinding, DryFindingDetails, DryFindingKind, DuplicateParticipant, FragmentParticipant,
-    RepeatedMatchParticipant,
+    GroupMember, RepeatedMatchParticipant,
 };
 pub use iosp::{CallLocation, IospFinding, LogicLocation};
 pub use orphan::{MarkerKind, OrphanKind, OrphanSuppression};

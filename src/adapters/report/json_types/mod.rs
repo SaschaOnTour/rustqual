@@ -86,7 +86,16 @@ pub struct JsonOrphanSuppression {
 pub(crate) struct JsonWildcardWarning {
     pub(crate) file: String,
     pub(crate) line: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) column: Option<usize>,
     pub(crate) module_path: String,
+    /// The function whose body holds the import, absent at module level.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) function: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) function_line: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) function_column: Option<usize>,
 }
 
 #[derive(serde::Serialize)]

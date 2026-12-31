@@ -7,14 +7,14 @@ use super::*;
 /// What DRY-002 says about the function `Comp` in `code`.
 fn judged(code: &str) -> Option<String> {
     let warnings = detect_unmarked(code).into_iter();
-    let found = warnings.into_iter().find(|w| w.function_name == "Comp");
+    let found = warnings.into_iter().find(|w| w.function_name() == "Comp");
     found.map(|w| format!("{:?}", w.kind))
 }
 
 /// The functions DRY-002 reports in `code`.
 pub(super) fn dead(code: &str) -> Vec<String> {
     let warnings = detect_unmarked(code).into_iter();
-    warnings.map(|w| w.function_name).collect()
+    warnings.map(|w| w.function_name().to_string()).collect()
 }
 
 #[test]
@@ -164,7 +164,7 @@ fn a_router_renders_the_components_its_routes_name() {
              #[layout(Frame)] #[route(\"/\")] Home {{}}, #[route(\"/p\", Page)] Other {{}} }}"
         );
         let found = detect_unmarked(&code);
-        let names = found.iter().map(|w| w.function_name.clone());
+        let names = found.iter().map(|w| w.function_name().to_string());
         names.collect::<Vec<_>>()
     };
     assert_eq!(of("Routable"), ["Card"]);
@@ -228,7 +228,7 @@ fn a_route_names_the_page_alone() {
              fn view() {{}} fn pages() {{}} fn Home() {{}} fn Nav() {{}}"
         );
         let found = detect_unmarked(&code);
-        let mut found: Vec<&str> = found.iter().map(|w| w.function_name.as_str()).collect();
+        let mut found: Vec<&str> = found.iter().map(|w| w.function_name()).collect();
         found.sort_unstable();
         assert_eq!(found, dead, "{attributes}");
     }
@@ -258,7 +258,7 @@ fn only_what_a_router_reads_names_a_page() {
              fn Home() -> Element {{ x }} fn Card() -> usize {{ 1 }}"
         );
         let found = detect_unmarked(&code);
-        let found: Vec<&str> = found.iter().map(|w| w.function_name.as_str()).collect();
+        let found: Vec<&str> = found.iter().map(|w| w.function_name()).collect();
         assert_eq!(found, dead, "{attribute}");
     }
 }

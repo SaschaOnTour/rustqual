@@ -88,7 +88,8 @@ pub(super) fn mark_architecture_suppressions(
             .get(&f.file)
             .map(|sups| {
                 sups.iter().any(|s| {
-                    s.spot.reaches(f.line, crate::findings::ANNOTATION_WINDOW)
+                    s.spot
+                        .reaches(f.line, f.known_column(), crate::findings::ANNOTATION_WINDOW)
                         && s.suppresses(Dimension::Architecture, family, None)
                 })
             })

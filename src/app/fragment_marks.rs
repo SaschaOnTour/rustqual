@@ -20,10 +20,12 @@ use crate::adapters::analyzers::dry::fragments::{FragmentContext, FragmentEntry,
 /// before it, with the line of the marker that reaches it.
 type Nearest = Rc<Vec<Option<(usize, usize)>>>;
 
+/// The line of the marker whose item reaches a place: file, (line, column).
+type MarkerAt<'a> = &'a dyn Fn(&str, (usize, usize)) -> Option<usize>;
+
 /// Questions a marker lookup answers, and what it remembers between groups.
 pub(crate) struct Marks<'a> {
-    /// The line of the marker within the annotation window above `file:line`.
-    at: &'a dyn Fn(&str, usize) -> Option<usize>,
+    at: MarkerAt<'a>,
     /// Whether `file` holds any fragment marker at all.
     anywhere: &'a dyn Fn(&str) -> bool,
     /// Per function, shared by every group of the run.
@@ -32,10 +34,7 @@ pub(crate) struct Marks<'a> {
 
 impl<'a> Marks<'a> {
     /// Operation: construction.
-    pub(crate) fn new(
-        at: &'a dyn Fn(&str, usize) -> Option<usize>,
-        anywhere: &'a dyn Fn(&str) -> bool,
-    ) -> Self {
+    pub(crate) fn new(at: MarkerAt<'a>, anywhere: &'a dyn Fn(&str) -> bool) -> Self {
         Marks {
             at,
             anywhere,
@@ -53,8 +52,8 @@ impl<'a> Marks<'a> {
                     .map(|stmt| {
                         let marker = context
                             .lines
-                            .line(function, stmt)
-                            .and_then(|line| (self.at)(file, line));
+                            .start(function, stmt)
+                            .and_then(|at| (self.at)(file, at));
                         last = marker.map(|m| (stmt, m)).or(last);
                         last
                     })
@@ -113,7 +112,7 @@ impl<'a> Judge<'a> {
                 .map(|(m, line)| (p.stmt - m, line)),
             None => {
                 let e = &self.group.entries[p.entry];
-                (self.marks.at)(&e.file, e.start_line).map(|line| (0, line))
+                (self.marks.at)(&e.file, (e.start_line, e.start_column)).map(|line| (0, line))
             }
         }
     }
@@ -228,8 +227,11 @@ pub(crate) fn settle(group: &mut FragmentGroup, verdict: Verdict) {
     if let (Some(chosen), Some(context)) = (verdict.shown, context) {
         for (entry, stmt) in group.entries.iter_mut().zip(chosen) {
             let Some(stmt) = stmt else { continue };
-            if let Some((start, end)) = context.lines.span(entry.function, stmt, stmt + count - 1) {
-                entry.start_line = start;
+            if let Some(((line, column), end)) =
+                context.lines.span(entry.function, stmt, stmt + count - 1)
+            {
+                entry.start_line = line;
+                entry.start_column = column;
                 entry.end_line = end;
             }
         }

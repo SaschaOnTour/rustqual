@@ -271,3 +271,36 @@ fn a_leaf_module_never_exceeds_the_instability_limit() {
     assert_eq!(limits(0), []);
     assert_eq!(limits(1), [Instability]);
 }
+
+/// Two modules using each other are one circular dependency, named by both.
+#[test]
+fn a_cycle_between_modules_is_a_finding_naming_them() {
+    let analysis = super::analysed_files(&[
+        ("src/lib.rs", "pub mod a;\npub mod b;\n"),
+        (
+            "src/a.rs",
+            "use crate::b::g;\n// qual:api\npub fn f() { g(); }\n",
+        ),
+        (
+            "src/b.rs",
+            "use crate::a::f;\n// qual:api\npub fn g() { f(); }\n",
+        ),
+    ]);
+    let cycles: Vec<_> = analysis
+        .findings
+        .coupling
+        .iter()
+        .filter(|f| f.kind == crate::domain::findings::CouplingFindingKind::Cycle)
+        .collect();
+    assert_eq!(cycles.len(), 1, "{:?}", analysis.findings.coupling);
+    let message = &cycles[0].common.message;
+    let modules = message.strip_prefix("circular dependency: ");
+    let modules = modules.unwrap_or_else(|| panic!("{message}"));
+    let mut names: Vec<&str> = modules
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter(|name| !name.is_empty())
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names, ["a", "b"], "{message}");
+}

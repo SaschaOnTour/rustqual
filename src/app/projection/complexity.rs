@@ -110,10 +110,11 @@ fn push_magic_number_findings(out: &mut Vec<ComplexityFinding>, f: &FunctionAnal
     let meta = ComplexityFindingKind::MagicNumber.meta();
     metrics.magic_numbers.iter().for_each(|mn| {
         out.push(ComplexityFinding {
+            function_at: f.place(),
             common: Finding {
                 file: f.file.clone(),
                 line: mn.line,
-                column: 0,
+                column: None,
                 rule_id: meta.rule_id.into(),
                 message: format!("{} {} in {}", meta.description, mn.value, f.qualified_name),
                 severity: SEV,
@@ -135,10 +136,11 @@ fn threshold(
 ) -> ComplexityFinding {
     let meta = kind.meta();
     ComplexityFinding {
+        function_at: f.place(),
         common: Finding {
             file: f.file.clone(),
             line: f.line,
-            column: 0,
+            column: Some(f.column),
             rule_id: meta.rule_id.into(),
             message: format!(
                 "{} {metric_value} in {}",

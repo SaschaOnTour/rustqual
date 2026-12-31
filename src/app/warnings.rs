@@ -1,67 +1,13 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::adapters::analyzers::iosp::{Classification, FunctionAnalysis};
-use crate::adapters::shared::marked_declaration::{marker_of, MarkerLines};
+use crate::adapters::shared::marked_declaration::MarkerLines;
 use crate::app::complexity_suppressions::{bool_warns, metric_warns};
 use crate::app::limits::function_limits;
 use crate::config::Config;
 use crate::domain::analysis_data::FunctionLimits;
 use crate::findings::Suppression;
 use crate::report::Summary;
-
-/// Remove self-calls from `own_calls` for functions marked with `// qual:recursive`.
-/// Operation: iterates results, checks annotation window, filters self-calls.
-pub(crate) fn apply_recursive_annotations(
-    results: &mut [FunctionAnalysis],
-    recursive_lines: &MarkerLines,
-) {
-    results.iter_mut().for_each(|fa| {
-        let is_marked = marker_of(recursive_lines, &fa.file, fa.line).is_some();
-        if is_marked {
-            let self_name = &fa.name;
-            let qualified = &fa.qualified_name;
-            fa.own_calls
-                .retain(|call| call != self_name && call != qualified);
-        }
-    });
-}
-
-/// Reclassify Violations whose own calls all target safe functions.
-/// Safe = any non-Violation (Operations, Trivials, and Integrations).
-/// Iterates until stable to handle cascading reclassification.
-/// Operation: loop + set operations, no own calls.
-pub(crate) fn apply_leaf_reclassification(results: &mut [FunctionAnalysis]) {
-    loop {
-        let safe_names: HashSet<String> = results
-            .iter()
-            .filter(|f| !matches!(f.classification, Classification::Violation { .. }))
-            .flat_map(|f| {
-                [
-                    f.name.clone(),
-                    f.qualified_name.clone(),
-                    format!(".{}()", f.name),
-                ]
-            })
-            .collect();
-
-        let mut changed = false;
-        results.iter_mut().for_each(|fa| {
-            if matches!(fa.classification, Classification::Violation { .. })
-                && fa.own_calls.iter().all(|call| safe_names.contains(call))
-            {
-                fa.classification = Classification::Operation;
-                fa.own_calls.clear();
-                fa.severity = None;
-                fa.effort_score = None;
-                changed = true;
-            }
-        });
-
-        if !changed {
-            break;
-        }
-    }
-}
 
 /// Reclassify IOSP violations in test functions as Trivial.
 /// Operation: iterates results, reclassifies matching entries.
@@ -82,7 +28,7 @@ pub(super) fn exclude_test_violations(results: &mut [FunctionAnalysis]) {
 pub(super) fn apply_file_suppressions(fa: &mut FunctionAnalysis, suppressions: &[Suppression]) {
     let covers_iosp = |s: &Suppression| s.covers(crate::findings::Dimension::Iosp);
     let window = crate::findings::ANNOTATION_WINDOW;
-    let is_adjacent = |s: &Suppression| s.spot.reaches(fa.line, window);
+    let is_adjacent = |s: &Suppression| s.spot.reaches(fa.line, Some(fa.column), window);
 
     fa.iosp_suppressed = fa.iosp_suppressed
         || suppressions
@@ -161,7 +107,8 @@ fn has_error_handling_issue(
 /// Trivial: delegation to `MarkerSpot::reaches`.
 fn is_unsafe_allowed(fa: &FunctionAnalysis, unsafe_allow_lines: &MarkerLines) -> bool {
     let mut spots = unsafe_allow_lines.get(&fa.file).into_iter().flatten();
-    spots.any(|spot| spot.reaches(fa.line, crate::findings::ANNOTATION_WINDOW))
+    let window = crate::findings::ANNOTATION_WINDOW;
+    spots.any(|spot| spot.reaches(fa.line, Some(fa.column), window))
 }
 
 /// Config-derived thresholds/toggles for the extended complexity checks.

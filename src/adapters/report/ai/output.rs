@@ -49,6 +49,7 @@ pub(super) fn orphan_suppression_entries(
                 "category": "orphan_suppression",
                 "kind": w.kind.json_kind(),
                 "line": w.line,
+                "column": null,
                 "fn": "",
                 "detail": detail,
             })

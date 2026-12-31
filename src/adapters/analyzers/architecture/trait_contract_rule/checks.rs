@@ -321,7 +321,7 @@ fn hit_at(
     MatchLocation {
         file: site.path.to_string(),
         line: start.line,
-        column: start.column,
+        column: Some(start.column),
         kind: ViolationKind::TraitContract {
             trait_name: site.t.ident.to_string(),
             check,

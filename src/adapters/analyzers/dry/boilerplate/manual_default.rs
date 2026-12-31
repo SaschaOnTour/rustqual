@@ -53,6 +53,7 @@ pub(super) fn check_manual_default(
                         return None;
                     }
                     Some(BoilerplateFind {
+                        function_column: None,
                         pattern_id: "BP-005".to_string(),
                         file: file.clone(),
                         line: imp.self_ty.span().start().line,

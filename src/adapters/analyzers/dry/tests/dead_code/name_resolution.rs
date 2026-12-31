@@ -12,7 +12,7 @@ fn a_qualified_call_may_reach_a_binding_in_its_module_known_limit() {
         use n::work as perform;\nfn main() { m::perform(); }";
     let found = dead_code_warnings(&parse(code));
     assert!(
-        !found.iter().any(|w| w.function_name == "work"),
+        !found.iter().any(|w| w.function_name() == "work"),
         "{found:?}"
     );
 }
@@ -27,7 +27,7 @@ fn a_module_qualifier_is_not_a_call_of_a_same_named_function() {
         fn main() { facade::perform(); }";
     let found = dead_code_warnings(&parse(code));
     assert!(
-        found.iter().any(|w| w.function_name == "facade"),
+        found.iter().any(|w| w.function_name() == "facade"),
         "{found:?}"
     );
 }
@@ -41,7 +41,7 @@ fn a_metavariable_is_not_a_call_of_a_same_named_function() {
     // `qual:api`.
     let code = "fn f() { let x = 1; }\nmacro_rules! run { ($f:path) => { $f() }; }\nfn main() {}";
     let found = dead_code_warnings(&parse(code));
-    assert!(found.iter().any(|w| w.function_name == "f"), "{found:?}");
+    assert!(found.iter().any(|w| w.function_name() == "f"), "{found:?}");
 }
 
 #[test]
@@ -56,7 +56,10 @@ fn a_binding_a_metavariable_would_create_is_not_seen_known_limit() {
         macro_rules! expose { ($name:ident) => { pub use crate::real as $name; }; }\nexpose!(Alias);\n\
         fn main() { Alias(); }";
     let found = dead_code_warnings(&parse(code));
-    assert!(found.iter().any(|w| w.function_name == "real"), "{found:?}");
+    assert!(
+        found.iter().any(|w| w.function_name() == "real"),
+        "{found:?}"
+    );
 }
 
 #[test]
@@ -72,7 +75,7 @@ fn a_use_of_a_local_type_may_be_a_use_of_a_crate_known_limit() {
         mod other { pub fn work() { let x = 1; } }\nuse other::work as perform;\nfn main() { API::perform(); }";
     let found = dead_code_warnings(&parse(code));
     assert!(
-        !found.iter().any(|w| w.function_name == "work"),
+        !found.iter().any(|w| w.function_name() == "work"),
         "{found:?}"
     );
 }
@@ -84,7 +87,10 @@ fn an_associated_function_is_not_a_renamed_import() {
     let code = "struct Type;\nimpl Type { pub fn perform() { let x = 1; } }\n\
         mod n { pub fn work() { let x = 1; } }\nuse n::work as perform;\nfn main() { Type::perform(); }";
     let found = dead_code_warnings(&parse(code));
-    assert!(found.iter().any(|w| w.function_name == "work"), "{found:?}");
+    assert!(
+        found.iter().any(|w| w.function_name() == "work"),
+        "{found:?}"
+    );
 }
 
 #[test]
@@ -100,7 +106,7 @@ fn a_rename_serves_every_caller_of_its_name_known_limit() {
         fn main() { b::go(); }";
     let found = dead_code_warnings(&parse(code));
     assert!(
-        !found.iter().any(|w| w.function_name == "dead"),
+        !found.iter().any(|w| w.function_name() == "dead"),
         "{found:?}"
     );
 }

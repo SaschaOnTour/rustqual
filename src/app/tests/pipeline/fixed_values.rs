@@ -162,3 +162,16 @@ fn a_value_is_fixed_only_if_all_its_parts_are() {
         assert_eq!(found, [Kind::MagicNumber], "gives nothing back: {body}");
     }
 }
+
+/// A call through a trait is no own call where the same call written without
+/// the trait is none (`u64::from`): a fixed value made by it stays one, also
+/// beside a workspace `impl From` (#89 review).
+#[test]
+fn a_call_through_a_trait_keeps_a_fixed_value_fixed() {
+    let made =
+        "pub struct W(pub u64);\nimpl From<u8> for W { fn from(v: u8) -> Self { W(v as u64) } }\n";
+    for call in ["<u64 as From<u8>>::from(100)", "u64::from(100u8)"] {
+        let code = format!("{made}pub fn hundred() -> u64 {{ {call} }}\n");
+        assert!(is_quiet(&code), "{call}");
+    }
+}

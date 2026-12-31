@@ -44,6 +44,7 @@ pub(crate) fn detect_oi(
                 let mut candidates = defs.to_vec();
                 candidates.sort();
                 warnings.push(StructuralWarning {
+                    function_column: None,
                     file: impl_file.clone(),
                     line: *impl_line,
                     name: type_name.clone(),

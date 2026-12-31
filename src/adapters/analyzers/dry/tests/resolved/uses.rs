@@ -110,7 +110,7 @@ fn a_raw_name_is_the_same_name() {
             ("b/src/lib.rs", "pub fn ‹+r#try=try().@b›() {}"),
             ("a/src/lib.rs", a),
         ]);
-        let declaration = ("b/src/lib.rs", 1, "r#try");
+        let declaration = ("b/src/lib.rs", (1, "pub fn ".len()), "r#try");
         let resolved = super::resolved_of(
             &code.index,
             &code.parsed,

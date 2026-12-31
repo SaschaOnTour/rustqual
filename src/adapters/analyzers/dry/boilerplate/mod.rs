@@ -1,3 +1,4 @@
+use crate::adapters::shared::text_names::placeholder_names;
 use crate::config::sections::BoilerplateConfig;
 
 // ── Result type ────────────────────────────────────────────────
@@ -8,6 +9,9 @@ pub struct BoilerplateFind {
     pub pattern_id: String,
     pub file: String,
     pub line: usize,
+    /// For a find about one function, the 0-based column of its name, which
+    /// then stands at `line`: which function it is.
+    pub function_column: Option<usize>,
     pub struct_name: Option<String>,
     pub description: String,
     pub suggestion: String,
@@ -183,10 +187,81 @@ pub(crate) fn is_repetitive_enum_mapping(arms: &[syn::Arm]) -> bool {
             return false;
         }
         // Pattern must be a simple enum variant
-        is_simple_enum_pattern(&arm.pat)
-            // Body must be a path expression (enum variant) or call
-            && matches!(&*arm.body, syn::Expr::Path(_) | syn::Expr::Call(_))
+        is_simple_enum_pattern(&arm.pat) && is_mapped_value(&arm.body)
     })
+}
+
+/// A value an arm maps its variant onto: a path (a variant, a constant), a
+/// variant or tuple struct built from anything (`Shade::Red(x)`), what a type
+/// makes of constants (`Box::new(Add)`, `u32::from(A)`, `Level::fast()`), or
+/// what a function makes of constants alone (`make("a", -1)`). A call with
+/// what the arm has (`print_json(report)`, `Self::print_json(report)`), or a
+/// free function with nothing (`run_json()`), runs something: one per arm
+/// dispatches, and maps nothing.
+/// Operation: shape check.
+fn is_mapped_value(body: &syn::Expr) -> bool {
+    const PRIMITIVES: &[&str] = &[
+        "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize",
+        "f32", "f64", "bool", "char", "str",
+    ];
+    let is_type = |name: &str| name.starts_with(char::is_uppercase) || PRIMITIVES.contains(&name);
+    // Whether a path's last name is a type's (a variant, a unit struct, a
+    // constant), and whether a type stands in front of it. A lowercase name
+    // behind a type (`Self::handle`) is a function handed on, no constant.
+    let shape = |path: &syn::Path| {
+        let mut names = path.segments.iter().rev().map(|s| s.ident.to_string());
+        let last = names.next().is_some_and(|last| is_type(&last));
+        (last, names.next().is_some_and(|q| is_type(&q)))
+    };
+    let constant = |arg: &syn::Expr| is_constant(arg, &|p| shape(p).0);
+    match body {
+        syn::Expr::Path(_) => true,
+        syn::Expr::Call(call) => {
+            let (builds, typed) = match &*call.func {
+                syn::Expr::Path(p) => shape(&p.path),
+                _ => (false, false),
+            };
+            let of_constants = call.args.iter().all(constant);
+            builds || of_constants && (typed || !call.args.is_empty())
+        }
+        _ => false,
+    }
+}
+
+/// Whether `arg` is a constant: a literal, a negated one, a path whose last
+/// name is a type's (`type_named`), a variant or tuple struct built of
+/// constants (`Some("a")`), or a macro whose input reads as constants alone
+/// (`vec![1, 2]`, `include_bytes!("x")`); `vec![x]`, `Some(x)`,
+/// `format!("{x}")` and a macro whose input reads as no expression may hold
+/// what the arm has.
+/// Operation: recursion over constructor arguments and macro inputs.
+// qual:recursive
+fn is_constant(arg: &syn::Expr, type_named: &dyn Fn(&syn::Path) -> bool) -> bool {
+    match arg {
+        syn::Expr::Lit(_) => true,
+        // A macro is a constant if it reads as constants alone, none of them
+        // a format string with a named placeholder (`format!("{report}")`).
+        syn::Expr::Macro(m) => {
+            let inner = crate::adapters::shared::macro_tokens::recover_exprs(&m.mac.tokens);
+            let names = |e: &syn::Expr| match e {
+                syn::Expr::Lit(syn::ExprLit {
+                    lit: syn::Lit::Str(text),
+                    ..
+                }) => !placeholder_names(&text.value()).is_empty(),
+                _ => false,
+            };
+            !inner.is_empty()
+                && !inner.iter().any(names)
+                && inner.iter().all(|e| is_constant(e, type_named))
+        }
+        syn::Expr::Unary(u) => matches!(&*u.expr, syn::Expr::Lit(_)),
+        syn::Expr::Path(p) => type_named(&p.path),
+        syn::Expr::Call(call) => {
+            let builds = matches!(&*call.func, syn::Expr::Path(p) if type_named(&p.path));
+            builds && call.args.iter().all(|e| is_constant(e, type_named))
+        }
+        _ => false,
+    }
 }
 
 pub(crate) fn count_field_clones(expr: &syn::Expr) -> usize {

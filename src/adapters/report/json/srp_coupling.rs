@@ -156,6 +156,7 @@ fn collect_param_and_name_into(f: &SrpFinding, lists: &mut SrpLists) {
             function_name: function_name.clone(),
             file: f.common.file.clone(),
             line: f.common.line,
+            column: f.common.shown_column(),
             parameter_count: *parameter_count,
         }),
         (SrpFindingKind::TopiclessName, SrpFindingDetails::TopiclessName { module }) => {
@@ -215,6 +216,7 @@ fn make_row(
     JsonStructuralWarning {
         file: common.file.clone(),
         line: common.line,
+        column: common.shown_column(),
         name: item_name.to_string(),
         code: code.to_string(),
         detail: detail.to_string(),

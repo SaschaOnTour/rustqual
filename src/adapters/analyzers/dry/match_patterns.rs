@@ -21,7 +21,12 @@ pub struct RepeatedMatchGroup {
 pub struct RepeatedMatchEntry {
     pub file: String,
     pub line: usize,
+    /// 0-based column of its `match`: another item may stand on the line.
+    pub column: usize,
     pub function_name: String,
+    /// Line and 0-based column of the function's name: which function the
+    /// match stands in.
+    pub function_at: (usize, usize),
     pub arm_count: usize,
 }
 
@@ -29,7 +34,9 @@ pub struct RepeatedMatchEntry {
 pub(crate) struct CollectedMatch {
     pub(crate) file: String,
     pub(crate) line: usize,
+    pub(crate) column: usize,
     pub(crate) function_name: String,
+    pub(crate) function_at: (usize, usize),
     pub(crate) arm_count: usize,
     pub(crate) hash: u64,
     pub(crate) enum_name: String,
@@ -43,6 +50,8 @@ struct MatchPatternCollector {
     /// so same-named items in different modules or impls aren't merged
     /// in grouping.
     current_fn: String,
+    /// Line and column of the current function's name.
+    current_fn_at: (usize, usize),
     /// Enclosing `impl Type` type name while visiting its methods; empty
     /// for free functions.
     current_impl_type: String,
@@ -58,6 +67,7 @@ impl FileVisitor for MatchPatternCollector {
         // matching the other DRY collectors (e.g. wildcards.rs).
         self.file = file_path.replace('\\', "/");
         self.current_fn = String::new();
+        self.current_fn_at = (0, 0);
         self.current_impl_type = String::new();
         self.module_stack.clear();
     }
@@ -73,27 +83,57 @@ fn qualify_with_modules(stack: &[String], tail: &str) -> String {
     }
 }
 
-impl<'ast> Visit<'ast> for MatchPatternCollector {
-    fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
-        let qualified = qualify_with_modules(&self.module_stack, &node.sig.ident.to_string());
-        let prev = std::mem::replace(&mut self.current_fn, qualified);
-        syn::visit::visit_item_fn(self, node);
-        self.current_fn = prev;
-    }
-
-    fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
-        let method = node.sig.ident.to_string();
-        // Compose `mod1::mod2::Type::method` (or shorter if the impl /
-        // module stack is empty).
+impl MatchPatternCollector {
+    /// Walk a method named by `ident` with it as the current function:
+    /// `mod1::mod2::Type::method` (or shorter if the impl / module stack is
+    /// empty).
+    /// Operation: scope bookkeeping around the walk.
+    fn method_scope(&mut self, ident: &syn::Ident, walk: impl FnOnce(&mut Self)) {
+        let method = ident.to_string();
         let type_qualified = if self.current_impl_type.is_empty() {
             method
         } else {
             format!("{}::{}", self.current_impl_type, method)
         };
         let qualified = qualify_with_modules(&self.module_stack, &type_qualified);
+        let start = ident.span().start();
         let prev = std::mem::replace(&mut self.current_fn, qualified);
-        syn::visit::visit_impl_item_fn(self, node);
+        let prev_at = std::mem::replace(&mut self.current_fn_at, (start.line, start.column));
+        walk(self);
         self.current_fn = prev;
+        self.current_fn_at = prev_at;
+    }
+}
+
+impl<'ast> Visit<'ast> for MatchPatternCollector {
+    fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
+        let qualified = qualify_with_modules(&self.module_stack, &node.sig.ident.to_string());
+        let start = node.sig.ident.span().start();
+        let prev = std::mem::replace(&mut self.current_fn, qualified);
+        let prev_at = std::mem::replace(&mut self.current_fn_at, (start.line, start.column));
+        syn::visit::visit_item_fn(self, node);
+        self.current_fn = prev;
+        self.current_fn_at = prev_at;
+    }
+
+    fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
+        self.method_scope(&node.sig.ident, |c| syn::visit::visit_impl_item_fn(c, node));
+    }
+
+    /// A default method of a trait is a function of its own, named
+    /// `Trait::method`; a signature without a body holds no match.
+    fn visit_trait_item_fn(&mut self, node: &'ast syn::TraitItemFn) {
+        if node.default.is_some() {
+            self.method_scope(&node.sig.ident, |c| {
+                syn::visit::visit_trait_item_fn(c, node)
+            });
+        }
+    }
+
+    fn visit_item_trait(&mut self, node: &'ast syn::ItemTrait) {
+        let prev = std::mem::replace(&mut self.current_impl_type, node.ident.to_string());
+        syn::visit::visit_item_trait(self, node);
+        self.current_impl_type = prev;
     }
 
     fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
@@ -137,12 +177,14 @@ impl<'ast> Visit<'ast> for MatchPatternCollector {
             };
             let hash = normalize(node);
             let enum_name = extract_enum_name(node);
-            let line = node.match_token.span.start().line;
+            let at = node.match_token.span.start();
 
             self.collected.push(CollectedMatch {
                 file: self.file.clone(),
-                line,
+                line: at.line,
+                column: at.column,
                 function_name: self.current_fn.clone(),
+                function_at: self.current_fn_at,
                 arm_count: node.arms.len(),
                 hash,
                 enum_name,
@@ -159,6 +201,7 @@ pub fn detect_repeated_matches(parsed: &[(String, String, syn::File)]) -> Vec<Re
         file: String::new(),
         collected: Vec::new(),
         current_fn: String::new(),
+        current_fn_at: (0, 0),
         current_impl_type: String::new(),
         module_stack: Vec::new(),
     };
@@ -181,7 +224,9 @@ fn project_group(entries: Vec<CollectedMatch>) -> RepeatedMatchGroup {
         .map(|e| RepeatedMatchEntry {
             file: e.file,
             line: e.line,
+            column: e.column,
             function_name: e.function_name,
+            function_at: e.function_at,
             arm_count: e.arm_count,
         })
         .collect();

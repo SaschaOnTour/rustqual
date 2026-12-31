@@ -110,7 +110,7 @@ impl<'a> Uses<'a> {
         let defined = names.iter().filter(|n| n.defines);
         for name in defined {
             if let Some(id) = name.symbol {
-                declare(id, (path, name.place.0, name.text));
+                declare(id, (path, name.place, name.text));
             }
         }
         let of_tests = names.iter().filter(|n| n.defines && in_test(n.place));

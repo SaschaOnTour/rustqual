@@ -9,10 +9,10 @@ use crate::report::dot::*;
 
 pub(super) fn make_record(name: &str, classification: FunctionClassification) -> FunctionRecord {
     FunctionRecord {
-        has_receiver: false,
         name: name.to_string(),
         file: "test.rs".to_string(),
         line: 1,
+        column: 0,
         qualified_name: name.to_string(),
         parent_type: None,
         classification,
@@ -20,7 +20,7 @@ pub(super) fn make_record(name: &str, classification: FunctionClassification) ->
         complexity: None,
         limits: Default::default(),
         parameter_count: 0,
-        own_calls: vec![],
+        callees: vec![],
         is_trait_impl: false,
         effort_score: None,
         iosp_suppressed: false,
@@ -148,8 +148,13 @@ fn test_dot_render_returns_digraph_envelope() {
 #[test]
 fn test_dot_render_emits_node_and_edge_for_function_with_calls() {
     let mut caller = make_record("caller", FunctionClassification::Integration);
-    caller.own_calls = vec!["callee".to_string()];
-    let callee = make_record("callee", FunctionClassification::Operation);
+    let mut callee = make_record("callee", FunctionClassification::Operation);
+    callee.line = 2;
+    caller.callees = vec![crate::domain::FunctionPlace {
+        file: callee.file.clone(),
+        line: 2,
+        column: callee.column,
+    }];
     let out = render(vec![caller, callee]);
     assert_eq!(labelled_edges(&out), ["caller -> callee"], "{out}");
 }

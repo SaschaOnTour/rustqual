@@ -3,6 +3,7 @@ pub(crate) mod allow_scope;
 pub(crate) mod attribute_refs;
 pub(crate) mod body_uses;
 pub mod boilerplate;
+pub(crate) mod call_kinds;
 pub(crate) mod call_rings;
 mod call_targets;
 pub(crate) mod comparisons;
@@ -10,6 +11,7 @@ mod components;
 pub mod dead_code;
 pub mod dead_types;
 pub(crate) mod declared_fields;
+pub(crate) mod declared_functions;
 pub(crate) mod declared_types;
 pub(crate) mod doc_scan;
 pub(crate) mod expr_shape;
@@ -27,6 +29,7 @@ pub(crate) mod inherited_allow;
 pub(crate) mod liveness;
 pub(crate) mod locals;
 mod macro_calls;
+pub(crate) mod macro_definitions;
 pub(crate) mod macro_input;
 pub(crate) mod macro_reach;
 pub(crate) mod macro_syntax;
@@ -57,6 +60,8 @@ pub struct FunctionHashEntry {
     pub qualified_name: String,
     pub file: String,
     pub line: usize,
+    /// 0-based column of the name: with file and line its identity.
+    pub column: usize,
     pub hash: u64,
     pub tokens: Vec<NormalizedToken>,
 }
@@ -81,7 +86,7 @@ pub(crate) fn collect_declared_functions(
     parsed: &[(String, String, syn::File)],
 ) -> Vec<DeclaredFunction> {
     let mut collector =
-        dead_code::DeclaredFnCollector::new(inherited_allow::inherited_levels(parsed));
+        declared_functions::DeclaredFnCollector::new(inherited_allow::inherited_levels(parsed));
     visit_all_files(parsed, &mut collector);
     collector.functions
 }

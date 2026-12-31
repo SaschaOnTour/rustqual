@@ -64,6 +64,8 @@ pub struct ParamSrpWarning {
     pub function_name: String,
     pub file: String,
     pub line: usize,
+    /// 0-based column of the function's name.
+    pub column: usize,
     pub parameter_count: usize,
     pub suppressed: bool,
 }

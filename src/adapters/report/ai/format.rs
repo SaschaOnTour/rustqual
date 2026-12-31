@@ -81,6 +81,7 @@ fn build_value_entry(
         "category": category,
         "kind": "",
         "line": finding.line,
+        "column": finding.shown_column(),
         "fn": function_name,
         "detail": detail,
     })

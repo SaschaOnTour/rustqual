@@ -51,7 +51,7 @@ fn inspect_handler(
     Some(MatchLocation {
         file: info.file.clone(),
         line: info.line,
-        column: 0,
+        column: None,
         kind: ViolationKind::CallParityNoDelegation {
             fn_name: info.fn_name.clone(),
             adapter_layer: adapter_layer.to_string(),

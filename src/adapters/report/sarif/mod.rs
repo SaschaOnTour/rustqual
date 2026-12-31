@@ -157,7 +157,27 @@ impl<'a> ReporterImpl for SarifReporter<'a> {
         sarif_results.extend(all_rows.into_iter().map(row_to_sarif_value));
         sarif_results.extend(orphans);
         sarif_results.extend(suppression_ratio_result(self.summary));
-        let envelope = json!({
+        let envelope = envelope(
+            rules,
+            invocation(self.summary),
+            sarif_results,
+            (complexity_data, files_data),
+        );
+        serde_json::to_string_pretty(&envelope)
+            .unwrap_or_else(|e| format!("{{\"error\":\"SARIF serialization failed: {e}\"}}"))
+    }
+}
+
+/// The SARIF log around the results: one run with its tool, invocation and
+/// the measured values of every function and file.
+/// Operation: building the JSON object.
+fn envelope(
+    rules: Vec<Value>,
+    invocation: Value,
+    results: Vec<Value>,
+    (functions, files): (Vec<Value>, Vec<Value>),
+) -> Value {
+    json!({
             "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json",
             "version": "2.1.0",
             "runs": [{
@@ -168,20 +188,20 @@ impl<'a> ReporterImpl for SarifReporter<'a> {
                         "rules": rules,
                     }
                 },
-                "invocations": [invocation(self.summary)],
-                "results": sarif_results,
+                "invocations": [invocation],
+                // rustqual counts columns in characters, which SARIF calls
+                // Unicode code points (its default is UTF-16 code units).
+                "columnKind": "unicodeCodePoints",
+                "results": results,
                 // What every function and file measures against its limit,
                 // also below it, as `json` shows it: a SARIF consumer that
                 // only reads results ignores this bag.
                 "properties": {
-                    "functions": complexity_data,
-                    "files": files_data,
+                    "functions": functions,
+                    "files": files,
                 },
             }]
-        });
-        serde_json::to_string_pretty(&envelope)
-            .unwrap_or_else(|e| format!("{{\"error\":\"SARIF serialization failed: {e}\"}}"))
-    }
+    })
 }
 
 /// Build the rules array: static catalogue + any rule_ids actually
@@ -215,6 +235,16 @@ fn row_from_common(common: &crate::domain::Finding, rule_id: &str) -> SarifResul
     }
 }
 
+/// Where in its file a result stands: its line, and its column where it
+/// has one, counted in Unicode code points as the run declares.
+/// Operation: building the region object.
+fn region(finding: &crate::domain::Finding) -> Value {
+    match finding.shown_column() {
+        Some(column) => json!({ "startLine": finding.line, "startColumn": column }),
+        None => json!({ "startLine": finding.line }),
+    }
+}
+
 fn row_to_sarif_value(r: SarifResultRow) -> Value {
     let level = r.finding.severity.levels().sarif;
     if r.finding.file.is_empty() {
@@ -232,7 +262,7 @@ fn row_to_sarif_value(r: SarifResultRow) -> Value {
             "locations": [{
                 "physicalLocation": {
                     "artifactLocation": { "uri": r.finding.file },
-                    "region": { "startLine": r.finding.line }
+                    "region": region(&r.finding)
                 }
             }]
         })

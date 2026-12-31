@@ -21,14 +21,6 @@ pub enum SrpFindingKind {
     Structural,
 }
 
-impl SrpFindingKind {
-    /// About a file as a whole: reported at its line 1, it names no function
-    /// there.
-    pub fn names_a_file(self) -> bool {
-        matches!(self, Self::ModuleLength | Self::TopiclessName)
-    }
-}
-
 /// One responsibility cluster identified by LCOM4 — a connected
 /// component of methods sharing field accesses.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,4 +78,8 @@ pub struct SrpFinding {
     pub kind: SrpFindingKind,
     /// Per-variant detail.
     pub details: SrpFindingDetails,
+    /// The function the finding is about, as every finding about it names
+    /// it: of a parameter count, or of a structural check of one method.
+    /// `None` for a finding about a struct, a module or a file.
+    pub function: Option<String>,
 }

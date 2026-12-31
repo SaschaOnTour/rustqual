@@ -10,6 +10,7 @@ fn build_iosp_emits_violation_with_logic_and_call_lines() {
     };
     let base = iosp_finding("src/lib.rs", 40);
     let f = IospFinding {
+        function_at: crate::domain::FunctionPlace::default(),
         function: String::new(),
         common: Finding {
             message: "ignored".into(),
@@ -41,6 +42,7 @@ fn build_iosp_names_the_findings_own_function() {
 #[test]
 fn report_complexity_threshold_findings_include_max() {
     let f = ComplexityFinding {
+        function_at: crate::domain::FunctionPlace::default(),
         function: String::new(),
         common: finding_at(
             Dimension::Complexity,
@@ -62,6 +64,7 @@ fn report_complexity_threshold_findings_include_max() {
 #[test]
 fn report_dry_duplicate_includes_partner_locations() {
     let participant = |name: &str, file: &str, line| DuplicateParticipant {
+        function_at: crate::domain::FunctionPlace::new(file, line, 0),
         function_name: name.into(),
         file: file.into(),
         line,
@@ -71,6 +74,7 @@ fn report_dry_duplicate_includes_partner_locations() {
         common: finding_at(Dimension::Dry, "dry/duplicate/exact", "src/a.rs", 10),
         kind: DryFindingKind::DuplicateExact,
         details: DryFindingDetails::Duplicate {
+            member: crate::domain::findings::GroupMember { id: 0, index: 0 },
             participants: vec![
                 participant("fn_a", "src/a.rs", 10),
                 participant("fn_b", "src/b.rs", 20),

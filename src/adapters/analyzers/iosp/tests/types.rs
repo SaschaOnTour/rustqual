@@ -14,6 +14,7 @@ fn test_call_occurrence_display() {
     let co = CallOccurrence {
         name: "helper".to_string(),
         line: 10,
+        local: None,
     };
     assert_eq!(co.to_string(), "helper (line 10)");
 }
@@ -59,6 +60,7 @@ fn test_compute_severity_low() {
         call_locations: vec![CallOccurrence {
             name: "f".into(),
             line: 2,
+            local: None,
         }],
     };
     assert_eq!(compute_severity(&c), Some(Severity::Low));
@@ -80,6 +82,7 @@ fn test_compute_severity_medium() {
         call_locations: vec![CallOccurrence {
             name: "f".into(),
             line: 3,
+            local: None,
         }],
     };
     assert_eq!(compute_severity(&c), Some(Severity::Medium));
@@ -106,14 +109,17 @@ fn test_compute_severity_high() {
             CallOccurrence {
                 name: "a".into(),
                 line: 4,
+                local: None,
             },
             CallOccurrence {
                 name: "b".into(),
                 line: 5,
+                local: None,
             },
             CallOccurrence {
                 name: "c".into(),
                 line: 6,
+                local: None,
             },
         ],
     };

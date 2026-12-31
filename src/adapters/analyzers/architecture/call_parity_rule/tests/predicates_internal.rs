@@ -121,7 +121,7 @@ fn loc(kind: ViolationKind) -> MatchLocation {
     MatchLocation {
         file: "src/cli/a.rs".into(),
         line: 3,
-        column: 0,
+        column: None,
         kind,
     }
 }

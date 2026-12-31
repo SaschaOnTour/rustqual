@@ -14,10 +14,10 @@ pub(crate) fn function_record(
     classification: FunctionClassification,
 ) -> FunctionRecord {
     FunctionRecord {
-        has_receiver: false,
         name: qualified_name.into(),
         file: file.into(),
         line,
+        column: 0,
         qualified_name: qualified_name.into(),
         parent_type: None,
         classification,
@@ -25,7 +25,7 @@ pub(crate) fn function_record(
         complexity: None,
         limits: Default::default(),
         parameter_count: 0,
-        own_calls: vec![],
+        callees: vec![],
         is_trait_impl: false,
         effort_score: None,
         iosp_suppressed: false,

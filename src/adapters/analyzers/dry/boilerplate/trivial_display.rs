@@ -79,6 +79,7 @@ fn build_find(
 ) -> BoilerplateFind {
     let used: Vec<&str> = idioms.iter().copied().collect();
     BoilerplateFind {
+        function_column: None,
         pattern_id: "BP-002".to_string(),
         file: file.to_string(),
         line: imp.self_ty.span().start().line,

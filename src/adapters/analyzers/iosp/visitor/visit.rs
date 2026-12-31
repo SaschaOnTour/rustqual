@@ -8,12 +8,15 @@
 
 use syn::spanned::Spanned;
 use syn::visit::Visit;
-use syn::{Expr, ExprCall, ExprMethodCall};
+use syn::Expr;
 
+use super::asks::{asks, of_loop};
+use super::calls::{walk_call, walk_method_call};
 use super::counts::{count_panic, walk_test_only};
 use super::literals::walk_literal;
 use super::{is_delegation_only_body, is_match_dispatch, is_trivial_match_arm, BodyVisitor};
-use crate::adapters::analyzers::iosp::types::CallOccurrence;
+use crate::adapters::analyzers::iosp::local_items::declared_in;
+use crate::adapters::analyzers::iosp::value_bindings::bound_by;
 use crate::adapters::shared::cfg_test::has_cfg_test;
 use crate::adapters::shared::item_shape::{expr_attrs, item_attrs, stmt_attrs};
 
@@ -26,11 +29,23 @@ impl<'a, 'ast> Visit<'ast> for BodyVisitor<'a> {
         }
     }
 
-    /// A `match` arm only a test build has is test code.
+    /// A `match` arm only a test build has is test code. What its pattern
+    /// binds holds in the arm.
     fn visit_arm(&mut self, arm: &'ast syn::Arm) {
+        self.visible.push(bound_by(&arm.pat));
         match has_cfg_test(&arm.attrs) {
             true => walk_test_only(self, |v| syn::visit::visit_arm(v, arm)),
             false => syn::visit::visit_arm(self, arm),
+        }
+        self.visible.pop();
+    }
+
+    /// What a `let` in a condition binds (`if let`, `while let`, a guard)
+    /// is a value from there on, up to the end of the scope around it.
+    fn visit_expr_let(&mut self, node: &'ast syn::ExprLet) {
+        syn::visit::visit_expr_let(self, node);
+        if let Some(scope) = self.visible.last_mut() {
+            scope.extend(bound_by(&node.pat));
         }
     }
 
@@ -74,6 +89,36 @@ impl<'a, 'ast> Visit<'ast> for BodyVisitor<'a> {
         if !matches!(pat, syn::Pat::Range(_) | syn::Pat::Macro(_)) {
             syn::visit::visit_pat(self, pat);
         }
+    }
+
+    /// A function declared inside the body is measured on its own, so are the
+    /// functions of an `impl`, a trait or a module there: none of them is part
+    /// of this body (`nested::items_in_blocks`).
+    fn visit_item_fn(&mut self, _: &'ast syn::ItemFn) {}
+
+    /// See `visit_item_fn`.
+    fn visit_item_impl(&mut self, _: &'ast syn::ItemImpl) {}
+
+    /// See `visit_item_fn`.
+    fn visit_item_trait(&mut self, _: &'ast syn::ItemTrait) {}
+
+    /// See `visit_item_fn`.
+    fn visit_item_mod(&mut self, _: &'ast syn::ItemMod) {}
+
+    /// What a `let` binds is a value from there on: a call of its name
+    /// calls the value.
+    fn visit_local(&mut self, local: &'ast syn::Local) {
+        syn::visit::visit_local(self, local);
+        if let Some(scope) = self.visible.last_mut() {
+            scope.extend(bound_by(&local.pat));
+        }
+    }
+
+    /// What a block declares, calls inside it can reach.
+    fn visit_block(&mut self, block: &'ast syn::Block) {
+        self.visible.push(declared_in(block));
+        syn::visit::visit_block(self, block);
+        self.visible.pop();
     }
 
     /// Track const item context to suppress magic number detection.
@@ -126,9 +171,17 @@ fn walk_branch(v: &mut BodyVisitor<'_>, expr: &Expr) {
             v.cyclomatic_complexity += 1;
             v.record_hotspot("if", expr_if.if_token.span);
             // IOSP: respects closure leniency
-            v.record_logic("if", expr_if.if_token.span);
+            v.record_logic("if", expr_if.if_token.span, asks(&expr_if.cond));
             v.enter_nesting();
-            syn::visit::visit_expr(v, expr);
+            // What an `if let` binds holds in its condition and the branch
+            // it guards, not in the `else`.
+            v.visible.push(Vec::new());
+            v.visit_expr(&expr_if.cond);
+            v.visit_block(&expr_if.then_branch);
+            v.visible.pop();
+            if let Some((_, otherwise)) = &expr_if.else_branch {
+                v.visit_expr(otherwise);
+            }
             v.exit_nesting();
         }
         Expr::Match(expr_match) => {
@@ -142,7 +195,8 @@ fn walk_branch(v: &mut BodyVisitor<'_>, expr: &Expr) {
             v.cyclomatic_complexity += non_trivial.saturating_sub(1);
             v.record_hotspot("match", expr_match.match_token.span);
             if !is_match_dispatch(&expr_match.arms) {
-                v.record_logic("match", expr_match.match_token.span);
+                let scrutinee = asks(&expr_match.expr);
+                v.record_logic("match", expr_match.match_token.span, scrutinee);
             }
             v.enter_nesting();
             syn::visit::visit_expr(v, expr);
@@ -161,7 +215,8 @@ fn walk_loop(v: &mut BodyVisitor<'_>, expr: &Expr) {
             v.cyclomatic_complexity += 1;
             v.record_hotspot("for", expr_for.for_token.span);
             if !is_delegation_only_body(&expr_for.body.stmts) {
-                v.record_logic("for", expr_for.for_token.span);
+                let iterator = asks(&expr_for.expr);
+                v.record_logic("for", expr_for.for_token.span, iterator);
             }
             // Skip logic detection in the iterator expression (range, .len(), etc.)
             v.in_for_iter = true;
@@ -169,23 +224,29 @@ fn walk_loop(v: &mut BodyVisitor<'_>, expr: &Expr) {
             v.in_for_iter = false;
             v.visit_pat(&expr_for.pat);
             v.enter_nesting();
+            v.visible.push(bound_by(&expr_for.pat));
             v.visit_block(&expr_for.body);
+            v.visible.pop();
             v.exit_nesting();
         }
         Expr::While(expr_while) => {
             v.cognitive_complexity += 1 + v.nesting_depth;
             v.cyclomatic_complexity += 1;
             v.record_hotspot("while", expr_while.while_token.span);
-            v.record_logic("while", expr_while.while_token.span);
+            let condition = asks(&expr_while.cond);
+            v.record_logic("while", expr_while.while_token.span, condition);
             v.enter_nesting();
+            v.visible.push(Vec::new());
             syn::visit::visit_expr(v, expr);
+            v.visible.pop();
             v.exit_nesting();
         }
         Expr::Loop(expr_loop) => {
             v.cognitive_complexity += 1 + v.nesting_depth;
             v.cyclomatic_complexity += 1;
             v.record_hotspot("loop", expr_loop.loop_token.span);
-            v.record_logic("loop", expr_loop.loop_token.span);
+            let body = of_loop(&expr_loop.body.stmts, expr_loop.loop_token.span);
+            v.record_logic("loop", expr_loop.loop_token.span, body);
             v.enter_nesting();
             syn::visit::visit_expr(v, expr);
             v.exit_nesting();
@@ -199,7 +260,8 @@ fn walk_loop(v: &mut BodyVisitor<'_>, expr: &Expr) {
 fn walk_try(v: &mut BodyVisitor<'_>, expr: &Expr) {
     if let Expr::Try(expr_try) = expr {
         if v.config.strict_error_propagation {
-            v.record_logic("?", expr_try.question_token.span());
+            let operand = asks(&expr_try.expr);
+            v.record_logic("?", expr_try.question_token.span(), operand);
         }
     }
     syn::visit::visit_expr(v, expr);
@@ -211,7 +273,7 @@ fn walk_try(v: &mut BodyVisitor<'_>, expr: &Expr) {
 fn walk_binary(v: &mut BodyVisitor<'_>, expr: &Expr) {
     if let Expr::Binary(expr_bin) = expr {
         if let Some(kind) = binary_logic_kind(&expr_bin.op) {
-            v.record_logic(kind, expr_bin.op.span());
+            v.record_logic(kind, expr_bin.op.span(), asks(expr));
         }
         track_boolean_op(v, &expr_bin.op);
     }
@@ -243,9 +305,12 @@ fn walk_scoped(v: &mut BodyVisitor<'_>, expr: &Expr) {
             v.unsafe_block_count += 1;
             syn::visit::visit_expr(v, expr);
         }
-        Expr::Closure(_) => {
+        Expr::Closure(closure) => {
             v.closure_depth += 1;
+            v.visible
+                .push(closure.inputs.iter().flat_map(bound_by).collect());
             syn::visit::visit_expr(v, expr);
+            v.visible.pop();
             v.closure_depth -= 1;
         }
         Expr::Async(_) => {
@@ -267,66 +332,6 @@ fn walk_index(v: &mut BodyVisitor<'_>, expr: &Expr) {
         v.visit_expr(&expr_index.index);
         v.in_index_context -= 1;
     }
-}
-
-/// Free-function calls: record own-function calls (honouring leniency and
-/// `allow_recursion`), then recurse. Operation: name resolution + own-call push.
-fn walk_call(v: &mut BodyVisitor<'_>, expr: &Expr) {
-    // The predicate own-calls live in a closure so this stays an Operation
-    // (closure-internal calls are lenient), not an IOSP Violation.
-    let resolve = |s: &BodyVisitor<'_>, func: &Expr| -> Option<CallOccurrence> {
-        if s.in_lenient_nested_context() {
-            return None;
-        }
-        let name = BodyVisitor::extract_call_name(func)?;
-        let recursive = s.config.allow_recursion && s.is_recursive_call(&name);
-        (!recursive && s.scope.is_own_function(&name)).then(|| CallOccurrence {
-            name,
-            line: func.span().start().line,
-        })
-    };
-    if let Expr::Call(ExprCall { func, .. }) = expr {
-        if let Some(occ) = resolve(v, func) {
-            v.own_calls.push(occ);
-        }
-    }
-    syn::visit::visit_expr(v, expr);
-}
-
-/// Method calls: error-handling counts (always) + own-method calls (honouring
-/// leniency, iterator adaptors, and `allow_recursion`), then recurse.
-/// Operation: method-name classification + own-call push.
-fn walk_method_call(v: &mut BodyVisitor<'_>, expr: &Expr) {
-    let Expr::MethodCall(ExprMethodCall {
-        method, receiver, ..
-    }) = expr
-    else {
-        return;
-    };
-    let method_name = method.to_string();
-    // Error handling: count in ALL contexts (including closures)
-    match method_name.as_str() {
-        "unwrap" => v.unwrap_count += 1,
-        "expect" => v.expect_count += 1,
-        _ => {}
-    }
-    // Predicate own-calls hidden in a closure (lenient) — keeps this an Operation.
-    let resolve = |s: &BodyVisitor<'_>| -> Option<CallOccurrence> {
-        if s.in_lenient_nested_context() {
-            return None;
-        }
-        let is_iterator = BodyVisitor::is_iterator_method(&method_name);
-        let recursive = s.config.allow_recursion && s.is_recursive_call(&method_name);
-        let skip = (is_iterator && !s.config.strict_iterator_chains) || recursive;
-        (!skip && s.is_type_resolved_own_method(&method_name, receiver)).then(|| CallOccurrence {
-            name: format!(".{method_name}()"),
-            line: method.span().start().line,
-        })
-    };
-    if let Some(occ) = resolve(v) {
-        v.own_calls.push(occ);
-    }
-    syn::visit::visit_expr(v, expr);
 }
 
 /// Classify a binary operator as the IOSP "logic kind" it represents, if any.

@@ -54,7 +54,7 @@ impl FunctionCollector<'_> {
         is_trait_impl: bool,
     ) -> Option<FunctionHashEntry> {
         let name = sig.ident.to_string();
-        let line = sig.ident.span().start().line;
+        let start = sig.ident.span().start();
         if self.config.ignore_trait_impls && is_trait_impl {
             return None;
         }
@@ -84,7 +84,8 @@ impl FunctionCollector<'_> {
             name: name.to_string(),
             qualified_name,
             file: self.file.clone(),
-            line,
+            line: start.line,
+            column: start.column,
             hash,
             tokens,
         })
@@ -168,6 +169,8 @@ pub struct DuplicateEntry {
     pub qualified_name: String,
     pub file: String,
     pub line: usize,
+    /// 0-based column of the name: with file and line its identity.
+    pub column: usize,
 }
 
 /// The finding entries for the collected functions at `indices`.
@@ -183,6 +186,7 @@ pub(crate) fn members<'a>(
             qualified_name: entries[i].qualified_name.clone(),
             file: entries[i].file.clone(),
             line: entries[i].line,
+            column: entries[i].column,
         })
         .collect()
 }

@@ -22,7 +22,7 @@ const OPEN: [Case; 10] = [
     ("a method of a stand-in for tests", "len", METHOD, "#[cfg(test)] mod fake { pub struct ‹+Fake=fake/Fake#@a›; impl ‹Fake=fake/Fake#@a› { pub fn ‹+len=fake/impl#[Fake]len().@a›(&self) {} } } pub fn ‹+run@a›() { make().‹len=fake/impl#[Fake]len().@a›() }"),
 ];
 
-const UNUSED: [Case; 14] = [
+const UNUSED: [Case; 15] = [
     ("a binding in a macro body", "len", LEN, "macro_rules! m { () => { let len = 1; } }"),
     ("a first line for the shell", "len", LEN, "#!/usr/bin/env run\nfn ‹+len@a›() {} pub fn ‹+run@a›() { ‹len@a›() }"),
     ("a word of rustdoc's", "hidden", "pub fn ‹+hidden@b›() {}", "#[doc(hidden)] pub fn ‹+run@a›() {}"),
@@ -33,6 +33,7 @@ const UNUSED: [Case; 14] = [
     ("a value of a field in a macro", "len", LEN, "pub struct ‹+Ops=Ops#@a› { ‹+f=Ops#f.@a›: fn() } fn ‹+len@a›() {} pub fn ‹+run@a›() { drop(vec![Ops { ‹f=Ops#f.@a›: ‹len@a› }]) }"),
     ("a struct that holds itself", "Node", "pub struct ‹+Node=Node#@b› { ‹+next=Node#next.@b›: Option<Box<‹Node=Node#@b›>> }", ""),
     ("an enum that holds itself", "Tree", "pub enum ‹+Tree=Tree#@b› { ‹+Leaf=Tree#Leaf#@b›, ‹+Node=Tree#Node#@b›(Box<‹Tree=Tree#@b›>) }", ""),
+    ("a union that points to itself", "Cell", "pub union ‹+Cell=Cell#@b› { ‹+next=Cell#next.@b›: *const ‹Cell=Cell#@b› }", ""),
     ("a parameter of a constructor", "len", LEN, "pub struct ‹+Ops=Ops#@a› { ‹+len=Ops#len.@a›: fn() } impl ‹Ops=Ops#@a› { pub fn ‹+new=impl#[Ops]new().@a›(‹+len=›: fn()) -> Self { Self { ‹len=Ops#len.@a› } } }"),
     ("an item after one a macro sees", "len", "#[tool] mod m {}\npub fn ‹+len@b›() {}", ""),
     ("an attribute that changes nothing", "len", "#[tracing::instrument] pub fn ‹+len@b›() {}", ""),

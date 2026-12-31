@@ -134,8 +134,9 @@ pub(crate) struct Cli {
     #[arg(long)]
     pub sort_by_effort: bool,
 
-    /// Path to an LCOV coverage file for test quality analysis (TQ-004, TQ-005).
-    #[arg(long, value_name = "LCOV_FILE")]
+    /// Path to a coverage report for test quality analysis (TQ-004, TQ-005):
+    /// `llvm-cov`'s JSON export (`cargo llvm-cov --json`). LCOV is not read.
+    #[arg(long, value_name = "FILE")]
     pub coverage: Option<PathBuf>,
 
     /// Path to a SCIP index (`rust-analyzer scip . --output index.scip`). Tells

@@ -9,6 +9,7 @@ mod macro_samples;
 mod macro_tokens;
 mod normalize;
 mod normalize_coverage;
+mod path_segments;
 mod reachability;
 mod scope;
 mod use_tree;

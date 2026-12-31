@@ -33,7 +33,11 @@ pub(crate) fn format_iosp(view: &GithubIospView) -> String {
             logic.join(", "),
             calls.join(", "),
         );
-        out.push_str(&located(level_of(&r.severity), &r.file, r.line, &msg));
+        out.push_str(&located(
+            level_of(&r.severity),
+            (&r.file, r.line, r.column),
+            &msg,
+        ));
     });
     out
 }
@@ -43,8 +47,7 @@ pub(crate) fn format_complexity(view: &GithubComplexityView) -> String {
     view.rows.iter().for_each(|r| {
         out.push_str(&located(
             complexity_level(r.kind),
-            &r.file,
-            r.line,
+            (&r.file, r.line, r.column),
             &r.message,
         ));
     });
@@ -69,7 +72,11 @@ fn format_detail_view<D>(
 ) -> String {
     let mut out = String::new();
     view.rows.iter().for_each(|r| {
-        out.push_str(&located(level_of(&r.severity), &r.file, r.line, &msg(r)));
+        out.push_str(&located(
+            level_of(&r.severity),
+            (&r.file, r.line, r.column),
+            &msg(r),
+        ));
     });
     out
 }
@@ -86,6 +93,7 @@ fn format_dry_message(r: &GithubDetailRow<DryFindingDetails>) -> String {
         DryFindingDetails::Fragment {
             participants,
             statement_count,
+            ..
         } => {
             let names: Vec<&str> = participants
                 .iter()
@@ -201,7 +209,7 @@ pub(crate) fn format_orphan_suppressions(
                     .unwrap_or("tighten the pin or remove it")
             ),
         };
-        out.push_str(&located("warning", &w.file, w.line, &msg));
+        out.push_str(&located("warning", (&w.file, w.line, None), &msg));
     });
     out
 }
@@ -225,16 +233,18 @@ fn complexity_level(kind: ComplexityFindingKind) -> &'static str {
     }
 }
 
-fn located(level: &str, file: &str, line: usize, msg: &str) -> String {
+/// An annotation at `(file, line, column)`, the column 1-based; one without a
+/// place where the finding has none.
+fn located(level: &str, (file, line, column): (&str, usize, Option<usize>), msg: &str) -> String {
     if file.is_empty() || line == 0 {
-        format!("::{level}::{}\n", escape_data(msg))
-    } else {
-        format!(
-            "::{level} file={},line={line}::{}\n",
-            escape_property(file),
-            escape_data(msg),
-        )
+        return format!("::{level}::{}\n", escape_data(msg));
     }
+    let col = column.map(|c| format!(",col={c}")).unwrap_or_default();
+    format!(
+        "::{level} file={},line={line}{col}::{}\n",
+        escape_property(file),
+        escape_data(msg),
+    )
 }
 
 /// A `::notice` for each nearly full file: information, not a finding.
@@ -243,7 +253,7 @@ pub(crate) fn format_nearly_full(files: &[crate::domain::analysis_data::FileReco
     files
         .iter()
         .filter(|f| f.nearly_full)
-        .map(|f| located("notice", &f.file, 1, &note(f)))
+        .map(|f| located("notice", (&f.file, 1, None), &note(f)))
         .collect()
 }
 

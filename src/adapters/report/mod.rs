@@ -2,7 +2,6 @@ mod ai;
 mod baseline;
 mod dot;
 mod dry_dedup;
-mod finding_owner;
 pub(crate) mod findings_list;
 mod github;
 mod html;
@@ -95,6 +94,10 @@ pub struct Summary {
     pub unread_field_warnings: usize,
     /// Whether a coverage report contributed anything at all.
     pub coverage_measured: bool,
+    /// The functions the coverage report gave a run, where their names
+    /// stand: a marker for an uncovered function reaching none of them
+    /// cannot be judged, as nothing could have found the finding.
+    pub measured_functions: Vec<crate::domain::FunctionPlace>,
     /// How many `untested` findings the report did not cover, so the call graph
     /// answered them alone. Partial coverage is the normal case, and a report
     /// naming some other function proves nothing about this one — without this,
@@ -124,9 +127,9 @@ pub struct Summary {
     pub tq_no_sut_warnings: usize,
     /// Number of TQ-003 warnings: untested production functions.
     pub tq_untested_warnings: usize,
-    /// Number of TQ-004 warnings: uncovered production functions (LCOV).
+    /// Number of TQ-004 warnings: uncovered production functions (coverage report).
     pub tq_uncovered_warnings: usize,
-    /// Number of TQ-005 warnings: untested logic branches (LCOV).
+    /// Number of TQ-005 warnings: untested logic branches (coverage report).
     pub tq_untested_logic_warnings: usize,
     /// Number of structural binary check warnings mapped to SRP.
     pub structural_srp_warnings: usize,

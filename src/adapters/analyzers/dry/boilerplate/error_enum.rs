@@ -79,6 +79,7 @@ fn is_single_expr_from(imp: &syn::ItemImpl) -> bool {
 /// Operation: struct construction, no own calls.
 fn bp007(file: &str, line: usize, type_name: &str, count: usize, suggest: &str) -> BoilerplateFind {
     BoilerplateFind {
+        function_column: None,
         pattern_id: "BP-007".to_string(),
         file: file.to_string(),
         line,

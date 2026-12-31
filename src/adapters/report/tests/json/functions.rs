@@ -12,7 +12,7 @@ fn finding_at(file: &str, line: usize) -> Finding {
     Finding {
         file: file.into(),
         line,
-        column: 0,
+        column: None,
         rule_id: "iosp/violation".into(),
         message: "m".into(),
         severity: Severity::High,
@@ -27,14 +27,13 @@ fn violation_record(file: &str, line: usize, name: &str) -> FunctionRecord {
     }
 }
 
-fn function_entry(func_line: usize, iosp_line: usize) -> serde_json::Value {
-    function_entry_of("viol", func_line, iosp_line)
-}
-
-fn function_entry_of(finding_fn: &str, func_line: usize, iosp_line: usize) -> serde_json::Value {
+/// The json entry of `viol`, named at test.rs:5, column 0, beside an IOSP
+/// finding about the function named at `line`:`column`.
+fn function_entry(line: usize, column: usize) -> serde_json::Value {
     let iosp = IospFinding {
-        function: finding_fn.into(),
-        common: finding_at("test.rs", iosp_line),
+        function_at: crate::domain::FunctionPlace::new("test.rs", line, column),
+        function: "viol".into(),
+        common: finding_at("test.rs", line),
         logic_locations: vec![LogicLocation {
             kind: "if".into(),
             line: 1,
@@ -50,7 +49,7 @@ fn function_entry_of(finding_fn: &str, func_line: usize, iosp_line: usize) -> se
             ..Default::default()
         },
         data: AnalysisData {
-            functions: vec![violation_record("test.rs", func_line, "viol")],
+            functions: vec![violation_record("test.rs", 5, "viol")],
             ..Default::default()
         },
     };
@@ -58,25 +57,22 @@ fn function_entry_of(finding_fn: &str, func_line: usize, iosp_line: usize) -> se
 }
 
 #[test]
-fn violation_locations_attach_only_on_exact_line_match() {
-    // Same file + same line → the IOSP finding's logic location is attached.
-    let matched = function_entry(5, 5);
+fn violation_locations_attach_only_to_the_function_named_there() {
+    // The finding is about the function named where `viol`'s name stands:
+    // its logic location is attached.
+    let matched = function_entry(5, 0);
     assert_eq!(
         matched["logic"].as_array().map(Vec::len),
         Some(1),
-        "matching file+line attaches logic: {matched}"
+        "its own finding attaches logic: {matched}"
     );
-    // Same file but a different line → no attachment (pins the `&&`).
-    let mismatched = function_entry(5, 99);
-    assert!(
-        mismatched["logic"].as_array().is_none_or(|a| a.is_empty()),
-        "line mismatch → no logic locations: {mismatched}"
-    );
-    // Same place, another function's finding → no attachment: two
-    // functions can share a line.
-    let other = function_entry_of("other", 5, 5);
-    assert!(
-        other["logic"].as_array().is_none_or(|a| a.is_empty()),
-        "another function's finding → no logic locations: {other}"
-    );
+    // A function named on another line, or at another column of the same
+    // line (two functions can share a line): no attachment.
+    for (line, column) in [(99, 0), (5, 30)] {
+        let other = function_entry(line, column);
+        assert!(
+            other["logic"].as_array().is_none_or(|a| a.is_empty()),
+            "another function's finding → no logic locations: {other}"
+        );
+    }
 }

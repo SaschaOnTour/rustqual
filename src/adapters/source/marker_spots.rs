@@ -6,15 +6,24 @@ use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 
 use crate::adapters::shared::item_shape::item_ident;
-use crate::domain::MarkerSpot;
+use crate::domain::{InnerItem, MarkerSpot};
 
 /// The lines of one item.
 struct ItemLines {
-    /// Where it begins, attributes and doc comments included.
+    /// Where it begins, attributes and doc comments included: line and column.
     start: usize,
-    /// Where its name is, or what stands for one.
+    start_column: usize,
+    /// Where its name is, or what stands for one: line and column.
     header: usize,
+    header_column: usize,
     end: usize,
+    end_column: usize,
+    /// How many blocks it is declared in: more than its own for an item in a
+    /// function's body.
+    depth: usize,
+    /// Whether it holds functions measured on their own: an `fn`, `impl`,
+    /// trait or module.
+    holds_functions: bool,
 }
 
 /// The items of a file, methods and fields included, and its lines, to place annotations.
@@ -33,7 +42,7 @@ impl<'a> Places<'a> {
             block_ends: compute_comment_block_ends(source),
             items: Vec::new(),
         };
-        let walk = |places: &mut Self| ItemWalk(&mut places.items).visit_file(syntax);
+        let walk = |places: &mut Self| ItemWalk(&mut places.items, 0).visit_file(syntax);
         walk(&mut places);
         places
     }
@@ -63,11 +72,27 @@ impl<'a> Places<'a> {
             let next = self.items.iter().find(|item| item.start > start);
             next.map_or(end, |item| end.min(item.start - 1))
         };
+        let inner_items = |of: &ItemLines| {
+            let (from, to) = ((of.header, of.header_column), (of.end, of.end_column));
+            let in_body = |item: &&ItemLines| {
+                let inside =
+                    (item.start, item.start_column) > from && (item.end, item.end_column) <= to;
+                inside && item.depth > of.depth && item.holds_functions
+            };
+            let region = |item: &ItemLines| InnerItem {
+                start: (item.start, item.start_column),
+                end: (item.end, item.end_column),
+            };
+            self.items.iter().filter(in_body).map(region).collect()
+        };
         MarkerSpot {
+            inner_items: below.map(inner_items).unwrap_or_default(),
             line,
             start: below.map_or(start, |item| item.start.max(line + 1)),
             header,
+            header_column: below.map(|item| item.header_column),
             last: below.map_or_else(up_to_the_next, |item| item.end),
+            end_column: below.map(|item| item.end_column),
         }
     }
 
@@ -124,16 +149,28 @@ fn compute_comment_block_ends(source: &str) -> HashMap<usize, usize> {
 }
 
 /// Collects the lines of every item.
-struct ItemWalk<'a>(&'a mut Vec<ItemLines>);
+/// The second field is how many blocks the walk is in.
+struct ItemWalk<'a>(&'a mut Vec<ItemLines>, usize);
 
 impl ItemWalk<'_> {
     /// Operation: span projection, no own calls.
     fn push(&mut self, node: &impl Spanned, header: proc_macro2::Span) {
+        self.push_item(node, header, false);
+    }
+
+    /// `push` for an item that may hold functions of its own.
+    /// Operation: span projection, no own calls.
+    fn push_item(&mut self, node: &impl Spanned, header: proc_macro2::Span, holds_functions: bool) {
         let span = node.span();
         self.0.push(ItemLines {
             start: span.start().line,
+            start_column: span.start().column,
             header: header.start().line,
+            header_column: header.start().column,
             end: span.end().line,
+            end_column: span.end().column,
+            depth: self.1,
+            holds_functions,
         });
     }
 }
@@ -169,8 +206,16 @@ macro_rules! member_visits {
 }
 
 impl<'ast> Visit<'ast> for ItemWalk<'_> {
+    fn visit_block(&mut self, node: &'ast syn::Block) {
+        self.1 += 1;
+        visit::visit_block(self, node);
+        self.1 -= 1;
+    }
+
     fn visit_item(&mut self, node: &'ast syn::Item) {
-        self.push(node, header_of(node));
+        use syn::Item::{Fn, Impl, Mod, Trait};
+        let holds_functions = matches!(node, Fn(_) | Impl(_) | Trait(_) | Mod(_));
+        self.push_item(node, header_of(node), holds_functions);
         visit::visit_item(self, node);
     }
 

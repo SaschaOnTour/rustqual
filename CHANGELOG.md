@@ -5,6 +5,416 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.14.0] - 2026-12-28
+
+### Removed
+- **LCOV is no longer read (#89):** `--coverage` (and `[test_quality] coverage_file`)
+  takes `llvm-cov`'s JSON export alone. An LCOV file gives a line and a symbol for
+  each function, and which function wrote a symbol depends on the build: a `cfg`
+  that leaves one out, `#[no_mangle]` or `#[export_name]` that rename one, a macro
+  that writes a namesake on the same line. Every rule for telling them apart took
+  one function for another in review, and a run of 0 given to the wrong function
+  is a false finding. A run handed an LCOV file now stops with exit code 2 and
+  says what to write instead (`--explain` is not stopped); a report that is
+  missing or cannot be read is a warning, as before. With `cargo llvm-cov`,
+  `--json --output-path coverage.json` replaces `--lcov`; one test run writes both
+  (`cargo llvm-cov --no-report nextest`, then `cargo llvm-cov report --json …` and
+  `report --lcov …`). For grcov's source-based coverage, `llvm-cov export` writes the
+  export from the same profile; without one, run without `--coverage` (TQ-003 then
+  follows the call graph, TQ-004 and TQ-005 do not run). The `rustc-demangle`
+  dependency is gone with it.
+
+### Changed
+- **A function is identified by where its name stands (#89):** file, line and column
+  of the `fn`'s name, from the analysis to every format. Two functions can share a
+  line, never that place. Until now the reporters found a finding's function by file,
+  line and name, and the checks spelled names differently (`Foo<T>::alpha`,
+  `Foo::alpha`, `alpha`), so some findings named no function or the wrong one:
+  - Two duplicates or fragments on one line are each named after their own function,
+    and `ai` names the partner on that line.
+  - A fragment and a repeated match are named after the function they stand in, not
+    after one that starts on their first line.
+  - A finding about a struct or a module (SRP-001, a wildcard import outside a
+    function) names no function, also where one shares its line.
+  - A finding about a method names it with its type in every format (`B::q` for
+    TQ-003, the structural checks BTC/SLM/NMS and dead code), as its IOSP and
+    complexity findings do; `json`'s `structural_warnings[].name` and the message
+    of a structural finding included.
+  - `json` and `html` give each of two functions on one line its own calls, logic
+    and complexity findings.
+  - Two duplicate, fragment or repeated-match groups whose places share their lines
+    stay two groups in `json`, `html` and `text`; one of them was dropped.
+
+  Functions a macro writes can still share a place; there a finding keeps the name
+  its check gave it.
+  - A function in an inline module is named with it (`a::go`) in IOSP and
+    complexity findings too, so two `go` in two modules are two functions there as
+    well; a method of `impl dyn T` is named `<dyn T>::m`.
+  - A repeated match in a trait's default method is found and named (`T::a`).
+  - A boilerplate finding about one method (BP-003, BP-009) names it.
+- **TQ-003 tells a method from a free function of the same name (#91):** a call
+  `x.q()` tests a method `q`, a call `q()` or `m::q()` a free function `q`; only a
+  name that could be either (`Self::q`, `T::q`, `<T>::q`, a name handed on) still
+  counts for both. Until now a test calling a free `q` vouched for every method `q` of the
+  workspace. An associated function without `self` (`C::q()`) is reached through
+  its type only, never by a method call `.q()`; a call through an alias
+  (`use super::q as free; free()`) keeps its kind; and a qualifier is a module only
+  if no type, trait, enum, union or type alias of the workspace has its name,
+  whatever its case.
+- **With a SCIP index, two items of the same name on one line are told apart:** the
+  index's verdict is looked up by line and column, so `impl A { pub fn f() }` and
+  `impl B { pub fn f() }` on one line get one verdict each (DRY-002, DRY-006,
+  DRY-007, the stale-marker check).
+- **A marker reaches the end of its item, not the end of its line:** a `qual:allow`,
+  `qual:api` or `qual:test_helper` above `pub fn a() {} pub fn b() {}` is about `a`
+  only, so `b` is judged on its own, and a marker whose own item has no such finding
+  is reported stale. That holds for a DRY marker too: a wildcard import, a repeated
+  match or a fragment standing behind the item on the same line is not excused.
+  A function declared in the item's body is an item of its own, and a finding
+  without a column on a line it shares with the item stays the item's.
+- **A function inside a function is a function of its own (part of #76):** it is
+  measured, reported and suppressed on its own (IOSP, complexity, magic numbers,
+  parameters, TQ), as are the methods of an `impl`, a trait or a module declared in
+  a body, and the function around it is measured without them, its length too
+  (one long inner function is one LONG_FN, not two over the same lines): the
+  lines of an inner function's body are its own, its signature with doc and
+  attributes, a local struct and a trait's signatures stay the outer one's. Calling it is still
+  an own call, and only a call in that body reaches a free function declared
+  there (in a `const _: () = { … }` too); a method call anywhere may reach a method of
+  an `impl` there (`s.go()`), as an `impl` holds wherever it stands. Its name carries the inline modules around it (`m::inner`), and for
+  the module-cohesion check (SRP) what it calls is called by the function around
+  it. A marker above the outer function no longer covers a finding of the inner
+  one; such a marker is reported stale, and belongs above the inner function.
+  BP-009 counts the constructions of each function apart and now looks at every
+  function: in inline modules, trait default methods and bodies too. A marker above
+  the outer function covers none of the inner functions, wherever they stand in the
+  body; only a finding that carries no column (DEH, SIT, a boilerplate finding) on
+  the first or last line of an inner item, such as an inner function written on one
+  line, counts as the outer one's: without a column its line cannot tell the two
+  apart (a missed finding at most). A function inside a method or a trait's default
+  method is judged dead or untested like one inside a free function. A local function is visible in its body
+  alone: a safe one there excuses no IOSP call elsewhere, and a function in a module
+  is still called through its type (`A::g` for `m::A::g`, also for
+  `qual:recursive`).
+  In its body a local function hides a namesake outside: a safe outer `helper`
+  excuses no call to a local `helper` that violates (a method call `.helper()`
+  still goes to the method). What a function declared in a body uses is not used by the body
+  around it unless that calls it: a test whose only assertion stands in a local
+  function nobody calls is assertion-free (TQ-001) and touches no production code
+  (TQ-002), and a function only such an uncalled local function calls is untested
+  (TQ-003). What the test names counts: a local function it calls or hands to a
+  macro, a local type whose value it makes (its `Drop` runs). The header of a local
+  inherent `impl` names its type but uses nothing, so such an `impl` nobody uses
+  is no production contact; a trait it implements is used. A trait `impl`, a
+  `const`, a `static` and a `macro_rules!` count with the test for TQ-001 and
+  TQ-002 alike, named or not. A local function nothing names never runs, whatever
+  its name or lint level: a test that only declares one asserts nothing at run
+  time and gets TQ-001 and TQ-002; a compile-only test says so with
+  `qual:allow(test_quality, no_assertion)`. A function under a `#[cfg(test)]` item, field or variant (a
+  `const`, a `static`, an array length, a discriminant) is test code.
+- **A coverage report is matched to the analysed files by path:** absolute paths and
+  paths relative to the working directory are read relative to the analysed
+  directory, so `rustqual sub --coverage coverage.json` finds the functions of `sub`. A
+  report that names none of the analysed files is not taken as measured coverage,
+  and a warning says so; one that cannot be read (a truncated export, one made
+  with `--summary-only`) says why. Records of one file named twice add up. Its runs are
+  told apart by where each function starts, never by what its symbol spells:
+  the export gives the line and column of each function's header, so namesakes
+  on one line each get their own runs (a free `q` and a method `q`, `impl T<u8>
+  for B` beside `impl T<u16> for B`, the instances of one generic function adding
+  up), and `cfg`, `#[no_mangle]` and `#[export_name]` change nothing; its byte
+  columns are counted in characters (`Größe`, a byte-order mark left out). A run
+  belongs to the function whose header, from `pub` or `fn` to the body's `{`,
+  holds where the run starts (`#[async_trait]` and attribute macros that wrap
+  the body start it at the `{`), the innermost one where such spans nest (an
+  `impl` in a `const` block of a signature), so a function a macro writes on the
+  same line and a closure take nothing from it; the functions of a file the
+  export leaves out (`--ignore-filename-regex`) are not read. The runs are
+  placed once per analysis and shared by TQ-003, TQ-004 and TQ-005. Reading
+  the owner and the arguments out of the symbol was tried first and took one
+  function for another in every way the reviews tried (escapes, lifetimes, raw
+  names, modules, aliases). **TQ-005 judges logic where the code it waits
+  for runs**, no longer by its line: each piece of logic is asked at places in
+  turn, and the first one the export counts decides: the condition of an
+  `if`/`while`, the scrutinee of a `match`, the iterator of a `for`, the
+  first statement of a `loop` where it begins (then its keyword: a loop ran
+  once its body was entered), the operand of a `?`, the right operand of an
+  operator that needs both (then the left one), the left operand alone of
+  `&&`/`||`. Each place is read the same way: a call at its last argument,
+  then where it starts, a block at its first statement that evaluates
+  something (a `let` without a value and an item passed over; a statement
+  macro asked for a run inside, then the next
+  statement, then where it stands; the statements under a `cfg` (or a
+  `cfg_attr` that gives one) and statement macros before the first other
+  statement asked as one, up to an item, for a run inside), a closure,
+  `async` or `const` block never, a macro where it stands and then for a
+  run anywhere inside it (nothing in a macro has a place of its own); an
+  expression after its attributes. At most eight places are asked, so a
+  long chain of operators does not copy them per level. A branch
+  that never ran on a line that did (`if a && b > 1` where `b > 1` never ran,
+  a `match` in a branch that never ran, `x - 1` in an `else` that never ran,
+  `x? + 1` and `x?.checked_add(1)?` where `x` was always `None`, `if {b}` in
+  a branch never taken) was tested logic by its line; on rustqual's own run it
+  found two such gaps. `llvm-cov` counts no `if` or `match` keyword, counts
+  the `?` itself on the way out and starts the next region after an early
+  exit at a later expression, hence these places: asked at the start of the
+  expression, the right operand of `x? + 1` read as run where only `x` did.
+  Known limits, missed findings only: a zero inside a macro is not taken for
+  one, a method call without arguments or with a closure last is asked where
+  the call starts, `1 + x?` and `x? + const { 1 }` are not judged where
+  `x` began, an `if` whose
+  condition is a closure call, a `const` block or a macro is not judged on a
+  line whose branch never ran, and eight runs of such statements, each
+  ended by an item, leave no place for the statement after them. Where the export counts places but none of
+  these, nothing is reported (the line's count may be another branch's
+  zero); only an export without places leaves the line to decide (its count
+  as `llvm-cov`'s
+  `LineCoverageStats` gives it; on rustqual's test run 31,166 lines read the
+  same as `llvm-cov`'s own lcov), and a report of another version of the file
+  (a place that is none in the source) leaves only the lines. The line shown
+  is still the keyword's. A function that never ran counts all of
+  its logic as untested (TQ-005), whatever lines a namesake ran. Where the
+  report has no run of a function, TQ-003 falls back to the call graph for it
+  and TQ-005 says nothing: its lines may hold another function's zero. A known
+  limit: a closure in a function declared inside another function's signature
+  starts in no span but the outer one's, and its run counts for it. A function
+  whose count cannot be read (missing, negative, a string) gets no run, and an
+  instance beside it does not make up for it: no zero is made up. **The report
+  is read once per run**: one arriving through a pipe (`--coverage
+  /dev/stdin`) was used up by the format check and measured nothing; watch
+  mode reads the report again on every run, from a file only (a pipe or a
+  device it does not open, which would block the run and give its text
+  once: the run warns as for a missing report; a deleted one or a directory
+  says so too) and stops a run handed LCOV as the first run does, where it took it without a word; a report
+  that is no UTF-8 text (Latin-1, UTF-16, a NUL byte) is stopped too, never
+  repaired, since a repaired path may name another file. **A file
+  written after the report is left out of it**, with a warning naming the file:
+  its lines and columns may have moved, and a zero at a moved place is a
+  finding about other code; a `qual:allow(test_quality, uncovered)` marker
+  is judged stale only where every function it reaches that is no test got
+  a run, so no longer without a report (where it was judged before) nor
+  above an `impl` whose method a test build leaves out. A
+  `qual:allow(test_quality, untested_logic)` marker is no longer judged
+  stale at all: that logic ran is more than a report of where code began
+  can show (`a? + b?` begins both operands and may never add them), and
+  every rule for it was found to report a marker in use as stale; branch
+  coverage may judge it again (#97). The
+  report's time is that of its file, so a report copied or piped in counts as
+  written then. The summary says `measured` only where some
+  analysed function got a run from the report, as the checks read it, never
+  for a report that merely parses or with `[test_quality]` disabled.
+- **The `dot` graph draws what leaf reclassification and `qual:recursive` read:**
+  every call is resolved once, and all three follow the result, so the graph no
+  longer guesses on its own (it preferred the caller's file to the module a path
+  names). A call through a module path (`m::B::mk()`, `crate::g()`, `super::g()`)
+  reaches what that module declares, `Self::g()` the caller's own `impl`, a call
+  through an import or an alias (`use crate::m::a as invoke; invoke()`,
+  `use crate::m as alias; alias::a()`) what it names, a path through a type no free
+  function of that name (`Ext::connect()` is no `connect()`), and a function declared
+  in a body is drawn as called from that body alone, shadowing a namesake outside.
+  A call into a generic `impl` (`G::<u16>::mk()`) reaches every `impl` of `G`
+  alike, see the known limits below. `qual:recursive` takes out the path that is the
+  recursion and keeps the others of the same name: `{ use crate::run as invoke;
+  invoke(x - 1) }` beside `{ use crate::other::a as invoke; invoke(x) }` keeps
+  the call of `other::a`, in IOSP and in the graph. A call that may reach
+  several functions counts for a ring of marked functions where one of them is
+  in it (`G::<u8>::b()` of a marked `impl G<u8>` beside `impl G<u16>`'s `b`, a
+  method call). A call through a trait (`<S as T>::a()`) is drawn to nothing.
+  Where a call cannot be placed (a method call, a re-export), it reaches the
+  candidates of the caller's own type first, then those of its file.
+- **Column 1 is a column:** a name at the start of its line is shown in column 1;
+  a finding without a column says so explicitly instead of meaning column 0.
+- **`--findings` and GitHub annotations show the column** (`src/lib.rs:3:8`,
+  `col=8`), and `ai` gives each entry a `column`, so two functions of one name on
+  one line stay two; `ai` names a partner with its column. Dead types, unread
+  fields, wildcard imports, repeated matches and fragments carry their own column.
+- **A wildcard import names its function in every format:** `json` gives
+  `function`, `function_line` and `function_column`, `html` a Function column,
+  `sarif` and `github` "in run" in the message. An import in a module declared in a
+  function belongs to that module, not the function. It is reported at its `use`,
+  not at the first attribute above it, so a code-scanning alert of such an import
+  moves by those lines.
+- **IOSP counts a call through a module path as an own call:** `crate::m::f()`,
+  `super::f()`, `m::A::g()` and `Self::g()` are calls of the workspace's functions,
+  as a bare `f()` always was, so a function with logic that calls its own code
+  only so is now a violation. The first name of such a path is a module of the
+  workspace only where it is one, as for the compiler: a module declared in a
+  scope around the call, or one a `use` brings in from `crate`/`self`/`super`,
+  a glob from there (`use super::*`) or a lone `use dom;` (the 2015 form); what
+  an import starts at is resolved where the import stands. So
+  `png::Encoder::new()` in `codecs/png.rs` is the crate `png`, as is
+  `::png::…` anywhere, `core::cmp::max` beside a `mod core`, `io::Error::new`
+  after `use std::io;` and `de::Error::custom` after `use serde::de;`. An item
+  imported by a crate's name stays an own call as before (`use mytool::a; a()`
+  in a binary of the package); a module so imported (`use mytool::thread;
+  thread::scope()`) cannot be told from another crate's and counts as foreign,
+  a known limit, as does a module path in a 2015 crate. A method call
+  `.new()` is not one of an associated `fn new()`
+  without `self`, which no method call can reach. A `use` in a block hides a
+  function of that name declared further out, a glob `use` from the workspace
+  too, but not one from `std`, `core` or `alloc` or one whose path starts with
+  a type (`use std::cmp::*;`, `use Kind::*;` hide no local `a`); one nearer
+  than an import of the name is not looked past either; the functions of a module declared in
+  a body call each other as in any module, `self::b()` and `m::n::b()` there
+  included. A call is read as it is written however it is written: through
+  parentheses or a reference (`(a)(x)`, `(&a)(x)`), through a qualified type
+  (`<S>::a()`, `<m::S>::a()` the `a` of `m`'s `S`; `S::a()` is the inherent
+  one where `S` has both in one module, `impl r#S` included), through a raw
+  identifier (`r#a()`, `r#S::a()`, `impl r#type`), and through an import or an
+  alias (`use crate::m::a as invoke; invoke()`); two calls written alike in two
+  scopes (`invoke()` after two different `use … as invoke`) each keep what they
+  name. A parameter, a `let`, a
+  closure parameter or a pattern of `for`, `match` or `if let` of a function's
+  name (`a: fn(u8) -> u8`, `let a = |v| v;`, `for a in handlers`) is a value,
+  and a call of it is no own call; an `if let` binds in its own branch, not
+  in the `else`, and a `#[cfg(test)] let` not in the production code after
+  it; a `#[cfg(test)] use`, `fn` or `mod` hides nothing from production calls. A type and its function are read as such
+  even where a module of the type's name exists elsewhere (`Config::from`
+  beside a `mod Config`). A call through a `type` alias
+  (`type Alias = S; Alias::a()`) is not followed, a known limit.
+  Known limits too, each pinned by a test: a path is matched by names, so a
+  namesake in another module can be taken for what it names. `m::a()` may be
+  taken for the `a` of a type `m` in another module, `Alias::b()` after `use
+  m::S as Alias` or `crate::a()` after `pub use inner::safe as a` for another
+  module's `S::b` or `a`, a `use m::a as invoke` or `super::a()` of a module a
+  body declares for an `a` outside the body, and a glob `use` of the workspace
+  hides a local function beside it. Where that namesake leads back to the
+  caller, both are reported, though they form no ring; the other way round a
+  ring is missed (`Self::a()` answered by a trait's default method beside
+  another module's `S::a`), and `G::<u8>::a()` reaches the `impl`s of the
+  module the path names alone, not `mod ext { impl crate::G<u8> { … } }`
+  (as on main). A call through a trait (`<S as T>::a()`, however written,
+  for a type of any form: `<&S as T>`, `<(S, S) as T>`, `<[u8] as T>`,
+  `<*const S as T>`, `<fn(u8) -> u8 as T>`; its name is read off the path,
+  the type not parsed) may reach every function of its name: which `impl` or default answers it is
+  the compiler's choice, and every rule by name picked a wrong one in review (a
+  blanket or an empty `impl`, an alias of the trait at the call or at the
+  `impl`, a macro's `impl`, a derive). It is read in the direction that only
+  takes findings away: it excuses its caller and is drawn to nothing, so a
+  violating `impl` it calls is not blamed and an unmarked ring through it is
+  missed, but a ring of `qual:recursive` may run through any of those
+  functions. It is an own call only where the same call written without the
+  trait is one (`<u64 as From<u8>>::from(100)` is none, as `u64::from` is
+  none, so a fixed value made by it keeps its exemption from magic numbers),
+  and in a body it is no call of an inherent namesake the body declares
+  (`<S as T>::a` beside a local `impl S { fn a }`). A call through type arguments
+  reaches every candidate alike (`G::<u16>::a()` beside `impl G<u8>`, with a
+  `char`, a raw name, a root or an alias in the argument too): a ring through
+  one of them is missed, and a caller of a violating one beside a safe one is
+  excused. How the arguments are written proves nothing (an import may rebind
+  `C`, `'a'` is `'\x61'`), and narrowing by it reported callers of the safe
+  one in every way the reviews tried. TQ-003 likewise counts `invoke()` after `use crate::lib::q as
+  invoke` for an unrelated `fn invoke`, and `.q()` for every method `q`. A
+  resolver that knows what each path names, from the SCIP index, is #95.
+- **A type the workspace only implements a trait for is not its own:**
+  `Vec::new()`, `u64::from(x)`, `Arc::try_unwrap(a)` are no own calls because of
+  an `impl Ext for Vec<u8>` somewhere; only the associated functions of a type the
+  workspace declares, or writes an inherent `impl` for (one a macro declares, an
+  alias such as `type Small = Gen<u8>`), are, and only those it writes: what a
+  derive or a macro adds (`Config::default()` of a `#[derive(Default)]`,
+  `Args::parse()` of clap, `Options::empty()` of `bitflags!`) is none, since no
+  analysed function answers to it. Until now each of them made the function calling it a
+  violation; with the module paths above, in a sample of 1,403 published crates
+  this removes about 60% of all IOSP violations.
+- **IOSP leaf reclassification reads a call by what it names:** a call is
+  resolved once, by one resolver that `qual:recursive` and `dot` read too
+  (`app/call_resolution.rs`): written as its imports write it, its path names a
+  module (`crate::`, `self::` and `super::` say where it starts) and the item
+  that module declares, a function's name or a type's and a function's
+  (`Spot::at` of `crate::domain::Spot::at`; `Ext::connect` is no free `connect`).
+  Which module a function stands in comes from the module tree, crate by crate
+  (`#[path]` included; an example or a test is a crate of its own), so
+  `Parser::new` inside `mod toml` is `toml::Parser::new`, not a violating one
+  elsewhere, a bare `helper()` in one crate is not another crate's, `crate::` in
+  a binary is the binary's root, `inner::a()` in `outer` is `outer::inner::a`,
+  not a crate-level `inner::a`, and a module in capitals (`mod Inner;`) is a
+  module. All that module declares under the name for one `impl` type must be
+  safe (`cfg` twins: each build has one of them; of `impl G<u8>` and
+  `impl G<u16>` a call reaches one, so either being safe excuses it,
+  `G::<u16>::mk()` too, see the known limits). A module
+  of that name in the caller's crate a `use` the path does not show may bring
+  in (`clip::render` after `use crate::clip;`, also from a file a macro mounts)
+  excuses the call with any safe function there. Only where no module of that
+  name declares one (a re-export, a method call) does any safe function of that
+  name excuse it, as before. `Self::new` in an `impl` of an imported type goes
+  through that import. A call in a `#[cfg(test)]` statement says nothing of
+  where a production call of that name goes. A call `Wrap::make` is excused
+  by a safe `Wrap<T>::make`; generics are no part of a name (`OT::Context::new`
+  is `OT::Context<'a>::new`). That removes many violations of functions calling
+  generic types' constructors, so the IOSP score can rise. A call of what a
+  module gives from outside (an `extern` function, a re-export from `std`,
+  `core` or `alloc` such as `pub use std::cmp::max`),
+  of an `extern` function declared in a body, or one no analysed function
+  answers at all (what a macro writes, a callback parameter) calls nothing
+  judged here and is excused. A known limit: a method call says nothing of its
+  receiver's type, so `self.state.load()` on an `AtomicUsize` is matched by
+  name to a violating `Config::load` of the workspace and its caller stays a
+  violation; until now a safe free `fn load()` somewhere excused it by chance,
+  though no method call can reach one. Resolving calls with the SCIP index is
+  #95. The calls of every reclassified
+  function are kept: the module-cohesion check (SRP) and `dot` follow them, so a
+  call chain is no longer split into independent clusters.
+- **`qual:recursive` excuses a ring of marked functions:** a call to a marked
+  function that leads back to the caller through marked functions alone is left
+  out, as a self-call always was; a ring with one unmarked link stays a violation.
+  A call counts for a ring where one of the functions it may reach (the
+  resolver above) is in it, whatever else it may reach: a `cfg` twin's name,
+  `G::<u8>::f` beside `impl G<u16>`'s `f`, a method call, a call through a
+  trait. A call that certainly
+  reaches another function does not, so two rings of one name in two modules,
+  each marked only in part, do not excuse each other, and `crate::a()` from
+  `m::a` is no self-call.
+- **BP-006 leaves a dispatch alone:** a `match` whose arms call functions
+  (`A => handle_a(x)`, `A => Self::handle_a(x)`, `A => run_a()`) is no value mapping; one whose arms are
+  values, constructors (`A => Kind::B(x)`), what a type makes (`Box::new(Add)`,
+  `u32::from(LIMIT)`, `Level::fast()`, `Box::new(Some("a"))`) or values made of
+  constants (`A => make("0", -1)`) still is. A macro is a constant only if it reads as
+  constants: `vec![1]` is, `vec![x]` with what the arm has is not, nor
+  `format!("{x}")` or a macro whose input reads as no expression (`json!`).
+- **TQ-003 reads a type imported under another name as a type:** after
+  `use B as Alias;`, `Alias::q()` is a call through a type, not a module, so it
+  reaches `B::q`; like any call through a type (`T::q`), it may mean a free `q`
+  too and counts for both. Until now it counted for a free `q` alone.
+- **A local function is a function of its own for DRY-002 and TQ-003 too:** two
+  local functions of one name in different bodies are two functions, so calling
+  one is no use or test of the other (two of one name in one block, variants
+  under different `cfg`s, are still one name; a helper a test declares and calls
+  still counts as production contact for TQ-002, as a helper beside it does), a `fn main` inside a function or an inline
+  module is no entry point, and a function declared under a `#[cfg(test)]`
+  statement, field, variant, `match` arm or expression is test code. A local function a test declares is
+  not tested by that test unless it calls it, nor does what it calls say whether
+  the test's own call of that name is a method call or a free one; a name a test
+  binds (`let hidden = 0`, a closure or `match` parameter) is no mention of a
+  local function of that name for TQ-001. The functions of a module or an `impl`
+  declared in a body are that body's too (`inner::q()`, `S::q()` there, and
+  `q()`, `self::q()`, `Self::q()` inside them), unless a `use` nearer rebinds
+  the module's or type's name; `Self::` in an `impl` nested in another means
+  the inner type; a trait `impl` in a body is not the body's, since an
+  inherent function of the type outranks it, nor an `impl crate::a::S`, whose
+  `S` may be another type there, nor an `impl S<u8>` (`S::<u16>::q` may be
+  another `impl`'s); a type a nearer block declares is another `S`; a
+  function under `#[cfg(test)]` in a body hides nothing from the production
+  code there. A call by a bare name a function outside every block also has
+  still counts for the local one, a known limit: a method call says nothing
+  of which, and a macro may turn the local function into a method. A raw
+  identifier is its name (`r#q()` calls `q`, `use m::r#match as pick` renames
+  `match`, `struct r#S` is used by `S::q()`, a test through `r#wrap()` tests
+  what `wrap` calls, also in a macro's own syntax) for DRY-002, DRY-006 and
+  TQ-003 alike.
+- **GitHub Actions on Node.js 24:** `actions/checkout@v7` and
+  `softprops/action-gh-release@v3`, which run on Node.js 24; the book's CI recipes name
+  `actions/checkout@v7`, `actions/upload-artifact@v7` and
+  `github/codeql-action/upload-sarif@v4`.
+
+### Added
+- **Columns:** `json` gives the 1-based column of the function's name with every
+  function and with each finding about one (`functions[].column`, `column` on dead
+  code, dead types and unread fields, boilerplate, duplicates, parameters, TQ and
+  structural findings; `function_line` and
+  `function_column` on complexity findings, fragments and repeated matches), and
+  `functions[].qualified_name`. `sarif` gives `startColumn` where a result stands at
+  a function's name, with `columnKind: unicodeCodePoints`.
+
 ## [1.13.1] - 2026-12-28
 
 ### Changed

@@ -26,7 +26,7 @@ fn common(file: &str, line: usize, _dim: crate::findings::Dimension) -> Finding 
     Finding {
         file: file.into(),
         line,
-        column: 0,
+        column: None,
         rule_id: "test".into(),
         message: "test".into(),
         severity: crate::domain::Severity::Medium,
@@ -45,6 +45,7 @@ fn test_collect_empty_analysis() {
 fn test_collect_iosp_violation() {
     let mut analysis = empty_analysis();
     analysis.findings.iosp = vec![IospFinding {
+        function_at: crate::domain::FunctionPlace::default(),
         function: String::new(),
         common: common("src/lib.rs", 5, crate::findings::Dimension::Iosp),
         logic_locations: vec![],
@@ -61,6 +62,7 @@ fn test_collect_magic_number_per_occurrence() {
     let mut analysis = empty_analysis();
     analysis.findings.complexity = vec![
         ComplexityFinding {
+            function_at: crate::domain::FunctionPlace::default(),
             function: String::new(),
             common: common("src/lib.rs", 12, crate::findings::Dimension::Complexity),
             kind: ComplexityFindingKind::MagicNumber,
@@ -68,6 +70,7 @@ fn test_collect_magic_number_per_occurrence() {
             threshold: 0,
         },
         ComplexityFinding {
+            function_at: crate::domain::FunctionPlace::default(),
             function: String::new(),
             common: common("src/lib.rs", 15, crate::findings::Dimension::Complexity),
             kind: ComplexityFindingKind::MagicNumber,
@@ -87,6 +90,7 @@ fn test_sorted_by_file_and_line() {
     let mut analysis = empty_analysis();
     analysis.findings.complexity = vec![
         ComplexityFinding {
+            function_at: crate::domain::FunctionPlace::default(),
             function: String::new(),
             common: common("src/b.rs", 20, crate::findings::Dimension::Complexity),
             kind: ComplexityFindingKind::ErrorHandling,
@@ -94,6 +98,7 @@ fn test_sorted_by_file_and_line() {
             threshold: 0,
         },
         ComplexityFinding {
+            function_at: crate::domain::FunctionPlace::default(),
             function: String::new(),
             common: common("src/a.rs", 10, crate::findings::Dimension::Complexity),
             kind: ComplexityFindingKind::ErrorHandling,
@@ -112,6 +117,7 @@ fn test_suppressed_not_collected() {
     let mut c = common("src/lib.rs", 5, crate::findings::Dimension::Iosp);
     c.suppressed = true;
     analysis.findings.iosp = vec![IospFinding {
+        function_at: crate::domain::FunctionPlace::default(),
         function: String::new(),
         common: c,
         logic_locations: vec![],
@@ -125,41 +131,32 @@ fn test_suppressed_not_collected() {
 #[test]
 fn test_total_findings_dry_duplicate_per_participant() {
     let mut analysis = empty_analysis();
+    let participant = |name: &str, file: &str, line| DuplicateParticipant {
+        function_at: crate::domain::FunctionPlace::new(file, line, 7),
+        function_name: name.into(),
+        file: file.into(),
+        line,
+        side: None,
+    };
     let participants = vec![
-        DuplicateParticipant {
-            function_name: "fn_a".into(),
-            file: "src/a.rs".into(),
-            line: 10,
-            side: None,
-        },
-        DuplicateParticipant {
-            function_name: "fn_b".into(),
-            file: "src/b.rs".into(),
-            line: 20,
-            side: None,
-        },
+        participant("fn_a", "src/a.rs", 10),
+        participant("fn_b", "src/b.rs", 20),
     ];
-    analysis.findings.dry = vec![
-        DryFinding {
-            common: common("src/a.rs", 10, crate::findings::Dimension::Dry),
-            kind: DryFindingKind::DuplicateExact,
-            details: DryFindingDetails::Duplicate {
-                participants: participants.clone().into(),
-                similarity: None,
-            },
+    let finding = |(index, p): (usize, &DuplicateParticipant)| DryFinding {
+        common: common(&p.file, p.line, crate::findings::Dimension::Dry),
+        kind: DryFindingKind::DuplicateExact,
+        details: DryFindingDetails::Duplicate {
+            member: crate::domain::findings::GroupMember { id: 0, index },
+            participants: participants.clone().into(),
+            similarity: None,
         },
-        DryFinding {
-            common: common("src/b.rs", 20, crate::findings::Dimension::Dry),
-            kind: DryFindingKind::DuplicateExact,
-            details: DryFindingDetails::Duplicate {
-                participants: participants.clone().into(),
-                similarity: None,
-            },
-        },
-    ];
+    };
+    analysis.findings.dry = participants.iter().enumerate().map(finding).collect();
     let findings = collect_all_findings(&analysis);
     assert_eq!(findings.len(), 2);
     assert!(findings.iter().all(|f| f.category == "DUPLICATE"));
+    let named: Vec<&str> = findings.iter().map(|f| f.function_name.as_str()).collect();
+    assert_eq!(named, ["fn_a", "fn_b"]);
 }
 
 #[test]
@@ -250,8 +247,7 @@ fn test_format_findings_empty_yields_empty_string() {
 #[test]
 fn test_format_findings_emits_file_line_category_and_function_name() {
     let entries = vec![FindingEntry::new(
-        "src/foo.rs",
-        10,
+        ("src/foo.rs", 10, None),
         "VIOLATION",
         "logic + calls".into(),
         "fn_x".into(),
@@ -296,25 +292,17 @@ fn api_marker_orphan_renders_as_qual_api_not_qual_allow() {
 }
 
 #[test]
-fn a_fragment_inside_a_body_is_named_by_its_participant() {
-    use crate::domain::findings::FragmentParticipant;
-    let mut analysis = empty_analysis();
-    // The fragment starts at line 2, inside the body: no function starts there.
-    analysis.findings.dry = vec![DryFinding {
-        common: common("src/a.rs", 2, crate::findings::Dimension::Dry),
-        kind: DryFindingKind::Fragment,
-        details: DryFindingDetails::Fragment {
-            participants: vec![FragmentParticipant {
-                function_name: "fn_a".into(),
-                file: "src/a.rs".into(),
-                line: 2,
-                end_line: 4,
-                used_markers: vec![],
-            }]
-            .into(),
-            statement_count: 3,
-        },
-    }];
-    let findings = collect_all_findings(&analysis);
-    assert_eq!(findings[0].function_name, "fn_a");
+fn an_entry_with_a_column_shows_it_after_the_line() {
+    let at = |column| {
+        FindingEntry::new(
+            ("src/a.rs", 1, column),
+            "VIOLATION",
+            String::new(),
+            "A::f".into(),
+        )
+    };
+    let s = crate::report::findings_list::format_findings(&[at(Some(17)), at(Some(58)), at(None)]);
+    assert!(s.contains("src/a.rs:1:17  VIOLATION"), "{s}");
+    assert!(s.contains("src/a.rs:1:58  VIOLATION"), "{s}");
+    assert!(s.contains("src/a.rs:1  VIOLATION"), "{s}");
 }

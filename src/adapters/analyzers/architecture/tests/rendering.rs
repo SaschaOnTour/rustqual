@@ -146,7 +146,7 @@ fn item_loc() -> crate::adapters::analyzers::architecture::MatchLocation {
     crate::adapters::analyzers::architecture::MatchLocation {
         file: "src/x.rs".into(),
         line: 9,
-        column: 4,
+        column: Some(4),
         kind: ViolationKind::ItemKind {
             kind: "fn",
             name: "bad".into(),
@@ -175,7 +175,7 @@ fn match_to_finding_projects_every_field() {
     let f = match_to_finding(item_loc(), "architecture/pattern/x", &pattern);
     assert_eq!(f.file, "src/x.rs");
     assert_eq!(f.line, 9);
-    assert_eq!(f.column, 4);
+    assert_eq!(f.column, Some(4));
     assert_eq!(f.rule_id, "architecture/pattern/x");
     assert_eq!(f.severity, crate::domain::Severity::Medium);
     assert!(
@@ -196,7 +196,7 @@ fn build_architecture_finding_projects_every_field() {
     );
     assert_eq!(f.file, "src/x.rs");
     assert_eq!(f.line, 9);
-    assert_eq!(f.column, 4);
+    assert_eq!(f.column, Some(4));
     assert_eq!(f.rule_id, "architecture/layer");
     assert_eq!(f.severity, crate::domain::Severity::High);
 }

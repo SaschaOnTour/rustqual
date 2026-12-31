@@ -7,7 +7,10 @@
 //! argument of an own macro is not followed, so it leads wherever the macro
 //! does.
 
+use super::call_kinds::item_owners;
+use crate::adapters::shared::declared_function::{scoped_key, CallForm};
 use proc_macro2::TokenStream;
+use syn::ext::IdentExt;
 use syn::visit::Visit;
 
 use super::body_uses::{invocation_of, TEST_CODE, WRITTEN_ITEM};
@@ -19,10 +22,11 @@ use crate::adapters::shared::macro_declarations::declared_names;
 use crate::adapters::shared::macro_tokens;
 
 /// A type among the nodes of the call graph, kept apart from a function of the
-/// same name.
+/// same name; `r#S` is `S`.
 /// Trivial: one format.
 pub(super) fn type_node(name: impl std::fmt::Display) -> String {
-    format!("type {name}")
+    let name = name.to_string();
+    format!("type {}", name.trim_start_matches("r#"))
 }
 
 /// What a name handed to an own macro may be: a function, a macro, a type.
@@ -54,7 +58,10 @@ struct TypesInHead(Vec<String>);
 
 impl<'ast> Visit<'ast> for TypesInHead {
     fn visit_path(&mut self, node: &'ast syn::Path) {
-        let name = node.segments.last().map(|s| s.ident.to_string());
+        let name = node
+            .segments
+            .last()
+            .map(|s| syn::ext::IdentExt::unraw(&s.ident).to_string());
         self.0.extend(name.filter(|name| name != "Self"));
         syn::visit::visit_path(self, node);
     }
@@ -86,9 +93,15 @@ fn items_in(file: &syn::File, tokens: &TokenStream) -> Vec<String> {
 /// through its own modules. `fmt::Write` is another than its own `Write`.
 /// Operation: segment shape, no own calls.
 fn is_own_trait(path: &syn::Path, declared: &DeclaredNames) -> bool {
-    let first = path.segments.first().map(|s| s.ident.to_string());
+    let first = path
+        .segments
+        .first()
+        .map(|s| syn::ext::IdentExt::unraw(&s.ident).to_string());
     let local = first.is_some_and(|f| ["crate", "self", "super"].contains(&f.as_str()));
-    let name = path.segments.last().map(|s| s.ident.to_string());
+    let name = path
+        .segments
+        .last()
+        .map(|s| syn::ext::IdentExt::unraw(&s.ident).to_string());
     (local || path.segments.len() == 1) && name.is_some_and(|name| declared.traits.contains(&name))
 }
 
@@ -160,13 +173,43 @@ impl CallTargetCollector {
         record(self);
     }
 
-    /// Walk an `impl` block, knowing what leads to its methods.
+    /// Walk an `impl` block, knowing what leads to its methods. Inside a
+    /// body the header of an inherent `impl` names its type, which the body
+    /// does not use by that: that name is dropped (`items_alone`), so the
+    /// methods are reached where they are called. A trait `impl` is kept as
+    /// it is: implementing a trait is using it.
     /// Integration: one field swapped around the walk.
     pub(super) fn of_one_impl(&mut self, node: &syn::ItemImpl) {
         let implementing = self.implementors(node);
         let outer = std::mem::replace(&mut self.implementing, implementing);
-        syn::visit::visit_item_impl(self, node);
+        match self.in_body && node.trait_.is_none() {
+            true => self.items_alone(node),
+            false => syn::visit::visit_item_impl(self, node),
+        }
         self.implementing = outer;
+    }
+
+    /// An inherent `impl` block in a body without the use of its own type:
+    /// the rest of its header (a const generic argument, a generic bound) is
+    /// used as anywhere.
+    /// Operation: the header walked into sets, the type's name forgotten.
+    fn items_alone(&mut self, node: &syn::ItemImpl) {
+        let header = |v: &mut Self| {
+            node.attrs.iter().for_each(|a| v.visit_attribute(a));
+            v.visit_generics(&node.generics);
+            v.visit_type(&node.self_ty);
+        };
+        let mut used = self.in_own_sets(header);
+        if let syn::Type::Path(own) = &*node.self_ty {
+            let segments = own.path.segments.iter().rev().take(2);
+            let own: Vec<String> = segments
+                .map(|s| syn::ext::IdentExt::unraw(&s.ident).to_string())
+                .collect();
+            used.types.retain(|t| !own.contains(t));
+        }
+        self.absorb_sets(used);
+        let items = node.items.iter();
+        items.for_each(|item| self.visit_impl_item(item));
     }
 
     /// Walk the declaration of a type: using it leads to what it is made of.
@@ -178,10 +221,27 @@ impl CallTargetCollector {
     /// Walk an item of an `impl` block: its name leads there, and so does what
     /// leads to the block.
     /// Integration: one walk.
-    pub(super) fn of_impl_item(&mut self, name: &syn::Ident, inner: impl FnOnce(&mut Self)) {
+    pub(super) fn of_impl_item(
+        &mut self,
+        name: &syn::Ident,
+        form: CallForm,
+        inner: impl FnOnce(&mut Self),
+    ) {
         let mut owners = self.implementing.clone();
-        owners.push(name.to_string());
-        self.of_one_body(owners, inner);
+        owners.extend(item_owners(name, form));
+        // A function of an `impl` a block declares is also reached by its key.
+        let start = name.span().start();
+        let at = (start.line, start.column);
+        if self.locals.declares(at) {
+            owners.push(scoped_key(&name.unraw().to_string(), &self.file, at));
+        }
+        self.of_one_function(owners, inner);
+    }
+
+    /// Walk an associated `const` or `type`: what names its type leads there.
+    /// Trivial: one walk.
+    pub(super) fn of_associated(&mut self, name: &syn::Ident, inner: impl FnOnce(&mut Self)) {
+        self.of_impl_item(name, CallForm::Associated, inner);
     }
 
     /// Walk a macro invocation that stands for items. What it declares leads to
@@ -199,7 +259,11 @@ impl CallTargetCollector {
         };
         let mut owners = unless_items(&|| declared_names(tokens));
         owners.extend(self.implementing.iter().cloned());
-        let name = node.path.segments.last().map(|s| s.ident.to_string());
+        let name = node
+            .path
+            .segments
+            .last()
+            .map(|s| syn::ext::IdentExt::unraw(&s.ident).to_string());
         let own = name.filter(|name| self.own_macros.names.contains(name));
         let mut leads = Vec::new();
         let outer = self.surroundings;
@@ -236,7 +300,11 @@ impl CallTargetCollector {
     /// which is why they are no use otherwise (see `macro_input`), or run them.
     /// Operation: filter over the input, own calls in closures.
     pub(super) fn lead_to_arguments(&mut self, node: &syn::Macro) {
-        let name = node.path.segments.last().map(|s| s.ident.to_string());
+        let name = node
+            .path
+            .segments
+            .last()
+            .map(|s| syn::ext::IdentExt::unraw(&s.ident).to_string());
         let own = name.is_some_and(|name| self.own_macros.names.contains(&name));
         if !own || self.surroundings.is_quotation() {
             return;
@@ -252,7 +320,7 @@ impl CallTargetCollector {
         let record = |path: &&syn::Path| self.record_handed_to_macro(path);
         paths.iter().for_each(record);
         let names = paths.iter().filter_map(|path| path.segments.last());
-        let names = names.map(|segment| segment.ident.to_string());
+        let names = names.map(|segment| syn::ext::IdentExt::unraw(&segment.ident).to_string());
         self.leads.extend(names.flat_map(|name| nodes_of(&name)));
     }
 }

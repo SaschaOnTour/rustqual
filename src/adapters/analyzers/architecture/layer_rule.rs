@@ -227,7 +227,7 @@ fn make_unmatched(path: &str) -> MatchLocation {
     MatchLocation {
         file: path.to_string(),
         line: 1,
-        column: 0,
+        column: None,
         kind: ViolationKind::UnmatchedLayer {
             file: path.to_string(),
         },
@@ -267,7 +267,7 @@ fn evaluate_import(
     Some(MatchLocation {
         file: file.path.to_string(),
         line: start.line,
-        column: start.column,
+        column: Some(start.column),
         kind: ViolationKind::LayerViolation {
             from_layer: file.layer.to_string(),
             to_layer: layer.to_string(),

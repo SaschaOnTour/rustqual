@@ -22,7 +22,7 @@ impl Uses<'_> {
         &self,
         parsed: &[(String, String, syn::File)],
         declared: &[Declaration<'_>],
-    ) -> HashMap<String, HashMap<(usize, String), Verdict>> {
+    ) -> HashMap<String, HashMap<(Place, String), Verdict>> {
         let in_question = self.in_question(declared);
         let aliases = Aliases::of(parsed);
         let open = self.unexplained(parsed, &in_question, &aliases);
@@ -30,8 +30,8 @@ impl Uses<'_> {
     }
 
     /// Trivial: lookup.
-    fn symbol_of(&self, (file, line, name): Declaration<'_>) -> Option<SymbolId> {
-        let found = self.declared.get(&(file, line, plain(name)));
+    fn symbol_of(&self, (file, place, name): Declaration<'_>) -> Option<SymbolId> {
+        let found = self.declared.get(&(file, place, plain(name)));
         let found = found.copied().flatten();
         found.filter(|id| !self.index.is_declared_twice(*id))
     }
@@ -164,14 +164,14 @@ impl Uses<'_> {
         &self,
         declared: &[Declaration<'_>],
         open: &Unexplained<'_>,
-    ) -> HashMap<String, HashMap<(usize, String), Verdict>> {
+    ) -> HashMap<String, HashMap<(Place, String), Verdict>> {
         let symbol_of = |d| self.symbol_of(d);
         let may_name =
             |places, id, name: &str| open.may_name(places, self.index.symbol(id), plain(name));
-        let is_open = |id, (file, line, name): Declaration<'_>| {
+        let is_open = |id, (file, (line, _), name): Declaration<'_>| {
             may_name(&open.in_production, id, name) || self.handed_to_macros.contains(&(file, line))
         };
-        let mut verdicts: HashMap<String, HashMap<(usize, String), Verdict>> = HashMap::new();
+        let mut verdicts: HashMap<String, HashMap<(Place, String), Verdict>> = HashMap::new();
         for &declaration in declared {
             let Some(id) = symbol_of(declaration) else {
                 continue;
@@ -185,9 +185,9 @@ impl Uses<'_> {
             } else {
                 Verdict::Nobody
             };
-            let (file, line, name) = declaration;
+            let (file, place, name) = declaration;
             let in_file = verdicts.entry(file.to_string()).or_default();
-            in_file.insert((line, name.to_string()), verdict);
+            in_file.insert((place, name.to_string()), verdict);
         }
         verdicts
     }

@@ -46,10 +46,11 @@ impl DeclaredTypeCollector {
     /// Operation: struct construction, no own calls.
     fn record(&mut self, name: &syn::Ident, kind: TypeItemKind, attrs: &[syn::Attribute]) {
         self.types.push(DeclaredType {
-            name: name.to_string(),
+            name: syn::ext::IdentExt::unraw(name).to_string(),
             kind,
             file: self.file.clone(),
             line: name.span().start().line,
+            column: name.span().start().column,
             is_test: self.in_test || has_cfg_test(attrs),
             dead_code_exempt: self.allow.covers(attrs),
             is_api: false,

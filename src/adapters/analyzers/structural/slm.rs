@@ -54,10 +54,11 @@ fn check_method(method: &syn::ImplItemFn, path: &str, warnings: &mut Vec<Structu
     checker.visit_block(&method.block);
 
     if !checker.has_self_ref {
-        let line = method.sig.ident.span().start().line;
+        let start = method.sig.ident.span().start();
         warnings.push(StructuralWarning {
             file: path.to_string(),
-            line,
+            line: start.line,
+            function_column: Some(start.column),
             name: method.sig.ident.to_string(),
             kind: StructuralWarningKind::SelflessMethod,
             dimension: Dimension::Srp,

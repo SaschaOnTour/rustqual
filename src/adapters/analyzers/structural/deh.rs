@@ -90,6 +90,7 @@ impl<'ast, 'a> Visit<'ast> for DowncastVisitor<'a> {
             if DOWNCAST_METHODS.contains(&method_name.as_str()) {
                 let line = node.method.span().start().line;
                 self.warnings.push(StructuralWarning {
+                    function_column: None,
                     file: self.file.clone(),
                     line,
                     name: method_name,

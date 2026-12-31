@@ -17,15 +17,15 @@ pub fn f(a: bool, b: u8, c: u8, d: u8, e: u8, g: u8) -> u8 {
 ";
 
 /// No test ran `f` or its branch.
-const LCOV: &str =
-    "SF:src/lib.rs\nFN:2,f\nFNDA:0,f\nDA:2,0\nDA:3,0\nDA:4,0\nDA:5,0\nend_of_record\n";
+const REPORT: &str = r#"{"data":[{"files":[{"filename":"src/lib.rs","segments":[[2,1,0,true,true,false],[3,1,0,true,true,false],[4,1,0,true,true,false],[5,1,0,true,true,false]]}],"functions":[{"name":"probe::f","count":0,"filenames":["src/lib.rs"],"regions":[[2,1,6,2,0,0,0,0]]}]}]}"#;
 
 fn analysed_with(first_line: &str) -> AnalysisResult {
     let dir = test_dir();
-    let lcov = dir.path().join("lcov.info");
-    std::fs::write(&lcov, LCOV).unwrap();
+    let report = dir.path().join("coverage.json");
+    std::fs::write(&report, REPORT).unwrap();
     let mut config = Config::default();
-    config.test_quality.coverage_file = Some(lcov.display().to_string());
+    config.test_quality.coverage_file = Some(report.display().to_string());
+    config.read_coverage();
     let code = CODE.replace("MARK", first_line);
     let parsed = vec![(
         "src/lib.rs".to_string(),

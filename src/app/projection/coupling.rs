@@ -47,7 +47,7 @@ fn project_cycle(report: &CycleReport) -> CouplingFinding {
         common: Finding {
             file: String::new(),
             line: 0,
-            column: 0,
+            column: None,
             rule_id: "coupling/cycle".into(),
             message: format!("circular dependency: {}", report.modules.join(" -> ")),
             severity: SEV,
@@ -65,7 +65,7 @@ fn project_sdp(v: &SdpViolation) -> CouplingFinding {
         common: Finding {
             file: String::new(),
             line: 0,
-            column: 0,
+            column: None,
             rule_id: "coupling/sdp".into(),
             message: format!(
                 "SDP violation: {} (instability {:.2}) depends on {} (instability {:.2})",
@@ -89,7 +89,7 @@ fn project_threshold_breach(module_name: &str, breach: &CouplingBreach) -> Coupl
         common: Finding {
             file: String::new(),
             line: 0,
-            column: 0,
+            column: None,
             rule_id: "coupling/threshold".into(),
             message: format!("{module_name}: {} exceeds the limit", breach.describe()),
             severity: SEV,
@@ -104,7 +104,7 @@ fn project_threshold_breach(module_name: &str, breach: &CouplingBreach) -> Coupl
 }
 
 fn project_structural(w: &StructuralWarning) -> CouplingFinding {
-    let p = super::structural_shared::structural_pieces(w, DIM);
+    let p = super::structural_shared::structural_pieces(w, &w.name, DIM);
     CouplingFinding {
         common: p.common,
         kind: CouplingFindingKind::Structural,

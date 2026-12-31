@@ -82,7 +82,7 @@ fn inspect_anchor(
     Some(MatchLocation {
         file: location.file.clone(),
         line: location.line,
-        column: location.column,
+        column: Some(location.column),
         kind: ViolationKind::CallParityMultiplicityMismatch {
             target_fn: anchor.to_string(),
             counts_per_adapter: per_adapter,
@@ -199,7 +199,7 @@ fn build_finding(
     MatchLocation {
         file: info.file.clone(),
         line: info.line,
-        column: 0,
+        column: None,
         kind: ViolationKind::CallParityMultiplicityMismatch {
             target_fn: canonical,
             counts_per_adapter,

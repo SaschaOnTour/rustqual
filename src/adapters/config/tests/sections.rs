@@ -229,11 +229,11 @@ fn test_test_config_defaults() {
 fn test_test_config_deserialize() {
     let toml_str = r#"
         enabled = true
-        coverage_file = "lcov.info"
+        coverage_file = "coverage.json"
     "#;
     let c: TestConfig = toml::from_str(toml_str).unwrap();
     assert!(c.enabled);
-    assert_eq!(c.coverage_file.as_deref(), Some("lcov.info"));
+    assert_eq!(c.coverage_file.as_deref(), Some("coverage.json"));
 }
 
 #[test]

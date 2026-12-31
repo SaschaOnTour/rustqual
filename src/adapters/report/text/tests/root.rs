@@ -56,6 +56,7 @@ fn test_print_report_with_violation_surfaces_bad_fn() {
                 call_locations: vec![CallOccurrence {
                     name: "helper".into(),
                     line: 6,
+                    local: None,
                 }],
             },
         )],
@@ -84,6 +85,7 @@ fn test_print_report_verbose_lists_all_classifications() {
                     call_locations: vec![CallOccurrence {
                         name: "foo".into(),
                         line: 2,
+                        local: None,
                     }],
                 },
             ),
@@ -176,6 +178,7 @@ fn test_print_report_suppressed_verbose_marks_function() {
             call_locations: vec![CallOccurrence {
                 name: "f".into(),
                 line: 2,
+                local: None,
             }],
         },
     );
@@ -196,8 +199,7 @@ fn footer_with_findings_points_at_rule_cards_and_allow_guide() {
     use crate::ports::Reporter;
     use crate::report::findings_list::FindingEntry;
     let entries = [FindingEntry::new(
-        "src/x.rs",
-        1,
+        ("src/x.rs", 1, None),
         "BOILERPLATE",
         "BP-009".into(),
         "build_thing".into(),

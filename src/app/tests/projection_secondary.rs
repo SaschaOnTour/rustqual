@@ -8,7 +8,9 @@ use crate::adapters::analyzers::dry::match_patterns::{RepeatedMatchEntry, Repeat
 use crate::adapters::analyzers::structural::{
     StructuralAnalysis, StructuralWarning, StructuralWarningKind,
 };
-use crate::app::projection::{project_coupling, project_data, project_dry, project_srp};
+use crate::app::projection::{
+    project_coupling, project_data, project_dry, project_srp, FunctionNames,
+};
 use crate::app::secondary::SecondaryResults;
 use crate::domain::findings::{CouplingFindingKind, DryFindingKind, SrpFindingKind};
 use crate::findings::Dimension;
@@ -42,6 +44,7 @@ fn coupling_with(metrics: Vec<CouplingMetrics>) -> CouplingAnalysis {
 fn structural_warning(dim: Dimension, kind: StructuralWarningKind) -> StructuralAnalysis {
     StructuralAnalysis {
         warnings: vec![StructuralWarning {
+            function_column: None,
             file: "src/x.rs".into(),
             line: 10,
             name: "Foo".into(),
@@ -93,7 +96,7 @@ fn project_srp_takes_only_srp_dimension_structural_warnings() {
     // Structural SRP finding with a `srp/structural/...` rule id. Pins the
     // `w.dimension == Srp` selector and the `Srp` match arm.
     let structural = structural_warning(Dimension::Srp, StructuralWarningKind::SelflessMethod);
-    let findings = project_srp(None, Some(&structural));
+    let findings = project_srp(None, Some(&structural), &FunctionNames::new(&[]));
     let s = findings
         .iter()
         .find(|f| matches!(f.kind, SrpFindingKind::Structural))
@@ -149,10 +152,12 @@ fn project_dry_emits_fragment_and_repeated_match_findings() {
     // with two entries each project one finding per entry.
     let mut secondary = empty_secondary();
     let place = |function: usize, name: &str, start_line: usize| FragmentEntry {
+        function_at: (0, 0),
         function,
         qualified_name: name.into(),
         file: "src/x.rs".into(),
         start_line,
+        start_column: 0,
         end_line: start_line + 7,
         first_stmt: 0,
         overlap_stmt: None,
@@ -168,21 +173,25 @@ fn project_dry_emits_fragment_and_repeated_match_findings() {
         enum_name: "E".into(),
         entries: vec![
             RepeatedMatchEntry {
+                function_at: (0, 0),
                 file: "src/x.rs".into(),
                 line: 3,
+                column: 0,
                 function_name: "f".into(),
                 arm_count: 4,
             },
             RepeatedMatchEntry {
+                function_at: (0, 0),
                 file: "src/x.rs".into(),
                 line: 40,
+                column: 0,
                 function_name: "g".into(),
                 arm_count: 4,
             },
         ],
         suppressed: false,
     }];
-    let findings = project_dry(&secondary);
+    let findings = project_dry(&secondary, &FunctionNames::new(&[]));
     let fragments = findings
         .iter()
         .filter(|f| matches!(f.kind, DryFindingKind::Fragment))

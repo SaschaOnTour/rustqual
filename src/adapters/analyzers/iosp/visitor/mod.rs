@@ -1,14 +1,22 @@
+mod asks;
+mod calls;
 mod counts;
+mod delegation;
 mod literals;
 mod visit;
 
+use delegation::{is_delegation_only_body, is_match_dispatch, is_trivial_match_arm};
+
 use std::collections::HashMap;
 
-use crate::adapters::shared::cfg_test::has_cfg_test;
 use crate::adapters::shared::project_scope::ProjectScope;
 use crate::config::Config;
 
+use super::import_paths::{import_root, module_in_scope};
+use super::local_items::LocalFn;
+use super::local_targets::target_of;
 use super::types::{CallOccurrence, ComplexityHotspot, LogicOccurrence, MagicNumberOccurrence};
+use crate::domain::analysis_data::LocalCall;
 
 /// Nesting depth at which a complexity hotspot is recorded.
 pub(crate) const HOTSPOT_NESTING_DEPTH: usize = 3;
@@ -18,7 +26,14 @@ pub(crate) struct BodyVisitor<'a> {
     pub config: &'a Config,
     pub scope: &'a ProjectScope,
     pub logic: Vec<LogicOccurrence>,
+    /// Where to ask whether each of `logic` ran.
+    pub logic_at: Vec<Vec<crate::adapters::analyzers::iosp::types::Ask>>,
     pub own_calls: Vec<CallOccurrence>,
+    /// For an own call its imports write otherwise, the call and that path.
+    pub call_paths: Vec<(String, crate::adapters::analyzers::iosp::types::WrittenCall)>,
+    /// The names of the calls through a trait (`<S as T>::a` → `a`): links
+    /// of a `qual:recursive` ring, no own calls by themselves.
+    pub trait_calls: Vec<String>,
     /// Current nesting depth for closures (to optionally skip them)
     pub(super) closure_depth: usize,
     /// Whether we're inside a for-loop's iterator expression (skip logic there)
@@ -59,6 +74,8 @@ pub(crate) struct BodyVisitor<'a> {
     pub(super) parent_type: Option<String>,
     /// Parameter name → type name mapping (for receiver type resolution).
     pub(super) param_types: HashMap<String, String>,
+    /// The functions the blocks around the walk declare, outermost first.
+    pub(crate) visible: Vec<Vec<LocalFn>>,
 }
 
 impl<'a> BodyVisitor<'a> {
@@ -73,7 +90,10 @@ impl<'a> BodyVisitor<'a> {
             config,
             scope,
             logic: Vec::new(),
+            logic_at: Vec::new(),
             own_calls: Vec::new(),
+            call_paths: Vec::new(),
+            trait_calls: Vec::new(),
             closure_depth: 0,
             in_for_iter: false,
             nesting_depth: 0,
@@ -94,7 +114,78 @@ impl<'a> BodyVisitor<'a> {
             todo_count: 0,
             parent_type: parent_type.map(String::from),
             param_types,
+            visible: Vec::new(),
         }
+    }
+
+    /// Whether `call` (written with a leading `::` if `extern`) goes through
+    /// a name from outside the workspace: one a `use` brings in from the
+    /// standard library or a crate named with `::` (`io::Error::new` after
+    /// `use std::io;`), or a first name that is no module where the call
+    /// stands (`png::Encoder::new` in `codecs/png.rs`, `de::Error::custom`
+    /// after `use serde::de;`). An item imported by a crate's name may be the
+    /// workspace's (`use mytool::a;` in a binary of the package), which no
+    /// `.rs` file says, so a lone or capitalised head is left to the scope.
+    /// Operation: lookup + comparison.
+    pub(super) fn imported_from_outside(&self, call: &str, extern_path: bool) -> bool {
+        let root_of = |call: &str| import_root(&self.visible, call).unwrap_or_default();
+        let in_scope = |head: &str| module_in_scope(&self.visible, &self.scope.modules, head);
+        let standard = matches!(
+            root_of(call).trim_start_matches("::"),
+            "std" | "core" | "alloc"
+        );
+        let (head, through) = call.split_once("::").unwrap_or((call, ""));
+        let own_type = |head: &str| {
+            head.starts_with(char::is_uppercase)
+                || self.scope.own_types.contains(head) && !self.scope.modules.contains(head)
+        };
+        let path_root = matches!(head, "crate" | "self" | "super") || own_type(head);
+        let foreign_module = !through.is_empty() && !path_root && !in_scope(head);
+        extern_path || standard || foreign_module
+    }
+
+    /// Whether `path`, a call as the `use`s in the outermost `within`
+    /// scopes write it, is a function of the workspace: its head means what
+    /// it means where the last of those `use`s stands (`png` after `use png
+    /// as helpers;` is a crate there, whatever a body declares later).
+    /// Operation: lookups.
+    pub(super) fn own_through(&self, path: &str, within: usize) -> bool {
+        let (head, rest) = path.split_once("::").unwrap_or((path, ""));
+        let scopes = &self.visible[..within.min(self.visible.len())];
+        let anchored = matches!(head, "crate" | "self" | "super");
+        let typed = head.starts_with(char::is_uppercase);
+        let reachable = anchored
+            || rest.is_empty()
+            || typed && !self.imported_from_outside(path, false)
+            || module_in_scope(scopes, &self.scope.modules, head);
+        let standard = matches!(head, "std" | "core" | "alloc");
+        reachable && !standard && self.scope.is_own_function(path)
+    }
+
+    /// The functions declared in a body around it that `call` sees: looked
+    /// up as `S::b` for `Self::b` in an `impl S`, and `self::b` as `b` among
+    /// what the module around declares (the outermost scope: a module sees
+    /// nothing of the blocks around it; outside a body it declares no local
+    /// function).
+    /// Operation: spelling + lookup.
+    pub(super) fn local_target(&self, call: &str) -> Option<LocalCall> {
+        let own = self.parent_type.as_deref();
+        let own = own.map(|t| t.split('<').next().unwrap_or(t).trim());
+        let in_module = call.strip_prefix("self::");
+        let spelled = match (call.strip_prefix("Self::"), own, in_module) {
+            (Some(rest), Some(own), _) => format!("{own}::{rest}"),
+            (_, _, Some(rest)) => rest.to_string(),
+            _ => call.to_string(),
+        };
+        let scopes = match in_module {
+            Some(_) => &self.visible[..self.visible.len().min(1)],
+            None => &self.visible[..],
+        };
+        let found = target_of(scopes, &spelled);
+        found.map(|local| LocalCall {
+            name: call.to_string(),
+            ..local
+        })
     }
 
     /// Resolve the type of a method call receiver expression.
@@ -127,36 +218,65 @@ impl<'a> BodyVisitor<'a> {
         !self.config.strict_closures && (self.closure_depth > 0 || self.async_block_depth > 0)
     }
 
-    /// Record a logic occurrence, respecting closure depth in lenient mode.
-    /// Operation: contains logic (if, &&) but no own calls.
-    pub(super) fn record_logic(&mut self, kind: &str, span: proc_macro2::Span) {
-        if !self.config.strict_closures && self.closure_depth > 0 {
-            return;
-        }
-        if self.in_for_iter {
-            return;
-        }
-        // Async blocks are treated like closures in lenient mode
-        if self.async_block_depth > 0 && !self.config.strict_closures {
-            return;
-        }
-        self.logic.push(LogicOccurrence {
-            kind: kind.to_string(),
-            line: span.start().line,
-        });
+    /// The path a call's function expression names, as written: through
+    /// parentheses and a reference (`(a)(x)`, `(&a)(x)`), with the type of a
+    /// qualified path in front, its whole path (`m::S::a` for `<m::S>::a`,
+    /// `S::a` for `<S as T>::a`), raw identifiers as their names (`a` for
+    /// `r#a`).
+    /// Operation: one join over the segments.
+    pub(super) fn extract_call_name(expr: &syn::Expr) -> Option<String> {
+        let segments = Self::call_segments(expr)?;
+        let names: Vec<&str> = segments.iter().map(|(name, _)| name.as_str()).collect();
+        Some(names.join("::"))
     }
 
-    pub(super) fn extract_call_name(expr: &syn::Expr) -> Option<String> {
-        match expr {
-            syn::Expr::Path(syn::ExprPath { path, .. }) => Some(
-                path.segments
-                    .iter()
-                    .map(|s| s.ident.to_string())
-                    .collect::<Vec<_>>()
-                    .join("::"),
-            ),
-            _ => None,
+    /// A call's function expression without the parentheses, groups and
+    /// references around it (`(&a)` → `a`).
+    /// Operation: loop over the wrappers.
+    pub(super) fn peeled(expr: &syn::Expr) -> &syn::Expr {
+        let mut expr = expr;
+        loop {
+            expr = match expr {
+                syn::Expr::Paren(p) => &p.expr,
+                syn::Expr::Group(g) => &g.expr,
+                syn::Expr::Reference(r) => &r.expr,
+                _ => return expr,
+            };
         }
+    }
+
+    /// The segments of the path a call's function expression names, as
+    /// `extract_call_name` reads them, each with the arguments it is written
+    /// with, whitespace left out (`u16` of `G::<u16>`, of `<G<u16>>`).
+    /// Operation: peel the wrappers, then splice the qualified type in.
+    pub(super) fn call_segments(expr: &syn::Expr) -> Option<Vec<(String, Option<String>)>> {
+        use quote::ToTokens;
+        use syn::ext::IdentExt;
+        let syn::Expr::Path(syn::ExprPath { qself, path, .. }) = Self::peeled(expr) else {
+            return None;
+        };
+        let segment = |s: &syn::PathSegment| {
+            let args = match &s.arguments {
+                syn::PathArguments::AngleBracketed(args) => {
+                    let args = args.args.to_token_stream().to_string();
+                    Some(args.chars().filter(|c| !c.is_whitespace()).collect())
+                }
+                _ => None,
+            };
+            (s.ident.unraw().to_string(), args)
+        };
+        let mut segments: Vec<(String, Option<String>)> =
+            path.segments.iter().map(segment).collect();
+        if let Some(q) = qself {
+            let syn::Type::Path(ty) = &*q.ty else {
+                return None;
+            };
+            let leading = ty.path.leading_colon.map(|_| (String::new(), None));
+            let named = ty.path.segments.iter().map(segment);
+            let named: Vec<_> = leading.into_iter().chain(named).collect();
+            segments.splice(..q.position.min(segments.len()), named);
+        }
+        Some(segments)
     }
 
     pub(super) fn is_iterator_method(method_name: &str) -> bool {
@@ -258,122 +378,6 @@ impl<'a> BodyVisitor<'a> {
                 construct: construct.to_string(),
             });
         }
-    }
-}
-
-/// Extract expressions from statements for delegation checking.
-/// Returns `None` if any statement is not a valid delegation statement.
-/// Operation: loop + match + if-let logic, no own calls.
-fn extract_delegation_exprs(stmts: &[syn::Stmt]) -> Option<Vec<&syn::Expr>> {
-    let mut out = Vec::new();
-    for s in stmts {
-        match s {
-            syn::Stmt::Expr(e, _) => out.push(e),
-            syn::Stmt::Local(l) => {
-                if let Some(init) = &l.init {
-                    out.push(&init.expr);
-                }
-            }
-            _ => return None,
-        }
-    }
-    Some(out)
-}
-
-/// Check if all expressions in the initial set are delegation-only.
-/// Uses iterative stack-based traversal with `let...else` for flat control flow.
-/// Operation: loop + match logic, no own calls (extract called via closure).
-fn check_delegation_stack(initial: Vec<&syn::Expr>) -> bool {
-    let mut stack = initial;
-    let extract: fn(&[syn::Stmt]) -> Option<Vec<&syn::Expr>> = extract_delegation_exprs;
-    while let Some(e) = stack.pop() {
-        match e {
-            syn::Expr::Call(_) | syn::Expr::MethodCall(_) => {}
-            syn::Expr::Try(t) => stack.push(&t.expr),
-            syn::Expr::Await(a) => stack.push(&a.base),
-            syn::Expr::Return(r) => {
-                if let Some(val) = &r.expr {
-                    stack.push(val);
-                }
-            }
-            syn::Expr::Break(_) | syn::Expr::Continue(_) | syn::Expr::Path(_) => {}
-            syn::Expr::Paren(p) => stack.push(&p.expr),
-            syn::Expr::Block(b) => {
-                let Some(v) = extract(&b.block.stmts) else {
-                    return false;
-                };
-                stack.extend(v);
-            }
-            syn::Expr::If(if_expr) => {
-                let syn::Expr::Let(let_expr) = &*if_expr.cond else {
-                    return false;
-                };
-                stack.push(&let_expr.expr);
-                let Some(v) = extract(&if_expr.then_branch.stmts) else {
-                    return false;
-                };
-                stack.extend(v);
-                if let Some((_, else_expr)) = &if_expr.else_branch {
-                    stack.push(else_expr);
-                }
-            }
-            _ => return false,
-        }
-    }
-    true
-}
-
-/// Check if all statements in a block body are delegation-only (calls with no real logic).
-/// A for-loop with a delegation-only body is equivalent to `.for_each()` in lenient mode.
-/// Only IOSP logic recording is affected — complexity metrics are always tracked.
-/// Integration: orchestrates extract_delegation_exprs and check_delegation_stack.
-pub(super) fn is_delegation_only_body(stmts: &[syn::Stmt]) -> bool {
-    extract_delegation_exprs(stmts).is_some_and(|exprs| check_delegation_stack(exprs))
-}
-
-/// Check if a match expression is pure dispatch (all arms delegation-only, no guards).
-/// A match-dispatch is equivalent to routing/dispatching — it's conceptually an Integration.
-/// An arm only a test build has is left out: production never takes it.
-/// Only IOSP logic recording is affected — complexity metrics are always tracked.
-/// Operation: iterator + boolean logic, no own calls (check_delegation_stack via closure).
-pub(super) fn is_match_dispatch(arms: &[syn::Arm]) -> bool {
-    let check = |body: &syn::Expr| check_delegation_stack(vec![body]);
-    let in_production = |arm: &&syn::Arm| !has_cfg_test(&arm.attrs);
-    arms.iter()
-        .filter(in_production)
-        .all(|arm| arm.guard.is_none() && check(&arm.body))
-}
-
-/// Check if a match arm body is trivial (no nested control flow).
-/// Trivial arms: direct data expressions without branching (literals, paths, calls, etc.).
-/// Non-trivial: if, match, for, while, loop, blocks with complex statements.
-/// Operation: pure pattern-matching, no own calls.
-pub(super) fn is_trivial_match_arm(arm: &syn::Arm) -> bool {
-    match &*arm.body {
-        syn::Expr::Lit(_)
-        | syn::Expr::Path(_)
-        | syn::Expr::Field(_)
-        | syn::Expr::Call(_)
-        | syn::Expr::MethodCall(_)
-        | syn::Expr::Tuple(_)
-        | syn::Expr::Struct(_)
-        | syn::Expr::Reference(_)
-        | syn::Expr::Unary(_)
-        | syn::Expr::Index(_)
-        | syn::Expr::Cast(_) => true,
-        // Block with single simple statement
-        syn::Expr::Block(b) if b.block.stmts.len() == 1 => {
-            matches!(&b.block.stmts[0],
-                syn::Stmt::Expr(e, _) if matches!(e,
-                    syn::Expr::Lit(_) | syn::Expr::Path(_) | syn::Expr::Call(_)
-                    | syn::Expr::MethodCall(_) | syn::Expr::Field(_)
-                    | syn::Expr::Reference(_) | syn::Expr::Unary(_)
-                    | syn::Expr::Tuple(_) | syn::Expr::Struct(_)
-                    | syn::Expr::Index(_) | syn::Expr::Cast(_)
-                )
-            )
-        }
-        _ => false,
     }
 }
 

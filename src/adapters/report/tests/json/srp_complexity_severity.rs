@@ -10,13 +10,14 @@ fn srp_composite_analysis() -> AnalysisResult {
     let common = |line: usize| Finding {
         file: "lib.rs".into(),
         line,
-        column: 0,
+        column: None,
         rule_id: "srp/cohesion".into(),
         message: "low cohesion".into(),
         severity: Severity::Medium,
         suppressed: false,
     };
     let make_srp = |line: usize, kind: SrpFindingKind, details: SrpFindingDetails| SrpFinding {
+        function: None,
         common: common(line),
         kind,
         details,
@@ -134,6 +135,7 @@ fn test_print_json_marks_suppressed_function() {
             call_locations: vec![CallOccurrence {
                 name: "f".into(),
                 line: 2,
+                local: None,
             }],
         },
     );
@@ -171,14 +173,17 @@ fn test_print_json_carries_high_severity_for_many_violations() {
                 CallOccurrence {
                     name: "a".into(),
                     line: 4,
+                    local: None,
                 },
                 CallOccurrence {
                     name: "b".into(),
                     line: 5,
+                    local: None,
                 },
                 CallOccurrence {
                     name: "c".into(),
                     line: 6,
+                    local: None,
                 },
             ],
         },

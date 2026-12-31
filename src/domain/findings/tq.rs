@@ -111,7 +111,7 @@ pub struct TqFinding {
     pub common: Finding,
     /// Which TQ check fired.
     pub kind: TqFindingKind,
-    /// Function name being tested or untested.
+    /// The function's name, as every finding about it shows it.
     pub function_name: String,
     /// Optional uncovered-line pairs for TQ-005 (untested logic).
     pub uncovered_lines: Option<Vec<(String, usize)>>,

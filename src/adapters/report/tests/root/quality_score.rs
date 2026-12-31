@@ -25,6 +25,7 @@ fn test_quality_score_with_violations() {
                 call_locations: vec![CallOccurrence {
                     name: "f".into(),
                     line: 2,
+                    local: None,
                 }],
             },
         ),
@@ -273,10 +274,14 @@ fn test_total_findings() {
 #[test]
 fn test_complexity_in_function_analysis() {
     let func = FunctionAnalysis {
+        enclosing: None,
         has_receiver: false,
         name: "f".to_string(),
         file: "test.rs".to_string(),
         line: 1,
+        column: 0,
+        header: (1, 0),
+        body: (1, 0),
         classification: Classification::Operation,
         parent_type: None,
         iosp_suppressed: false,
@@ -296,6 +301,10 @@ fn test_complexity_in_function_analysis() {
         unsafe_warning: false,
         error_handling_warning: false,
         own_calls: vec![],
+        local_calls: vec![],
+        call_paths: Default::default(),
+        trait_calls: Vec::new(),
+        callees: Vec::new(),
         parameter_count: 0,
         is_trait_impl: false,
         is_test: false,

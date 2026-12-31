@@ -1,4 +1,5 @@
 use crate::adapters::analyzers::dry::body_uses::TEST_CODE;
+use crate::adapters::analyzers::dry::call_kinds::keyed;
 use crate::adapters::analyzers::dry::call_rings::CallRings;
 use crate::adapters::analyzers::dry::dead_code::is_excused_unmarked;
 use crate::adapters::analyzers::dry::dead_types::refs_beyond_rings;
@@ -15,7 +16,7 @@ use crate::report::Summary;
 /// because the staleness rule needs what TQ reads too — the marked
 /// declarations and what production uses. With TQ disabled the pass does
 /// not run, so no marker is reported (silence, never a false "delete me").
-/// Operation: conditional check + data collection + module-qualified call.
+/// Integration: the pass, if the config asks for it.
 pub(super) fn compute_tq(
     usage: &Usage<'_>,
     config: &Config,
@@ -25,9 +26,22 @@ pub(super) fn compute_tq(
     Option<crate::adapters::analyzers::tq::TqAnalysis>,
     Vec<crate::domain::findings::OrphanSuppression>,
 ) {
-    if !config.test_quality.enabled {
-        return (None, Vec::new());
-    }
+    let analyze = || analyze_tq(usage, config, all_results, dead_code);
+    let (analysis, stale) = config.test_quality.enabled.then(analyze).unzip();
+    (analysis, stale.unwrap_or_default())
+}
+
+/// The TQ analysis and the stale markers.
+/// Integration: the context, then both checks.
+fn analyze_tq(
+    usage: &Usage<'_>,
+    config: &Config,
+    all_results: &[FunctionAnalysis],
+    dead_code: &[crate::adapters::analyzers::dry::dead_code::DeadCodeWarning],
+) -> (
+    crate::adapters::analyzers::tq::TqAnalysis,
+    Vec<crate::domain::findings::OrphanSuppression>,
+) {
     let parsed = usage.parsed;
     let scope_refs: Vec<(&str, &syn::File)> = parsed
         .iter()
@@ -38,28 +52,24 @@ pub(super) fn compute_tq(
     // "Production calls it, no test does": on the test side an extra name can
     // only silence a finding, so everything counts: a test calling `w()` after
     // `use work as w`, or running `work` through a table, tests it.
-    let mut test_calls = uses.any.tests.clone();
+    // Each under its key: a test of the free `q` tests no method `q` (#91).
+    let mut test_calls = keyed(&uses.reached_by_tests, &uses.test_kinds);
     test_calls.insert(TEST_CODE.to_string());
-    let coverage_path = config
-        .test_quality
-        .coverage_file
-        .as_ref()
-        .map(std::path::Path::new);
     let ctx = crate::adapters::analyzers::tq::TqContext {
         parsed,
         scope: &scope,
         config,
         declared_fns: usage.functions(),
-        prod_calls: &uses.called,
+        prod_calls: &uses.called_keys,
         test_calls: &test_calls,
         test_uses: &uses.tests,
         call_graph: &uses.call_graph,
         all_results,
         dead_code,
-        coverage_path,
+        coverage: config.coverage.as_deref(),
     };
     let analysis = crate::adapters::analyzers::tq::analyze_test_quality(&ctx);
-    (Some(analysis), detect_stale_markers(usage))
+    (analysis, detect_stale_markers(usage))
 }
 
 /// The `qual:api` / `qual:test_helper` markers that have gone stale. One on a
@@ -104,7 +114,7 @@ pub(super) fn mark_tq_suppressions(
         if let Some(sups) = suppression_lines.get(&w.file) {
             let target = tq_target_name(&w.kind);
             w.suppressed = sups.iter().any(|sup| {
-                let in_window = sup.spot.reaches(w.line, window);
+                let in_window = sup.spot.reaches(w.line, Some(w.column), window);
                 in_window && sup.suppresses(tq_dim, target, None)
             });
         }

@@ -59,11 +59,11 @@ jobs:
   quality:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo install rustqual cargo-llvm-cov
-      - run: cargo llvm-cov --lcov --output-path lcov.info
-      - run: rustqual --coverage lcov.info --format github
+      - run: cargo llvm-cov --json --output-path coverage.json
+      - run: rustqual --coverage coverage.json --format github
 ```
 
 `--format github` produces inline annotations on the PR diff — exactly where the issue is, what rule fired, why it matters.

@@ -150,7 +150,7 @@ Binary checks: BTC, SLM, NMS, OI, SIT, DEH, IET.
 extra_assertion_macros = ["verify", "check_invariant", "expect_that"]
 ```
 
-`TQ-004` and `TQ-005` activate when `--coverage <LCOV_FILE>` is supplied.
+`TQ-004` and `TQ-005` activate when `--coverage <FILE>` is supplied (`llvm-cov`'s JSON export, `cargo llvm-cov --json`; `coverage_file` sets a default path, read from the working directory like the flag's). An LCOV file stops the run with exit code 2; a report that is missing is a warning, and TQ-003 falls back to the call graph.
 
 ## `[tests]`
 

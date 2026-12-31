@@ -3,18 +3,14 @@ use crate::findings::{Dimension, Suppression};
 use crate::report::Summary;
 
 /// Compute structural analysis if enabled.
-/// Operation: conditional check + module-qualified call.
+/// Integration: the analysis, if the config asks for it.
 pub(super) fn compute_structural(
     parsed: &[(String, String, syn::File)],
     config: &Config,
 ) -> Option<crate::adapters::analyzers::structural::StructuralAnalysis> {
-    if !config.structural.enabled {
-        return None;
-    }
-    Some(crate::adapters::analyzers::structural::analyze_structural(
-        parsed,
-        &config.structural,
-    ))
+    let analyze =
+        || crate::adapters::analyzers::structural::analyze_structural(parsed, &config.structural);
+    config.structural.enabled.then(analyze)
 }
 
 /// Mark structural warnings as suppressed based on suppression comments.
@@ -41,7 +37,7 @@ pub(super) fn mark_structural_suppressions(
     structural.warnings.iter_mut().for_each(|w| {
         if let Some(sups) = suppression_lines.get(&w.file) {
             w.suppressed = sups.iter().any(|sup| {
-                let in_window = sup.spot.reaches(w.line, window);
+                let in_window = sup.spot.reaches(w.line, w.function_column, window);
                 in_window && sup.suppresses(w.dimension, w.kind.target_name(), None)
             });
         }

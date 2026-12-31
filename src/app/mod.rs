@@ -8,17 +8,23 @@
 
 pub mod analyze_codebase;
 mod architecture;
+pub(crate) mod call_modules;
+pub(crate) mod call_resolution;
+pub(crate) mod call_spellings;
+pub(crate) mod call_targets;
 pub(crate) mod complexity_suppressions;
 pub(crate) mod coupling_metrics;
 pub(crate) mod coupling_suppressions;
 pub(crate) mod dry_suppressions;
 pub(crate) mod exit_gates;
 pub(crate) mod fragment_marks;
+pub(crate) mod leaf_reclassification;
 pub(crate) mod limits;
 pub(crate) mod metrics;
 pub(crate) mod orphan_suppressions;
 pub(crate) mod pipeline;
 pub(crate) mod projection;
+pub(crate) mod recursion;
 pub(crate) mod secondary;
 pub(crate) mod setup;
 pub(crate) mod srp_suppressions;

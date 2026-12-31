@@ -18,7 +18,7 @@ fn one(kind: DryFindingKind) -> AnalysisResult {
         common: Finding {
             file: "lib.rs".into(),
             line: 3,
-            column: 0,
+            column: None,
             rule_id: "dry/unread_field".into(),
             message: "S.x".into(),
             severity: Severity::Medium,

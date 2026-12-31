@@ -7,16 +7,13 @@
 // ── IOSP ───────────────────────────────────────────────────────────
 
 /// Finding-side IOSP data: for each violation, the joined detail rows.
-/// Keyed by file, line and function, since two functions can share a line.
+/// Keyed by where the function's name stands: two can share a line.
 pub struct HtmlIospView {
     pub findings: Vec<HtmlIospFindingRow>,
 }
 
 pub struct HtmlIospFindingRow {
-    pub file: String,
-    pub line: usize,
-    /// The function's qualified name.
-    pub function: String,
+    pub function_at: crate::domain::FunctionPlace,
     pub logic_summary: String, // pre-joined "if (line N), for (line M)"
     pub call_summary: String,  // pre-joined "helper (line N)"
 }
@@ -30,6 +27,8 @@ pub struct HtmlIospFunctionRow {
     pub qualified_name: String,
     pub file: String,
     pub line: usize,
+    /// Where its name stands: what its finding names.
+    pub place: crate::domain::FunctionPlace,
     pub severity_class: &'static str, // "severity-high" / "" / etc.
     pub severity_label: &'static str, // "High" / "—" / etc.
     pub effort: String,               // "{e:.1}" or empty
@@ -37,18 +36,17 @@ pub struct HtmlIospFunctionRow {
 
 // ── Complexity ────────────────────────────────────────────────────
 
-/// Finding-side complexity data: just the (file, line, kind) key of each
+/// Finding-side complexity data: just the (function, line, kind) key of each
 /// finding. publish matches them against the data-side function rows.
 pub struct HtmlComplexityView {
     pub flagged_keys: Vec<HtmlComplexityKey>,
 }
 
 pub struct HtmlComplexityKey {
-    pub file: String,
+    /// Where the function's name stands: two functions can share a line.
+    pub function_at: crate::domain::FunctionPlace,
     /// The function's line, or for a magic number the number's own line.
     pub line: usize,
-    /// The function's qualified name: two functions can share a line.
-    pub function: String,
     pub kind: crate::domain::findings::ComplexityFindingKind,
 }
 
@@ -62,6 +60,8 @@ pub struct HtmlComplexityFunctionRow {
     pub qualified_name: String,
     pub file: String,
     pub line: usize,
+    /// Where its name stands: what its findings name.
+    pub place: crate::domain::FunctionPlace,
     pub cognitive: usize,
     pub cyclomatic: usize,
     pub max_nesting: usize,

@@ -241,3 +241,15 @@ fn test_result_chain_unwrap_then_field() {
     let t = infer_type(&expr, &ctx).expect("chain resolved");
     assert_eq!(t, CanonicalType::path(["crate", "app", "Id"]));
 }
+
+// ── Future<Output = T> ──────────────────────────────────────────
+
+/// A future is unwrapped by `.await`, not by a method: `.boxed()` and the
+/// like stay unresolved.
+#[test]
+fn test_future_methods_stay_unresolved() {
+    let fut = CanonicalType::Future(Box::new(t()));
+    for method in ["boxed", "shared", "map", "poll"] {
+        assert_eq!(combinator_return(&fut, method), None, "{method}");
+    }
+}
