@@ -13,7 +13,7 @@ mod complexity_predicates;
 mod dry_positions;
 mod positions;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::adapters::suppression::qual_allow::InvalidQualAllow;
 use crate::domain::findings::{OrphanKind, OrphanSuppression};
@@ -51,9 +51,11 @@ pub(crate) fn detect_orphan_suppressions(
     let positions = enumerate_finding_positions(analysis, config);
     let headroom = config.suppression.pin_headroom;
     let found = Found {
-        measured: &analysis.summary.measured_functions,
-        undecided: &analysis.summary.undecided_functions,
-        functions: &analysis.results,
+        measured: by_file(analysis.summary.measured_functions.iter().map(place_of)),
+        functions: by_file(
+            (analysis.results.iter().filter(|f| !f.is_test))
+                .map(|f| (f.file.as_str(), (f.line, f.column))),
+        ),
     };
     let mut orphans: Vec<OrphanSuppression> = suppression_lines
         .iter()
@@ -187,46 +189,58 @@ fn invalid_marker_orphans(
 
 /// What the coverage report found, for the markers of its findings.
 struct Found<'a> {
-    /// The functions it gave a run, sorted.
-    measured: &'a [crate::domain::FunctionPlace],
-    /// Those of them with logic it says nothing about.
-    undecided: &'a [crate::domain::FunctionPlace],
-    functions: &'a [crate::adapters::analyzers::iosp::FunctionAnalysis],
+    /// The functions it gave a run.
+    measured: ByFile<'a>,
+    /// Every function that is no test.
+    functions: ByFile<'a>,
 }
 
-/// Whether a finding the marker excuses could have been found: a marker for a
-/// coverage finding (`uncovered`, `untested_logic`) only where it reaches a
-/// function the report measured and none that is no test without a run;
-/// one for untested logic also none with logic the report says nothing
-/// about. Without a report, where the file was left out of it, for a method
-/// a test build compiles out (its marker above the `impl` reaching others
-/// that ran), or for logic no place of the report answers, nothing could
+/// Functions by file, as the line and column of their names.
+type ByFile<'a> = HashMap<&'a str, HashSet<(usize, usize)>>;
+
+/// A function's file, and the line and column of its name.
+/// Operation: field access.
+fn place_of(place: &crate::domain::FunctionPlace) -> (&str, (usize, usize)) {
+    (place.file.as_str(), (place.line, place.column))
+}
+
+/// Places grouped by their file.
+/// Operation: a grouping.
+fn by_file<'a>(places: impl Iterator<Item = (&'a str, (usize, usize))>) -> ByFile<'a> {
+    let mut grouped = ByFile::new();
+    for (file, place) in places {
+        grouped.entry(file).or_default().insert(place);
+    }
+    grouped
+}
+
+/// Whether a finding the marker excuses could have been found: a marker for
+/// an uncovered function only where it reaches a function the report
+/// measured and none that is no test without a run. Without a report, where
+/// the file was left out of it, or for a method a test build compiles out
+/// (its marker above the `impl` reaching others that ran), nothing could
 /// find the finding, and calling the marker stale would be a finding made
-/// of missing data.
+/// of missing data. A marker for untested logic is never judged: that logic
+/// ran is more than a report of where code began can show (`a? + b?` began
+/// both operands and never added), until branch coverage tells (#97).
 /// Operation: membership tests over the functions in reach.
 fn measurable(file: &str, sup: &Suppression, found: &Found<'_>) -> bool {
-    let target = sup.target.as_ref().map(|t| t.name());
-    let logic = target == Some("untested_logic");
-    if !logic && target != Some("uncovered") {
-        return true;
+    match sup.target.as_ref().map(|t| t.name()) {
+        Some("untested_logic") => return false,
+        Some("uncovered") => {}
+        _ => return true,
     }
     let window = crate::app::suppression_windows::TQ;
-    let reached = |place: &crate::domain::FunctionPlace| {
-        place.file == file && sup.spot.reaches(place.line, Some(place.column), window)
-    };
-    let among =
-        |places: &[crate::domain::FunctionPlace], place| places.binary_search(place).is_ok();
-    let in_reach: Vec<crate::domain::FunctionPlace> = found
-        .functions
+    let in_reach =
+        |&&(line, column): &&(usize, usize)| sup.spot.reaches(line, Some(column), window);
+    let empty = HashSet::new();
+    let measured = found.measured.get(file).unwrap_or(&empty);
+    let functions = found.functions.get(file).unwrap_or(&empty);
+    let all_ran = functions
         .iter()
-        .filter(|f| !f.is_test)
-        .map(|f| crate::domain::FunctionPlace::new(&f.file, f.line, f.column))
-        .filter(reached)
-        .collect();
-    let any_measured = found.measured.iter().any(reached);
-    let all_measured = in_reach.iter().all(|f| among(found.measured, f));
-    let decided = !logic || !found.undecided.iter().any(reached);
-    any_measured && all_measured && decided
+        .filter(in_reach)
+        .all(|place| measured.contains(place));
+    measured.iter().any(|place| in_reach(&place)) && all_ran
 }
 
 /// True if the suppression can be verified against line-anchored findings:

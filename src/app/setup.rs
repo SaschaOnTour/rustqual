@@ -93,14 +93,21 @@ fn read_coverage_report(config: &mut Config, cli: &Cli) -> Result<(), i32> {
 }
 
 /// Whether the coverage report read, where it could be read, can be a JSON
-/// export. One that cannot be read passes: the analysis warns and does
-/// without it (a `coverage_file` a CI job writes, missing locally).
+/// export: UTF-8 text that starts an object. One that cannot be read
+/// passes: the analysis warns and does without it (a `coverage_file` a CI
+/// job writes, missing locally).
 /// Operation: option handling, the check delegated.
-fn check_coverage(config: &Config) -> Result<(), String> {
-    use crate::adapters::analyzers::tq::llvm_json::check_text;
+pub(crate) fn check_coverage(config: &Config) -> Result<(), String> {
+    use crate::adapters::analyzers::tq::llvm_json::{check_text, AN_EXPORT};
     let read = config.coverage.iter();
-    let mut texts = read.filter_map(|file| Some((&file.path, file.text.as_ref().ok()?)));
-    texts.try_for_each(|(path, text)| check_text(path, text))
+    let mut texts = read.filter_map(|file| Some((file, file.text.as_ref().ok()?)));
+    texts.try_for_each(|(file, text)| match file.no_utf8 {
+        true => Err(format!(
+            "the coverage report {} is no UTF-8 text (a shell may have written it as UTF-16: write it with `--output-path`); {AN_EXPORT}",
+            file.path
+        )),
+        false => check_text(&file.path, text),
+    })
 }
 
 /// Apply CLI flag overrides to config.

@@ -231,7 +231,6 @@ fn finalize_summary(
     let used = tq.and_then(|tq| tq.coverage.as_ref());
     summary.coverage_measured = used.is_some_and(|used| used.answer == Ok(true));
     summary.measured_functions = used.map(|used| used.measured.clone()).unwrap_or_default();
-    summary.undecided_functions = used.map(|used| used.undecided.clone()).unwrap_or_default();
     let warnings = used.map(coverage_warnings).unwrap_or_default();
     warnings.iter().for_each(|w| eprintln!("{w}"));
     summary.compute_quality_score(&config.weights.as_array());

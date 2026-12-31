@@ -148,50 +148,37 @@ fn the_line_decides_only_where_the_report_counts_no_places() {
     assert!(!reported(Vec::new(), nothing_asked, 0), "no place asked");
 }
 
-/// Where an operand that ends in a `?` runs says only that it began, as it
-/// may have left early (`f(1, x?)?`): a zero there decides, a run asks the
-/// next place, and a gap says nothing (#89 R12-06).
+/// Where code that may leave early runs says only that it began
+/// (`Begun`): a zero decides, a run asks the next place, and a gap says
+/// nothing. The places come opposite to the code's order, so a zero after
+/// a run is code that must have run: another code's count, no finding
+/// (#89 R13-01).
 #[test]
 fn before_a_question_mark_only_a_zero_decides() {
     // The operand at the report's column 10, the call around it at 5.
-    let asks = || vec![Ask::Begun((11, 9)), Ask::At((11, 4))];
+    let asks = || vec![Ask::Begun((11, 9)), Ask::Begun((11, 4))];
     let places = |call, operand| vec![((11, 5), Some(call)), ((11, 10), operand)];
     assert!(reported(asks(), places(4, Some(0)), 3), "a zero decides");
-    assert!(!reported(asks(), places(4, Some(2)), 3), "a run asks on");
+    assert!(!reported(asks(), places(4, Some(2)), 3), "began: unknown");
     assert!(
-        reported(asks(), places(0, Some(2)), 3),
-        "the next place decides"
+        !reported(asks(), places(0, Some(2)), 3),
+        "a zero after a run"
     );
     assert!(reported(asks(), places(0, None), 3), "a gap asks on");
     assert!(!reported(asks(), places(4, None), 0), "a gap asks on");
-}
-
-/// A function that ran is listed where the report does not say of some of
-/// its logic whether it ran; one whose logic is all decided, one that never
-/// ran and one without a run are not.
-#[test]
-fn a_function_with_undecided_logic_is_listed() {
-    use crate::adapters::analyzers::tq::coverage::undecided_logic;
-    let with = |asks: Vec<Ask>, run: u64| {
-        let mut func = func_with_logic("q", &[]);
-        func.complexity.as_mut().unwrap().logic_occurrences = vec![EvaluatedLogic {
-            kind: "if".to_string(),
-            line: 11,
-            asks,
-        }];
-        let mut report = lib_report(&[(func.line, run)], &[(11, 0)]);
-        report.get_mut("src/lib.rs").unwrap().places = vec![((11, 1), Some(3)), ((11, 6), None)];
-        let runs = crate::adapters::analyzers::tq::executions::runs_by_place(
-            std::slice::from_ref(&func),
-            &report,
-        );
-        undecided_logic(&[func], &report, &runs).len()
-    };
-    assert_eq!(with(vec![Ask::At((11, 5))], 1), 1, "a gap: undecided");
-    assert_eq!(with(vec![Ask::At((11, 0))], 1), 0, "a count: decided");
-    assert_eq!(
-        with(vec![Ask::At((11, 5))], 0),
-        0,
-        "never ran: all untested"
+    let at_first = vec![Ask::Begun((11, 9)), Ask::At((11, 4))];
+    assert!(
+        !reported(at_first, places(0, Some(2)), 3),
+        "also at an `At`"
+    );
+    // A run inside a macro that may leave early says it began, too.
+    let entered = || vec![Ask::Entered((11, 9), (11, 12)), Ask::Begun((11, 4))];
+    assert!(
+        !reported(entered(), places(0, Some(2)), 3),
+        "a zero after it"
+    );
+    assert!(
+        reported(entered(), places(0, Some(0)), 3),
+        "nothing ran in it"
     );
 }

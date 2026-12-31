@@ -2,8 +2,6 @@ use std::collections::HashMap;
 
 use crate::adapters::analyzers::iosp::{Ask, EvaluatedLogic, FunctionAnalysis};
 
-use crate::domain::FunctionPlace;
-
 use super::executions::Place;
 use super::llvm_json::FileCoverage;
 use super::{TqWarning, TqWarningKind};
@@ -76,32 +74,6 @@ pub(crate) fn detect_untested_logic(
         .collect()
 }
 
-/// The functions that ran, though the report does not say of some of their
-/// logic whether it did: TQ-005 could find nothing there, so a marker for
-/// untested logic there is no more judged than one without a report.
-/// Operation: a filter over the functions that ran.
-pub(crate) fn undecided_logic(
-    all_results: &[FunctionAnalysis],
-    report: &HashMap<String, FileCoverage>,
-    runs: &HashMap<Place, u64>,
-) -> Vec<FunctionPlace> {
-    all_results
-        .iter()
-        .filter(|fa| !fa.is_test)
-        .filter(|fa| {
-            runs.get(&(fa.file.clone(), fa.line, fa.column))
-                .is_some_and(|ran| *ran > 0)
-        })
-        .filter(|fa| {
-            let file_data = report.get(&fa.file);
-            let logic = fa.complexity.iter().flat_map(|c| &c.logic_occurrences);
-            let mut verdicts = logic.map(|lo| file_data.and_then(|file| logic_ran(file, lo)));
-            verdicts.any(|ran| ran.is_none())
-        })
-        .map(|fa| FunctionPlace::new(&fa.file, fa.line, fa.column))
-        .collect()
-}
-
 /// Whether a piece of logic ran: where the code it waits for ran (a branch
 /// on a line that did). Where the report counts places but none of those
 /// asked, nothing is known (`None`): the line's count may be other code's
@@ -119,17 +91,57 @@ fn logic_ran(file: &FileCoverage, logic: &EvaluatedLogic) -> Option<bool> {
 /// Whether a piece of logic ran, by the first of its places the report
 /// counts (`asks` hold 0-based columns, the report 1-based ones); `None`
 /// where none of them says. Inside a macro only a run counts: what its
-/// expansion does with the code there is not seen; before a `?` that may
-/// have left early only a zero.
-/// Operation: a search over the places.
+/// expansion does with the code there is not seen; where the code may
+/// have left early (`Begun`, `Entered`) only a zero. The places come in the order
+/// opposite to the code's, so once one began, a zero further on is code
+/// that must have run: another code's count, which says nothing.
+/// Operation: a walk over the places.
 fn ran_by_places(file: &FileCoverage, asks: &[Ask]) -> Option<bool> {
-    asks.iter().find_map(|ask| match *ask {
-        Ask::At((line, column)) => file.count_at((line, column + 1)).map(|count| count > 0),
-        Ask::Within((line, column), (to_line, to_column)) => file
-            .runs_within((line, column + 1), (to_line, to_column + 1))
-            .then_some(true),
-        Ask::Begun((line, column)) => {
-            (file.count_at((line, column + 1)) == Some(0)).then_some(false)
+    let mut began = false;
+    for ask in asks {
+        match answer(file, ask) {
+            Answer::Ran => return Some(true),
+            Answer::Never => return (!began).then_some(false),
+            Answer::Began => began = true,
+            Answer::Silent => {}
         }
-    })
+    }
+    None
+}
+
+/// What one place says about the code there.
+enum Answer {
+    /// It ran.
+    Ran,
+    /// It never ran.
+    Never,
+    /// It began, and may have left early.
+    Began,
+    /// Nothing.
+    Silent,
+}
+
+/// What the report says at one place (`asks` hold 0-based columns, the
+/// report 1-based ones).
+/// Operation: a lookup per kind of place.
+fn answer(file: &FileCoverage, ask: &Ask) -> Answer {
+    let counted = |(line, column): (usize, usize)| file.count_at((line, column + 1));
+    let ran_within = |(line, column): (usize, usize), (to_line, to_column): (usize, usize)| {
+        file.runs_within((line, column + 1), (to_line, to_column + 1))
+    };
+    match *ask {
+        Ask::At(place) => match counted(place) {
+            Some(0) => Answer::Never,
+            Some(_) => Answer::Ran,
+            None => Answer::Silent,
+        },
+        Ask::Begun(place) => match counted(place) {
+            Some(0) => Answer::Never,
+            Some(_) => Answer::Began,
+            None => Answer::Silent,
+        },
+        Ask::Within(from, to) if ran_within(from, to) => Answer::Ran,
+        Ask::Entered(from, to) if ran_within(from, to) => Answer::Began,
+        Ask::Within(..) | Ask::Entered(..) => Answer::Silent,
+    }
 }

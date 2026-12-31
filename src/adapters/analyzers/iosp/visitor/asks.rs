@@ -6,24 +6,28 @@
 //! starts a region of its own. So a piece of logic that decides on a value
 //! is asked, in order, at the places that run only once what comes before
 //! them has run: the right operand of an operator that needs both, the last
-//! argument of a call, then where its expression starts. Where a right
-//! operand or last argument that ends in a `?` runs says only that it
-//! began, as it may have left early: only a zero there decides. A `loop` decides
-//! on nothing: it ran once its body was entered, so it is asked where its
+//! argument of a call, then where its expression starts. Where that code
+//! may leave early (`?`, `return`, `break`, a macro that may hold one,
+//! `exits.rs`), a run anywhere in it says only that it began: all its
+//! places are `Begun` or `Entered`, where only a zero decides. A `loop` decides on
+//! nothing: it ran once its body was entered, so it is asked where its
 //! first statement begins. Blocks (labelled or `unsafe` too), parentheses,
 //! `let`, `if`, `match` and the loops are looked into down to the code
 //! evaluated first; a statement that evaluates nothing (`let y;`, a closure
-//! or an async block made, an item) is passed over, one under a `cfg` or a
-//! macro asked only for a run inside it before the next; a closure, an async or a
-//! `const` block is never asked (it counts its calls, or nothing); a macro
-//! is asked where it stands, then, as its expansion is not seen, only for a
-//! run inside it. At most `MOST` places are asked: each is a fallback for
-//! the one before, and a long chain of operators would otherwise copy its
-//! places at every level.
+//! or an async block made, an item) is passed over; the statements under a
+//! `cfg` or `cfg_attr` and the statement macros before the first other one
+//! are asked as one, only for a run inside them, before it; a closure, an
+//! async or a `const` block is never asked (it counts its calls, or
+//! nothing); a macro is asked where it stands, then, as its expansion is
+//! not seen, only for a run inside it. At most `MOST` places are asked:
+//! each is a fallback for the one before, and a long chain of operators
+//! would otherwise copy its places at every level.
 
+use proc_macro2::Span;
 use syn::spanned::Spanned;
 use syn::{BinOp, Expr, Stmt};
 
+use super::exits::may_exit;
 use crate::adapters::analyzers::iosp::types::Ask;
 use crate::adapters::shared::item_shape::stmt_attrs;
 
@@ -38,19 +42,29 @@ enum Until {
     Begun,
 }
 
-/// The places to ask about `expr`, the most telling first.
-/// Operation: the collection delegated.
+/// The places to ask about `expr`, the most telling first. Where `expr`
+/// may leave early (a `?`, a `return`, a macro), a run anywhere in it says
+/// only that it began: every place is `Begun` then, and every span inside
+/// a macro `Entered`.
+/// Operation: the collection delegated, the places mapped.
 pub(super) fn asks(expr: &Expr) -> Vec<Ask> {
     let mut places = Vec::new();
     collect(expr, Until::Done, &mut places);
     places.truncate(MOST);
-    places
+    if !may_exit(expr) {
+        return places;
+    }
+    let begun = |ask| match ask {
+        Ask::At(place) | Ask::Begun(place) => Ask::Begun(place),
+        Ask::Within(from, to) | Ask::Entered(from, to) => Ask::Entered(from, to),
+    };
+    places.into_iter().map(begun).collect()
 }
 
 /// A `loop`'s places: where its first statement that evaluates something
 /// begins, then its keyword (which the code around the loop covers).
 /// Operation: the collection delegated.
-pub(super) fn of_loop(body: &[Stmt], keyword: proc_macro2::Span) -> Vec<Ask> {
+pub(super) fn of_loop(body: &[Stmt], keyword: Span) -> Vec<Ask> {
     let mut places = Vec::new();
     statements(body, Until::Begun, &mut places);
     places.truncate(MOST - 1);
@@ -95,7 +109,7 @@ fn collect(expr: &Expr, until: Until, places: &mut Vec<Ask>) {
 fn operands(binary: &syn::ExprBinary, until: Until, places: &mut Vec<Ask>) {
     let both = !matches!(binary.op, BinOp::And(_) | BinOp::Or(_));
     if both && until == Until::Done {
-        last_part(&binary.right, places);
+        collect(&binary.right, until, places);
     }
     collect(&binary.left, until, places);
 }
@@ -107,75 +121,64 @@ fn operands(binary: &syn::ExprBinary, until: Until, places: &mut Vec<Ask>) {
 // qual:recursive
 fn called(last: Option<&Expr>, call: &Expr, until: Until, places: &mut Vec<Ask>) {
     if let (Some(argument), Until::Done) = (last, until) {
-        last_part(argument, places);
+        collect(argument, until, places);
     }
     places.push(at(call.span()));
 }
 
-/// The places of the part an expression evaluates last. Where one that
-/// ends in a `?` runs says only that it began, as it may have left early,
-/// and what waits for it has no place of its own (`1 + x?`): only a zero
-/// there decides, else what the expression around it asks next.
-/// Operation: shape test, the places delegated.
-// qual:recursive
-fn last_part(expr: &Expr, places: &mut Vec<Ask>) {
-    let Expr::Try(attempt) = peeled(expr) else {
-        return collect(expr, Until::Done, places);
-    };
-    let mut inside = Vec::new();
-    collect(&attempt.expr, Until::Done, &mut inside);
-    places.extend(inside.into_iter().filter_map(|ask| match ask {
-        Ask::At(place) | Ask::Begun(place) => Some(Ask::Begun(place)),
-        Ask::Within(..) => None,
-    }));
-}
-
-/// `expr` without the parentheses around it.
-/// Operation: a loop over the wrappers.
-fn peeled(mut expr: &Expr) -> &Expr {
-    while let Expr::Paren(syn::ExprParen { expr: inner, .. })
-    | Expr::Group(syn::ExprGroup { expr: inner, .. }) = expr
-    {
-        expr = inner;
-    }
-    expr
-}
-
 /// The places of a block: those of its first statement that evaluates
-/// something. A statement under a `cfg` may be absent from the build, and
-/// where it stands the last region before it answers: another branch's; so
-/// only a run inside it is asked, then the next statement. A statement
-/// macro may expand to nothing, the same way: only a run inside it is asked
-/// before the next statement, where it stands only after that.
+/// something. A statement under a `cfg` (or a `cfg_attr`, which may give
+/// one) may be absent from the build, and where it stands the last region
+/// before it answers: another branch's. A statement macro may expand to
+/// nothing, the same way. So the run of such statements before the first
+/// other one is asked as one, for a run inside it, then that statement;
+/// where each macro stands only after that. An item between them ends the
+/// run: its code runs where it is called, not there.
 /// Operation: a walk over the statements, the places delegated.
 // qual:recursive
 fn statements(stmts: &[Stmt], until: Until, places: &mut Vec<Ask>) {
+    let mut skipped: Option<(Span, Span)> = None;
+    let mut runs = Vec::new();
     let mut standing = Vec::new();
     for stmt in stmts {
-        if places.len() >= MOST {
-            break;
-        }
-        if stmt_attrs(stmt).iter().any(|a| a.path().is_ident("cfg")) {
-            places.push(within(stmt.span()));
+        if matches!(stmt, Stmt::Item(_)) {
+            runs.extend(skipped.take().map(|(first, last)| between(first, last)));
             continue;
         }
-        if let Some(span) = statement_macro(stmt) {
-            places.push(within(span));
-            standing.push(at(span));
+        let macro_call = statement_macro(stmt);
+        if macro_call.is_some() || configured(stmt) {
+            let span = stmt.span();
+            skipped = Some(skipped.map_or((span, span), |(first, _)| (first, span)));
+            standing.extend(macro_call.map(at));
             continue;
         }
-        let before = places.len();
-        statement(stmt, until, places);
-        if places.len() > before {
-            break;
+        let mut own = Vec::new();
+        statement(stmt, until, &mut own);
+        if !own.is_empty() {
+            runs.extend(skipped.take().map(|(first, last)| between(first, last)));
+            places.extend(runs);
+            places.extend(own);
+            places.extend(standing);
+            return;
         }
     }
+    runs.extend(skipped.map(|(first, last)| between(first, last)));
+    places.extend(runs);
     places.extend(standing);
+}
+
+/// Whether a statement stands under a `cfg`, or a `cfg_attr` that may give
+/// it one.
+/// Operation: attribute tests.
+fn configured(stmt: &Stmt) -> bool {
+    let conditional =
+        |a: &&syn::Attribute| a.path().is_ident("cfg") || a.path().is_ident("cfg_attr");
+    stmt_attrs(stmt).iter().any(|a| conditional(&a))
 }
 
 /// The span of a statement that is a macro call.
 /// Operation: shape test.
-fn statement_macro(stmt: &Stmt) -> Option<proc_macro2::Span> {
+fn statement_macro(stmt: &Stmt) -> Option<Span> {
     match stmt {
         Stmt::Macro(mac) => Some(mac.span()),
         Stmt::Expr(Expr::Macro(mac), _) => Some(mac.span()),
@@ -201,7 +204,7 @@ fn statement(stmt: &Stmt, until: Until, places: &mut Vec<Ask>) {
 
 /// The place `span` starts at.
 /// Operation: position reading.
-fn at(span: proc_macro2::Span) -> Ask {
+fn at(span: Span) -> Ask {
     let start = span.start();
     Ask::At((start.line, start.column))
 }
@@ -209,13 +212,19 @@ fn at(span: proc_macro2::Span) -> Ask {
 /// A macro's places as an expression: where the call stands, which is plain
 /// code, then whether anything inside it ran.
 /// Operation: position reading.
-fn macro_call(span: proc_macro2::Span) -> Vec<Ask> {
+fn macro_call(span: Span) -> Vec<Ask> {
     vec![at(span), within(span)]
 }
 
 /// The code `span` covers, for a macro.
 /// Operation: position reading.
-fn within(span: proc_macro2::Span) -> Ask {
-    let (start, end) = (span.start(), span.end());
+fn within(span: Span) -> Ask {
+    between(span, span)
+}
+
+/// The code from where `first` starts to where `last` ends.
+/// Operation: position reading.
+fn between(first: Span, last: Span) -> Ask {
+    let (start, end) = (first.start(), last.end());
     Ask::Within((start.line, start.column), (end.line, end.column))
 }

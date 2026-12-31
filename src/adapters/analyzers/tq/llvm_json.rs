@@ -121,7 +121,7 @@ fn merged(first: &[Counted], second: &[Counted]) -> Vec<Counted> {
 }
 
 /// What to write instead, where a report is no JSON export.
-const AN_EXPORT: &str = "write llvm-cov's JSON export instead: \
+pub(crate) const AN_EXPORT: &str = "write llvm-cov's JSON export instead: \
     `cargo llvm-cov --json --output-path coverage.json`, or \
     `llvm-cov export` of the profile; LCOV is no longer read";
 
@@ -130,17 +130,10 @@ const AN_EXPORT: &str = "write llvm-cov's JSON export instead: \
 /// file stops instead of losing its measurement to a warning nobody reads.
 /// Operation: a test of the first character that is no blank.
 pub(crate) fn check_text(path: &str, text: &str) -> Result<(), String> {
-    let start = text.trim_start();
-    // Bytes that are no UTF-8 were read as U+FFFD: a shell that writes
-    // UTF-16 (`> coverage.json` in Windows PowerShell 5) gives them.
-    let no_utf8 = match start.starts_with('\u{FFFD}') {
-        true => " (it is no UTF-8 text: write it with `--output-path`, not through a shell)",
-        false => "",
-    };
-    match start.starts_with('{') {
+    match text.trim_start().starts_with('{') {
         true => Ok(()),
         false => Err(format!(
-            "the coverage report {path} is no JSON export{no_utf8}; {AN_EXPORT}"
+            "the coverage report {path} is no JSON export; {AN_EXPORT}"
         )),
     }
 }

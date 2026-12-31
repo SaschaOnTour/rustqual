@@ -173,6 +173,8 @@ pub(super) fn read_beside(source: &str, export: impl FnOnce(&str) -> String) -> 
     let file = CoverageFile {
         path: "coverage.json".into(),
         text: Ok(export(&lib.display().to_string())),
+        no_utf8: false,
+        stream: false,
         written: None,
     };
     let analysed = HashMap::from([("src/lib.rs", source)]);

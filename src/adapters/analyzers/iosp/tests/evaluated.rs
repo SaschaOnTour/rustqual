@@ -9,7 +9,7 @@ use crate::config::Config;
 /// The places each piece of logic of `code`'s first fn is asked at, as
 /// (kind, shown line, places), under `strict_error_propagation` so `?`
 /// counts.
-fn asked_in(code: &str) -> Vec<(String, usize, Vec<Ask>)> {
+pub(super) fn asked_in(code: &str) -> Vec<(String, usize, Vec<Ask>)> {
     let syntax = syn::parse_file(code).unwrap();
     let scope = ProjectScope::from_files(&[("test.rs", &syntax)]);
     let mut config = Config::default();
@@ -31,10 +31,14 @@ fn asked_in(code: &str) -> Vec<(String, usize, Vec<Ask>)> {
         .collect()
 }
 
+/// A kind of logic, the line it is shown at, and the places each piece of
+/// it there is asked at.
+pub(super) type Expected<'a> = (&'a str, usize, &'a [&'a [Ask]]);
+
 /// Asserts that each piece of logic of `kind` on `line` in `code` is asked
 /// at the places given, in order.
 #[track_caller]
-fn assert_asked(code: &str, expected: &[(&str, usize, &[&[Ask]])]) {
+pub(super) fn assert_asked(code: &str, expected: &[Expected]) {
     let found = asked_in(code);
     for (kind, line, places) in expected {
         let matching = found.iter().filter(|(k, l, _)| k == kind && l == line);
@@ -48,47 +52,53 @@ fn assert_asked(code: &str, expected: &[(&str, usize, &[&[Ask]])]) {
 /// a `loop` are asked where they start (an `if let` at its scrutinee); an
 /// operator that needs both operands first at its right one, which runs
 /// only once the left one has; a `loop` last at its keyword. The line shown
-/// stays the keyword's.
+/// stays the keyword's. What only runs once the code before it has: the
+/// last argument of a call (`x?.checked_add(1)?` is asked at the `1`, which
+/// never runs when `x` is `None`), never a closure (it counts its calls); a
+/// block at its first expression; `&&` at its left operand alone (the
+/// right one may not run); a `loop` past an empty statement; a macro that
+/// may leave early (any but the standard library's plain ones) where it
+/// stands, then for a run inside it; where the awaited code may leave early
+/// (a `?`, such a macro), every place is one where only a zero decides, and
+/// a run inside a macro says only that it began.
 #[test]
 fn logic_is_asked_where_its_expression_runs() {
-    let code = "fn f(a: u8, s: &str) -> Option<u8> {\n    if let Some(x) = s.parse::<u8>().ok() { return Some(x); }\n    let _m = match a { 0 => 1, _ => 2 };\n    for _ in 0..a { let _b = a == 1; }\n    loop { let _ = a; break; }\n    let v: u8 = s\n        .parse().ok()?;\n    Some(a * v)\n}\n";
-    assert_asked(
-        code,
-        &[
-            ("if", 2, &[&[Ask::At((2, 21))]]),
-            ("match", 3, &[&[Ask::At((3, 19))]]),
-            ("for", 4, &[&[Ask::At((4, 13))]]),
-            ("comparison", 4, &[&[Ask::At((4, 34)), Ask::At((4, 29))]]),
-            ("loop", 5, &[&[Ask::At((5, 19)), Ask::At((5, 4))]]),
-            ("?", 7, &[&[Ask::At((6, 16))]]),
-            ("arithmetic", 8, &[&[Ask::At((8, 13)), Ask::At((8, 9))]]),
-        ],
-    );
-}
-
-/// What only runs once the code before it has: the last argument of a call
-/// (`x?.checked_add(1)?` is asked at the `1`, which never runs when `x` is
-/// `None`), never a closure (it counts its calls); a block at its first
-/// expression; `&&` at its left operand alone (the right one may not run);
-/// a `loop` past an empty statement; a macro where it stands, then for a
-/// run inside it.
-#[test]
-fn logic_is_asked_at_the_code_it_waits_for() {
-    let code = "fn f(x: Option<u8>, b: bool) -> Option<u8> {\n    let y = x?.checked_add(1)?;\n    if {b} { return None; }\n    let _ = x.filter(|_| b)?;\n    if b && y > 1 { return None; }\n    loop { ; break; }\n    if id!(b) { return None; }\n    Some(y)\n}\n";
-    let unwrapped: &[Ask] = &[Ask::At((2, 27)), Ask::At((2, 12))];
-    let call: &[Ask] = &[Ask::At((7, 7)), Ask::Within((7, 7), (7, 13))];
-    assert_asked(
-        code,
-        &[
-            ("?", 2, &[unwrapped, &[Ask::At((2, 12))]]),
-            ("if", 3, &[&[Ask::At((3, 8))]]),
-            ("?", 4, &[&[Ask::At((4, 12))]]),
-            ("if", 5, &[&[Ask::At((5, 7))]]),
-            ("boolean_op", 5, &[&[Ask::At((5, 7))]]),
-            ("loop", 6, &[&[Ask::At((6, 13)), Ask::At((6, 4))]]),
-            ("if", 7, &[call]),
-        ],
-    );
+    let plain = "fn f(a: u8, s: &str) -> Option<u8> {\n    if let Some(x) = s.parse::<u8>().ok() { return Some(x); }\n    let _m = match a { 0 => 1, _ => 2 };\n    for _ in 0..a { let _b = a == 1; }\n    loop { let _ = a; break; }\n    let v: u8 = s\n        .parse().ok()?;\n    Some(a * v)\n}\n";
+    let waiting = "fn f(x: Option<u8>, b: bool) -> Option<u8> {\n    let y = x?.checked_add(1)?;\n    if {b} { return None; }\n    let _ = x.filter(|_| b)?;\n    if b && y > 1 { return None; }\n    loop { ; break; }\n    if id!(b) { return None; }\n    Some(y)\n}\n";
+    let unwrapped: &[Ask] = &[Ask::Begun((2, 27)), Ask::Begun((2, 12))];
+    let cases: [(&str, &[Expected]); 2] = [
+        (
+            plain,
+            &[
+                ("if", 2, &[&[Ask::At((2, 21))]]),
+                ("match", 3, &[&[Ask::At((3, 19))]]),
+                ("for", 4, &[&[Ask::At((4, 13))]]),
+                ("comparison", 4, &[&[Ask::At((4, 34)), Ask::At((4, 29))]]),
+                ("loop", 5, &[&[Ask::At((5, 19)), Ask::At((5, 4))]]),
+                ("?", 7, &[&[Ask::At((6, 16))]]),
+                ("arithmetic", 8, &[&[Ask::At((8, 13)), Ask::At((8, 9))]]),
+            ],
+        ),
+        (
+            waiting,
+            &[
+                ("?", 2, &[unwrapped, &[Ask::At((2, 12))]]),
+                ("if", 3, &[&[Ask::At((3, 8))]]),
+                ("?", 4, &[&[Ask::At((4, 12))]]),
+                ("if", 5, &[&[Ask::At((5, 7))]]),
+                ("boolean_op", 5, &[&[Ask::At((5, 7))]]),
+                ("loop", 6, &[&[Ask::At((6, 13)), Ask::At((6, 4))]]),
+                (
+                    "if",
+                    7,
+                    &[&[Ask::Begun((7, 7)), Ask::Entered((7, 7), (7, 13))]],
+                ),
+            ],
+        ),
+    ];
+    for (code, expected) in cases {
+        assert_asked(code, expected);
+    }
 }
 
 /// A `loop` is asked at its first statement that runs: a function it
@@ -137,22 +147,27 @@ fn place(lines: &[&str], line: usize, needle: &str) -> (usize, usize) {
 }
 
 /// The lines of a probe, and its places by what stands there.
-struct Probe<'a>(&'a [&'a str]);
+pub(super) struct Probe<'a>(pub(super) &'a [&'a str]);
 
 impl Probe<'_> {
-    fn code(&self) -> String {
+    pub(super) fn code(&self) -> String {
         self.0.join("\n")
     }
-    fn at(&self, line: usize, needle: &str) -> Ask {
+    pub(super) fn at(&self, line: usize, needle: &str) -> Ask {
         Ask::At(place(self.0, line, needle))
     }
-    fn begun(&self, line: usize, needle: &str) -> Ask {
+    pub(super) fn begun(&self, line: usize, needle: &str) -> Ask {
         Ask::Begun(place(self.0, line, needle))
     }
     /// From where `text` starts on `line` to its end.
-    fn within(&self, line: usize, text: &str) -> Ask {
+    pub(super) fn within(&self, line: usize, text: &str) -> Ask {
         let start = place(self.0, line, text);
         Ask::Within(start, (line, start.1 + text.chars().count()))
+    }
+    /// The same span, in code that may have left early.
+    pub(super) fn entered(&self, line: usize, text: &str) -> Ask {
+        let start = place(self.0, line, text);
+        Ask::Entered(start, (line, start.1 + text.chars().count()))
     }
 }
 
@@ -243,7 +258,7 @@ fn a_loop_is_asked_where_its_body_begins() {
             ("loop", 5, &[&[at(5, "g("), at(5, "loop")], &nested]),
             ("loop", 6, &[&[at(6, "h("), at(6, "loop")]]),
             ("loop", 7, &[&[at(7, "k("), at(7, "loop")]]),
-            ("if", 8, &[&[at(8, "g(")]]),
+            ("if", 8, &[&[probe.begun(8, "g(")]]),
             ("loop", 9, &[&tail_macro]),
         ],
     );
@@ -265,23 +280,31 @@ fn an_operand_that_ends_in_a_question_mark_decides_by_a_zero_alone() {
     ];
     let probe = Probe(&lines);
     let (at, begun) = (|l, n| probe.at(l, n), |l, n| probe.begun(l, n));
-    let chain = [at(2, "x + c"), at(2, "x?"), at(2, "1 +")];
-    let outer = [begun(4, "x?"), begun(4, "g("), at(4, "Some")];
+    let chain = [begun(2, "x + c"), begun(2, "x?"), begun(2, "1 +")];
+    let outer = [begun(4, "x?"), begun(4, "g("), begun(4, "Some")];
     assert_asked(
         &probe.code(),
         &[
             (
                 "arithmetic",
                 2,
-                &[&chain, &[at(2, "x + c"), at(2, "x?")], &[at(2, "x + c")]],
+                &[
+                    &chain,
+                    &[begun(2, "x + c"), begun(2, "x?")],
+                    &[at(2, "x + c")],
+                ],
             ),
-            ("arithmetic", 3, &[&[begun(3, "x?"), at(3, "1 +")]]),
+            ("arithmetic", 3, &[&[begun(3, "x?"), begun(3, "1 +")]]),
             (
                 "?",
                 4,
-                &[&outer, &[begun(4, "x?"), at(4, "g(")], &[at(4, "x?")]],
+                &[&outer, &[begun(4, "x?"), begun(4, "g(")], &[at(4, "x?")]],
             ),
-            ("arithmetic", 5, &[&[begun(5, "id!"), at(5, "1 +")]]),
+            (
+                "arithmetic",
+                5,
+                &[&[begun(5, "id!"), probe.entered(5, "id!(x)"), begun(5, "1 +")]],
+            ),
         ],
     );
 }

@@ -78,9 +78,6 @@ pub struct CoverageUse {
     /// The analysed functions the report gave a run, each where its name
     /// stands, sorted: only for these could TQ-004 or TQ-005 find anything.
     pub measured: Vec<FunctionPlace>,
-    /// Those that ran, of some of whose logic the report does not say
-    /// whether it ran, sorted: TQ-005 could not find all there.
-    pub undecided: Vec<FunctionPlace>,
 }
 
 /// Input context for test quality analysis (bundles many params to stay under SRP threshold).
@@ -191,29 +188,26 @@ pub(crate) fn analyze_test_quality(ctx: &TqContext<'_>) -> TqAnalysis {
     TqAnalysis { warnings, coverage }
 }
 
-/// TQ-004 and TQ-005 where a report was read, and what it found: the
-/// functions it gave a run and those of them with undecided logic, sorted.
+/// TQ-004 and TQ-005 where a report was read, and the functions it gave a
+/// run, sorted.
 /// Operation: the checks delegated, the places sorted.
 fn coverage_checks(
     all_results: &[FunctionAnalysis],
     report: Option<&coverage_paths::Report>,
     runs: &HashMap<executions::Place, u64>,
-) -> (Vec<TqWarning>, (Vec<FunctionPlace>, Vec<FunctionPlace>)) {
+) -> (Vec<TqWarning>, Vec<FunctionPlace>) {
     let mut warnings = Vec::new();
-    let mut undecided = Vec::new();
     if let Some(report) = report {
         let files = &report.files;
         warnings.extend(coverage::detect_uncovered_functions(all_results, runs));
         warnings.extend(coverage::detect_untested_logic(all_results, files, runs));
-        undecided = coverage::undecided_logic(all_results, files, runs);
     }
     let mut measured: Vec<FunctionPlace> = runs
         .keys()
         .map(|(file, line, column)| FunctionPlace::new(file, *line, *column))
         .collect();
     measured.sort();
-    undecided.sort();
-    (warnings, (measured, undecided))
+    (warnings, measured)
 }
 
 /// The coverage report of the context, read against the analysed sources.
@@ -230,13 +224,13 @@ fn read_coverage<'a>(
     ctx.coverage.map(|file| (file, read(file)))
 }
 
-/// What `file` measured, `report` as read from it, `found` the analysed
-/// functions that got a run from it and those of them with undecided logic.
+/// What `file` measured, `report` as read from it, `measured` the analysed
+/// functions that got a run from it.
 /// Operation: result mapping.
 fn used_coverage(
     file: &CoverageFile,
     report: Result<coverage_paths::Report, String>,
-    (measured, undecided): (Vec<FunctionPlace>, Vec<FunctionPlace>),
+    measured: Vec<FunctionPlace>,
 ) -> CoverageUse {
     let (answer, stale) = match report {
         Ok(report) => (Ok(!measured.is_empty()), report.stale),
@@ -247,7 +241,6 @@ fn used_coverage(
         answer,
         stale,
         measured,
-        undecided,
     }
 }
 

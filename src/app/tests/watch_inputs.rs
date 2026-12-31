@@ -65,6 +65,13 @@ fn watch_mode_reads_a_file_again_whatever_its_time() {
     let gone = with_current_inputs(&config, dir.path()).unwrap();
     let text = gone.coverage.as_ref().map(|c| c.text.is_err());
     assert_eq!(text, Some(true), "a deleted report is read, not kept");
+
+    // A file read before, a directory now: no stream was read, so it is
+    // read again (#89 R13-03).
+    std::fs::create_dir(&path).unwrap();
+    let directory = with_current_inputs(&config, dir.path()).unwrap();
+    let text = directory.coverage.as_ref().map(|c| c.text.is_err());
+    assert_eq!(text, Some(true), "a directory is read, not kept");
 }
 
 /// A report that is no UTF-8 text is checked like any other: an LCOV file
@@ -85,11 +92,25 @@ fn a_report_that_is_no_utf8_is_still_checked() {
             "{bytes:?}"
         );
     }
-    let lossy = String::from_utf8_lossy(&[0xff, 0xfe, b'{', 0]).into_owned();
-    let why = crate::adapters::analyzers::tq::llvm_json::check_text("r.json", &lossy);
+    // A JSON export whose path is no UTF-8: repaired, it could name another
+    // file (#89 R13-02).
+    let export = b"{\"data\":[{\"files\":[{\"filename\":\"src/caf\xe9.rs\"}]}]}".to_vec();
+    std::fs::write(&path, export).unwrap();
+    assert!(with_current_inputs(&config, dir.path()).is_none(), "JSON");
+    let read =
+        crate::adapters::source::coverage_file::CoverageFile::read(&path.display().to_string());
+    assert!(read.no_utf8, "{read:?}");
+    let mut config_read = config.clone();
+    config_read.coverage = Some(std::sync::Arc::new(read));
+    let why = crate::app::setup::check_coverage(&config_read).unwrap_err();
+    assert!(why.contains("no UTF-8 text"), "{why}");
+    // UTF-16 without a byte order mark: ASCII is valid UTF-8 with NUL bytes,
+    // which JSON text never holds.
+    let utf16: Vec<u8> = "{\"data\":[]}".bytes().flat_map(|b| [b, 0]).collect();
+    std::fs::write(&path, utf16).unwrap();
     assert!(
-        why.unwrap_err().contains("no UTF-8"),
-        "the message says why"
+        with_current_inputs(&config, dir.path()).is_none(),
+        "UTF-16LE"
     );
 }
 
@@ -113,4 +134,35 @@ fn a_report_of_another_path_is_read_anew() {
     config.read_coverage();
     let text = config.coverage.as_ref().map(|c| c.text.clone());
     assert_eq!(text, Some(Ok("{\"b\": 2}".to_string())));
+}
+
+/// Only what was read from a stream and is a stream still is kept: a file
+/// that became one is read anew, and so is a stream that became a
+/// directory (#89 R13-03).
+#[cfg(unix)]
+#[test]
+fn only_a_stream_read_before_and_still_one_is_kept() {
+    use crate::adapters::source::coverage_file::CoverageFile;
+    let dir = tempfile::Builder::new().prefix("test_").tempdir().unwrap();
+    let path = dir.path().join("coverage.json");
+    let name = path.display().to_string();
+    std::fs::write(&path, "{}").unwrap();
+    let file = std::sync::Arc::new(CoverageFile::read(&name));
+    assert!(!file.stream, "a file is no stream");
+    std::fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink("/dev/null", &path).unwrap();
+    let now = CoverageFile::current(&name, Some(&file));
+    assert_eq!(now.text, Ok(String::new()), "a file before: read again");
+    let stream = std::sync::Arc::new(CoverageFile::read(&name));
+    assert!(stream.stream, "a device is one");
+    let kept = CoverageFile::current(&name, Some(&stream));
+    assert!(
+        std::sync::Arc::ptr_eq(&kept, &stream),
+        "a stream still: kept"
+    );
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    let now = CoverageFile::current(&name, Some(&stream));
+    assert!(!std::sync::Arc::ptr_eq(&now, &stream), "a directory now");
+    assert!(now.text.is_err(), "{now:?}");
 }

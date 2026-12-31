@@ -95,12 +95,9 @@ pub struct Summary {
     /// Whether a coverage report contributed anything at all.
     pub coverage_measured: bool,
     /// The functions the coverage report gave a run, where their names
-    /// stand: a marker for a coverage finding reaching none of them cannot
-    /// be judged, as nothing could have found the finding.
+    /// stand: a marker for an uncovered function reaching none of them
+    /// cannot be judged, as nothing could have found the finding.
     pub measured_functions: Vec<crate::domain::FunctionPlace>,
-    /// Those of them of some of whose logic the report does not say whether
-    /// it ran: a marker for untested logic there cannot be judged.
-    pub undecided_functions: Vec<crate::domain::FunctionPlace>,
     /// How many `untested` findings the report did not cover, so the call graph
     /// answered them alone. Partial coverage is the normal case, and a report
     /// naming some other function proves nothing about this one — without this,
