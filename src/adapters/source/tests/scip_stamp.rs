@@ -58,12 +58,22 @@ fn a_stamp_keeps_an_index_fresh_whose_inputs_only_got_newer() {
 }
 
 #[test]
-fn a_changed_file_breaks_the_stamp() {
-    let (_dir, here, path) = project();
-    stamp(&path, &here).expect("stamped");
-    std::fs::write(here.join("src/lib.rs"), "pub fn g() {}").expect("write");
-    later(&here.join("src/lib.rs"), 5);
-    assert_eq!(outdated(&path, &here), ["src/lib.rs"]);
+fn a_changed_file_breaks_the_stamp_whatever_the_times() {
+    // Newer than the index; or older, where the index is a copy (`cp`).
+    for index_written_later in [false, true] {
+        let (_dir, here, path) = project();
+        stamp(&path, &here).expect("stamped");
+        std::fs::write(here.join("src/lib.rs"), "pub fn g() {}").expect("write");
+        later(&here.join("src/lib.rs"), 5);
+        if index_written_later {
+            later(Path::new(&path), 10);
+        }
+        assert_eq!(
+            outdated(&path, &here),
+            ["src/lib.rs"],
+            "{index_written_later}"
+        );
+    }
 }
 
 #[test]
@@ -117,5 +127,18 @@ fn a_vanished_input_breaks_the_stamp() {
     stamp(&path, &here).expect("stamped");
     std::fs::remove_file(here.join("rust-toolchain.toml")).expect("remove");
     later(&here.join("src/lib.rs"), 5);
-    assert_eq!(outdated(&path, &here), ["src/lib.rs"]);
+    assert_eq!(outdated(&path, &here), ["rust-toolchain.toml"]);
+}
+
+#[test]
+fn a_file_written_after_the_stamp_or_gone_since_outdates_the_index() {
+    let (_dir, here, path) = project();
+    std::fs::write(here.join("src/old.rs"), "").expect("write");
+    stamp(&path, &here).expect("stamped");
+    std::fs::remove_file(here.join("src/old.rs")).expect("remove");
+    std::fs::create_dir(here.join("tests")).expect("a directory");
+    std::fs::write(here.join("tests/new.rs"), "").expect("write");
+    later(&here.join("tests/new.rs"), 2);
+    later(Path::new(&path), 5);
+    assert_eq!(outdated(&path, &here), ["src/old.rs", "tests/new.rs"]);
 }

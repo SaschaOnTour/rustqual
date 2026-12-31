@@ -119,9 +119,9 @@ pub(crate) fn unread(usage: &Usage<'_>, field: &DeclaredField) -> Option<Unread>
                 true => UnreadFieldKind::TestOnly,
                 false => kind,
             };
-            // What tests compare is read where the field is test code.
-            let by_its_own = field.is_test && by_tests;
-            let is_read = compared.production.contains(&field.type_name) || by_its_own;
+            // Tests compare through macros and generic helpers the syntax does
+            // not see, so in test code the derive reads, as it does for rustc.
+            let is_read = compared.production.contains(&field.type_name) || field.is_test;
             (!is_read).then_some((kind, ONLY_COMPARED))
         }
         _ if by_name().is_none() => Some((kind, NAMESAKE)),

@@ -243,6 +243,53 @@ fn stamp_index_writes_a_stamp_and_refuses_an_outdated_index() {
     );
 }
 
+/// Set the time of `path` to `seconds` from now.
+fn written_in(path: &Path, seconds: u64) {
+    let time = std::time::SystemTime::now() + std::time::Duration::from_secs(seconds);
+    let file = std::fs::File::options().write(true).open(path).unwrap();
+    file.set_modified(time).unwrap();
+}
+
+#[test]
+fn a_stamped_index_is_used_after_a_checkout_writes_the_same_code_again() {
+    let dir = project();
+    let index = dir.path().join("index.scip");
+    std::fs::write(&index, index_of(dir.path())).unwrap();
+    written_in(&index, 5);
+    let stamped = rustqual(dir.path(), &["--scip", "index.scip", "--stamp-index"]);
+    assert!(stamped.status.success(), "{}", stderr(&stamped));
+    let source = dir.path().join("src/lib.rs");
+    let same = std::fs::read(&source).unwrap();
+    std::fs::write(&source, same).unwrap();
+    written_in(&source, 10);
+    let args = ["--scip", "index.scip", "--fail-on-warnings", "--no-fail"];
+    let used = rustqual(dir.path(), &args);
+    assert!(!stderr(&used).contains("not used"), "{}", stderr(&used));
+}
+
+#[test]
+fn an_index_that_is_not_used_gives_no_note_of_crates_it_does_not_know() {
+    let dir = project();
+    std::fs::create_dir_all(dir.path().join("tools/x/src")).unwrap();
+    std::fs::write(dir.path().join("tools/x/src/lib.rs"), "pub fn x() {}\n").unwrap();
+    let index = dir.path().join("index.scip");
+    std::fs::write(&index, index_of(dir.path())).unwrap();
+    written_in(&index, 5);
+    let fresh = rustqual(dir.path(), &["--scip", "index.scip", "--no-fail"]);
+    assert!(
+        stderr(&fresh).contains("does not know"),
+        "{}",
+        stderr(&fresh)
+    );
+    written_in(&dir.path().join("src/lib.rs"), 10);
+    let outdated = rustqual(dir.path(), &["--scip", "index.scip", "--no-fail"]);
+    let said = stderr(&outdated);
+    assert!(
+        said.contains("not used") && !said.contains("does not know"),
+        "{said}"
+    );
+}
+
 #[test]
 fn a_duplicate_marker_is_named_in_every_format() {
     let dir = project();

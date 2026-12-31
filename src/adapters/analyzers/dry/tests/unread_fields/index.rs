@@ -305,21 +305,22 @@ fn without_one_the_field_is_reported_with_a_hint() {
     assert_eq!(names(&with), ["tests S.x"]);
 }
 
-/// What tests compare or read is read for a type in test code: an expected
-/// value built by a test and compared there is what such a type is for.
+/// A type in test code is there for its tests, which compare its values.
 #[test]
-fn a_type_of_test_code_compared_by_a_test_is_read() {
+fn a_derived_partial_eq_reads_the_fields_of_test_code() {
+    // Tests compare through `prop_assert_eq!`, `assert_matches!` and generic
+    // helpers the syntax does not see, so in test code the derive reads, as it
+    // does for rustc.
     let compared = "assert_eq!(‹e=~e: &E›, ‹e=~e: &E›);";
-    let not_compared = "go(‹e=~e: &E›);";
+    let by_a_helper = "go(‹e=~e: &E›);";
+    let by_a_foreign_macro = "prop_assert_eq!(‹e=~e: &E›, ‹e=~e: &E›);";
     let read = "go(‹e=~e: &E›.‹y=t/E#y.@b›);";
-    for (body, quiet) in [(compared, true), (not_compared, false), (read, true)] {
+    for body in [compared, by_a_helper, by_a_foreign_macro, read] {
         let code = format!(
             "#[cfg(test)] mod t {{\n\
              #[derive(PartialEq)] pub struct ‹+E=t/E#@b› {{ pub ‹+y=t/E#y.@b›: u8 }}\n\
              #[test] fn ‹+t@b›(‹+e=~e: &E›: &E) {{ {body} }} }}"
         );
-        let [with, without] = both(&code, OTHER);
-        assert_eq!(with.is_empty(), quiet, "{body}: {with:?}");
-        assert!(without.is_empty(), "{body}: {without:?}");
+        assert_eq!(both(&code, OTHER), [vec![], vec![]], "{body}");
     }
 }

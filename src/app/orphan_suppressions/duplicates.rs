@@ -10,9 +10,10 @@ use crate::findings::Suppression;
 /// The markers of one file that stand again above the same item: above the
 /// same name, for the same dimensions, target and pin, in one comment block or
 /// in two (an attribute between them). Each by its place in `sups`, with the
-/// line of the one that does the work, the nearest. Markers above two
-/// statements of one function belong to its item too, but stand above two
-/// pieces of code (`start` behind the item's name) and are left alone; two
+/// line of the one that does the work, the nearest. A marker above a
+/// statement has the statement's first line for its header, so markers above
+/// two statements of one function are told apart; two blocks around an
+/// attribute of one statement are then too (a missed duplicate, pinned). Two
 /// pins of one target are two markers, since the value decides which works.
 /// Operation: grouping, no own calls.
 pub(super) fn duplicates(sups: &[Suppression]) -> HashMap<usize, usize> {
@@ -21,9 +22,7 @@ pub(super) fn duplicates(sups: &[Suppression]) -> HashMap<usize, usize> {
         let target = s.target.as_ref();
         let name = target.map(|t| t.name().to_string());
         let pin = target.and_then(|t| t.pin()).map(f64::to_bits);
-        let statement = (spot.start > spot.header).then_some(spot.start);
         (
-            statement,
             spot.header,
             spot.header_column,
             s.dimensions.clone(),

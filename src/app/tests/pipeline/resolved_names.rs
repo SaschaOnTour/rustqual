@@ -202,3 +202,27 @@ fn a_fixture_package_of_the_tests_needs_no_index() {
         resolved.unindexed_roots
     );
 }
+
+#[test]
+fn with_an_index_what_only_a_helper_uses_is_test_only() {
+    // The index answers by the uses of the helper files as those of tests.
+    let files = [
+        ("b/src/lib.rs", "pub fn ‹+len@b›() {}"),
+        ("h/src/lib.rs", "pub fn ‹+fixture@h›() { b::‹len@b›() }"),
+        ("a/src/lib.rs", "pub fn ‹+run@a›() {}"),
+        ("a/tests/it.rs", "#[test] fn ‹+t@a›() { h::‹fixture@h›() }"),
+    ];
+    let kinds_in_b = |helper_paths: &[&str]| {
+        let code = indexed(&files);
+        let mut config = Config::default();
+        config.tests.helper_paths = helper_paths.iter().map(|p| p.to_string()).collect();
+        config.compile();
+        config.index = Some(Arc::new(code.index));
+        let result = run_analysis(code.parsed, &config);
+        let in_b = result.findings.dry.into_iter();
+        let in_b = in_b.filter(|f| f.common.file.starts_with('b'));
+        in_b.map(|f| f.kind).collect::<Vec<_>>()
+    };
+    assert_eq!(kinds_in_b(&[]), []);
+    assert_eq!(kinds_in_b(&["h/**"]), [DryFindingKind::DeadCodeTestOnly]);
+}

@@ -10,13 +10,15 @@ use super::declared_fields::DeclaredFields;
 use super::field_uses::FieldUses;
 use super::function_uses::collect_function_uses;
 use super::function_uses::UsedFunctions;
+use super::macro_reach::collect_macro_bodies;
 use super::resolved::Resolved;
 use super::split_names::ContextRefs;
 use super::type_references::{collect_reference_graph, UsedTypes};
+use super::unseen_code::writes_unseen_code;
 use super::use_bindings::{collect_declared_names, DeclaredNames};
 use crate::adapters::shared::cfg_test_files::unmounted_test_files;
 use crate::adapters::shared::declared_field::DeclaredField;
-use crate::adapters::shared::declared_function::DeclaredFunction;
+use crate::adapters::shared::declared_function::{CallForm, DeclaredFunction};
 use crate::adapters::shared::declared_type::DeclaredType;
 use crate::adapters::shared::marked_declaration::{mark_annotated, MarkerLines};
 use crate::adapters::shared::reachability::{compute_external_reach, ExternalReach};
@@ -227,11 +229,43 @@ impl<'a> Usage<'a> {
             .get_or_init(|| FieldUses::of(self.parsed, self.test_context()))
     }
 
-    /// Integration: collect, then settle.
+    /// Integration: collect, settle, then add what unseen code may call.
     pub(crate) fn used_functions(&self) -> &UsedFunctions {
         self.used_functions.get_or_init(|| {
-            collect_function_uses(self.parsed, self.test_context(), self.names()).settled()
+            let uses = collect_function_uses(self.parsed, self.test_context(), self.names());
+            let mut used = uses.settled();
+            used.any.merge(&self.unseen_uses());
+            used
         })
+    }
+
+    /// What code a macro writes unseen in test code may call (`unseen_code`):
+    /// every free function of the file's test code outside a body, by name.
+    /// A method is called on a value it has to name first.
+    /// Operation: filter + collect, own calls in closures.
+    fn unseen_uses(&self) -> ContextRefs {
+        let own_macros = || collect_macro_bodies(self.parsed).into_keys().collect();
+        let own_macros: HashSet<String> = own_macros();
+        let test_context = self.test_context();
+        let writes = |(path, _, file): &&(String, String, syn::File)| {
+            writes_unseen_code(file, &own_macros, test_context.contains(path))
+        };
+        let files: HashSet<&str> = self
+            .parsed
+            .iter()
+            .filter(writes)
+            .map(|(path, _, _)| path.as_str())
+            .collect();
+        let reachable = |d: &&DeclaredFunction| {
+            let in_test = d.is_test || test_context.contains(&d.file);
+            let is_free = d.call_form == CallForm::Free && !d.is_trait_impl;
+            in_test && is_free && d.scope_key.is_none() && files.contains(d.file.as_str())
+        };
+        let names = self.functions().iter().filter(reachable);
+        ContextRefs {
+            production: HashSet::new(),
+            tests: names.map(|d| d.name.clone()).collect(),
+        }
     }
 
     /// Integration: collect, then settle.

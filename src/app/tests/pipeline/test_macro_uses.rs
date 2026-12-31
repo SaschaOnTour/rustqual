@@ -39,7 +39,12 @@ fn what_a_proptest_draws_from_and_is_configured_by_is_used() {
         mod tests {
             use proptest::prelude::*;
             const CASES: u32 = 100;
+            const OTHER_CASES: u32 = 10;
             const UNUSED_CASES: u32 = 100;
+            #[derive(Debug, Clone)]
+            struct Seed(u8);
+            #[derive(Debug)]
+            struct Drawn(u8);
             fn config() -> ProptestConfig { ProptestConfig::with_cases(CASES) }
             fn small() -> impl Strategy<Value = u8> { 0..10u8 }
             fn unused_strategy() -> impl Strategy<Value = u8> { 0..10u8 }
@@ -49,9 +54,13 @@ fn what_a_proptest_draws_from_and_is_configured_by_is_used() {
                 fn holds(x in small()) { prop_assert!(x < 10); }
             }
             proptest! {
-                #![proptest_config(ProptestConfig::with_cases(CASES))]
+                #![proptest_config(ProptestConfig::with_cases(OTHER_CASES))]
                 #[test]
                 fn again(x in 0..3u8) { prop_assert!(x < 3); }
+            }
+            proptest! {
+                #[test]
+                fn typed(seed: Seed, drawn in any::<Drawn>()) { prop_assert!(true); }
             }
         }
     "#;

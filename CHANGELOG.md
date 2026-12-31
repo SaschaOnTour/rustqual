@@ -41,7 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`--stamp-index`:** writes `<index>.stamp` beside each SCIP index, with hashes of
   the index and of every file it was made from. While those contents hold, the
   index is used whatever the file dates say, so a fresh checkout or a restored
-  cache no longer makes it outdated. It refuses an index that is already older
+  cache no longer makes it outdated; once one differs, it is outdated whatever
+  the dates say, as a copy of the index is newer than code it no longer fits. It refuses an index that is already older
   than the code or made from other code.
 - **A note when the index does not know a crate of the analysed code:** what that
   crate uses is judged by names, which can miss dead code. A fixture project in
@@ -58,13 +59,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   their items dead was false.
 - **What a `proptest!` test draws from and is configured by is in use:** the
   parameters `x in small()` and `#![proptest_config(config())]` are read.
-- **A helper a `test_case` hands its result to is in use** (`1 => using check`):
-  every name in the arguments of a test case may be a function it runs.
+- **A helper a `test_case` or `test_matrix` hands its result to is in use**
+  (`1 => using check`): every name in the arguments of a test case may be a
+  function it runs.
+- **A function named in the strings of a derive that follows serde is in use:**
+  borsh, darling, der, schemars and proptest-derive take a function under a key
+  `default`, `with` or `…_with` (`#[darling(default = "jane")]`,
+  `#[borsh(serialize_with = "m::write")]`), and a string that calls one or names it
+  by a path under any other key (`#[proptest(strategy = "small()")]`); a lone word
+  under another key (`rename = "work"`) still names nothing. A path among
+  attribute arguments that do not read as keys and values counts too
+  (`formats = { "email" => crate::is_email }`). In the registry these were 24 of
+  the new findings in test code.
+- **What code no one sees in test code may call is possibly in use:** another
+  crate's macro handed no name (`libyaml_test_suite::test_parser!()`,
+  `cases!("cases.yaml")`) and `include!` may call a free function of their file
+  by name, so the free functions of the file's test code count as possibly used,
+  with an index or without. In production such a macro is a doctest of the README
+  or a generated table (`doc_comment::doctest!`), which calls nothing of its
+  file: taking it as a caller there hid 3,400 dead functions in the registry.
+- **A derived `PartialEq` reads the fields of a type in test code:** tests compare
+  through `prop_assert_eq!` and generic helpers the syntax does not see, and rustc
+  counts the derive as a reader.
 - **A dioxus component spelled in snake case is possibly in use where markup
   renders it** (`child_component { .. }`): no element of markup holds an
   underscore. Possibly only, since other macros look alike
   (`diesel::table! { user_roles { .. } }`): it silences dead code, asks for no
   test and spends no marker.
+- **A marker in test code or above a name starting with `_` gets the right
+  reason:** in test code a marker excuses nothing, which the message now says; a
+  leading `_` excuses dead code but not the untested check, so a `qual:api` there
+  is judged by its use like any other.
 - **SARIF says "Reason:"** for an orphan marker, as GitHub does; both share one
   message now.
 

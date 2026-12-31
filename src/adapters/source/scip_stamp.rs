@@ -5,11 +5,17 @@
 //! fresh checkout of the same code, so its time says nothing then. The stamp,
 //! written beside the index while it is fresh, holds a hash of the index and
 //! of each input (`<index>.stamp`); where all of them still match, the index
-//! fits whatever the times. Where one does not, or there is no stamp, the
-//! times decide as before. An input that did not exist is stamped absent, so
-//! that writing it later counts as a change.
+//! fits whatever the times. Where the index is the one stamped and an input
+//! differs, it is outdated whatever the times, too: a copy of it is newer than
+//! code it no longer fits. Where there is no stamp, or one of another index,
+//! the times decide as before. An input that did not exist is stamped absent,
+//! so that writing it later counts as a change.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+
+/// What an input that does not exist is stamped with.
+const ABSENT: &str = "absent";
 
 /// The first line, so that another file of that name is no stamp.
 const HEADER: &str = "rustqual SCIP stamp 1";
@@ -28,12 +34,52 @@ pub(super) fn write(
     Ok(path)
 }
 
-/// Whether the stamp beside the index at `index` was made of these bytes and
-/// of `inputs` as they are now.
-/// Operation: read and compare.
-pub(super) fn holds(index: &str, bytes: &[u8], inputs: &[(String, PathBuf)]) -> bool {
-    let stamp = std::fs::read_to_string(format!("{index}.stamp"));
-    stamp.is_ok_and(|stamp| stamp == stamp_of(bytes, inputs))
+/// What the stamp beside an index says about it.
+#[derive(Debug, PartialEq)]
+pub(super) enum Stamp {
+    /// Made of these bytes and of the inputs as they are now.
+    Fits,
+    /// Made of these bytes, and these inputs differ since, by name.
+    Changed(Vec<String>),
+    /// No stamp, or one of another index: it says nothing.
+    Silent,
+}
+
+/// What the stamp beside the index at `index` says, for these bytes and
+/// `inputs` as they are now (asked only if there is a stamp).
+/// Operation: read and compare, own calls in closures.
+pub(super) fn check(
+    index: &str,
+    bytes: &[u8],
+    inputs: impl FnOnce() -> Vec<(String, PathBuf)>,
+) -> Stamp {
+    let Ok(stored) = std::fs::read_to_string(format!("{index}.stamp")) else {
+        return Stamp::Silent;
+    };
+    let current = stamp_of(bytes, &inputs());
+    let head = |text: &str| text.lines().take(2).map(str::to_string).collect::<Vec<_>>();
+    let entries = |text: &str| -> BTreeMap<String, String> {
+        let entry = |line: &str| line.split_once(' ').map(|(h, n)| (n.into(), h.into()));
+        text.lines().skip(2).filter_map(entry).collect()
+    };
+    if stored == current {
+        return Stamp::Fits;
+    }
+    if head(&stored) != head(&current) {
+        return Stamp::Silent;
+    }
+    // An input absent then and now, under a name only one side lists (a
+    // new folder's settings), is no change.
+    let (then, now) = (entries(&stored), entries(&current));
+    let differs = |name: &String, hash: &String, other: &BTreeMap<String, String>| {
+        other.get(name).map_or(ABSENT, String::as_str) != hash
+    };
+    let changed = now.iter().filter(|(name, hash)| differs(name, hash, &then));
+    let gone = then.iter().filter(|(name, _)| !now.contains_key(*name));
+    let gone = gone.filter(|(name, hash)| differs(name, hash, &now));
+    let mut names: Vec<String> = changed.chain(gone).map(|(name, _)| name.clone()).collect();
+    names.sort();
+    Stamp::Changed(names)
 }
 
 /// The text of a stamp: the header, the hash of the index, then one line for
@@ -43,7 +89,7 @@ fn stamp_of(bytes: &[u8], inputs: &[(String, PathBuf)]) -> String {
     let hash_of = |file: &Path| std::fs::read(file).ok().map(|bytes| content_hash(&bytes));
     let mut text = format!("{HEADER}\nindex {}\n", content_hash(bytes));
     for (name, file) in inputs {
-        let hash = hash_of(file).unwrap_or_else(|| "absent".to_string());
+        let hash = hash_of(file).unwrap_or_else(|| ABSENT.to_string());
         text.push_str(&format!("{hash} {name}\n"));
     }
     text

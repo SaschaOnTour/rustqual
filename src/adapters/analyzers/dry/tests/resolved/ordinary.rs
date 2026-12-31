@@ -9,7 +9,7 @@ const METHOD: &str =
 /// What it is, the name in question, the code that declares it, and other code.
 type Case = (&'static str, &'static str, &'static str, &'static str);
 
-const OPEN: [Case; 10] = [
+const OPEN: [Case; 12] = [
     ("`Self` in a macro body", "len", METHOD, "macro_rules! m { () => { Self::len() } }"),
     ("a generic type", "len", "pub struct ‹+T=T#@b›<X>(X); impl ‹T=T#@b›<u8> { pub fn ‹+len=impl#[`T<u8>`]len().@b›(&self) {} }", "macro_rules! m { () => { T::len() } }"),
     ("a trait in a module", "len", "pub mod m { pub trait ‹+T=m/T#@b› { fn ‹+len=m/T#len().@b›(&self); } }", "macro_rules! m { () => { T::len() } }"),
@@ -19,10 +19,12 @@ const OPEN: [Case; 10] = [
     ("a local of another function", "len", LEN, "pub struct ‹+Ops=Ops#@a› { ‹+len=Ops#len.@a›: fn() } use b::‹len@b›; pub fn ‹+f@a›() { let ‹+len=› = 1; } pub fn ‹+run@a›() -> Ops { Ops { ‹len=Ops#len.@a› } }"),
     ("an own macro by its path", "len", METHOD, "macro_rules! each { ($e:expr) => {} } pub fn ‹+run@a›() { crate::each!(y.‹len=S#len().@core›()) }"),
     ("a method in an item written out twice", "len", METHOD, "#[duplicate_item(T; [A]; [B])] impl X for T { fn ‹+run=T#run().@a›(&self) { self.‹len=A#len().@core›() } }"),
+    ("a function of test code another crate's macro writes code into", "len", "#[cfg(test)] mod t { pub fn ‹+len=t/len().@b›() {}\nsuite::cases!(); }", ""),
+    ("a function of test code `include!` puts code into", "len", "#[cfg(test)] mod t { pub fn ‹+len=t/len().@b›() {}\ninclude!(concat!(env!(\"OUT_DIR\"), \"/cases.rs\")); }", ""),
     ("a method of a stand-in for tests", "len", METHOD, "#[cfg(test)] mod fake { pub struct ‹+Fake=fake/Fake#@a›; impl ‹Fake=fake/Fake#@a› { pub fn ‹+len=fake/impl#[Fake]len().@a›(&self) {} } } pub fn ‹+run@a›() { make().‹len=fake/impl#[Fake]len().@a›() }"),
 ];
 
-const UNUSED: [Case; 15] = [
+const UNUSED: [Case; 19] = [
     ("a binding in a macro body", "len", LEN, "macro_rules! m { () => { let len = 1; } }"),
     ("a first line for the shell", "len", LEN, "#!/usr/bin/env run\nfn ‹+len@a›() {} pub fn ‹+run@a›() { ‹len@a›() }"),
     ("a word of rustdoc's", "hidden", "pub fn ‹+hidden@b›() {}", "#[doc(hidden)] pub fn ‹+run@a›() {}"),
@@ -36,6 +38,10 @@ const UNUSED: [Case; 15] = [
     ("a union that points to itself", "Cell", "pub union ‹+Cell=Cell#@b› { ‹+next=Cell#next.@b›: *const ‹Cell=Cell#@b› }", ""),
     ("a parameter of a constructor", "len", LEN, "pub struct ‹+Ops=Ops#@a› { ‹+len=Ops#len.@a›: fn() } impl ‹Ops=Ops#@a› { pub fn ‹+new=impl#[Ops]new().@a›(‹+len=›: fn()) -> Self { Self { ‹len=Ops#len.@a› } } }"),
     ("an item after one a macro sees", "len", "#[tool] mod m {}\npub fn ‹+len@b›() {}", ""),
+    ("a macro handed a name", "len", "pub fn ‹+len@b›() {}\nsuite::cases!(other);", ""),
+    ("production beside a test module whose macro writes unseen code", "len", "pub fn ‹+len@b›() {}\n#[cfg(test)] mod t { suite::cases!(); }", ""),
+    ("production beside generated tables", "len", "pub fn ‹+len@b›() {}\ninclude!(concat!(env!(\"OUT_DIR\"), \"/tables.rs\"));", ""),
+    ("an own macro without input", "len", "macro_rules! cases { () => {} }\npub fn ‹+len@b›() {}\ncases!();", ""),
     ("an attribute that changes nothing", "len", "#[tracing::instrument] pub fn ‹+len@b›() {}", ""),
     ("a method that calls itself", "len", "pub struct ‹+T=T#@b›; impl ‹T=T#@b› { pub fn ‹+len=impl#[T]len().@b›(&self) { self.‹len=impl#[T]len().@b›() } }", ""),
 ];

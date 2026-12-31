@@ -3,7 +3,7 @@
 //! the stamp that answers by content where the times say nothing.
 
 use super::scip::Reader;
-use super::scip_stamp;
+use super::scip_stamp::{self, Stamp};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -83,9 +83,9 @@ pub(super) fn read_one(reader: &mut Reader, path: &str, root: &Path) -> Result<R
     Ok(ReadIndex { bytes, files })
 }
 
-/// What changed since the index at `path` was written: nothing if it is older
-/// than its inputs by time only and its stamp says their content is the same.
-/// Operation: the time check, then the stamp, own calls in closures.
+/// What changed since the index at `path` was written: by content where its
+/// stamp speaks for it, whatever the times; by time where none does.
+/// Operation: the stamp, then the time check, own calls in closures.
 pub(super) fn newer_inputs(
     path: &str,
     root: &Path,
@@ -93,11 +93,11 @@ pub(super) fn newer_inputs(
     read: &ReadIndex,
 ) -> Vec<String> {
     let inputs = inputs_of(root, &[analysed, &read.files].concat());
-    let newer = files_newer_than(Path::new(path), root, &inputs);
-    let holds = || scip_stamp::holds(path, &read.bytes, &shown_inputs(root, &inputs));
-    match newer.is_empty() || !holds() {
-        true => newer,
-        false => Vec::new(),
+    let shown = || shown_inputs(root, &inputs);
+    match scip_stamp::check(path, &read.bytes, shown) {
+        Stamp::Fits => Vec::new(),
+        Stamp::Changed(names) => names,
+        Stamp::Silent => files_newer_than(Path::new(path), root, &inputs),
     }
 }
 

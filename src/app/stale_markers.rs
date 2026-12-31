@@ -278,7 +278,7 @@ fn duplicate_reason(what: &str, name: &str, nearer: usize) -> String {
 }
 
 /// Why a `qual:test_helper` in a file of `[tests].helper_paths` does nothing.
-const BY_PATH: &str = "its file is in `[tests] helper_paths`, which makes it a test helper";
+const BY_PATH: &str = "its file is in `[tests] helper_paths`, which makes it a test helper already";
 
 /// Why a marker is being reported — each variant maps to a different remedy,
 /// so the message can tell the author exactly what to do.
@@ -374,7 +374,7 @@ fn never_applied_reason(what: &str, name: &str, called: Option<bool>, kind: Kind
 /// and what will happen once they do it.
 /// Operation: verdict → message, own call hidden in the arm.
 fn reason_for(verdict: Verdict, what: &str, name: &str, kind: Kind) -> String {
-    let (verb, finding) = (kind.verb, kind.finding);
+    let verb = kind.verb;
     match verdict {
         Verdict::NotAttached => format!(
             "{what} is not attached to any declaration — it only affects the \
@@ -382,10 +382,9 @@ fn reason_for(verdict: Verdict, what: &str, name: &str, kind: Kind) -> String {
              `pub use` re-export, a module, a trait or an `impl` it does nothing: put \
              it directly above the function or type it is meant for, or remove it"
         ),
-        Verdict::NoEffectOnExempt { why } => format!(
-            "{what} changes nothing for {name}: it is already exempt from the \
-             {finding} and untested checks ({why}) — remove the marker"
-        ),
+        Verdict::NoEffectOnExempt { why } => {
+            format!("{what} changes nothing for {name}: {why} — remove the marker")
+        }
         Verdict::NeverApplied { called } => never_applied_reason(what, name, called, kind),
         Verdict::Spent => format!(
             "production {verb} {name}, so {what} excuses nothing — remove the marker \

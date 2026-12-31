@@ -105,7 +105,7 @@ pub(crate) fn run_secondary_analysis(
 }
 
 /// Say so if the index and the code do not fit together, and answer whether
-/// that is so.
+/// that is so. Which crates it does not know is news only where it is used.
 /// Operation: conditional I/O, own calls in the closure.
 fn warn_about_index(usage: &Usage<'_>, config: &Config) -> bool {
     let warning = || index_warning(usage.resolved());
@@ -114,7 +114,8 @@ fn warn_about_index(usage: &Usage<'_>, config: &Config) -> bool {
     if let Some(warning) = &warning {
         eprintln!("{warning}");
     }
-    if let Some(note) = config.index.as_ref().and_then(|_| note()) {
+    let used = config.index.as_ref().filter(|_| warning.is_none());
+    if let Some(note) = used.and_then(|_| note()) {
         eprintln!("{note}");
     }
     warning.is_some()

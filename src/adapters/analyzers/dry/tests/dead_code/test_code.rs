@@ -4,7 +4,7 @@
 
 use super::*;
 
-fn dead_in(files: &[(&str, &str)]) -> Vec<DeadCodeWarning> {
+pub(super) fn dead_in(files: &[(&str, &str)]) -> Vec<DeadCodeWarning> {
     let parse = |(path, code): &(&str, &str)| {
         let file = syn::parse_file(code).expect("parse failed");
         (path.to_string(), code.to_string(), file)
@@ -187,7 +187,7 @@ fn a_function_an_unknown_attribute_carries_in_test_code_is_a_root() {
             async fn renamed() {}
             #[apply(template)]
             fn templated(x: u8) {}
-            #[cfg_attr(feature = "wasm", wasm_bindgen_test::wasm_bindgen_test)]
+            #[cfg_attr(feature = "x", apply(template))]
             fn behind_cfg_attr() {}
             #[inline]
             #[allow(clippy::all)]
@@ -199,6 +199,34 @@ fn a_function_an_unknown_attribute_carries_in_test_code_is_a_root() {
             /// A helper that names where it was called from.
             #[track_caller]
             fn documented_assertion() {}
+            impl Plain {
+                #[by_macro]
+                fn method_of_a_macro() {}
+                #[tokio::test]
+                async fn method_as_a_test() {}
+                fn unused_method() {}
+            }
+        }
+    "#;
+    let found = dead_code_warnings(&parse(code));
+    let mut uncalled = names_of_kind(&found, DeadCodeKind::Uncalled);
+    uncalled.sort();
+    let expected = [
+        "built_in_behind_cfg_attr",
+        "documented_assertion",
+        "only_built_ins",
+        "unused_method",
+    ];
+    assert_eq!(uncalled, expected);
+}
+
+#[test]
+fn a_module_or_impl_an_unknown_attribute_carries_in_test_code_holds_roots() {
+    // Such a macro may write tests that call what it holds; one that calls
+    // nothing (`doc`, `macro_use`, `path`) does not.
+    let code = r#"
+        #[cfg(test)]
+        mod tests {
             #[test_suite]
             mod suite {
                 fn written_into_tests() {}
@@ -211,6 +239,14 @@ fn a_function_an_unknown_attribute_carries_in_test_code_is_a_root() {
             mod plain {
                 fn in_a_plain_module() {}
             }
+            #[macro_use]
+            mod with_macros {
+                fn under_macro_use() {}
+            }
+            #[path = "elsewhere"]
+            mod at_a_path {
+                fn under_path() {}
+            }
         }
     "#;
     let found = dead_code_warnings(&parse(code));
@@ -218,12 +254,7 @@ fn a_function_an_unknown_attribute_carries_in_test_code_is_a_root() {
     uncalled.sort();
     assert_eq!(
         uncalled,
-        [
-            "built_in_behind_cfg_attr",
-            "documented_assertion",
-            "in_a_plain_module",
-            "only_built_ins"
-        ]
+        ["in_a_plain_module", "under_macro_use", "under_path"]
     );
 }
 

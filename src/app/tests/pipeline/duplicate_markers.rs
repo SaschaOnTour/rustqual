@@ -40,11 +40,29 @@ fn two_markers_of_different_targets_are_no_duplicates() {
 
 #[test]
 fn markers_above_two_statements_are_no_duplicates() {
+    // A fragment marker is the one that works above a statement.
     let code = "pub fn f(x: u32) -> u32 {\n\
-                // qual:allow(complexity, magic_numbers) reason: \"one\"\n\
-                let a = if x > 1 { 4200 } else { 0 };\n\
-                // qual:allow(complexity, magic_numbers) reason: \"two\"\n\
-                a * 1000\n}\n";
+                // qual:allow(dry, fragment) reason: \"one\"\n\
+                let a = x + 1;\n\
+                // qual:allow(dry, fragment) reason: \"two\"\n\
+                a * 2\n}\n";
+    let found = orphans(code);
+    assert!(
+        found.iter().all(|o| o.kind != OrphanKind::Duplicate),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn two_blocks_around_an_attribute_of_a_statement_are_missed_known_limit() {
+    // The nearer block's header is the statement, the farther one's the
+    // attribute: no duplicate is reported, the farther marker only counts.
+    let code = "pub fn f(x: u32) -> u32 {\n\
+                // qual:allow(dry, fragment) reason: \"one\"\n\
+                #[cfg(unix)]\n\
+                // qual:allow(dry, fragment) reason: \"one\"\n\
+                let a = x + 1;\n\
+                a * 2\n}\n";
     let found = orphans(code);
     assert!(
         found.iter().all(|o| o.kind != OrphanKind::Duplicate),

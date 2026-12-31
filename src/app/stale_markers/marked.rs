@@ -4,7 +4,6 @@
 use std::collections::{HashMap, HashSet};
 
 use super::MarkerContext;
-use crate::adapters::analyzers::dry::dead_code::is_excused_unmarked as excused_function;
 use crate::adapters::analyzers::dry::resolved::{Declaration, Verdict};
 use crate::adapters::analyzers::dry::unread_fields::is_excused_unmarked;
 use crate::adapters::shared::declared_field::DeclaredField;
@@ -57,6 +56,10 @@ pub(super) const FUNCTION: Kind = Kind {
     finding: "dead-code",
 };
 
+/// Why a marker in test code changes nothing.
+const IN_TEST_CODE: &str = "it is test code, where a marker excuses nothing: what \
+     tests use is in use, and the untested check leaves test code out";
+
 /// Operation: constant, no own calls.
 const TYPE: Kind = Kind {
     verb: "refers to",
@@ -102,14 +105,18 @@ fn marked_fns<'a>(ctx: &'a MarkerContext<'a>, ambiguous: &HashSet<&str>) -> Vec<
             is_public: true,
             is_api: d.is_api,
             is_test_helper: d.is_test_helper,
-            // Mirrors `should_exclude_uncalled` minus the marker flags, and
-            // `tq::untested`.
-            exempt: (d.is_test || excused_function(d)).then_some(
-                "it is `main`, test code, a trait-impl method, exempt from dead-code \
-                 analysis (an #[allow(dead_code)] in force, or an entry point \
-                 called from outside, such as #[no_mangle] or #[pymethods]), or its \
-                 name starts with `_`",
-            ),
+            // What `should_exclude_uncalled` and `tq::untested` both leave out
+            // whatever the markers say: a leading `_` is no excuse from the
+            // untested check, so it is none here.
+            exempt: match d.is_test {
+                true => Some(IN_TEST_CODE),
+                false => (d.is_main || d.is_trait_impl || d.dead_code_exempt).then_some(
+                    "it is already exempt from the dead-code and untested checks (it is \
+                     `main`, a trait-impl method, or exempt from dead-code analysis: an \
+                     #[allow(dead_code)] in force, or an entry point called from outside, \
+                     such as #[no_mangle] or #[pymethods])",
+                ),
+            },
             used: production_use(ctx, (&d.file, (d.line, d.column), &d.name), || {
                 attributed_use(&d.qualified_name, &d.name, ctx.prod_calls, ambiguous)
             }),
@@ -140,17 +147,24 @@ fn marked_types<'a>(
             is_api: d.is_api,
             is_test_helper: d.is_test_helper,
             // Mirrors `dead_types::excluded` minus the marker flags.
-            exempt: (d.is_test || d.dead_code_exempt || d.name.starts_with('_')).then_some(
-                "it is test-only, exempt from dead-code analysis (an \
-                 #[allow(dead_code)] in force, or an export such as #[no_mangle] or #[wasm_bindgen]), \
-                 or its name starts with `_`",
-            ),
+            exempt: match d.is_test {
+                true => Some(IN_TEST_CODE),
+                false => (d.dead_code_exempt).then_some(
+                    "it is already exempt from the dead-type check (exempt from dead-code \
+                     analysis: an #[allow(dead_code)] in force, or an export such as \
+                     #[no_mangle] or #[wasm_bindgen]; or its name starts with `_`)",
+                ),
+            },
             used: production_use(ctx, (&d.file, (d.line, d.column), &d.name), || {
                 attributed_use(&d.name, &d.name, ctx.prod_refs, ambiguous)
             })
             .filter(|used| !used || excuses(d) != Some(false))
             .map(|used| used && excuses(d) != Some(true)),
-            kind: if excuses(d) == Some(true) { TYPE_OF_FIELD } else { TYPE },
+            kind: if excuses(d) == Some(true) {
+                TYPE_OF_FIELD
+            } else {
+                TYPE
+            },
         })
         .collect()
 }
@@ -187,7 +201,6 @@ fn excused_fields<'a>(
 /// Whether a field can be named from outside is asked of its type, too.
 /// Operation: per-field projection, own calls hidden in the closure.
 fn marked_fields<'a>(ctx: &'a MarkerContext<'a>) -> Vec<Marked<'a>> {
-    let is_excused = |d: &DeclaredField| d.is_test || is_excused_unmarked(d);
     let readers = |d: &DeclaredField| (ctx.readers_of)(d);
     ctx.declared_fields
         .iter()
@@ -200,11 +213,14 @@ fn marked_fields<'a>(ctx: &'a MarkerContext<'a>) -> Vec<Marked<'a>> {
             is_public: d.is_public,
             is_api: d.is_api,
             is_test_helper: d.is_test_helper,
-            exempt: is_excused(d).then_some(
-                "it is test-only, exempt from dead-code analysis (an \
-                 #[allow(dead_code)] in force), read by a derive or an attribute of \
-                 its type, or its name starts with `_`",
-            ),
+            exempt: match d.is_test {
+                true => Some(IN_TEST_CODE),
+                false => is_excused_unmarked(d).then_some(
+                    "it is already exempt from the unread-field check (exempt from \
+                     dead-code analysis: an #[allow(dead_code)] in force; read by a derive \
+                     or an attribute of its type; or its name starts with `_`)",
+                ),
+            },
             used: match readers(d) {
                 Verdict::Production => Some(true),
                 Verdict::Tests | Verdict::Nobody => Some(false),

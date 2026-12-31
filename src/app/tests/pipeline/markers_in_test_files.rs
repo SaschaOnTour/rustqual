@@ -36,7 +36,7 @@ fn a_marker_in_a_test_module_is_reported_wherever_the_module_lives() {
         );
         let inline = reported(lib, &body, true);
         assert_eq!(inline.len(), 1, "{marker}: {inline:?}");
-        assert!(inline[0].contains("already exempt"), "{inline:?}");
+        assert!(inline[0].contains("a marker excuses nothing"), "{inline:?}");
         assert_eq!(reported(lib, &body, false), inline, "{marker}");
     }
 }
@@ -73,7 +73,30 @@ fn a_qual_api_in_test_code_excuses_no_dead_code() {
     );
     assert_eq!(counts, (1, 1, 1), "dead fn, dead type, unread field");
     let orphans = &analysis.findings.orphan_suppressions;
-    let exempt =
-        |o: &&OrphanSuppression| o.reason.as_deref().unwrap_or("").contains("already exempt");
+    let exempt = |o: &&OrphanSuppression| {
+        let reason = o.reason.as_deref().unwrap_or("");
+        reason.contains("it is test code, where a marker excuses nothing")
+    };
     assert_eq!(orphans.iter().filter(exempt).count(), 3, "{orphans:?}");
+}
+
+#[test]
+fn a_qual_api_on_a_function_named_with_an_underscore_is_judged_by_its_use() {
+    // A leading `_` excuses dead code only, not the untested check, so the
+    // marker is not "exempt anyway": production calls it, so it is spent.
+    let code = "// qual:api\npub fn _run() {}\npub fn caller() { _run(); }";
+    let parsed = vec![(
+        "src/lib.rs".to_string(),
+        code.to_string(),
+        syn::parse_file(code).unwrap(),
+    )];
+    let analysis = run_analysis(parsed, &Config::default());
+    let reasons: Vec<String> = analysis
+        .findings
+        .orphan_suppressions
+        .iter()
+        .map(|o| o.reason.clone().unwrap_or_default())
+        .collect();
+    assert_eq!(reasons.len(), 1, "{reasons:?}");
+    assert!(reasons[0].contains("production uses _run"), "{reasons:?}");
 }

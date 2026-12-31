@@ -183,3 +183,39 @@ fn a_helper_type_only_tests_use_is_no_finding() {
         .unread_field_warnings;
     assert_eq!(fields, 0);
 }
+
+#[test]
+fn a_production_field_only_a_helper_reads_is_test_only() {
+    let files = [
+        (
+            "src/lib.rs",
+            "pub struct Conf { pub size: u8, pub kept: u8 }\n\
+             pub fn make() -> Conf { Conf { size: 1, kept: 2 } }\n\
+             pub fn run() -> u8 { make().kept }\n",
+        ),
+        (
+            "crates/support/src/lib.rs",
+            "pub fn size() -> u8 { app::make().size }\n",
+        ),
+        (
+            "tests/it.rs",
+            "#[test] fn t() { assert_eq!(support::size(), 1); }",
+        ),
+    ];
+    let fields = |helper_paths: &[&str]| {
+        let result = analysed(&files, helper_paths);
+        let kinds = result.findings.dry.iter();
+        let kinds = kinds.filter(|f| {
+            matches!(
+                f.kind,
+                DryFindingKind::FieldUnread | DryFindingKind::FieldTestOnly
+            )
+        });
+        kinds.map(|f| f.kind).collect::<Vec<_>>()
+    };
+    assert_eq!(fields(&[]), []);
+    assert_eq!(
+        fields(&["crates/support/**"]),
+        [DryFindingKind::FieldTestOnly]
+    );
+}
