@@ -88,8 +88,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   BP-009 counts the constructions of each function apart and now looks at every
   function: in inline modules, trait default methods and bodies too. A marker above
   the outer function covers none of the inner functions, wherever they stand in the
-  body. A function inside a method or a trait's default method is judged dead or
-  untested like one inside a free function. A local function is visible in its body
+  body; only a finding that carries no column (DEH, SIT, a boilerplate finding) on
+  the first or last line of an inner item, such as an inner function written on one
+  line, counts as the outer one's: without a column its line cannot tell the two
+  apart (a missed finding at most). A function inside a method or a trait's default
+  method is judged dead or untested like one inside a free function. A local function is visible in its body
   alone: a safe one there excuses no IOSP call elsewhere, and a function in a module
   is still called through its type (`A::g` for `m::A::g`, also for
   `qual:recursive`).
