@@ -92,6 +92,55 @@ const TEST_ATTRIBUTES: [&str; 9] = [
     "wasm_bindgen_test",
 ];
 
+/// The attributes the compiler defines that neither call a function nor
+/// write code that does, by the first segment of their path.
+const INERT_ATTRIBUTES: [&str; 29] = [
+    "allow",
+    "warn",
+    "deny",
+    "forbid",
+    "expect",
+    "cfg",
+    "doc",
+    "inline",
+    "cold",
+    "track_caller",
+    "must_use",
+    "deprecated",
+    "should_panic",
+    "ignore",
+    "automatically_derived",
+    "no_mangle",
+    "export_name",
+    "link_section",
+    "used",
+    "unsafe",
+    "target_feature",
+    "optimize",
+    "coverage",
+    "instruction_set",
+    "rustfmt",
+    "clippy",
+    "diagnostic",
+    "path",
+    "macro_use",
+];
+
+/// Whether `attrs` hold an attribute the compiler does not define, behind a
+/// `cfg_attr` too: an attribute macro, which may call the function or write
+/// code that does (`#[maybe_tokio_test]` after `use tokio::test as
+/// maybe_tokio_test`, rstest_reuse's `#[apply(template)]`), unseen.
+/// Operation: attribute inspection, own call in the closure.
+pub(crate) fn has_foreign_attribute(attrs: &[syn::Attribute]) -> bool {
+    let is_foreign = |meta: &syn::Meta| {
+        let first = meta.path().segments.first();
+        let first = first.map(|segment| segment.ident.to_string());
+        !first.is_some_and(|first| INERT_ATTRIBUTES.contains(&first.as_str()))
+    };
+    let metas = attrs.iter().flat_map(applied_metas);
+    metas.map(|(meta, _)| meta).any(|meta| is_foreign(&meta))
+}
+
 /// True if `attrs` contains a test-entry-point attribute.
 ///
 /// Recognises the bare `#[test]` plus the common framework variants:

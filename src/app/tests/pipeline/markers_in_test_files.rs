@@ -49,3 +49,31 @@ fn a_marker_on_a_production_helper_stays_silent() {
         assert_eq!(reported(lib, body, inline), Vec::<String>::new());
     }
 }
+
+#[test]
+fn a_qual_api_in_test_code_excuses_no_dead_code() {
+    // Test code is no API: the marker excuses nothing there and says so, and
+    // what nothing uses is reported all the same.
+    let code = "// qual:api\npub fn run() {}\n#[cfg(test)] mod t {\n\
+                // qual:api\nfn unused() {}\n\
+                // qual:api\nstruct Unused;\n\
+                // qual:api\nstruct Fill { pub x: u8 }\n\
+                #[test] fn unit() { super::run(); let _ = Fill { x: 1 }; }\n}";
+    let parsed = vec![(
+        "src/lib.rs".to_string(),
+        code.to_string(),
+        syn::parse_file(code).unwrap(),
+    )];
+    let analysis = run_analysis(parsed, &Config::default());
+    let summary = &analysis.summary;
+    let counts = (
+        summary.dead_code_warnings,
+        summary.dead_type_warnings,
+        summary.unread_field_warnings,
+    );
+    assert_eq!(counts, (1, 1, 1), "dead fn, dead type, unread field");
+    let orphans = &analysis.findings.orphan_suppressions;
+    let exempt =
+        |o: &&OrphanSuppression| o.reason.as_deref().unwrap_or("").contains("already exempt");
+    assert_eq!(orphans.iter().filter(exempt).count(), 3, "{orphans:?}");
+}

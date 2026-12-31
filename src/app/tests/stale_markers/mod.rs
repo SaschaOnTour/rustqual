@@ -40,6 +40,7 @@ pub(super) fn nothing() -> MarkerContext<'static> {
         api_lines: &LINES,
         test_helper_lines: &LINES,
         reach: &REACH,
+        helper_files: &NAMES,
         resolved: &RESOLVED,
     }
 }

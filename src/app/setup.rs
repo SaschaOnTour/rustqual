@@ -42,6 +42,13 @@ pub(crate) fn with_current_inputs(config: &Config, path: &Path) -> Option<Config
     Some(config)
 }
 
+/// `--stamp-index`: stamp the configured indexes; the stamps written, exit 2
+/// with the reason if one is refused.
+/// Operation: delegation, the error reported.
+pub(crate) fn stamp_index(config: &Config, path: &Path) -> Result<Vec<String>, i32> {
+    config.stamp_index(path).map_err(report_config_error)
+}
+
 /// Load configuration from CLI args or auto-discovery.
 /// Integration: delegates to load_explicit_config or load_auto_config.
 fn load_config(cli: &Cli) -> Result<Config, i32> {

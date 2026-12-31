@@ -119,11 +119,24 @@ fn a_test_helper_marker_speaks_for_the_tests() {
 }
 
 #[test]
-fn a_struct_of_a_test_file_is_left_alone() {
+fn a_struct_of_a_test_file_is_judged_like_any_other() {
     let lib = "// qual:api\npub fn run() {}";
-    let test =
-        "struct S { x: u8 }\n#[test] fn t() { lib::run(); let s = S { x: 1 }; assert!(go(s)); }";
-    let result = analysed_files(&[("src/lib.rs", lib), ("tests/it.rs", test)]);
+    let found = |read: &str| {
+        let test = format!(
+            "struct S {{ x: u8 }}\n#[test] fn t() {{ lib::run(); let s = S {{ x: 1 }}; {read} }}"
+        );
+        let result = analysed_files(&[("src/lib.rs", lib), ("tests/it.rs", &test)]);
+        result.summary.unread_field_warnings
+    };
+    assert_eq!(found("assert!(go(s));"), 1);
+    assert_eq!(found("assert_eq!(s.x, 1);"), 0);
+}
+
+#[test]
+fn a_struct_of_a_trybuild_input_is_not_judged() {
+    let lib = "// qual:api\npub fn run() {}";
+    let input = "struct Fixture { x: u8 }\nfn main() { let _ = Fixture { x: 1 }; }";
+    let result = analysed_files(&[("src/lib.rs", lib), ("tests/ui/fail.rs", input)]);
     assert_eq!(result.summary.unread_field_warnings, 0);
 }
 

@@ -10,6 +10,7 @@ use std::sync::Arc;
 use crate::adapters::source::coverage_file::CoverageFile;
 use crate::adapters::source::filesystem::collect_filtered_files;
 use crate::adapters::source::scip::ScipIndex;
+use crate::adapters::source::scip_inputs;
 
 pub use architecture::ArchitectureConfig;
 use sections::DEFAULT_MAX_SUPPRESSION_RATIO;
@@ -102,6 +103,10 @@ pub struct Config {
     /// Pre-compiled glob set for exclude_files patterns.
     #[serde(skip)]
     compiled_exclude_files: Option<GlobSet>,
+
+    /// Pre-compiled glob set for `[tests].helper_paths`.
+    #[serde(skip)]
+    compiled_helper_paths: Option<GlobSet>,
 }
 
 impl Default for Config {
@@ -130,6 +135,7 @@ impl Default for Config {
             coverage: None,
             root: std::path::PathBuf::new(),
             compiled_exclude_files: None,
+            compiled_helper_paths: None,
         }
     }
 }
@@ -231,6 +237,7 @@ impl Config {
     /// Call this after loading or constructing a Config.
     pub fn compile(&mut self) {
         self.compiled_exclude_files = Some(build_globset(&self.exclude_files));
+        self.compiled_helper_paths = Some(build_globset(&self.tests.helper_paths));
     }
 
     /// Load a configuration from an explicit file path (no ancestor search).
@@ -282,6 +289,17 @@ impl Config {
         Ok(())
     }
 
+    /// Write a stamp beside each SCIP index configured for an analysis of
+    /// `root` (`--stamp-index`); the paths of the stamps.
+    /// Operation: check + delegation, own call in the closure.
+    pub fn stamp_index(&self, root: &Path) -> Result<Vec<String>, String> {
+        let files = || collect_filtered_files(root, self);
+        match self.scip_index.as_slice() {
+            [] => Err("--stamp-index needs an index: --scip <INDEX> or `scip_index`".to_string()),
+            paths => scip_inputs::stamp(paths, root, &files()),
+        }
+    }
+
     /// Read the coverage report `test_quality.coverage_file` names, if any.
     /// Operation: option mapping, the read delegated.
     pub fn read_coverage(&mut self) {
@@ -295,6 +313,12 @@ impl Config {
     pub fn read_coverage_in_watch(&mut self) {
         let read = |path: &String| Arc::new(CoverageFile::read_in_watch(path));
         self.coverage = self.test_quality.coverage_file.as_ref().map(read);
+    }
+
+    /// Whether a file holds test helpers (`[tests].helper_paths`).
+    /// Trivial: delegates to the matcher.
+    pub fn is_test_helper_file(&self, path: &str) -> bool {
+        match_any_pattern(&self.tests.helper_paths, &self.compiled_helper_paths, path)
     }
 
     /// Check if a file path matches any exclude_files pattern.

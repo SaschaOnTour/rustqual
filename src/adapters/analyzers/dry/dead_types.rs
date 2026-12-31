@@ -178,12 +178,13 @@ fn find_unused(declared: &[DeclaredType], users: &Users<'_>) -> Vec<DeadTypeWarn
     })
 }
 
-/// Declarations only test code refers to.
+/// Declarations only test code refers to. Never one in test code, which is
+/// what tests are for.
 /// Operation: one condition, own calls in the closure.
 fn find_test_only(declared: &[DeclaredType], users: &Users<'_>) -> Vec<DeadTypeWarning> {
     warnings_where(declared, DeadTypeKind::TestOnly, |d| {
         let hint = users.are_only(Verdict::Tests, d)?;
-        (!d.is_test_helper).then(|| {
+        (!d.is_test_helper && !d.is_test).then(|| {
             let advice = format!(
                 "only used from test code (a doc example counts){hint}; annotate with \
                  // qual:api if it is public API, // qual:test_helper if it serves \
@@ -211,15 +212,17 @@ fn warnings_where(
 /// Exemptions shared by both findings. A leading underscore is the language's
 /// own "deliberately unused" convention — rustc's `dead_code` lint honours it,
 /// and a check that argued with the compiler here would just be noise.
+/// `// qual:api` excuses nothing in test code, which no consumer outside can
+/// name: a type there is judged like one in production.
 /// Operation: boolean combination, no own calls.
 fn excluded(d: &DeclaredType) -> bool {
-    d.is_api || excused_unmarked(d)
+    (d.is_api && !d.is_test) || excused_unmarked(d)
 }
 
 /// The exemptions that need no marker.
 /// Operation: boolean combination, no own calls.
 fn excused_unmarked(d: &DeclaredType) -> bool {
-    d.is_test || d.dead_code_exempt || d.name.starts_with('_')
+    d.dead_code_exempt || d.name.starts_with('_')
 }
 
 /// Build one warning, naming the kind of declaration it is about.

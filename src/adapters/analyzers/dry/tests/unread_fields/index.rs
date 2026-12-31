@@ -304,3 +304,22 @@ fn without_one_the_field_is_reported_with_a_hint() {
     let [with, _] = both(&(DERIVED.to_string() + &with_body("") + &in_a_test), OTHER);
     assert_eq!(names(&with), ["tests S.x"]);
 }
+
+/// What tests compare or read is read for a type in test code: an expected
+/// value built by a test and compared there is what such a type is for.
+#[test]
+fn a_type_of_test_code_compared_by_a_test_is_read() {
+    let compared = "assert_eq!(‹e=~e: &E›, ‹e=~e: &E›);";
+    let not_compared = "go(‹e=~e: &E›);";
+    let read = "go(‹e=~e: &E›.‹y=t/E#y.@b›);";
+    for (body, quiet) in [(compared, true), (not_compared, false), (read, true)] {
+        let code = format!(
+            "#[cfg(test)] mod t {{\n\
+             #[derive(PartialEq)] pub struct ‹+E=t/E#@b› {{ pub ‹+y=t/E#y.@b›: u8 }}\n\
+             #[test] fn ‹+t@b›(‹+e=~e: &E›: &E) {{ {body} }} }}"
+        );
+        let [with, without] = both(&code, OTHER);
+        assert_eq!(with.is_empty(), quiet, "{body}: {with:?}");
+        assert!(without.is_empty(), "{body}: {without:?}");
+    }
+}

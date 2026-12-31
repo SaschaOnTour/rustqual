@@ -30,6 +30,8 @@ use uses::Uses;
 
 use super::field_uses::FieldUses;
 use super::split_names::ContextRefs;
+use crate::adapters::shared::cfg_test_files::unmounted_test_files;
+use crate::adapters::shared::crate_roots::{is_any_crate_root, package_roots_among};
 use crate::adapters::source::scip::ScipIndex;
 
 /// Who uses a declaration.
@@ -70,6 +72,25 @@ pub(crate) struct Resolved {
     pub(crate) foreign: Vec<String>,
     /// The number of files it was made from as they are.
     pub(crate) fitting: usize,
+    /// The crate roots among the analysed files that no index knows: what
+    /// their crates use is judged by names.
+    pub(crate) unindexed_roots: Vec<String>,
+}
+
+/// The crate roots among `parsed` that `index` has no document of, sorted;
+/// not those in a `tests/` folder that no test target mounts (a fixture
+/// project), which are not judged.
+/// Operation: filter over the paths, own calls in closures.
+fn unindexed_roots(index: &ScipIndex, parsed: &[(String, String, syn::File)]) -> Vec<String> {
+    let packages = package_roots_among(parsed.iter().map(|(path, _, _)| path.as_str()));
+    let refs: Vec<(&str, &syn::File)> = parsed.iter().map(|(p, _, f)| (p.as_str(), f)).collect();
+    let fixtures = unmounted_test_files(&refs);
+    let is_root = |path: &&String| is_any_crate_root(path, &packages) && !fixtures.contains(*path);
+    let unknown = |path: &&String| index.places(path).is_none();
+    let roots = parsed.iter().map(|(path, _, _)| path).filter(is_root);
+    let mut found: Vec<String> = roots.filter(unknown).cloned().collect();
+    found.sort();
+    found
 }
 
 impl Resolved {
@@ -102,6 +123,7 @@ impl Resolved {
             outdated: uses.outdated,
             foreign: Vec::new(),
             fitting: uses.fitting,
+            unindexed_roots: unindexed_roots(index, parsed),
         }
     }
 

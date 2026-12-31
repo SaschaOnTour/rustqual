@@ -1,0 +1,161 @@
+//! Whether a SCIP index is older than the code it was made from: which files
+//! it was made from (`inputs_of`), which of them were written after it, and
+//! the stamp that answers by content where the times say nothing.
+
+use super::scip::Reader;
+use super::scip_stamp;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+/// Write a stamp beside each index at `paths`: what it was made from, by
+/// content, so a copy of it restored later is fresh as long as that has not
+/// changed, whatever the times. Refused for an index that is older than its
+/// code or made from other code. The paths of the stamps written.
+/// Operation: read, check, write, own calls in closures.
+pub(crate) fn stamp(
+    paths: &[String],
+    root: &Path,
+    analysed: &[PathBuf],
+) -> Result<Vec<String>, String> {
+    let mut written = Vec::new();
+    for path in paths {
+        let read = read_one(&mut Reader::default(), path, root)?;
+        let inputs = inputs_of(root, &[analysed, &read.files].concat());
+        let mut newer = files_newer_than(Path::new(path), root, &inputs);
+        newer.sort();
+        newer.dedup();
+        if read.files.is_empty() {
+            return Err(format!("the SCIP index {path} was made from other code"));
+        }
+        if !newer.is_empty() {
+            let newer = newer.join(", ");
+            return Err(format!(
+                "the SCIP index {path} is older than {newer}; write it again first"
+            ));
+        }
+        let shown = shown_inputs(root, &inputs);
+        written.push(scip_stamp::write(path, &read.bytes, &shown)?);
+    }
+    Ok(written)
+}
+
+/// What a folder may say about how its code is built: its manifest, the
+/// settings of cargo, the versions of what it depends on and its compiler.
+const SETTINGS: [&str; 6] = [
+    "Cargo.toml",
+    ".cargo/config.toml",
+    ".cargo/config",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    "rust-toolchain",
+];
+
+/// The settings above `root` it is built by: those up to its workspace, or up to
+/// its package if there is none.
+/// Operation: search upwards, no own calls.
+fn settings_above(root: &Path) -> Vec<PathBuf> {
+    let root = root.canonicalize().unwrap_or_default();
+    let all: Vec<PathBuf> = root.ancestors().map(|dir| dir.join("Cargo.toml")).collect();
+    let is_workspace = |manifest: &PathBuf| {
+        let text = std::fs::read_to_string(manifest).unwrap_or_default();
+        text.lines()
+            .any(|line| line.trim_start().starts_with("[workspace"))
+    };
+    let last = all.iter().position(is_workspace);
+    let last = last.or_else(|| all.iter().position(|manifest| manifest.exists()));
+    let above = root.ancestors().take(last.map_or(0, |last| last + 1));
+    let settings = |folder: &Path| SETTINGS.map(|name| folder.join(name));
+    above.skip(1).flat_map(settings).collect()
+}
+
+/// An index as read: its bytes and the files it knows that exist.
+pub(super) struct ReadIndex {
+    pub(super) bytes: Vec<u8>,
+    pub(super) files: Vec<PathBuf>,
+}
+
+/// Read the index at `path` into `reader`.
+/// Operation: read and decode, errors named.
+pub(super) fn read_one(reader: &mut Reader, path: &str, root: &Path) -> Result<ReadIndex, String> {
+    let named = |e: String| format!("cannot use the SCIP index {path}: {e}");
+    let bytes = std::fs::read(path).map_err(|e| named(e.to_string()))?;
+    let files = reader.read(&bytes, root).map_err(named)?;
+    Ok(ReadIndex { bytes, files })
+}
+
+/// What changed since the index at `path` was written: nothing if it is older
+/// than its inputs by time only and its stamp says their content is the same.
+/// Operation: the time check, then the stamp, own calls in closures.
+pub(super) fn newer_inputs(
+    path: &str,
+    root: &Path,
+    analysed: &[PathBuf],
+    read: &ReadIndex,
+) -> Vec<String> {
+    let inputs = inputs_of(root, &[analysed, &read.files].concat());
+    let newer = files_newer_than(Path::new(path), root, &inputs);
+    let holds = || scip_stamp::holds(path, &read.bytes, &shown_inputs(root, &inputs));
+    match newer.is_empty() || !holds() {
+        true => newer,
+        false => Vec::new(),
+    }
+}
+
+/// What an index of the `files` under `root` or outside of it was made from:
+/// those written by hand, and the settings they are built by. A feature may
+/// change what a name means, too.
+/// Operation: chains of paths, own calls in closures.
+fn inputs_of(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
+    // A build writes some of its own.
+    let by_hand = |file: &&PathBuf| !file.components().any(|c| c.as_os_str() == "target");
+    let above = || settings_above(root);
+    let folders = files.iter().flat_map(|file| file.ancestors().skip(1));
+    let folders = folders.filter(|folder| folder.starts_with(root));
+    let folders: BTreeSet<&Path> = folders.chain([root]).collect();
+    let settings = |folder: &Path| SETTINGS.map(|name| folder.join(name));
+    let here = folders.into_iter().flat_map(settings);
+    let files = files.iter().filter(by_hand).cloned();
+    files.chain(here).chain(above()).collect()
+}
+
+/// The `inputs` written after the file at `path`, by the names the analysis
+/// gives them. Without times there are none.
+/// Operation: filter over the inputs, own calls in closures.
+fn files_newer_than(path: &Path, root: &Path, inputs: &[PathBuf]) -> Vec<String> {
+    let written = |path: &Path| path.metadata().and_then(|m| m.modified()).ok();
+    let Some(index) = written(path) else {
+        return Vec::new();
+    };
+    let newer = inputs.iter().filter(|f| written(f) > Some(index));
+    let shown = shown_from(root);
+    newer.map(|file| shown(file)).collect()
+}
+
+/// Each input by the name the analysis gives it, sorted, once.
+/// Operation: map and sort, own call in the closure.
+fn shown_inputs(root: &Path, inputs: &[PathBuf]) -> Vec<(String, PathBuf)> {
+    let shown = shown_from(root);
+    let mut named: Vec<(String, PathBuf)> = inputs.iter().map(|f| (shown(f), f.clone())).collect();
+    named.sort();
+    named.dedup_by(|a, b| a.0 == b.0);
+    named
+}
+
+/// How a file under `root` or outside of it is named: below the root by its
+/// path from there. A file analysed alone is the root itself and goes by the
+/// name the analysis gives it, however it arrived (as analysed or from the
+/// index).
+/// Operation: path arithmetic, no own calls.
+fn shown_from(root: &Path) -> impl Fn(&Path) -> String + '_ {
+    let full_root = root.canonicalize().unwrap_or_default();
+    let alone = super::filesystem::display_path(root, root);
+    move |file: &Path| {
+        let below = file.strip_prefix(root);
+        let below = below.or_else(|_| file.strip_prefix(&full_root)).ok();
+        match below {
+            Some(rest) if rest.as_os_str().is_empty() => alone.clone(),
+            Some(rest) => rest.to_string_lossy().replace('\\', "/"),
+            None => file.to_string_lossy().replace('\\', "/"),
+        }
+    }
+}

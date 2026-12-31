@@ -14,6 +14,7 @@ use super::resolved::Resolved;
 use super::split_names::ContextRefs;
 use super::type_references::{collect_reference_graph, UsedTypes};
 use super::use_bindings::{collect_declared_names, DeclaredNames};
+use crate::adapters::shared::cfg_test_files::unmounted_test_files;
 use crate::adapters::shared::declared_field::DeclaredField;
 use crate::adapters::shared::declared_function::DeclaredFunction;
 use crate::adapters::shared::declared_type::DeclaredType;
@@ -38,6 +39,9 @@ fn mark_with_their_type(fields: &mut [DeclaredField], types: &[DeclaredType]) {
     }
 }
 
+/// No files, for a `Usage` without test helpers.
+static NO_FILES: std::sync::LazyLock<HashSet<String>> = std::sync::LazyLock::new(HashSet::new);
+
 pub(crate) struct Usage<'a> {
     pub(crate) parsed: &'a [(String, String, syn::File)],
     /// The lines of `// qual:api`.
@@ -45,10 +49,17 @@ pub(crate) struct Usage<'a> {
     /// The lines of `// qual:test_helper`.
     pub(crate) test_helper: &'a MarkerLines,
     pub(crate) cfg_test_files: &'a HashSet<String>,
+    /// The files of `[tests].helper_paths`: their items are test helpers,
+    /// what they use is used by tests.
+    helper_files: &'a HashSet<String>,
+    /// The files whose uses are those of tests: `cfg_test_files` and
+    /// `helper_files`.
+    test_context: OnceCell<HashSet<String>>,
     /// What rust-analyzer knows about the names, if the user hands that over.
     index: Option<&'a ScipIndex>,
     names: OnceCell<Rc<DeclaredNames>>,
     functions: OnceCell<Vec<DeclaredFunction>>,
+    fixtures: OnceCell<HashSet<String>>,
     types: OnceCell<(Vec<DeclaredType>, DeclaredFields)>,
     field_uses: OnceCell<FieldUses>,
     used_functions: OnceCell<UsedFunctions>,
@@ -71,9 +82,12 @@ impl<'a> Usage<'a> {
             api,
             test_helper,
             cfg_test_files,
+            helper_files: &NO_FILES,
+            test_context: OnceCell::new(),
             index: None,
             names: OnceCell::new(),
             functions: OnceCell::new(),
+            fixtures: OnceCell::new(),
             types: OnceCell::new(),
             field_uses: OnceCell::new(),
             used_functions: OnceCell::new(),
@@ -82,6 +96,26 @@ impl<'a> Usage<'a> {
             resolved: OnceCell::new(),
             compared_types: OnceCell::new(),
         }
+    }
+
+    /// Trivial: one field.
+    pub(crate) fn with_helper_files(mut self, helper_files: &'a HashSet<String>) -> Self {
+        self.helper_files = helper_files;
+        self
+    }
+
+    /// Trivial: one field.
+    pub(crate) fn helper_files(&self) -> &HashSet<String> {
+        self.helper_files
+    }
+
+    /// The files whose uses are those of tests: test code and test helpers.
+    /// Operation: lazy union, no own calls.
+    fn test_context(&self) -> &HashSet<String> {
+        self.test_context.get_or_init(|| {
+            let both = self.cfg_test_files.iter().chain(self.helper_files);
+            both.cloned().collect()
+        })
     }
 
     /// Trivial: one field.
@@ -107,6 +141,13 @@ impl<'a> Usage<'a> {
                 .for_each(|d| d.is_test = true);
             mark_annotated(&mut declared, self.api, |d| d.is_api = true);
             mark_annotated(&mut declared, self.test_helper, |d| d.is_test_helper = true);
+            let helpers = declared
+                .iter_mut()
+                .filter(|d| self.helper_files.contains(&d.file));
+            helpers.for_each(|d| d.is_test_helper = true);
+            let fixtures = self.fixtures();
+            let in_fixture = declared.iter_mut().filter(|d| fixtures.contains(&d.file));
+            in_fixture.for_each(|d| d.dead_code_exempt = true);
             declared
         })
     }
@@ -123,8 +164,41 @@ impl<'a> Usage<'a> {
             mark_annotated(&mut fields.fields, self.test_helper, |d| {
                 d.is_test_helper = true
             });
+            let helpers = types
+                .iter_mut()
+                .filter(|d| self.helper_files.contains(&d.file));
+            helpers.for_each(|d| d.is_test_helper = true);
+            let in_helpers = |d: &&mut DeclaredField| self.helper_files.contains(&d.file);
+            fields
+                .fields
+                .iter_mut()
+                .filter(in_helpers)
+                .for_each(|d| d.is_test_helper = true);
             mark_with_their_type(&mut fields.fields, &types);
+            let fixtures = self.fixtures();
+            let types_there = types.iter_mut().filter(|d| fixtures.contains(&d.file));
+            types_there.for_each(|d| d.dead_code_exempt = true);
+            let fields_there = fields
+                .fields
+                .iter_mut()
+                .filter(|d| fixtures.contains(&d.file));
+            fields_there.for_each(|d| d.dead_code_exempt = true);
             (types, fields)
+        })
+    }
+
+    /// The files of a `tests/` directory no test target mounts: no code of
+    /// the package, so like code under `#[allow(dead_code)]` nothing declared
+    /// there is judged, as nothing in test code was before.
+    /// Operation: lazy computation, delegated.
+    fn fixtures(&self) -> &HashSet<String> {
+        self.fixtures.get_or_init(|| {
+            let refs: Vec<(&str, &syn::File)> = self
+                .parsed
+                .iter()
+                .map(|(p, _, f)| (p.as_str(), f))
+                .collect();
+            unmounted_test_files(&refs)
         })
     }
 
@@ -150,13 +224,13 @@ impl<'a> Usage<'a> {
     /// Trivial: one lookup around the collection.
     pub(crate) fn field_uses(&self) -> &FieldUses {
         self.field_uses
-            .get_or_init(|| FieldUses::of(self.parsed, self.cfg_test_files))
+            .get_or_init(|| FieldUses::of(self.parsed, self.test_context()))
     }
 
     /// Integration: collect, then settle.
     pub(crate) fn used_functions(&self) -> &UsedFunctions {
         self.used_functions.get_or_init(|| {
-            collect_function_uses(self.parsed, self.cfg_test_files, self.names()).settled()
+            collect_function_uses(self.parsed, self.test_context(), self.names()).settled()
         })
     }
 
@@ -165,7 +239,7 @@ impl<'a> Usage<'a> {
         self.used_types.get_or_init(|| {
             UsedTypes::of(collect_reference_graph(
                 self.parsed,
-                self.cfg_test_files,
+                self.test_context(),
                 self.names(),
             ))
         })
@@ -193,7 +267,7 @@ impl<'a> Usage<'a> {
             let declared = || functions.chain(types).chain(fields).collect::<Vec<_>>();
             let of = |index| {
                 let fields = self.field_uses();
-                let code = (self.parsed, self.cfg_test_files);
+                let code = (self.parsed, self.test_context());
                 Resolved::of(index, code, fields, &declared())
             };
             self.index.map(of).unwrap_or_default()

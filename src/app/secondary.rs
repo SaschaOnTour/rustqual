@@ -66,12 +66,16 @@ pub(crate) fn run_secondary_analysis(
 ) -> SecondaryResults {
     let api_lines = markers::collect_api_lines(ctx.parsed);
     let test_helper_lines = markers::collect_test_helper_lines(ctx.parsed);
+    let helpers = ctx.parsed.iter().map(|(path, _, _)| path);
+    let helpers = helpers.filter(|path| ctx.config.is_test_helper_file(path));
+    let helper_files: std::collections::HashSet<String> = helpers.cloned().collect();
     let usage = Usage::of(
         ctx.parsed,
         &api_lines,
         &test_helper_lines,
         ctx.cfg_test_files,
     )
+    .with_helper_files(&helper_files)
     .with_index(ctx.config.index.as_deref());
     summary.index_not_used = warn_about_index(&usage, ctx.config);
 
@@ -105,11 +109,28 @@ pub(crate) fn run_secondary_analysis(
 /// Operation: conditional I/O, own calls in the closure.
 fn warn_about_index(usage: &Usage<'_>, config: &Config) -> bool {
     let warning = || index_warning(usage.resolved());
+    let note = || index_note(usage.resolved());
     let warning = config.index.as_ref().and_then(|_| warning());
     if let Some(warning) = &warning {
         eprintln!("{warning}");
     }
+    if let Some(note) = config.index.as_ref().and_then(|_| note()) {
+        eprintln!("{note}");
+    }
     warning.is_some()
+}
+
+/// The word about crates no index knows. The index is used for the rest, and
+/// names decide for them, so it is a note, not a warning.
+/// Operation: one check, no own calls.
+pub(crate) fn index_note(resolved: &Resolved) -> Option<String> {
+    let roots = &resolved.unindexed_roots;
+    let first = roots.first()?;
+    Some(format!(
+        "Note: the SCIP index does not know {} crate(s), e.g. {first}; what they use is judged by \
+         names. Index them too, e.g. with an index for each target or feature set",
+        roots.len()
+    ))
 }
 
 /// The word about an index older than the code, or made from other code. It is

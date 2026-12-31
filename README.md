@@ -197,7 +197,7 @@ pub fn parse(input: &str) -> Result<Ast> { /* … */ }
 pub fn build_test_session() -> Session { /* … */ }
 ```
 
-`max_suppression_ratio` (default 5%) caps how much code can be under `qual:allow`. Stale suppressions (no matching finding in their window) are flagged as `ORPHAN-001`. Full reference: [book/reference-suppression.md](./book/reference-suppression.md).
+`max_suppression_ratio` (default 5%) caps how much code can be under `qual:allow`. Stale suppressions (no matching finding in their window) and markers written twice are flagged as `ORPHAN-001`. Dead code is reported in test code too; a crate of shared test helpers goes in `[tests] helper_paths`. Full reference: [book/reference-suppression.md](./book/reference-suppression.md).
 
 ## Output formats
 

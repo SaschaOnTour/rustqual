@@ -5,6 +5,69 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.15.0] - 2026-12-31
+
+### Changed
+- **Dead code is reported in test code too (#48):** DRY-002, DRY-006 and DRY-007
+  judge test code like production code. A helper no test calls, a fixture type no
+  test builds, a field no test reads is dead; an LLM reading the tests takes it for
+  something that matters. The roots of the test build are its entry points: test
+  attributes, and in test code any attribute outside a list of those that call
+  nothing (`allow`, `cfg`, `inline`, `should_panic`, …), since an attribute macro
+  such as `#[fixture]` or `#[component]` may call what it stands on; on a module,
+  `impl` or trait around it as well, since such a macro may write the tests. Test code
+  calling test code is a use, so nothing in test code is reported as used by tests
+  only, and a `// qual:api` excuses nothing there. Across the registry the change
+  adds 66 dead functions, 173 dead types and 53 unread fields, nearly all in test
+  code.
+- **A name starting with `_` is deliberately unused for functions as well:** DRY-002
+  no longer reports `fn _assert_send<T: Send>() {}`, as DRY-006 and rustc already
+  did for types. That takes 143 findings away in the registry, all checks that only
+  have to compile.
+- **The SCIP index counts as outdated after a change to `Cargo.lock`,
+  `rust-toolchain` or `rust-toolchain.toml` too**, beside the Rust files,
+  `Cargo.toml` and `.cargo/config.toml`.
+- **Every crate root keeps its modules beside it:** `mod common;` in `tests/it.rs`
+  is `tests/common.rs`, as Cargo builds it, not `tests/it/common.rs`; the same for
+  `examples/`, `benches/` and `src/bin/x.rs`. A module of a binary in
+  `src/bin/x.rs` was taken for an unmounted file before, and its items were
+  reported as used by tests only.
+
+### Added
+- **`[tests] helper_paths`:** globs of files that tests share but that are no test
+  code, such as a crate of test helpers. Code there is checked like production
+  code, its items count as marked `// qual:test_helper` (a marker there is reported
+  as having no effect), and what it uses counts as used by tests.
+- **`--stamp-index`:** writes `<index>.stamp` beside each SCIP index, with hashes of
+  the index and of every file it was made from. While those contents hold, the
+  index is used whatever the file dates say, so a fresh checkout or a restored
+  cache no longer makes it outdated. It refuses an index that is already older
+  than the code or made from other code.
+- **A note when the index does not know a crate of the analysed code:** what that
+  crate uses is judged by names, which can miss dead code. A fixture project in
+  `tests/` is left out of it.
+- **Duplicate markers are reported (ORPHAN-001):** the same `qual:allow`,
+  `qual:api` or `qual:test_helper` twice for one item, in one comment block or in
+  two, is named on the one that does no work, in every format. Two pins of one
+  target (`max_function_lines=5` and `=8`) are two markers: which one works
+  depends on the value.
+
+### Fixed
+- **Files of a `tests/` folder that no test target mounts are not judged:** the
+  inputs of trybuild and compiletest are compiled on their own, and reporting
+  their items dead was false.
+- **What a `proptest!` test draws from and is configured by is in use:** the
+  parameters `x in small()` and `#![proptest_config(config())]` are read.
+- **A helper a `test_case` hands its result to is in use** (`1 => using check`):
+  every name in the arguments of a test case may be a function it runs.
+- **A dioxus component spelled in snake case is possibly in use where markup
+  renders it** (`child_component { .. }`): no element of markup holds an
+  underscore. Possibly only, since other macros look alike
+  (`diesel::table! { user_roles { .. } }`): it silences dead code, asks for no
+  test and spends no marker.
+- **SARIF says "Reason:"** for an orphan marker, as GitHub does; both share one
+  message now.
+
 ## [1.14.0] - 2026-12-28
 
 ### Removed

@@ -29,6 +29,7 @@ rustqual [OPTIONS] [PATH]
 |---|---|
 | `-c`, `--config <FILE>` | Path to config. Default: `rustqual.toml` in the target directory. |
 | `--coverage <FILE>` | Path to a coverage report: `llvm-cov`'s JSON export (`cargo llvm-cov --json`). LCOV is not read: a run handed one stops with exit code 2; a missing report is a warning, and the analysis does without it ([why and how to switch](./test-quality.md#from-lcov)). Enables TQ-004 / TQ-005. |
+| `--stamp-index` | Write `<INDEX>.stamp` beside each index (`--scip` or `scip_index`): hashes of the index and of the files it was made from. While they hold, the index is used whatever the file dates say. Refuses an index older than the code or made from other code. See [code-reuse.md](./code-reuse.md#items-of-the-same-name). |
 | `--scip <INDEX>` | Path to a SCIP index, as `ridx scip . --output index.scip` or `rust-analyzer scip . --output index.scip` writes it. Tells items of the same name apart for DRY-002, DRY-006, DRY-007 and stale markers. Repeatable, with an index for each target or feature set. See [code-reuse.md](./code-reuse.md#items-of-the-same-name). |
 | `--explain <FILE>` | Diagnostic mode: explain architecture-rule classification for one file. |
 | `--watch` | Watch for file changes and re-analyse continuously. |

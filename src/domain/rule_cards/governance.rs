@@ -24,7 +24,9 @@ pub(super) const CARDS: &[RuleCard] = &[
         detects: "A qual:allow marker that matches no finding of its kind \
             in its comment window (stale), or a metric pin sitting more \
             than [suppression].pin_headroom above the value it covers \
-            (too-loose). Also covers the two bare markers: a qual:api or \
+            (too-loose), or a marker that stands again above the same item \
+            (duplicate: the nearest does the work, the others only count \
+            against the ratio). Also covers the two bare markers: a qual:api or \
             qual:test_helper on a function production already calls (the \
             'nothing calls it' excuse is spent), and a qual:api on an item \
             no outside consumer can name — behind a private mod or not pub \
@@ -39,8 +41,8 @@ pub(super) const CARDS: &[RuleCard] = &[
             anyone deciding that. An unverified qual:api is worse: it \
             reads either as 'real API' or 'dead code nobody noticed', so \
             genuine rot hides behind it indefinitely.",
-        fix: "Delete the stale marker; tighten a too-loose pin to the \
-            current metric value. If the marker was a typo (wrong target \
+        fix: "Delete the stale marker and the duplicate; tighten a \
+            too-loose pin to the current metric value. If the marker was a typo (wrong target \
             name), write the intended one — rustqual --explain allow lists \
             the vocabulary. For a spent qual:api / qual:test_helper, remove \
             it (an untested finding may surface — that is the point); for a \

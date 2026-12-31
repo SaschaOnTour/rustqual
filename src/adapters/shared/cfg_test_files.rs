@@ -15,7 +15,7 @@ use std::collections::HashSet;
 /// richer tuple shape without cloning the ASTs.
 use super::child_paths::inline_dir;
 pub(crate) use super::child_paths::{ChildPathResolver, ParsedRefs};
-use super::crate_roots::crate_root_of;
+use super::crate_roots::package_roots_among;
 
 /// Compute the set of source paths that are reachable only under
 /// `#[cfg(test)]`. Combines direct hits with transitive propagation
@@ -82,10 +82,7 @@ fn tests_dir_owners(path: &str) -> impl Iterator<Item = &str> + '_ {
 /// (without a crate root) does not qualify.
 /// Operation: filter_map over parsed paths, own call hidden in the closure.
 pub(crate) fn package_roots(parsed: &ParsedRefs<'_>) -> HashSet<String> {
-    parsed
-        .iter()
-        .filter_map(|(path, _)| crate_root_of(path).map(|(owner, _)| owner.to_string()))
-        .collect()
+    package_roots_among(parsed.iter().map(|(path, _)| *path))
 }
 
 /// True for source paths Cargo compiles as integration-test binaries:
@@ -120,6 +117,43 @@ fn integration_test_files(parsed: &ParsedRefs<'_>) -> HashSet<String> {
         .filter(|p| is_integration_test_path(p, &roots))
         .map(String::from)
         .collect()
+}
+
+/// The files of a package's `tests/` directory that no test target mounts.
+/// Cargo builds `tests/<name>.rs` and `tests/<name>/main.rs` as test targets,
+/// together with the modules they declare; anything else there (the inputs
+/// of trybuild or compiletest, each a program of its own, unused items often
+/// the point of it) is no code of the package. A test target declared with
+/// another `path` in `Cargo.toml` is among them, which only withholds findings.
+/// Operation: the targets, their modules, the rest, own calls in closures.
+pub(crate) fn unmounted_test_files(parsed: &ParsedRefs<'_>) -> HashSet<String> {
+    let roots = package_roots(parsed);
+    let resolver = ChildPathResolver::from_parsed(parsed);
+    let all = integration_test_files(parsed);
+    let is_target = |path: &&String| is_test_target(path, &roots);
+    let mut mounted: HashSet<String> = all.iter().filter(is_target).cloned().collect();
+    propagate_cfg_test_through_plain_mods(parsed, &resolver, &mut mounted);
+    all.difference(&mounted).cloned().collect()
+}
+
+/// Whether Cargo builds `path` as a test target: `tests/<name>.rs` or
+/// `tests/<name>/main.rs` of the outermost package whose `tests/` holds it. A
+/// package inside another one's `tests/` (a fixture project) has no targets
+/// of its own there; its files are inputs of the outer package's tests.
+/// Operation: owner lookup, then the shape of the rest.
+fn is_test_target(path: &str, package_roots: &HashSet<String>) -> bool {
+    let Some(owner) = tests_dir_owners(path).find(|owner| package_roots.contains(*owner)) else {
+        return false;
+    };
+    let rest = match owner.is_empty() {
+        true => path,
+        false => &path[owner.len() + 1..],
+    };
+    let tail = rest.strip_prefix("tests/").unwrap_or_default();
+    match tail.split_once('/') {
+        None => tail.ends_with(".rs"),
+        Some((_, file)) => file == "main.rs",
+    }
 }
 
 /// One out-of-line `mod name;` a file declares, with what locating and
@@ -215,8 +249,9 @@ fn direct_cfg_test_files(
         .collect()
 }
 
-/// Propagate cfg-test status through plain `mod foo;` chains until fix-point.
-/// A sub-module declared inside an already-cfg-test file becomes cfg-test too.
+/// Propagate a set of files through plain `mod foo;` chains until fix-point:
+/// a sub-module declared inside a file of the set joins it. Spreads cfg-test
+/// status, and what a test target mounts.
 fn propagate_cfg_test_through_plain_mods(
     parsed: &ParsedRefs<'_>,
     resolver: &ChildPathResolver<'_>,

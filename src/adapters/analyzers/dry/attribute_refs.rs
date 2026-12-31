@@ -5,7 +5,7 @@ use syn::parse::ParseStream;
 use syn::{Expr, Meta, MetaList, Token};
 
 use super::macro_syntax::attribute_values;
-use crate::adapters::shared::macro_tokens::idents_in_call_position;
+use crate::adapters::shared::macro_tokens::{all_idents, idents_in_call_position};
 
 /// What an attribute names. What its macro does with it cannot be seen, so all
 /// of it is a possible use only.
@@ -13,7 +13,8 @@ use crate::adapters::shared::macro_tokens::idents_in_call_position;
 pub(super) struct AttributeRefs {
     /// What it gives as values, serde's strings included.
     pub(super) values: Vec<Expr>,
-    /// Names called in arguments that do not read as Rust: `work(.0)`.
+    /// Names called in arguments that do not read as Rust: `work(.0)`; every
+    /// name in those of a test case (`ARGUMENTS`).
     pub(super) called: Vec<String>,
 }
 
@@ -39,9 +40,16 @@ pub(super) fn attribute_refs(meta: &Meta) -> AttributeRefs {
         values: serde_functions(list),
         called: Vec::new(),
     };
+    // The arguments of a test case are its own little language
+    // (`1 => using check`): every name in them may be a function it runs.
+    let takes_arguments = is_one_of(&ARGUMENTS);
+    let called = || match takes_arguments {
+        true => all_idents(&list.tokens).collect(),
+        false => idents_in_call_position(&list.tokens).collect(),
+    };
     let other = || AttributeRefs {
-        values: attribute_values(&list.tokens, is_one_of(&ARGUMENTS), &ARGUMENTS),
-        called: idents_in_call_position(&list.tokens).collect(),
+        values: attribute_values(&list.tokens, takes_arguments, &ARGUMENTS),
+        called: called(),
     };
     if is_one_of(&["serde"]) {
         serde()

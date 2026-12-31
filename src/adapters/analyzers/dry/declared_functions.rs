@@ -9,6 +9,7 @@ use super::allow_scope::{is_export_root, AllowScope, DeadCodeLevel};
 use super::inherited_allow::InheritedLevels;
 use super::locals::block_functions;
 use super::{has_cfg_test, has_test_attr, is_test_scope, qualify_name};
+use crate::adapters::shared::cfg_test::has_foreign_attribute;
 use crate::adapters::shared::declared_function::{scoped_key, CallForm, DeclaredFunction};
 use crate::adapters::shared::file_visitor::FileVisitor;
 use crate::adapters::shared::item_shape::{
@@ -24,6 +25,9 @@ pub(crate) struct DeclaredFnCollector {
     is_trait_impl: bool,
     /// In an `impl` block whose attribute exports its methods.
     exported: bool,
+    /// In a module, `impl` or trait an attribute macro stands on, which may
+    /// write code that calls its functions.
+    under_macro: bool,
     /// Inside a function body or an inline module: no `fn main` there is a
     /// program's entry point.
     nested: bool,
@@ -45,6 +49,7 @@ impl DeclaredFnCollector {
             parent_type: None,
             is_trait_impl: false,
             exported: false,
+            under_macro: false,
             nested: false,
             block_fns: HashSet::new(),
             allow: AllowScope::default(),
@@ -109,6 +114,9 @@ impl<'ast> Visit<'ast> for DeclaredFnCollector {
             scope_key: (self.block_fns.contains(&(start.line, start.column)))
                 .then(|| scoped_key(&name, &self.file, (start.line, start.column))),
             is_test: self.in_test || has_test_attr(&node.attrs) || has_cfg_test(&node.attrs),
+            is_test_entry: self.under_macro
+                || has_test_attr(&node.attrs)
+                || has_foreign_attribute(&node.attrs),
             is_pub: matches!(node.vis, syn::Visibility::Public(_)),
             dead_code_exempt: self.allow.covers(&node.attrs),
             name,
@@ -148,6 +156,9 @@ impl<'ast> Visit<'ast> for DeclaredFnCollector {
             scope_key: (self.block_fns.contains(&(start.line, start.column)))
                 .then(|| scoped_key(&name, &self.file, (start.line, start.column))),
             is_test: self.in_test || has_test_attr(&node.attrs) || has_cfg_test(&node.attrs),
+            is_test_entry: self.under_macro
+                || has_test_attr(&node.attrs)
+                || has_foreign_attribute(&node.attrs),
             is_trait_impl: self.is_trait_impl,
             call_form: CallForm::of_item(&node.sig),
             is_pub: matches!(node.vis, syn::Visibility::Public(_)),
@@ -191,10 +202,19 @@ impl<'ast> Visit<'ast> for DeclaredFnCollector {
     /// handled once instead of on the handful of shapes that happen to need an
     /// override: `#[cfg(test)]` on a const or a `use` scopes exactly as it does
     /// on a function, and a lint level set on an `impl` or a function covers
-    /// what is declared inside it.
+    /// what is declared inside it. An attribute macro on a module, `impl` or
+    /// trait may write code that calls what is inside (`under_macro`).
     fn visit_item(&mut self, node: &'ast syn::Item) {
         let is_fn = matches!(node, syn::Item::Fn(_));
+        let holds = matches!(
+            node,
+            syn::Item::Mod(_) | syn::Item::Impl(_) | syn::Item::Trait(_)
+        );
+        let opens = holds && has_foreign_attribute(item_attrs(node));
+        let under_macro = self.under_macro;
+        self.under_macro |= opens;
         self.scoped(item_attrs(node), is_fn, |c| syn::visit::visit_item(c, node));
+        self.under_macro = under_macro;
     }
 
     /// The functions a block declares are called by their own key.

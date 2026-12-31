@@ -12,4 +12,5 @@ mod normalize_coverage;
 mod path_segments;
 mod reachability;
 mod scope;
+mod snake_renders;
 mod use_tree;

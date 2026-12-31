@@ -2,7 +2,8 @@
 //!
 //! One place owns rustc's file-layout rules. A module's children live in its
 //! *module directory*: the declaring file's directory when that file is
-//! `mod.rs` / `lib.rs` / `main.rs`, otherwise a directory named after the
+//! `mod.rs` / `lib.rs` / `main.rs` or another crate root (a binary under
+//! `src/bin/`, a test, example or bench target), otherwise a directory named after the
 //! file's stem — extended by every inline `mod {}` block between the file's
 //! top level and the declaration. `mod name;` is then `{dir}/{name}.rs` or
 //! `{dir}/{name}/mod.rs`.
@@ -16,6 +17,7 @@
 //! Every pass that needs the module tree (cfg-test classification, external
 //! reachability) resolves through this, so the rules cannot drift apart.
 
+use super::crate_roots::{is_any_crate_root, package_roots_among};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -27,12 +29,20 @@ pub(crate) type ParsedRefs<'a> = [(&'a str, &'a syn::File)];
 /// locations against the set of known file paths.
 pub(crate) struct ChildPathResolver<'a> {
     known_paths: HashSet<&'a str>,
+    /// The files Cargo compiles as the root of a crate, which keep their
+    /// modules beside them.
+    crate_roots: HashSet<&'a str>,
 }
 
 impl<'a> ChildPathResolver<'a> {
+    /// Operation: two sets from the paths, own calls in closures.
     pub(crate) fn from_parsed(parsed: &'a ParsedRefs<'a>) -> Self {
+        let paths = || parsed.iter().map(|(p, _)| *p);
+        let packages = package_roots_among(paths());
+        let is_root = |path: &&str| is_any_crate_root(path, &packages);
         Self {
-            known_paths: parsed.iter().map(|(p, _)| *p).collect(),
+            known_paths: paths().collect(),
+            crate_roots: paths().filter(is_root).collect(),
         }
     }
 
@@ -66,7 +76,8 @@ impl<'a> ChildPathResolver<'a> {
         inline_mods: &[String],
         relative: &str,
     ) -> Option<String> {
-        let base = explicit_path_base(parent_path, inline_mods);
+        let is_root = self.crate_roots.contains(parent_path);
+        let base = explicit_path_base(parent_path, inline_mods, is_root);
         self.first_known(&[join_lexical(&base, relative)])
     }
 
@@ -79,7 +90,8 @@ impl<'a> ChildPathResolver<'a> {
         inline_mods: &[String],
         mod_name: &str,
     ) -> Option<String> {
-        let dir = module_dir(parent_path, inline_mods);
+        let is_root = self.crate_roots.contains(parent_path);
+        let dir = module_dir(parent_path, inline_mods, is_root);
         self.first_known(&[
             join_lexical(&dir, &format!("{mod_name}.rs")),
             join_lexical(&dir.join(mod_name), "mod.rs"),
@@ -106,14 +118,16 @@ pub(crate) fn inline_dir(block: &syn::ItemMod) -> String {
 
 /// The directory a module's children live in: the declaring file's module
 /// directory, extended by the inline `mod {}` blocks around the declaration.
-/// `mod.rs` / `lib.rs` / `main.rs` keep their own directory; any other file
-/// opens one named after its stem.
+/// `mod.rs` / `lib.rs` / `main.rs` and every other crate root (`is_root`:
+/// `src/bin/tool.rs`, `tests/it.rs`) keep their own directory; any other
+/// file opens one named after its stem.
 /// Operation: path arithmetic, no own calls.
-fn module_dir(parent_path: &str, inline_mods: &[String]) -> PathBuf {
+fn module_dir(parent_path: &str, inline_mods: &[String], is_root: bool) -> PathBuf {
     let parent = Path::new(parent_path);
-    let opens_own_dir = !parent
-        .file_stem()
-        .is_some_and(|s| s == "mod" || s == "lib" || s == "main");
+    let opens_own_dir = !is_root
+        && !parent
+            .file_stem()
+            .is_some_and(|s| s == "mod" || s == "lib" || s == "main");
     let mut dir = match opens_own_dir {
         true => parent.with_extension(""),
         false => parent.parent().unwrap_or(Path::new("")).to_path_buf(),
@@ -126,14 +140,14 @@ fn module_dir(parent_path: &str, inline_mods: &[String]) -> PathBuf {
 /// at its top level, the surrounding inline block's module directory inside
 /// one. The two coincide only for `mod.rs`-style files.
 /// Operation: selects between two bases, own call hidden in the closure.
-fn explicit_path_base(parent_path: &str, inline_mods: &[String]) -> PathBuf {
+fn explicit_path_base(parent_path: &str, inline_mods: &[String], is_root: bool) -> PathBuf {
     let file_dir = Path::new(parent_path)
         .parent()
         .unwrap_or(Path::new(""))
         .to_path_buf();
     inline_mods
         .first()
-        .map_or(file_dir, |_| module_dir(parent_path, inline_mods))
+        .map_or(file_dir, |_| module_dir(parent_path, inline_mods, is_root))
 }
 
 /// Join and resolve `.` / `..` textually: the result is compared against

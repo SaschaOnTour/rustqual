@@ -156,3 +156,49 @@ fn namesakes_on_one_line_are_told_apart_by_the_index() {
         assert_eq!(dead[0].2, "n::f", "{b}: {dead:?}");
     }
 }
+
+#[test]
+fn a_crate_the_index_does_not_know_is_named() {
+    // The index knows `a` only: what `b` uses is judged by names, which is
+    // said, though the index is used.
+    let code = indexed(&[("a/src/lib.rs", "pub fn ‹+run@a›() {}")]);
+    let mut parsed = code.parsed;
+    let source = "pub fn other() {}".to_string();
+    let syntax = syn::parse_file(&source).unwrap();
+    parsed.push(("b/src/lib.rs".to_string(), source, syntax));
+    let resolved = Resolved::of(
+        &code.index,
+        (&parsed, &Default::default()),
+        &Default::default(),
+        &[],
+    );
+    assert_eq!(resolved.unindexed_roots, ["b/src/lib.rs"]);
+    assert_eq!(index_warning(&resolved), None);
+    let note = crate::app::secondary::index_note(&resolved).expect("a note");
+    assert!(
+        note.contains("b/src/lib.rs") && note.contains("1 crate"),
+        "{note}"
+    );
+}
+
+#[test]
+fn a_fixture_package_of_the_tests_needs_no_index() {
+    // A project inside `tests/` is an input of the tests, not judged: that the
+    // index does not know it is no news.
+    let code = indexed(&[("src/lib.rs", "pub fn ‹+run@a›() {}")]);
+    let mut parsed = code.parsed;
+    let source = "pub fn other() {}".to_string();
+    let syntax = syn::parse_file(&source).unwrap();
+    parsed.push(("tests/fixtures/proj/src/lib.rs".to_string(), source, syntax));
+    let resolved = Resolved::of(
+        &code.index,
+        (&parsed, &Default::default()),
+        &Default::default(),
+        &[],
+    );
+    assert!(
+        resolved.unindexed_roots.is_empty(),
+        "{:?}",
+        resolved.unindexed_roots
+    );
+}

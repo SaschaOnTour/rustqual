@@ -48,15 +48,14 @@ fn collect<T>(
     parsed.iter().filter_map(of_file).collect()
 }
 
-/// The spots of the annotations `is_marker` recognises, each block once.
+/// The spots of the annotations `is_marker` recognises, one for each: two in
+/// one comment block share its spot, and the second is reported as standing
+/// there again.
 /// Operation: projection, own call in the closure.
 fn collect_bare(parsed: &Parsed, is_marker: fn(&str) -> bool) -> MarkerLines {
     let found = || collect(parsed, |_, text| is_marker(text).then_some(()));
-    let spots = |markers: Vec<(MarkerSpot, ())>| {
-        let mut spots: Vec<MarkerSpot> = markers.into_iter().map(|(spot, ())| spot).collect();
-        spots.dedup();
-        spots
-    };
+    let spots =
+        |markers: Vec<(MarkerSpot, ())>| markers.into_iter().map(|(spot, ())| spot).collect();
     let files = found().into_iter();
     files.map(|(path, m)| (path, spots(m))).collect()
 }

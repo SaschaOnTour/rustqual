@@ -46,6 +46,8 @@ use crate::adapters::shared::declared_type::DeclaredType;
 use crate::adapters::shared::marked_declaration::{marker_of, MarkerLines};
 use crate::adapters::shared::reachability::ExternalReach;
 use crate::domain::findings::{MarkerKind, OrphanKind, OrphanSuppression};
+use crate::domain::MarkerSpot;
+use crate::findings::ANNOTATION_WINDOW;
 
 /// Everything the check needs about the analysed code. Bundled because the
 /// two declaration kinds each bring their own "is it used" evidence.
@@ -62,6 +64,9 @@ pub(crate) struct MarkerContext<'a> {
     pub api_lines: &'a MarkerLines,
     pub test_helper_lines: &'a MarkerLines,
     pub reach: &'a ExternalReach,
+    /// The files of `[tests].helper_paths`, whose items are test helpers
+    /// without a marker.
+    pub helper_files: &'a HashSet<String>,
     /// What an index says about a declaration the names cannot tell from its
     /// namesakes.
     pub resolved: &'a Resolved,
@@ -98,7 +103,12 @@ fn attached_orphans(
     nearest_owners(marked, lines, marker)
         .into_iter()
         .filter_map(|(line, m)| {
-            classify(m, ctx.reach, marker).map(|verdict| orphan(m, line, marker, verdict))
+            let by_path = marker == MarkerKind::TestHelper && ctx.helper_files.contains(m.file);
+            let verdict = match by_path {
+                true => Some(Verdict::NoEffectOnExempt { why: BY_PATH }),
+                false => classify(m, ctx.reach, marker),
+            };
+            verdict.map(|verdict| orphan(m, line, marker, verdict))
         })
         .collect()
 }
@@ -155,12 +165,13 @@ fn carries(m: &Marked<'_>, marker: MarkerKind) -> bool {
 /// level checks (DRY-002 for functions, DRY-006 for types and constants, DRY-007
 /// for fields, TQ-003), so one sitting on a `pub use` re-export, a module or a trait
 /// provably changes nothing — and would otherwise stay an unverified silencer
-/// forever.
+/// forever. And markers that stand again where one of their kind already
+/// does the work.
 ///
 /// Attachment is the one of the marking passes (`marker_of`): a marker counts
 /// as claimed precisely when `mark_annotated` picked it up, so this can never
 /// call a working marker unattached.
-/// Operation: set difference over the claimed lines.
+/// Operation: one pass over the spots, own calls in closures.
 fn unattached_orphans(
     marked: &[Marked<'_>],
     lines: &MarkerLines,
@@ -170,26 +181,104 @@ fn unattached_orphans(
     // Only a declaration that actually carries THIS marker claims its line — one
     // marked `qual:api` must not make a neighbouring `qual:test_helper` look
     // attached.
-    let claimed: HashSet<(&str, usize)> = marked
-        .iter()
-        .filter(|m| carries(m, marker))
-        .filter_map(|m| marker_of(lines, m.file, (m.line, Some(m.column))).map(|l| (m.file, l)))
-        .collect();
-    lines
-        .iter()
-        .flat_map(|(file, file_lines)| file_lines.iter().map(move |l| (file, l.line)))
-        .filter(|(file, line)| !claimed.contains(&(file.as_str(), *line)))
-        .map(|(file, line)| OrphanSuppression {
-            marker,
-            file: file.clone(),
-            line,
-            dimensions: Vec::new(),
-            target: None,
-            reason: Some(reason_for(Verdict::NotAttached, what, "", FUNCTION)),
-            kind: OrphanKind::Stale,
-        })
-        .collect()
+    let owners = Owners {
+        marked: marked.iter().filter(|m| carries(m, marker)).collect(),
+        lines,
+    };
+    let bare = |file: &String, line, reason, kind| OrphanSuppression {
+        marker,
+        file: file.clone(),
+        line,
+        dimensions: Vec::new(),
+        target: None,
+        reason: Some(reason),
+        kind,
+    };
+    // Markers of one comment block share its last line: the first claims the
+    // declaration, any other of them stands there again.
+    let mut seen: HashSet<(&str, usize)> = HashSet::new();
+    let mut out = Vec::new();
+    for (file, spots) in lines {
+        for spot in spots {
+            let first = seen.insert((file.as_str(), spot.line));
+            let judged = judge_spot(&owners, what, (file, spot), first);
+            out.extend(judged.map(|(reason, kind)| bare(file, spot.line, reason, kind)));
+        }
+    }
+    out
 }
+
+/// Why the marker at `spot` is reported, if it is: the first of its comment
+/// block where it claims nothing (another marker nearer to the declaration
+/// claims it, or there is none), any other one always, as it stands there
+/// again.
+/// Operation: one decision over the owners.
+fn judge_spot(
+    owners: &Owners<'_>,
+    what: &str,
+    (file, spot): (&str, &MarkerSpot),
+    first: bool,
+) -> Option<(String, OrphanKind)> {
+    let of_block = owners.of_block(file, spot.line);
+    let again = |name, line| Some((duplicate_reason(what, name, line), OrphanKind::Duplicate));
+    match (first, of_block) {
+        (true, Some(_)) => None,
+        (false, Some((name, line))) => again(name, line),
+        (false, None) => again("", spot.line),
+        (true, None) => match owners.nearer(file, spot) {
+            Some((name, line)) => again(name, line),
+            None => Some((
+                reason_for(Verdict::NotAttached, what, "", FUNCTION),
+                OrphanKind::Stale,
+            )),
+        },
+    }
+}
+
+/// The declarations carrying a marker, to find the one a marker belongs to.
+struct Owners<'a> {
+    marked: Vec<&'a Marked<'a>>,
+    lines: &'a MarkerLines,
+}
+
+impl Owners<'_> {
+    /// The declaration the comment block ending on `line` claims: its name
+    /// and that line.
+    /// Operation: search, the attachment delegated.
+    fn of_block(&self, file: &str, line: usize) -> Option<(&str, usize)> {
+        let claims = |m: &&&Marked<'_>| {
+            m.file == file && marker_of(self.lines, m.file, (m.line, Some(m.column))) == Some(line)
+        };
+        self.marked.iter().find(claims).map(|m| (m.display, line))
+    }
+
+    /// The declaration `spot` reaches though a nearer marker of its kind
+    /// took it: its name and the line of that marker.
+    /// Operation: search, the attachment delegated.
+    fn nearer(&self, file: &str, spot: &MarkerSpot) -> Option<(&str, usize)> {
+        let named = |m: &&&Marked<'_>| {
+            m.file == file && spot.names(m.line, Some(m.column), ANNOTATION_WINDOW)
+        };
+        let owner = self.marked.iter().find(named)?;
+        let line = marker_of(self.lines, owner.file, (owner.line, Some(owner.column)))?;
+        (line != spot.line).then_some((owner.display, line))
+    }
+}
+
+/// The remedy for a marker that stands twice above one declaration.
+/// Operation: message assembly, no own calls.
+fn duplicate_reason(what: &str, name: &str, nearer: usize) -> String {
+    let above = match name.is_empty() {
+        true => String::new(),
+        false => format!(" above {name}"),
+    };
+    format!(
+        "{what} stands again{above} (in the comment block ending on line {nearer}) — remove one"
+    )
+}
+
+/// Why a `qual:test_helper` in a file of `[tests].helper_paths` does nothing.
+const BY_PATH: &str = "its file is in `[tests] helper_paths`, which makes it a test helper";
 
 /// Why a marker is being reported — each variant maps to a different remedy,
 /// so the message can tell the author exactly what to do.

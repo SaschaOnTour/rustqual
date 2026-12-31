@@ -54,7 +54,8 @@ pub(crate) fn detect_unread_fields(
     let dead: HashSet<(&str, usize, usize)> = dead.collect();
     let is_judged = |field: &DeclaredField| {
         let of_type = (field.file.as_str(), field.type_line, field.type_column);
-        !field.is_api && !dead.contains(&of_type)
+        let excused = field.is_api && !field.is_test;
+        !excused && !dead.contains(&of_type)
     };
     let fields = || usage.fields();
     let unread = |field| unread(usage, field);
@@ -91,6 +92,8 @@ pub(crate) fn unread(usage: &Usage<'_>, field: &DeclaredField) -> Option<Unread>
         let name = field.plain_name();
         match (read.production.contains(name), read.tests.contains(name)) {
             (true, _) => None,
+            // Read by tests is what a field of test code is for.
+            (false, true) if field.is_test => None,
             (false, true) => Some(UnreadFieldKind::TestOnly),
             (false, false) => Some(UnreadFieldKind::Unread),
         }
@@ -101,6 +104,8 @@ pub(crate) fn unread(usage: &Usage<'_>, field: &DeclaredField) -> Option<Unread>
     let verdict = verdict();
     let kind = match verdict {
         Verdict::Nobody => UnreadFieldKind::Unread,
+        // Read by tests is what a field of test code is for.
+        Verdict::Tests if field.is_test => return None,
         Verdict::Tests => UnreadFieldKind::TestOnly,
         Verdict::Production => return None,
         Verdict::Unclear => by_name()?,
@@ -109,11 +114,14 @@ pub(crate) fn unread(usage: &Usage<'_>, field: &DeclaredField) -> Option<Unread>
         ImpliedReader::Comparison if verdict == Verdict::Unclear => None,
         ImpliedReader::Comparison => {
             let compared = compared();
-            let kind = match compared.tests.contains(&field.type_name) {
+            let by_tests = compared.tests.contains(&field.type_name);
+            let kind = match by_tests {
                 true => UnreadFieldKind::TestOnly,
                 false => kind,
             };
-            let is_read = compared.production.contains(&field.type_name);
+            // What tests compare is read where the field is test code.
+            let by_its_own = field.is_test && by_tests;
+            let is_read = compared.production.contains(&field.type_name) || by_its_own;
             (!is_read).then_some((kind, ONLY_COMPARED))
         }
         _ if by_name().is_none() => Some((kind, NAMESAKE)),
@@ -168,8 +176,7 @@ pub(crate) fn unique_names(fields: &[DeclaredField]) -> HashSet<&str> {
 /// it does for rustc.
 /// Operation: boolean combination, no own calls.
 pub(crate) fn is_excused_unmarked(field: &DeclaredField) -> bool {
-    field.is_test
-        || field.dead_code_exempt
+    field.dead_code_exempt
         || field.implied == ImpliedReader::Always
         || field.plain_name().starts_with('_')
 }

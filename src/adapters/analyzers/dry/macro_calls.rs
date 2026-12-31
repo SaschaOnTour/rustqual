@@ -8,6 +8,7 @@ use super::body_uses::invocation_of;
 use super::call_targets::CallTargetCollector;
 use super::locals::Named;
 use super::macro_input::{is_own, macro_input, MacroInput, Surroundings};
+use crate::adapters::shared::snake_renders::snake_renders;
 use crate::adapters::shared::{macro_params, macro_tokens};
 
 impl CallTargetCollector {
@@ -60,6 +61,19 @@ impl CallTargetCollector {
             self.possible.in_test = self.names.in_test;
             let tags = macro_tokens::tag_names(unread).into_iter();
             tags.for_each(|name| self.possible.record_head(name));
+        }
+    }
+
+    /// A component rendered in snake case (`rsx! { child_component { .. } }`),
+    /// anywhere in what a macro is given: the walk may have read it as a
+    /// struct literal, in a block or a `match` arm too. Possible at most, as
+    /// another macro's syntax looks alike; nothing in `stringify!`.
+    /// Operation: one pass over the tokens, own calls in the scan.
+    fn record_snake_renders(&mut self, tokens: &TokenStream) {
+        if self.surroundings != Surroundings::Spelled {
+            self.possible.in_test = self.names.in_test;
+            let renders = snake_renders(tokens).into_iter();
+            renders.for_each(|name| self.possible.record_head(name));
         }
     }
 
@@ -122,6 +136,7 @@ impl CallTargetCollector {
             MacroInput::Block(block) => self.visit_block(&block),
             MacroInput::Match(matched) => self.visit_expr_match(&matched),
         }
+        self.record_snake_renders(&node.tokens);
         self.harvest_calls(node, &unread);
         self.surroundings = outer;
     }

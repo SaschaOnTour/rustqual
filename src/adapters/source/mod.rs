@@ -15,6 +15,8 @@ mod marker_spots;
 pub mod markers;
 mod protobuf;
 pub mod scip;
+pub mod scip_inputs;
+mod scip_stamp;
 pub mod watch;
 
 #[cfg(test)]

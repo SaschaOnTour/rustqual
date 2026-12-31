@@ -203,22 +203,31 @@ fn warnings_where(
 /// Check if a declared function should be excluded from the Uncalled
 /// dead-code check. `// qual:test_helper` is NOT in this list — a
 /// helper marker on a function with no callers at all is still worth
-/// flagging so the user sees that their annotation is stale.
+/// flagging so the user sees that their annotation is stale. `// qual:api`
+/// excuses nothing in test code, which no consumer outside can call.
 /// Operation: boolean logic combining multiple exclusion criteria.
 fn should_exclude_uncalled(d: &DeclaredFunction) -> bool {
-    d.is_api || is_excused_unmarked(d)
+    (d.is_api && !d.is_test) || is_excused_unmarked(d)
 }
 
-/// The exclusions that need no marker.
+/// Whether a function is excused whatever its markers say: `main`, a root of
+/// the test build (a test entry point, or test code an attribute macro may
+/// call), a trait-impl method, an `#[allow(dead_code)]` or an export, or a
+/// name with a leading `_` (rustc's "deliberately unused"). Any other
+/// function in test code is judged like production code.
 /// Operation: boolean logic, no own calls.
 pub(crate) fn is_excused_unmarked(d: &DeclaredFunction) -> bool {
-    d.is_main || d.is_test || d.is_trait_impl || d.dead_code_exempt
+    d.is_main
+        || (d.is_test && d.is_test_entry)
+        || d.is_trait_impl
+        || d.dead_code_exempt
+        || d.name.starts_with('_')
 }
 
 /// Check if a declared function should be excluded from the TestOnly
-/// dead-code check. `// qual:test_helper` IS in this list — silencing
-/// the testonly finding is the whole point of the annotation.
-/// Operation: delegates to should_exclude_uncalled + test_helper check.
+/// check: test code (its callers are tests, which is no finding there),
+/// test helpers, and whatever is excused from Uncalled.
+/// Operation: boolean logic, own call.
 fn should_exclude_test_only(d: &DeclaredFunction) -> bool {
-    d.is_test_helper || should_exclude_uncalled(d)
+    d.is_test || d.is_test_helper || should_exclude_uncalled(d)
 }

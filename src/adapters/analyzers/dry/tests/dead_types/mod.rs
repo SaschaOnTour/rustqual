@@ -106,10 +106,14 @@ fn a_declaration_used_only_from_tests_is_reported_as_test_only() {
 }
 
 #[test]
-fn a_declaration_in_test_code_is_not_reported() {
-    // Test-only declarations are test code by right — the same exemption
-    // DRY-002 gives test functions.
-    assert!(names("#[cfg(test)]\nmod tests { struct Fixture; }").is_empty());
+fn an_unused_declaration_in_test_code_is_reported_as_unused() {
+    // Dead code in a test is dead code; what tests use is what it is for, so
+    // it is never "only used by tests".
+    let found = detect("#[cfg(test)]\nmod tests { struct Fixture; }");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].kind, DeadTypeKind::Unused);
+    let used = "#[cfg(test)]\nmod tests { struct Fixture; #[test] fn t() { let _ = Fixture; } }";
+    assert!(names(used).is_empty(), "{:?}", detect(used));
 }
 
 #[test]
@@ -150,16 +154,14 @@ fn a_type_in_a_serde_string_is_used() {
 }
 
 #[test]
-fn a_declaration_in_a_test_file_is_not_reported() {
-    // The whole-file exemption, which the `#[cfg(test)] mod` case does not
-    // exercise — it runs through a different flag. Without it, every fixture
-    // struct in every `tests/**.rs` of every project would be a finding.
-    let code = "pub struct Fixture; fn build() -> Fixture { Fixture }";
+fn a_declaration_in_a_test_file_is_judged_like_one_in_a_test_module() {
+    // The whole-file classification runs through a different flag than the
+    // `#[cfg(test)] mod` case: a fixture a test uses is fine, one nothing uses
+    // is dead, and neither is "only used by tests".
+    let code = "pub struct Fixture; pub struct Unused; fn build() -> Fixture { Fixture }";
     let found = detect_files(&[("tests/it.rs", code)], &["tests/it.rs"]);
-    assert!(
-        found.is_empty(),
-        "test-file declarations are test code: {found:?}"
-    );
+    let unused: Vec<_> = found.iter().map(|w| (w.name.as_str(), w.kind)).collect();
+    assert_eq!(unused, [("Unused", DeadTypeKind::Unused)]);
 }
 
 #[test]
@@ -206,4 +208,30 @@ fn a_type_used_only_from_a_doc_example_is_test_only() {
         detect("pub struct Example;\n/// ```\n/// let _ = Example;\n/// ```\npub fn docs() {}");
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].kind, DeadTypeKind::TestOnly);
+}
+
+#[test]
+fn a_type_of_a_trybuild_input_is_not_judged() {
+    let files = [
+        ("src/lib.rs", "pub fn prod() {}"),
+        ("tests/it.rs", "struct Unused;"),
+        ("tests/ui/fail.rs", "struct Fixture { x: u8 }\nfn main() {}"),
+    ];
+    let found = detect_files(&files, &["tests/it.rs", "tests/ui/fail.rs"]);
+    let names: Vec<&str> = found.iter().map(|w| w.name.as_str()).collect();
+    assert_eq!(names, ["Unused"]);
+}
+
+#[test]
+fn a_type_an_unknown_attribute_carries_in_test_code_is_judged() {
+    // A type is not called by a harness: an attribute on it gives no root.
+    let found = detect_files(
+        &[(
+            "tests/it.rs",
+            "#[derive(Debug)]\n#[serde(rename_all = \"camelCase\")]\nstruct Unused;",
+        )],
+        &["tests/it.rs"],
+    );
+    let names: Vec<&str> = found.iter().map(|w| w.name.as_str()).collect();
+    assert_eq!(names, ["Unused"]);
 }

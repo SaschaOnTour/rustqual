@@ -145,6 +145,14 @@ pub(crate) struct Cli {
     #[arg(long, value_name = "INDEX")]
     pub scip: Vec<PathBuf>,
 
+    /// Write a stamp beside each SCIP index (`<INDEX>.stamp`) of what it was
+    /// made from, by content, and exit. An index restored from a CI cache is
+    /// older than a fresh checkout by its time; with the stamp it is used as
+    /// long as that code did not change. Refused for an index older than its
+    /// code.
+    #[arg(long)]
+    pub stamp_index: bool,
+
     /// Explain one thing: a rule id ("BP-009" prints its rule card), "allow"
     /// (the qual:allow suppression guide), or a .rs file (architecture-rule
     /// classification for that file).

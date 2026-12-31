@@ -9,6 +9,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use super::protobuf::{fields, Field};
+use super::scip_inputs::{newer_inputs, read_one};
 
 /// Who uses what, as far as the index knows.
 #[derive(Debug, Default)]
@@ -60,17 +61,11 @@ impl ScipIndex {
         let mut reader = Reader::default();
         let mut foreign = Vec::new();
         let mut outdated = Vec::new();
-        let mut decode = |bytes: Vec<u8>| reader.read(&bytes, root);
-        let newer = |path, files: Vec<PathBuf>| {
-            files_newer_than(Path::new(path), root, &[analysed, &files].concat())
-        };
         for path in paths {
-            let files = std::fs::read(path)
-                .map_err(|e| e.to_string())
-                .and_then(&mut decode)
-                .map_err(|e| format!("cannot use the SCIP index {path}: {e}"))?;
-            foreign.extend(files.is_empty().then(|| path.clone()));
-            outdated.extend(newer(path, files));
+            let read = read_one(&mut reader, path, root)?;
+            let newer = newer_inputs(path, root, analysed, &read);
+            foreign.extend(read.files.is_empty().then(|| path.clone()));
+            outdated.extend(newer);
         }
         outdated.sort();
         outdated.dedup();
@@ -117,63 +112,6 @@ impl ScipIndex {
     pub fn find(&self, symbol: &str) -> Option<SymbolId> {
         self.ids.get(symbol).copied()
     }
-}
-
-/// What a folder may say about how its code is built.
-const SETTINGS: [&str; 2] = ["Cargo.toml", ".cargo/config.toml"];
-
-/// The settings above `root` it is built by: those up to its workspace, or up to
-/// its package if there is none.
-/// Operation: search upwards, no own calls.
-fn settings_above(root: &Path) -> Vec<PathBuf> {
-    let root = root.canonicalize().unwrap_or_default();
-    let all: Vec<PathBuf> = root.ancestors().map(|dir| dir.join("Cargo.toml")).collect();
-    let is_workspace = |manifest: &PathBuf| {
-        let text = std::fs::read_to_string(manifest).unwrap_or_default();
-        text.lines()
-            .any(|line| line.trim_start().starts_with("[workspace"))
-    };
-    let last = all.iter().position(is_workspace);
-    let last = last.or_else(|| all.iter().position(|manifest| manifest.exists()));
-    let above = root.ancestors().take(last.map_or(0, |last| last + 1));
-    let settings = |folder: &Path| SETTINGS.map(|name| folder.join(name));
-    above.skip(1).flat_map(settings).collect()
-}
-
-/// What was written after the file at `path`: of the `files` under `root` or
-/// outside of it, and of the manifests they are built by. A feature may change what a name means, too. Without times
-/// there are none.
-/// Operation: filter over the files, own calls in closures.
-fn files_newer_than(path: &Path, root: &Path, files: &[PathBuf]) -> Vec<String> {
-    let written = |path: &Path| path.metadata().and_then(|m| m.modified()).ok();
-    // A build writes some of its own.
-    let by_hand = |file: &&PathBuf| !file.components().any(|c| c.as_os_str() == "target");
-    let Some(index) = written(path) else {
-        return Vec::new();
-    };
-    let above = || settings_above(root);
-    let folders = files.iter().flat_map(|file| file.ancestors().skip(1));
-    let folders = folders.filter(|folder| folder.starts_with(root));
-    let folders: BTreeSet<&Path> = folders.chain([root]).collect();
-    let settings = |folder: &Path| SETTINGS.map(|name| folder.join(name));
-    let here = folders.into_iter().flat_map(settings);
-    let files = files.iter().filter(by_hand).cloned();
-    let files = files.chain(here).chain(above());
-    let newer = files.filter(|f| written(f) > Some(index));
-    let full_root = root.canonicalize().unwrap_or_default();
-    // A file analysed alone is the root itself and goes by the name the
-    // analysis gives it, however it arrived (as analysed or from the index).
-    let alone = super::filesystem::display_path(root, root);
-    let shown = |file: PathBuf| {
-        let below = file.strip_prefix(root);
-        let below = below.or_else(|_| file.strip_prefix(&full_root)).ok();
-        match below {
-            Some(rest) if rest.as_os_str().is_empty() => alone.clone(),
-            Some(rest) => rest.to_string_lossy().replace('\\', "/"),
-            None => file.to_string_lossy().replace('\\', "/"),
-        }
-    };
-    newer.map(shown).collect()
 }
 
 /// The numbers of the fields read, by message.

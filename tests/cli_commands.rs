@@ -182,3 +182,80 @@ fn cargo_qual_runs_the_analysis_and_reports_its_exit_code() {
     std::fs::write(dir.path().join("src/lib.rs"), unused).unwrap();
     assert_eq!(run(&["qual", "."]).status.code(), Some(1));
 }
+
+/// A field of a protobuf message: its number, then its bytes.
+fn field(number: u8, bytes: &[u8]) -> Vec<u8> {
+    let mut out = vec![(number << 3) | 2];
+    let mut length = bytes.len();
+    while length >= 0x80 {
+        out.push((length as u8 & 0x7f) | 0x80);
+        length >>= 7;
+    }
+    out.push(length as u8);
+    out.extend_from_slice(bytes);
+    out
+}
+
+/// A SCIP index of `dir` that knows `src/lib.rs`.
+fn index_of(dir: &Path) -> Vec<u8> {
+    let root = format!("file://{}", dir.canonicalize().unwrap().display());
+    let metadata = field(1, &field(3, root.as_bytes()));
+    let document = field(2, &field(1, b"src/lib.rs"));
+    [metadata, document].concat()
+}
+
+#[test]
+fn stamp_index_writes_a_stamp_and_refuses_an_outdated_index() {
+    let dir = project();
+    let none = rustqual(dir.path(), &["--stamp-index"]);
+    assert_eq!(none.status.code(), Some(2), "{}", stderr(&none));
+    assert!(
+        stderr(&none).contains("needs an index"),
+        "{}",
+        stderr(&none)
+    );
+
+    let index = dir.path().join("index.scip");
+    std::fs::write(&index, index_of(dir.path())).unwrap();
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+    let file = std::fs::File::options().write(true).open(&index).unwrap();
+    file.set_modified(later).unwrap();
+    let stamped = rustqual(dir.path(), &["--scip", "index.scip", "--stamp-index"]);
+    assert!(stamped.status.success(), "{}", stderr(&stamped));
+    assert!(
+        stdout(&stamped).contains("index.scip.stamp"),
+        "{}",
+        stdout(&stamped)
+    );
+    assert!(dir.path().join("index.scip.stamp").exists());
+
+    let source = dir.path().join("src/lib.rs");
+    std::fs::write(&source, "pub fn g() {}\n").unwrap();
+    let much_later = later + std::time::Duration::from_secs(5);
+    let file = std::fs::File::options().write(true).open(&source).unwrap();
+    file.set_modified(much_later).unwrap();
+    let refused = rustqual(dir.path(), &["--scip", "index.scip", "--stamp-index"]);
+    assert_eq!(refused.status.code(), Some(2), "{}", stderr(&refused));
+    assert!(
+        stderr(&refused).contains("src/lib.rs"),
+        "{}",
+        stderr(&refused)
+    );
+}
+
+#[test]
+fn a_duplicate_marker_is_named_in_every_format() {
+    let dir = project();
+    std::fs::write(
+        dir.path().join("src/lib.rs"),
+        "// qual:api\n// qual:api\npub fn f(x: u8) -> u8 {\n    if x > 1 { x } else { 0 }\n}\n",
+    )
+    .unwrap();
+    for format in ["text", "json", "github", "sarif", "html", "ai", "ai-json"] {
+        let output = rustqual(dir.path(), &["--format", format, "--no-fail"]);
+        let shown = stdout(&output).to_lowercase();
+        assert!(shown.contains("duplicate"), "{format}: {shown}");
+    }
+    let listed = rustqual(dir.path(), &["--findings", "--no-fail"]);
+    assert!(stdout(&listed).contains("duplicate"), "{}", stdout(&listed));
+}

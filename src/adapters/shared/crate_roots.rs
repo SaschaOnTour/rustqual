@@ -14,6 +14,13 @@
 //! documented gap is a custom `[lib] path = …` / `[[bin]] path = …` layout,
 //! which no path rule can detect. Callers pass forward-slash normalised paths.
 
+use std::collections::HashSet;
+
+/// Cargo's target directories beside `src/`: each file directly in one, and
+/// each `<name>/main.rs` there, is the root of a crate of its own, named after
+/// the test, example or bench.
+pub(crate) const TARGET_DIRS: [&str; 3] = ["tests", "examples", "benches"];
+
 /// The two kinds of crate root. They are distinguished because only a library
 /// exposes items to consumers outside the crate.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -64,4 +71,39 @@ fn owner_with_tail<'a>(path: &'a str, tail: &str) -> Option<&'a str> {
     (path == tail)
         .then_some("")
         .or_else(|| path.strip_suffix(tail).and_then(|p| p.strip_suffix('/')))
+}
+
+/// The package directories among `paths`: those holding a crate root (`""`
+/// for the analysis root).
+/// Operation: filter_map over the paths, own call in the closure.
+pub(crate) fn package_roots_among<'a>(paths: impl Iterator<Item = &'a str>) -> HashSet<String> {
+    let owner = |path: &'a str| crate_root_of(path).map(|(owner, _)| owner.to_string());
+    paths.filter_map(owner).collect()
+}
+
+/// Which target directory of a package in `package_roots` the target `path`
+/// is the root of: `tests/it.rs` and `tests/suite/main.rs` are test targets,
+/// `tests/suite/part.rs` none. `None` for anything else.
+/// Operation: owner scan + tail shape, no own calls.
+pub(crate) fn target_dir_of(path: &str, package_roots: &HashSet<String>) -> Option<&'static str> {
+    let segments: Vec<&str> = path.split('/').collect();
+    let at = |index: usize| {
+        let owner = segments[..index].join("/");
+        let dir = TARGET_DIRS.iter().find(|dir| **dir == segments[index])?;
+        let tail = &segments[index + 1..];
+        let shape = match tail {
+            [file] => file.ends_with(".rs"),
+            [_, file] => *file == "main.rs",
+            _ => false,
+        };
+        (shape && package_roots.contains(&owner)).then_some(*dir)
+    };
+    (0..segments.len()).find_map(at)
+}
+
+/// Whether Cargo compiles `path` as the root of a crate: a library, a binary,
+/// or a test, example or bench target of a package in `package_roots`.
+/// Integration: two lookups.
+pub(crate) fn is_any_crate_root(path: &str, package_roots: &HashSet<String>) -> bool {
+    crate_root_of(path).is_some() || target_dir_of(path, package_roots).is_some()
 }

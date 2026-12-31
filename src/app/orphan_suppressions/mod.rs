@@ -11,6 +11,7 @@
 
 mod complexity_predicates;
 mod dry_positions;
+mod duplicates;
 mod positions;
 
 use std::collections::{BTreeSet, HashMap};
@@ -20,6 +21,7 @@ use crate::domain::findings::{OrphanKind, OrphanSuppression};
 use crate::domain::MarkerSpot;
 use crate::findings::Suppression;
 
+use duplicates::{duplicate_orphan, duplicates};
 use positions::{enumerate_finding_positions, FindingPosition, MatchMode};
 
 /// Detect `// qual:allow(...)` markers worth reporting — *stale* (no matching
@@ -60,10 +62,19 @@ pub(crate) fn detect_orphan_suppressions(
     let mut orphans: Vec<OrphanSuppression> = suppression_lines
         .iter()
         .flat_map(|(file, sups)| {
-            sups.iter()
-                .filter(|sup| measurable(file, sup, &found))
-                .filter_map(|sup| classify_marker(file, sup, &positions, headroom))
-                .collect::<Vec<_>>()
+            let doubled = duplicates(sups);
+            let judged = |(index, _): &(usize, &Suppression)| !doubled.contains_key(index);
+            let mut out: Vec<OrphanSuppression> = (sups.iter().enumerate())
+                .filter(judged)
+                .filter(|(_, sup)| measurable(file, sup, &found))
+                .filter_map(|(_, sup)| classify_marker(file, sup, &positions, headroom))
+                .collect();
+            let twice = sups.iter().enumerate().filter_map(|(index, sup)| {
+                let nearer = doubled.get(&index)?;
+                Some(duplicate_orphan(file, sup, *nearer))
+            });
+            out.extend(twice);
+            out
         })
         .collect();
     orphans.extend(invalid_marker_orphans(invalid_qual_allow_lines));

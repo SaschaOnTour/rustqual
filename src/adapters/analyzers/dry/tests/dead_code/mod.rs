@@ -14,6 +14,7 @@ mod markers;
 mod name_resolution;
 mod rings;
 mod serde_attrs;
+mod test_code;
 mod test_scope;
 mod use_exposure;
 mod value_uses;

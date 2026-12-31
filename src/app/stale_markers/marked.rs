@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::MarkerContext;
+use crate::adapters::analyzers::dry::dead_code::is_excused_unmarked as excused_function;
 use crate::adapters::analyzers::dry::resolved::{Declaration, Verdict};
 use crate::adapters::analyzers::dry::unread_fields::is_excused_unmarked;
 use crate::adapters::shared::declared_field::DeclaredField;
@@ -103,10 +104,11 @@ fn marked_fns<'a>(ctx: &'a MarkerContext<'a>, ambiguous: &HashSet<&str>) -> Vec<
             is_test_helper: d.is_test_helper,
             // Mirrors `should_exclude_uncalled` minus the marker flags, and
             // `tq::untested`.
-            exempt: (d.is_main || d.is_test || d.is_trait_impl || d.dead_code_exempt).then_some(
-                "it is `main`, a test, a trait-impl method, or exempt from dead-code \
+            exempt: (d.is_test || excused_function(d)).then_some(
+                "it is `main`, test code, a trait-impl method, exempt from dead-code \
                  analysis (an #[allow(dead_code)] in force, or an entry point \
-                 called from outside, such as #[no_mangle] or #[pymethods])",
+                 called from outside, such as #[no_mangle] or #[pymethods]), or its \
+                 name starts with `_`",
             ),
             used: production_use(ctx, (&d.file, (d.line, d.column), &d.name), || {
                 attributed_use(&d.qualified_name, &d.name, ctx.prod_calls, ambiguous)
@@ -161,7 +163,8 @@ fn excused_fields<'a>(
     ctx: &MarkerContext<'a>,
     marker: MarkerKind,
 ) -> HashMap<(&'a str, usize, usize), bool> {
-    let is_judged = |d: &&DeclaredField| !is_excused_unmarked(d);
+    // A marker excuses nothing in test code, which is no API.
+    let is_judged = |d: &&DeclaredField| !is_excused_unmarked(d) && !d.is_test;
     let readers = |d: &DeclaredField| (ctx.readers_of)(d);
     let mut excused = HashMap::new();
     for field in ctx.declared_fields.iter().filter(is_judged) {
@@ -184,7 +187,7 @@ fn excused_fields<'a>(
 /// Whether a field can be named from outside is asked of its type, too.
 /// Operation: per-field projection, own calls hidden in the closure.
 fn marked_fields<'a>(ctx: &'a MarkerContext<'a>) -> Vec<Marked<'a>> {
-    let is_excused = |d: &DeclaredField| is_excused_unmarked(d);
+    let is_excused = |d: &DeclaredField| d.is_test || is_excused_unmarked(d);
     let readers = |d: &DeclaredField| (ctx.readers_of)(d);
     ctx.declared_fields
         .iter()

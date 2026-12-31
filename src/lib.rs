@@ -106,6 +106,11 @@ fn try_postconfig_modes(cli: &Cli, config: &config::Config) -> Option<Result<(),
     if let Some(ref target) = cli.explain {
         return Some(crate::cli::explain::dispatch_explain(target, config));
     }
+    if cli.stamp_index {
+        let written = app::setup::stamp_index(config, &cli.path);
+        let shown = |stamps: Vec<String>| stamps.iter().for_each(|s| println!("Wrote {s}"));
+        return Some(written.map(shown));
+    }
     if cli.watch {
         let output_format = determine_output_format(cli);
         return Some(watch::run_watch_mode(&cli.path, || {

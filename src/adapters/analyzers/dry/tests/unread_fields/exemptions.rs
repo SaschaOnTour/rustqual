@@ -249,12 +249,16 @@ fn a_type_that_is_dead_itself_is_reported_once() {
 }
 
 #[test]
-fn test_code_is_left_alone() {
-    let code = "#[cfg(test)] mod tests { struct S { x: u8 } #[test] fn t() { S { x: 1 }; } }";
-    assert!(reported(code).is_empty());
+fn test_code_is_judged_but_never_test_only() {
+    // A field a test fills and nothing reads is dead; one the tests read is
+    // what it is there for.
+    let code = "#[cfg(test)] mod tests { struct S { x: u8, y: u8 } \
+                #[test] fn t() { let s = S { x: 1, y: 2 }; assert_eq!(s.y, 2); } }";
+    assert_eq!(reported(code), ["unread S.x"]);
+    // A field only a test build has, and that build never reads.
     let code = "pub struct S { #[cfg(test)] x: u8, y: E }
                 pub enum E { #[cfg(test)] A { z: u8 }, B }
                 pub fn run() -> S { S { #[cfg(test)] x: 1, y: E::B } }
                 fn get(s: S) { s.y; }";
-    assert!(reported(code).is_empty(), "{:?}", reported(code));
+    assert_eq!(reported(code), ["unread S.x", "unread E::A.z"]);
 }
