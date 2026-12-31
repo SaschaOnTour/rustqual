@@ -143,7 +143,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `async` or `const` block never, a macro where it stands and then for a
   run anywhere inside it (nothing in a macro has a place of its own); an
   expression after its attributes. At most eight places are asked, so a
-  long chain of operators costs each operator no more than a short one. A branch
+  long chain of operators does not copy them per level. A branch
   that never ran on a line that did (`if a && b > 1` where `b > 1` never ran,
   a `match` in a branch that never ran, `x - 1` in an `else` that never ran,
   `x? + 1` and `x?.checked_add(1)?` where `x` was always `None`, `if {b}` in
