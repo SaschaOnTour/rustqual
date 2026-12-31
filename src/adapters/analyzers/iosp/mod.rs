@@ -68,7 +68,7 @@ impl<'a> Analyzer<'a> {
                     .chain([fa.qualified_name.as_str()])
                     .collect::<Vec<_>>()
                     .join("::");
-                fa.enclosing = found.owner.clone();
+                fa.enclosing = Some(found.owner.clone());
                 fa
             })
         });

@@ -305,10 +305,12 @@ fn a_standard_import_and_a_leading_colon_name_no_own_function() {
 #[test]
 fn a_nearer_glob_hides_no_local_method() {
     let code = "pub struct T;\n\
-                impl T { pub fn b(&self, x: u8) -> u8 { if x > 1 { self.b(x - 1) } else { x } } }\n\
+                impl T { pub fn b(&self, x: u8) -> u8 { if x > 1 { ping(x) } else { x } } }\n\
+                pub fn ping(x: u8) -> u8 { if x > 1 { pong(x - 1) } else { x } }\n\
+                pub fn pong(x: u8) -> u8 { if x > 1 { ping(x - 1) } else { x } }\n\
                 // qual:api\npub fn run(x: u8) -> u8 { struct L; impl L { fn b(&self, x: u8) -> u8 { x + 1 } }\n\
                 let l = L; { use std::cmp::*; if x > 1 { l.b(x) } else { max(x, 1) } } }\n";
-    assert_eq!(violations(code), ["T::b"]);
+    assert_eq!(violations(code), ["T::b", "ping", "pong"]);
 }
 
 /// Known limits where the module path is taken for the workspace's (a

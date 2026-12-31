@@ -159,11 +159,22 @@ pub const EFFORT_CALL_WEIGHT: f64 = 1.5;
 /// Weight for nesting depth in effort score.
 pub const EFFORT_NESTING_WEIGHT: f64 = 2.0;
 
-/// The outermost function around a function declared in a body: its name as
-/// written.
+/// What holds a function declared in a body: the outermost function around
+/// it, or `None` for the body of a `const` or `static` outside any function.
+/// Either way no call outside that body reaches it by its name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Enclosing {
+    pub function: Option<OuterFunction>,
+}
+
+/// The outermost function around a function declared in its body: its name
+/// as written and where that stands (line, 0-based column), which tells it
+/// from a namesake in the same file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OuterFunction {
     pub name: String,
+    pub line: usize,
+    pub column: usize,
 }
 
 /// Result of analyzing a single function.
@@ -234,9 +245,10 @@ pub struct FunctionAnalysis {
     pub has_receiver: bool,
     /// Whether this function is inside a trait impl (trait impls can't change their signature).
     pub is_trait_impl: bool,
-    /// For a function declared inside another one, the outermost function
-    /// around it: what the module-cohesion graph attributes its calls to, and
-    /// the only place a call to it can stand.
+    /// For a function declared in a body, what holds it: the outermost
+    /// function around it is what the module-cohesion graph attributes its
+    /// calls to, and the body the only place a call to it can stand. `None`
+    /// for a function declared outside every body.
     pub enclosing: Option<Enclosing>,
     /// Whether this function is a test (`#[test]` or inside `#[cfg(test)]`).
     pub is_test: bool,

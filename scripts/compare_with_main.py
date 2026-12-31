@@ -17,8 +17,8 @@ before handing the change over. A difference that is a fix becomes a test.
 Options: `--cases a,b` runs only those cases, `--check` also runs
 `cargo check` on each project (it must compile), `--keep` leaves the projects
 in place, `--drop REGEX` (repeatable) removes what matches from both outputs,
-for a difference already explained (`--drop '"column": \d+,?'`), and
-`--drop-key KEY` (repeatable) every JSON member of that name. Version
+for a difference already explained, and `--drop-key KEY` (repeatable) every
+JSON member of that name (`--drop-key column` for a column added). Version
 numbers are always left out, and JSON is compared one value per line. With `RIDX` naming the `ridx` binary, cases whose name starts with
 `index` are analysed with a fresh SCIP index. Exit code 1 if anything differs.
 """

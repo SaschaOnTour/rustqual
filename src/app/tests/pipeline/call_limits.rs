@@ -118,7 +118,9 @@ fn a_ring_through_a_trait_is_missed_known_limit() {
         .iter()
         .filter(|(_, code)| code.contains("pub fn run"));
     for (case, code) in calling_run {
-        assert!(super::callees_of(code, "run").is_empty(), "{case}");
+        let in_module = code.contains("pub mod caller");
+        let run = if in_module { "caller::run" } else { "run" };
+        assert!(super::callees_of(code, run).is_empty(), "{case}");
     }
 }
 

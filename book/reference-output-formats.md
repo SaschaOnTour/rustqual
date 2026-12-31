@@ -150,7 +150,8 @@ and the type around it (`cache::Cache<K>::get`: the entry's `qualified_name`),
 in this format and in every other. An entry that names a function gives the
 place of its name too: `line` and `column` where the entry stands at the
 function, `function_line` and `function_column` where it stands in its body
-(a fragment, a repeated match). The exception is functions a macro writes, which can share a
+(a fragment, a repeated match) and in every `complexity_findings` entry, whose
+`line` is where the finding stands. The exception is functions a macro writes, which can share a
 place: there a finding keeps the name its own check gives.
 
 Use this for custom dashboards, regression tracking, or piping into shell tooling:

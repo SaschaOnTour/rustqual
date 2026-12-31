@@ -8,7 +8,7 @@ use syn::visit::Visit;
 
 use super::local_items::{declared_in, imported_among, LocalFn};
 use super::module_scope;
-use super::types::Enclosing;
+use super::types::{Enclosing, OuterFunction};
 use crate::adapters::shared::cfg_test::{has_cfg_test, is_test_scope};
 use crate::adapters::shared::item_shape::{expr_attrs, item_attrs, stmt_attrs};
 
@@ -19,9 +19,9 @@ pub(super) struct InBody<'ast> {
     pub(super) in_test: bool,
     /// The inline modules around it, outermost first.
     pub(super) modules: Vec<String>,
-    /// The outermost function whose body holds it; none for the body of a
+    /// The outermost function whose body holds it, or the body of a
     /// `const` or `static` outside any function.
-    pub(super) owner: Option<Enclosing>,
+    pub(super) owner: Enclosing,
     /// The functions the blocks around it declare, its own block's last.
     pub(super) visible: Vec<Vec<LocalFn>>,
 }
@@ -49,7 +49,7 @@ struct InBlocks<'ast> {
     test: Vec<bool>,
     modules: Vec<String>,
     /// The outermost function the walk is in.
-    owner: Option<Enclosing>,
+    owner: Option<OuterFunction>,
     /// The names the file, the modules and the blocks around the walk bring
     /// into scope.
     visible: Vec<Vec<LocalFn>>,
@@ -86,8 +86,11 @@ impl InBlocks<'_> {
         self.test.push(test);
         let outermost = self.owner.is_none();
         if outermost {
-            self.owner = Some(Enclosing {
+            let at = name.span().start();
+            self.owner = Some(OuterFunction {
                 name: name.to_string(),
+                line: at.line,
+                column: at.column,
             });
         }
         inner(self);
@@ -103,7 +106,9 @@ impl<'ast> Visit<'ast> for InBlocks<'ast> {
         let was_in_block = std::mem::replace(&mut self.in_block, true);
         self.visible.push(declared_in(block));
         let in_test = self.in_test();
-        let owner = self.owner.clone();
+        let owner = Enclosing {
+            function: self.owner.clone(),
+        };
         let items = block.stmts.iter().filter_map(|stmt| match stmt {
             syn::Stmt::Item(item) => Some(item),
             _ => None,

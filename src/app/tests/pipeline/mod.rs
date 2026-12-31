@@ -88,7 +88,8 @@ pub(super) fn violations_in(files: &[(&str, &str)]) -> Vec<String> {
 pub(super) fn callees_of(code: &str, name: &str) -> Vec<crate::domain::FunctionPlace> {
     let result = analysed_files(&[("src/lib.rs", code)]);
     let caller = result.results.iter().find(|f| f.qualified_name == name);
-    let mut places = caller.map(|f| f.callees.clone()).unwrap_or_default();
+    let caller = caller.unwrap_or_else(|| panic!("no function {name}"));
+    let mut places = caller.callees.clone();
     places.sort_by_key(|p| (p.line, p.column));
     places.dedup();
     places

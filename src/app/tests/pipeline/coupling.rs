@@ -294,6 +294,13 @@ fn a_cycle_between_modules_is_a_finding_naming_them() {
         .collect();
     assert_eq!(cycles.len(), 1, "{:?}", analysis.findings.coupling);
     let message = &cycles[0].common.message;
-    assert!(message.starts_with("circular dependency: "), "{message}");
-    assert!(message.contains('a') && message.contains('b'), "{message}");
+    let modules = message.strip_prefix("circular dependency: ");
+    let modules = modules.unwrap_or_else(|| panic!("{message}"));
+    let mut names: Vec<&str> = modules
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter(|name| !name.is_empty())
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names, ["a", "b"], "{message}");
 }

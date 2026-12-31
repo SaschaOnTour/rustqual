@@ -229,10 +229,12 @@ fn is_mapped_value(body: &syn::Expr) -> bool {
 }
 
 /// Whether `arg` is a constant: a literal, a negated one, a path whose last
-/// name is a type's (`type_named`), or a macro whose input reads as constants
-/// alone (`vec![1, 2]`, `include_bytes!("x")`); `vec![x]`, `format!("{x}")`
-/// and a macro whose input reads as no expression may hold what the arm has.
-/// Operation: recursion over macro inputs.
+/// name is a type's (`type_named`), a variant or tuple struct built of
+/// constants (`Some("a")`), or a macro whose input reads as constants alone
+/// (`vec![1, 2]`, `include_bytes!("x")`); `vec![x]`, `Some(x)`,
+/// `format!("{x}")` and a macro whose input reads as no expression may hold
+/// what the arm has.
+/// Operation: recursion over constructor arguments and macro inputs.
 // qual:recursive
 fn is_constant(arg: &syn::Expr, type_named: &dyn Fn(&syn::Path) -> bool) -> bool {
     match arg {
@@ -254,6 +256,10 @@ fn is_constant(arg: &syn::Expr, type_named: &dyn Fn(&syn::Path) -> bool) -> bool
         }
         syn::Expr::Unary(u) => matches!(&*u.expr, syn::Expr::Lit(_)),
         syn::Expr::Path(p) => type_named(&p.path),
+        syn::Expr::Call(call) => {
+            let builds = matches!(&*call.func, syn::Expr::Path(p) if type_named(&p.path));
+            builds && call.args.iter().all(|e| is_constant(e, type_named))
+        }
         _ => false,
     }
 }

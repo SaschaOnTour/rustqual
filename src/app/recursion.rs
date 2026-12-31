@@ -177,11 +177,12 @@ impl Rings {
                 let by_call: Vec<(String, Vec<bool>)> = f.own_calls.iter().map(paths).collect();
                 let all = |r: &[bool]| !r.is_empty() && r.iter().all(|&b| b);
                 let itself = |call: &str| by_call.iter().any(|(c, r)| c == call && all(r));
+                // A local call is a recursion where one of the functions it
+                // may reach is in the ring, as a path is (`Calls::recursion`),
+                // once each of its places is known.
                 let recursion = |l: &LocalCall| {
                     let placed = placed.of(f, &l.places);
-                    !placed.is_empty()
-                        && placed.len() == l.places.len()
-                        && placed.iter().all(in_ring)
+                    placed.len() == l.places.len() && placed.iter().any(in_ring)
                 };
                 let kept = f.own_calls.iter().filter(|c| !itself(c)).cloned().collect();
                 let local = f.local_calls.iter();

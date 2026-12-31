@@ -77,6 +77,14 @@ fn a_call_reaching_the_marked_function_among_others_is_a_recursion() {
     assert_eq!(violations_in(&[("src/lib.rs", twins)]), ["walk"]);
 }
 
+/// Inside a body the same: a local `walk` of a marked `cfg` twin reaches
+/// both twins, and is the marked one's recursion.
+#[test]
+fn a_local_call_reaching_the_marked_function_among_others_is_a_recursion() {
+    let twins = "pub fn run(x: u8) -> u8 {\n    #[cfg(unix)]\n    // qual:recursive\n    fn walk(x:u8)->u8{if x>1{walk(x-1)}else{x}}\n    #[cfg(not(unix))]\n    fn walk(x:u8)->u8{if x>1{walk(x-1)}else{x}}\n    walk(x)\n}\n";
+    assert_eq!(violations_in(&[("src/lib.rs", twins)]), ["walk"]);
+}
+
 /// A ring whose links are all guesses (`A.b()` may be the marked `A::b` or
 /// the violating `B::b`, `A.a()` likewise) is a ring: its marked members are
 /// not blamed for the candidates beside them (#89 R8 review).

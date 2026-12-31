@@ -78,6 +78,8 @@ fn test_bp006_values_of_constants_map() {
         "Level::{v}()",
         "Self::from(Kind::A{v})",
         "make(\"{v}\", -1)",
+        "Box::new(Some(\"{v}\"))",
+        "Box::new(Kind::Wrap(Unit{v}))",
     ] {
         assert!(flagged(&constant(value)), "{value}: a value per arm maps");
     }
@@ -89,6 +91,7 @@ fn test_bp006_values_of_constants_map() {
         "Printer::print_{v}(report)",
         "run(Self::h_{v})",
         "make(Level::fast_{v})",
+        "Box::new(Some(report_{v}))",
     ] {
         assert!(
             !flagged(&constant(call)),

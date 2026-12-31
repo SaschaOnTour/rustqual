@@ -180,6 +180,32 @@ fn a_marker_above_the_outer_function_does_not_cover_an_inner_one() {
     }
 }
 
+/// Whether `code` holds more clusters than the one allowed.
+fn too_many_clusters(code: &str) -> bool {
+    let mut one_cluster = Config::default();
+    one_cluster.srp.max_independent_clusters = 1;
+    one_cluster.srp.min_cluster_statements = 2;
+    let found = super::open_findings(code, one_cluster);
+    found.iter().any(|(rule, _)| rule.contains("module"))
+}
+
+/// `code` is one cluster: no module-cohesion finding with one allowed.
+fn assert_one_cluster(code: &str) {
+    assert!(!too_many_clusters(code), "{code}");
+}
+
+/// Two methods of one name in two `impl`s are two callers: what each calls
+/// is not tied together by the name they share.
+#[test]
+fn namesakes_in_a_file_do_not_tie_their_helpers() {
+    let code = "pub struct A(u32);\npub struct B(u32);\n\
+                impl A {\n    pub fn new(x: u32) -> Self {\n        let v = parse_a(x);\n        Self(v)\n    }\n}\n\
+                impl B {\n    pub fn new(x: u32) -> Self {\n        let v = render_b(x);\n        Self(v)\n    }\n}\n\
+                fn parse_a(y: u32) -> u32 {\n    let k = y + 1;\n    k\n}\n\
+                fn render_b(y: u32) -> u32 {\n    let k = y + 2;\n    k\n}\n";
+    assert!(too_many_clusters(code));
+}
+
 /// What a function inside `top` calls is reached through `top`: the module
 /// cohesion check sees `top` and `helper` as one cluster.
 #[test]
@@ -188,14 +214,19 @@ fn what_an_inner_function_calls_ties_its_outer_one() {
                 fn top(x: u32) -> u32 {\n    fn inner(y: u32) -> u32 {\n        let z = helper(y);\n        z\n    }\n    \
                 let r = inner(x);\n    r\n}\n\
                 fn helper(y: u32) -> u32 {\n    let k = y;\n    k\n}\n";
-    let mut one_cluster = Config::default();
-    one_cluster.srp.max_independent_clusters = 1;
-    one_cluster.srp.min_cluster_statements = 2;
-    let found = super::open_findings(code, one_cluster);
-    assert!(
-        !found.iter().any(|(rule, _)| rule.contains("module")),
-        "{found:?}"
-    );
+    assert_one_cluster(code);
+}
+
+/// A public function's own calls and those of a function inside it are one
+/// row: the cohesion check leaves public functions out, so two rows would
+/// leave the two helpers apart.
+#[test]
+fn a_public_function_and_its_inner_one_tie_their_helpers() {
+    let code = "// qual:api\npub fn entry(x: u32) -> u32 {\n    fn inner(y: u32) -> u32 {\n        let z = second(y);\n        z\n    }\n    \
+                let a = first(x);\n    let b = inner(a);\n    b\n}\n\
+                fn first(y: u32) -> u32 {\n    let k = y + 1;\n    k\n}\n\
+                fn second(y: u32) -> u32 {\n    let k = y + 2;\n    k\n}\n";
+    assert_one_cluster(code);
 }
 
 /// A call that leaf reclassification excuses is still a call: a chain of
@@ -278,4 +309,47 @@ fn a_nested_function_s_lines_are_its_own() {
         lines(one_line),
         [("inner".to_string(), 1), ("outer".to_string(), 1)]
     );
+}
+
+/// A function in the body of a module-level `const` is no function of the
+/// module: a call of its name outside that body never reaches it, so it is
+/// no candidate beside the module's namesake.
+#[test]
+fn a_function_in_a_const_body_is_no_candidate_outside_it() {
+    let code = "const _: () = {\n    fn helper(n: u8) -> u8 { if n > 1 { crate::run(n - 1) } else { n } }\n};\n\
+                fn helper(n: u8) -> u8 { n }\n\
+                pub fn run(n: u8) -> u8 { if n > 1 { helper(n - 1) } else { n } }\n";
+    assert!(super::violations_in(&[("src/lib.rs", code)]).is_empty());
+}
+
+/// An `impl` declared in a body gives its methods to every caller, not to
+/// the body alone: `s.go()` may be the safe `S::go` beside a violating
+/// `T::go`, and is excused like any guess with a safe candidate.
+#[test]
+fn the_methods_of_an_impl_in_a_body_are_candidates_everywhere() {
+    for (open, close) in [("pub fn hidden() {", "}"), ("const _: () = {", "};")] {
+        let code = format!(
+            "pub struct S;\npub struct T(u8);\n{open}\n    impl S {{ pub fn go(&self) -> u8 {{ 1 }} }}\n{close}\n\
+             impl T {{ pub fn go(&self) -> u8 {{ if self.0 > 1 {{ ping(self.0) }} else {{ 0 }} }} }}\n\
+             pub fn ping(n: u8) -> u8 {{ if n > 0 {{ pong(n - 1) }} else {{ 0 }} }}\n\
+             pub fn pong(n: u8) -> u8 {{ if n > 0 {{ ping(n - 1) }} else {{ 0 }} }}\n\
+             pub fn caller(s: &S, n: u8) -> u8 {{ if n > 3 {{ s.go() }} else {{ 0 }} }}\n"
+        );
+        assert_eq!(
+            super::violations_in(&[("src/lib.rs", &code)]),
+            ["T::go", "ping", "pong"],
+            "{open}"
+        );
+    }
+}
+
+/// A type a body declares is not the module's type of that name: a path call
+/// of the module's `S::new` is not answered by the local `S::new`, whether
+/// the module's comes from an inherent `impl` or a trait's.
+#[test]
+fn a_local_namesake_type_answers_no_path_call_outside_its_body() {
+    for code in ["pub struct S(u8);\n\nimpl S {\n    pub fn new() -> S {\n        S(1)\n    }\n}\n\npub fn ping(n: u8) -> u8 {\n    if n > 0 { pong(n - 1) } else { 0 }\n}\n\npub fn pong(n: u8) -> u8 {\n    if n > 0 { ping(n - 1) } else { 0 }\n}\n\npub fn other(n: u8) -> u8 {\n    struct S(u8);\n    impl S {\n        fn new(n: u8) -> S {\n            if n > 1 { S(ping(n)) } else { S(0) }\n        }\n    }\n    S::new(n).0\n}\n\npub fn caller(n: u8) -> u8 {\n    if n > 3 { S::new().0 } else { 0 }\n}\n", "pub struct S(u8);\n\npub trait Tr {\n    fn make() -> Self;\n}\n\nimpl Tr for S {\n    fn make() -> S {\n        S(1)\n    }\n}\n\npub fn ping(n: u8) -> u8 {\n    if n > 0 { pong(n - 1) } else { 0 }\n}\n\npub fn pong(n: u8) -> u8 {\n    if n > 0 { ping(n - 1) } else { 0 }\n}\n\npub fn other(n: u8) -> u8 {\n    struct S(u8);\n    impl S {\n        fn make(n: u8) -> S {\n            if n > 1 { S(ping(n)) } else { S(0) }\n        }\n    }\n    S::make(n).0\n}\n\npub fn caller(n: u8) -> u8 {\n    if n > 3 { S::make().0 } else { 0 }\n}\n"] {
+        let found = super::violations_in(&[("src/lib.rs", code)]);
+        assert!(!found.contains(&"caller".to_string()), "{found:?}");
+    }
 }

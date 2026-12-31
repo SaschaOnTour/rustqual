@@ -36,12 +36,15 @@ pub struct InnerItem {
 }
 
 impl InnerItem {
-    /// Whether it holds `line`, at `column` if that is known.
+    /// Whether it holds `line`, at `column` if that is known. Without a
+    /// column only the lines it fills alone: where it begins and ends, what
+    /// is around it may stand too, and taking that for the inner item's would
+    /// keep the outer item's marker from it.
     /// Operation: comparisons.
     pub fn holds(&self, line: usize, column: Option<usize>) -> bool {
         match column {
             Some(column) => (self.start..self.end).contains(&(line, column)),
-            None => (self.start.0..=self.end.0).contains(&line),
+            None => (self.start.0 + 1..self.end.0).contains(&line),
         }
     }
 }

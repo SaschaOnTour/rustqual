@@ -70,6 +70,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only, so `b` is judged on its own, and a marker whose own item has no such finding
   is reported stale. That holds for a DRY marker too: a wildcard import, a repeated
   match or a fragment standing behind the item on the same line is not excused.
+  A function declared in the item's body is an item of its own, and a finding
+  without a column on a line it shares with the item stays the item's.
 - **A function inside a function is a function of its own (part of #76):** it is
   measured, reported and suppressed on its own (IOSP, complexity, magic numbers,
   parameters, TQ), as are the methods of an `impl`, a trait or a module declared in
@@ -77,7 +79,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (one long inner function is one LONG_FN, not two over the same lines): the
   lines of an inner function's body are its own, its signature with doc and
   attributes, a local struct and a trait's signatures stay the outer one's. Calling it is still
-  an own call. Its name carries the inline modules around it (`m::inner`), and for
+  an own call, and only a call in that body reaches a free function declared
+  there (in a `const _: () = { … }` too); a method call anywhere may reach a method of
+  an `impl` there (`s.go()`), as an `impl` holds wherever it stands. Its name carries the inline modules around it (`m::inner`), and for
   the module-cohesion check (SRP) what it calls is called by the function around
   it. A marker above the outer function no longer covers a finding of the inner
   one; such a marker is reported stale, and belongs above the inner function.
@@ -360,8 +364,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BP-006 leaves a dispatch alone:** a `match` whose arms call functions
   (`A => handle_a(x)`, `A => Self::handle_a(x)`, `A => run_a()`) is no value mapping; one whose arms are
   values, constructors (`A => Kind::B(x)`), what a type makes (`Box::new(Add)`,
-  `u32::from(LIMIT)`, `Level::fast()`) or values made of constants
-  (`A => make("0", -1)`) still is. A macro is a constant only if it reads as
+  `u32::from(LIMIT)`, `Level::fast()`, `Box::new(Some("a"))`) or values made of
+  constants (`A => make("0", -1)`) still is. A macro is a constant only if it reads as
   constants: `vec![1]` is, `vec![x]` with what the arm has is not, nor
   `format!("{x}")` or a macro whose input reads as no expression (`json!`).
 - **TQ-003 reads a type imported under another name as a type:** after

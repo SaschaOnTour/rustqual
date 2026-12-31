@@ -221,12 +221,24 @@ pub(super) fn build_file_call_graph(
 ) -> HashMap<String, Vec<(String, Vec<String>)>> {
     let mut map: HashMap<String, Vec<(String, Vec<String>)>> = HashMap::new();
     // A function inside another one is reached through it alone, so what
-    // it calls ties the outer function to that.
+    // it calls ties the outer function to that: one row for both, found by
+    // where the outer function's name stands (namesakes in a file, `new` of
+    // two types, keep a row each), since the cohesion check leaves a public
+    // outer function out and ties only what one row calls.
+    let mut rows_at: HashMap<(&str, usize, usize), usize> = HashMap::new();
     for fa in results {
-        let owner = fa.enclosing.as_ref().map_or(&fa.name, |e| &e.name);
-        map.entry(fa.file.clone())
-            .or_default()
-            .push((owner.clone(), fa.own_calls.clone()));
+        let outer = fa.enclosing.as_ref().and_then(|e| e.function.as_ref());
+        let (owner, line, column) = match outer {
+            Some(o) => (&o.name, o.line, o.column),
+            None => (&fa.name, fa.line, fa.column),
+        };
+        let rows = map.entry(fa.file.clone()).or_default();
+        let next = rows.len();
+        let row = *rows_at.entry((&fa.file, line, column)).or_insert(next);
+        match rows.get_mut(row) {
+            Some((_, calls)) => calls.extend(fa.own_calls.iter().cloned()),
+            None => rows.push((owner.clone(), fa.own_calls.clone())),
+        }
     }
     map
 }

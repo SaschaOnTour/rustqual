@@ -49,7 +49,13 @@ pub(crate) struct Resolver<'m> {
 
 impl<'m> Resolver<'m> {
     /// Index the functions callable from anywhere. A function declared in a
-    /// body is reached by a call that sees it, never by its name.
+    /// body is reached by a call that sees it, never by its name, but a
+    /// method of an `impl` there answers a method call anywhere (`.go()`), as
+    /// an `impl` holds wherever it stands (`const _: () = { impl … }`):
+    /// leaving it out took a safe candidate from a guess. It answers no path
+    /// outside its body: the type it is for may be a namesake the body
+    /// declares, which an `S::new` of the module's `S` never calls, and a
+    /// path's candidates must all be excused.
     /// Operation: one pass, own calls in closures.
     pub(crate) fn of(results: &[FunctionAnalysis], modules: &'m ModulePlaces) -> Self {
         let (spellings, stands_in) = (item_spellings, modules_of);
@@ -57,12 +63,15 @@ impl<'m> Resolver<'m> {
         let mut of_traits: HashMap<String, Vec<usize>> = HashMap::new();
         let stands: Vec<Vec<Module>> = results.iter().map(|f| stands_in(f, modules)).collect();
         results.iter().enumerate().for_each(|(i, f)| {
-            if f.enclosing.is_none() {
-                spellings(f)
-                    .into_iter()
-                    .for_each(|s| by_item.entry(s).or_default().push(i));
-            }
-            if f.enclosing.is_none() && f.is_trait_impl {
+            let outside = f.enclosing.is_none();
+            let answers = |s: &String| outside || f.parent_type.is_some() && s.starts_with('.');
+            spellings(f)
+                .into_iter()
+                .filter(answers)
+                .for_each(|s| by_item.entry(s).or_default().push(i));
+            // These answer `Self::x` as a guess only, where one safe
+            // candidate excuses: one declared in a body may be among them.
+            if f.is_trait_impl {
                 let name = f.name.trim_start_matches("r#").to_string();
                 of_traits.entry(name).or_default().push(i);
             }

@@ -96,5 +96,21 @@ fn an_inner_item_ends_before_what_touches_it() {
     assert!(inner.holds(3, Some(17)));
     assert!(inner.holds(3, Some(24)));
     assert!(!inner.holds(3, Some(25)), "the next item starts there");
-    assert!(inner.holds(3, None), "a line alone says nothing finer");
+    assert!(
+        !inner.holds(3, None),
+        "the line holds what is around it too"
+    );
+}
+
+/// Without a column only the lines an inner item fills alone are its own: on
+/// the lines where it begins and ends a finding may be the outer item's, and
+/// taking it for the inner one's would keep the outer marker from it.
+#[test]
+fn without_a_column_an_inner_item_holds_only_the_lines_between() {
+    let inner = crate::domain::InnerItem {
+        start: (3, 4),
+        end: (6, 5),
+    };
+    let held: Vec<usize> = (1..9).filter(|line| inner.holds(*line, None)).collect();
+    assert_eq!(held, [4, 5]);
 }

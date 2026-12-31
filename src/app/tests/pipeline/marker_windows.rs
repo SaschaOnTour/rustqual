@@ -281,3 +281,18 @@ fn only_a_local_item_with_functions_cuts_a_marker() {
     // What the inner function does is its own: the marker covers `a` alone.
     assert_eq!(open("fn b(y: Option<u8>) -> u8 { y.unwrap() }"), (1, 0));
 }
+
+/// A finding without a column on the line where an inner function stands is
+/// not taken for the inner function's: the marker above still excuses it.
+#[test]
+fn a_finding_without_a_column_beside_an_inner_function_is_the_outer_ones() {
+    let of = |marker: &str| {
+        format!(
+            "//! Lib.\nuse std::any::Any;\n\n{marker}\npub fn read(value: &dyn Any) -> bool \
+             {{ fn inner() {{}} inner(); value.downcast_ref::<u32>().is_some() }}\n"
+        )
+    };
+    assert_eq!(structural_and_stale(&of("")), (1, 0));
+    let marker = "// qual:allow(coupling, deh) reason: \"x\"";
+    assert_eq!(structural_and_stale(&of(marker)), (0, 0));
+}
