@@ -31,7 +31,9 @@ fn detect_in(
     let scope = ProjectScope::from_files(&scope_refs);
     let reaches_prod: HashSet<String> = reaches.iter().map(|s| s.to_string()).collect();
     let (no_markers, no_files) = Default::default();
-    let usage = Usage::of(&parsed, &no_markers, &no_markers, &no_files);
+    let workspace = crate::adapters::shared::workspace::Workspace::with_tests(&parsed, &no_files);
+
+    let usage = Usage::of(&parsed, &no_markers, &no_markers, &workspace);
     detect_no_sut_tests(
         &usage.used_functions().tests,
         &scope,

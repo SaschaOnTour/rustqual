@@ -29,6 +29,9 @@ pub struct ScipIndex {
     pub outdated: Vec<String>,
     /// The indexes made from other code.
     pub foreign: Vec<String>,
+    /// Why an index is not used where the file beside it that would be its
+    /// stamp cannot vouch for it: a sentence each.
+    pub refused: Vec<String>,
 }
 
 /// The number of a symbol in its index.
@@ -61,17 +64,21 @@ impl ScipIndex {
         let mut reader = Reader::default();
         let mut foreign = Vec::new();
         let mut outdated = Vec::new();
+        let mut refused = Vec::new();
         for path in paths {
             let read = read_one(&mut reader, path, root)?;
-            let newer = newer_inputs(path, root, analysed, &read);
+            match newer_inputs(path, root, analysed, &read) {
+                Ok(newer) => outdated.extend(newer),
+                Err(why) => refused.push(why),
+            }
             foreign.extend(read.files.is_empty().then(|| path.clone()));
-            outdated.extend(newer);
         }
         outdated.sort();
         outdated.dedup();
         Ok(Self {
             outdated,
             foreign,
+            refused,
             ..reader.index
         })
     }
@@ -150,6 +157,11 @@ pub(crate) struct Reader {
     /// The folder the index last read was made in, where it names one that
     /// exists: what its file names are relative to.
     pub(crate) project: Option<PathBuf>,
+    /// Where the stamp of the index to read says its project lies: taken
+    /// before the folder the index names, as a project moves with its index.
+    pub(crate) stamped_base: Option<PathBuf>,
+    /// The names of the documents of the index last read, as it gives them.
+    pub(crate) documents: Vec<String>,
 }
 
 impl Reader {
@@ -164,21 +176,33 @@ impl Reader {
         let metadata = read(metadata.ok_or_else(not_an_index)?)?;
         let project = metadata.iter().find_map(|f| f.text(metadata::PROJECT_ROOT));
         let project = Path::new(project.unwrap_or_default().trim_start_matches("file://"));
+        let names_a_project = !project.as_os_str().is_empty();
         let documents = || message.iter().filter_map(|f| f.message(index::DOCUMENT));
-        let project = project
-            .canonicalize()
-            .ok()
+        let stamped = self
+            .stamped_base
+            .take()
+            .and_then(|base| base.canonicalize().ok());
+        let project = stamped
+            .or_else(|| project.canonicalize().ok())
             .or_else(|| moved_to(documents(), root));
-        let place = Placement::of(project.as_deref(), root);
+        // A project the index names that is gone, and no one folder that holds
+        // its files: it cannot be told where its names belong.
+        let place = match (&project, names_a_project) {
+            (None, true) => Placement::Elsewhere,
+            _ => Placement::of(project.as_deref(), root),
+        };
         let base = project.as_deref().unwrap_or(root);
         self.declared.clear();
         self.project = project.clone();
+        let mut names = Vec::new();
         let mut add = |document| self.add(document, &place);
         let mut files = Vec::new();
         for document in documents() {
             let path = add(document).ok_or_else(not_an_index)?;
             files.push(base.join(path));
+            names.push(path.to_string());
         }
+        self.documents = names;
         files.retain(|file| file.exists() && !matches!(place, Placement::Elsewhere));
         Ok(files)
     }
@@ -191,7 +215,7 @@ impl Reader {
         let path = message.iter().find_map(|f| f.text(document::PATH))?;
         let occurrences = message.iter();
         let occurrences = occurrences.filter_map(|f| f.message(document::OCCURRENCE));
-        let name = place.seen_from_root(&path.replace('\\', "/"));
+        let name = place.seen_from_root(&super::filesystem::slashed_text(path));
         let mut places = self.index.documents.remove(&name).unwrap_or_default();
         let symbols = message.iter();
         let symbols = symbols.filter_map(|f| f.message(document::SYMBOL));
@@ -291,9 +315,11 @@ impl Reader {
 }
 
 /// Where a project whose folder is gone lies now (a checkout elsewhere, a
-/// cache): the folder at or above `root` below which most of the files the
-/// `documents` name exist, the nearest of equals; none if no file is there.
-/// Operation: count per folder, own calls in closures.
+/// cache): the one folder at or above `root` below which every file the
+/// `documents` name exists. None where no folder or more than one holds them
+/// all: a package inside the project may have files of the same names, and
+/// taking the nearest took it for the project.
+/// Operation: test each folder, own calls in closures.
 fn moved_to<'a>(documents: impl Iterator<Item = &'a [u8]>, root: &Path) -> Option<PathBuf> {
     let path = |document: &'a [u8]| {
         let fields = fields(document)?;
@@ -301,17 +327,11 @@ fn moved_to<'a>(documents: impl Iterator<Item = &'a [u8]>, root: &Path) -> Optio
     };
     let paths: Vec<&str> = documents.filter_map(path).collect();
     let root = root.canonicalize().ok()?;
-    let found = |folder: &Path| paths.iter().filter(|p| folder.join(p).is_file()).count();
-    let counted = root.ancestors().map(|folder| (found(folder), folder));
-    let best = counted.fold(
-        None,
-        |best: Option<(usize, &Path)>, (count, folder)| match best {
-            Some((most, _)) if most >= count => best,
-            _ if count > 0 => Some((count, folder)),
-            _ => best,
-        },
-    );
-    best.map(|(_, folder)| folder.to_path_buf())
+    let holds_all =
+        |folder: &&Path| !paths.is_empty() && paths.iter().all(|p| folder.join(p).is_file());
+    let mut holding = root.ancestors().filter(holds_all);
+    let found = holding.next()?;
+    holding.next().is_none().then(|| found.to_path_buf())
 }
 
 /// Where the directory under analysis lies, seen from the one that was indexed.
@@ -338,7 +358,7 @@ impl Placement {
         let (Some(project), Ok(root)) = (project, root.canonicalize()) else {
             return Self::Same;
         };
-        let slashed = |path: &Path| path.to_string_lossy().replace('\\', "/");
+        let slashed = super::filesystem::slashed;
         match (root.strip_prefix(project), project.strip_prefix(&root)) {
             (Ok(below), Err(_)) => Self::Below {
                 at: slashed(below),

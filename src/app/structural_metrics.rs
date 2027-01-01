@@ -7,9 +7,15 @@ use crate::report::Summary;
 pub(super) fn compute_structural(
     parsed: &[(String, String, syn::File)],
     config: &Config,
+    workspace: &crate::adapters::shared::workspace::Workspace,
 ) -> Option<crate::adapters::analyzers::structural::StructuralAnalysis> {
-    let analyze =
-        || crate::adapters::analyzers::structural::analyze_structural(parsed, &config.structural);
+    let analyze = || {
+        crate::adapters::analyzers::structural::analyze_structural(
+            parsed,
+            &config.structural,
+            workspace,
+        )
+    };
     config.structural.enabled.then(analyze)
 }
 

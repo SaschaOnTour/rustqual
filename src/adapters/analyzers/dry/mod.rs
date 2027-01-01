@@ -1,6 +1,7 @@
 mod alias_widening;
 pub(crate) mod allow_scope;
 pub(crate) mod attribute_refs;
+mod body_graph;
 pub(crate) mod body_uses;
 pub mod boilerplate;
 pub(crate) mod call_kinds;
@@ -25,6 +26,7 @@ pub(crate) mod function_uses;
 pub mod functions;
 mod implicit_uses;
 mod implied_readers;
+mod include_names;
 pub(crate) mod inherited_allow;
 pub(crate) mod liveness;
 pub(crate) mod locals;
@@ -47,6 +49,7 @@ pub mod unread_fields;
 pub(crate) mod unseen_code;
 pub(crate) mod usage;
 pub(crate) mod use_bindings;
+mod use_scopes;
 pub mod wildcards;
 
 use crate::adapters::shared::declared_function::DeclaredFunction;
@@ -86,8 +89,9 @@ pub(crate) fn collect_function_hashes(
 pub(crate) fn collect_declared_functions(
     parsed: &[(String, String, syn::File)],
     cfg_test_files: &std::collections::HashSet<String>,
+    roots: &crate::adapters::shared::crate_roots::CrateRoots,
 ) -> Vec<DeclaredFunction> {
-    let inherited = inherited_allow::inherited_levels(parsed);
+    let inherited = inherited_allow::inherited_levels(parsed, roots);
     let mut collector = declared_functions::DeclaredFnCollector::new(inherited, cfg_test_files);
     visit_all_files(parsed, &mut collector);
     collector.functions
@@ -99,11 +103,12 @@ pub(crate) fn collect_declared_functions(
 pub(crate) fn collect_declared_types(
     parsed: &[(String, String, syn::File)],
     cfg_test_files: &std::collections::HashSet<String>,
+    roots: &crate::adapters::shared::crate_roots::CrateRoots,
 ) -> (
     Vec<crate::adapters::shared::declared_type::DeclaredType>,
     declared_fields::DeclaredFields,
 ) {
-    let inherited = inherited_allow::inherited_levels(parsed);
+    let inherited = inherited_allow::inherited_levels(parsed, roots);
     let mut collector = declared_types::DeclaredTypeCollector::new(inherited, cfg_test_files);
     visit_all_files(parsed, &mut collector);
     let (mut types, mut fields) = (collector.types, collector.fields);
@@ -120,66 +125,7 @@ pub(crate) fn collect_declared_types(
 
 // `has_cfg_test` and `has_test_attr` live in `adapters::shared::cfg_test`
 // (multi-dimension utility). Re-exports keep existing call sites working.
-pub(crate) use crate::adapters::shared::cfg_test::{has_cfg_test, has_test_attr, is_test_scope};
-
-/// The `dead_code` lint level these attributes set in a build with `test`
-/// or without (`cfg_attr` read for that build), or `None` when they say
-/// nothing about it and the surrounding scope decides.
-///
-/// Folded in **source order**, because that is how rustc resolves them: a later
-/// attribute overrides an earlier one, so `#[deny(…)] #[allow(…)]` really is
-/// allowed. The exception is `forbid`, which a later attribute may not relax.
-/// `warn` and `deny` both land on "report it" — what matters is that they
-/// revoke an inherited `allow`.
-/// Integration: fold over the attributes, level lookup delegated.
-pub(crate) fn dead_code_level(
-    attrs: &[syn::Attribute],
-    test: bool,
-) -> Option<allow_scope::DeadCodeLevel> {
-    attrs
-        .iter()
-        .flat_map(|attr| crate::adapters::shared::cfg_test::applied_in(attr, test))
-        .filter_map(|meta| meta_level(&meta))
-        .fold(None, |current, next| match current {
-            Some(allow_scope::DeadCodeLevel::Forbid) => current,
-            _ => Some(next),
-        })
-}
-
-/// The level one attribute sets for `dead_code`, or `None` when it is not a
-/// lint attribute or names a different lint. Raw names are their plain ones.
-/// Operation: path lookup + lint-list check, own call in the guard.
-fn meta_level(meta: &syn::Meta) -> Option<allow_scope::DeadCodeLevel> {
-    let name = meta
-        .path()
-        .get_ident()
-        .map(|i| syn::ext::IdentExt::unraw(i).to_string());
-    let level = match name.as_deref()? {
-        "allow" | "expect" => allow_scope::DeadCodeLevel::Allow,
-        "forbid" => allow_scope::DeadCodeLevel::Forbid,
-        "warn" | "deny" => allow_scope::DeadCodeLevel::Report,
-        _ => return None,
-    };
-    names_dead_code(meta).then_some(level)
-}
-
-/// True if this lint attribute names `dead_code`, or `unused`, the group it is
-/// in. A `reason = "…"` may follow.
-/// Operation: punctuated parse + any-match, no own calls.
-fn names_dead_code(meta: &syn::Meta) -> bool {
-    let syn::Meta::List(list) = meta else {
-        return false;
-    };
-    list.parse_args_with(syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated)
-        .is_ok_and(|lints| {
-            let name = |p: &syn::Path| {
-                p.get_ident()
-                    .map(|i| syn::ext::IdentExt::unraw(i).to_string())
-            };
-            let mut lints = lints.iter().map(syn::Meta::path).filter_map(name);
-            lints.any(|lint| lint == "dead_code" || lint == "unused")
-        })
-}
+pub(crate) use crate::adapters::shared::cfg_test::{has_cfg_test, has_test_attr, is_test_code};
 
 /// Build qualified name from optional parent type and base name.
 /// Operation: simple string formatting, no own calls.

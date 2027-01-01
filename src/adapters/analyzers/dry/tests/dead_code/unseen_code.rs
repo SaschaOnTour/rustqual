@@ -89,3 +89,81 @@ fn a_declaration_beside_such_a_macro_vouches_for_no_namesake() {
     let found = dead_code_warnings(&files);
     assert_eq!(names_of_kind(&found, DeadCodeKind::Uncalled), ["flush"]);
 }
+
+/// What is reported uncalled among `files`, a library root first.
+fn uncalled_among(files: &[(&str, &str)]) -> Vec<String> {
+    let parsed: Vec<_> = files
+        .iter()
+        .map(|(path, code)| {
+            let file = syn::parse_file(code).expect("parse failed");
+            (path.to_string(), code.to_string(), file)
+        })
+        .collect();
+    let found = dead_code_warnings(&parsed);
+    let names = names_of_kind(&found, DeadCodeKind::Uncalled);
+    names.into_iter().map(str::to_string).collect()
+}
+
+/// `include!` under another name: a `use … as` where it stands, a chain of
+/// them, a re-export named by a path, a macro of the workspace that writes
+/// one; and a name that is none where it stands: a `use` of another module,
+/// a `macro_rules!` in textual scope (R3-13, R3-14).
+/// (case, files, what is uncalled)
+type Case = (
+    &'static str,
+    &'static [(&'static str, &'static str)],
+    &'static [&'static str],
+);
+
+const INCLUDES_BY_NAME: &[Case] = &[
+    (
+        "glob_from_the_parent",
+        &[("src/lib.rs", "#[cfg(test)] use std::include as load;\n#[cfg(test)] mod tests { use super::*; fn helper() {} #[test] fn run() { load!(\"a.inc\"); } }")],
+        &[],
+    ),
+    (
+        "chain",
+        &[("src/lib.rs", "#[cfg(test)] mod t { use std::include as load; use load as invoke; fn helper() {} #[test] fn run() { invoke!(\"a.inc\"); } }")],
+        &[],
+    ),
+    (
+        "re_export",
+        &[
+            ("src/lib.rs", "#[cfg(test)] pub use std::include as load;\n#[cfg(test)] mod t;"),
+            ("src/t.rs", "fn helper() {}\n#[test] fn run() { crate::load!(\"a.inc\"); }"),
+        ],
+        &[],
+    ),
+    (
+        "in_a_block",
+        &[("src/lib.rs", "#[cfg(test)] mod t { fn helper() {} #[test] fn run() { use std::include as load; load!(\"a.inc\"); } }")],
+        &[],
+    ),
+    (
+        "own_macro_writing_one",
+        &[("src/lib.rs", "#[cfg(test)] mod t { macro_rules! inc { ($f:literal) => { include!($f) }; } fn helper() {} #[test] fn run() { inc!(\"a.inc\"); } }")],
+        &[],
+    ),
+    (
+        "use_of_another_module",
+        &[("src/lib.rs", "#[cfg(test)] mod other { use std::include as check; }\n#[cfg(test)] mod tests { macro_rules! check { () => { () }; } fn orphan() {} #[test] fn t() { check!(); } }")],
+        &["orphan"],
+    ),
+    (
+        "shadowed_by_a_macro",
+        &[("src/lib.rs", "#[cfg(test)] mod tests { use std::include as check; macro_rules! check { () => { () }; } fn orphan() {} #[test] fn t() { check!(); } }")],
+        &["orphan"],
+    ),
+    (
+        "a_function_named_include",
+        &[("src/lib.rs", "pub mod util { pub fn include() {} }\npub fn run() { util::include(); }\n#[cfg(test)] mod other { use crate::util::include as check; }\n#[cfg(test)] mod tests { macro_rules! check { () => { () }; } fn orphan() {} #[test] fn t() { check!(); } }")],
+        &["run", "orphan"],
+    ),
+];
+
+#[test]
+fn include_goes_by_the_names_it_has_where_it_stands() {
+    for (case, files, expected) in INCLUDES_BY_NAME {
+        assert_eq!(uncalled_among(files), *expected, "{case}");
+    }
+}

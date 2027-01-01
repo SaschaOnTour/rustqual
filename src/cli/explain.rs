@@ -195,7 +195,7 @@ pub fn handle_explain(target: &Path, config: &Config) -> Result<(), i32> {
             return Err(2);
         }
     };
-    let rel = target.to_string_lossy().replace('\\', "/");
+    let rel = crate::adapters::source::filesystem::slashed(target);
     let report = explain_file(&rel, &ast, &compiled);
     print!("{}", report.render());
     Ok(())

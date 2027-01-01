@@ -1,16 +1,17 @@
 pub mod architecture;
 pub mod init;
+mod inputs;
 pub mod sections;
+pub use inputs::CargoMetadata;
 
 use globset::GlobSet;
 use serde::Deserialize;
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::adapters::source::cargo_metadata::CargoTargets;
 use crate::adapters::source::coverage_file::CoverageFile;
-use crate::adapters::source::filesystem::collect_filtered_files;
 use crate::adapters::source::scip::ScipIndex;
-use crate::adapters::source::scip_inputs;
 
 pub use architecture::ArchitectureConfig;
 use sections::DEFAULT_MAX_SUPPRESSION_RATIO;
@@ -84,6 +85,12 @@ pub struct Config {
     /// they tell namesakes apart for the dead-code checks.
     pub scip_index: Vec<String>,
 
+    /// Whether the crate targets come from `cargo metadata`: `auto` asks
+    /// cargo where a `Cargo.toml` is above the analysed path and guesses
+    /// them from paths where it cannot answer, `required` stops the run
+    /// then, `off` always guesses.
+    pub cargo_metadata: CargoMetadata,
+
     /// The index, once it is read.
     #[serde(skip)]
     pub index: Option<Arc<ScipIndex>>,
@@ -93,6 +100,12 @@ pub struct Config {
     /// whole by every reader.
     #[serde(skip)]
     pub coverage: Option<Arc<CoverageFile>>,
+
+    /// The crate targets `cargo metadata` gives, once they are read; `None`
+    /// where it was not asked or could not answer, and the path rules
+    /// decide the targets instead.
+    #[serde(skip)]
+    pub cargo: Option<Arc<CargoTargets>>,
 
     /// The directory or file under analysis, as given; a coverage report's
     /// paths are read against it. Empty where none was given (tests): the
@@ -131,8 +144,10 @@ impl Default for Config {
             suppression: SuppressionConfig::default(),
             weights: WeightsConfig::default(),
             scip_index: Vec::new(),
+            cargo_metadata: CargoMetadata::default(),
             index: None,
             coverage: None,
+            cargo: None,
             root: std::path::PathBuf::new(),
             compiled_exclude_files: None,
             compiled_helper_paths: None,
@@ -272,47 +287,6 @@ impl Config {
         find_config_file(project_root)
             .map(|p| Self::load_from_file(&p))
             .unwrap_or_else(|| Ok(Self::default()))
-    }
-
-    /// Read the SCIP indexes, if any are configured, for an analysis of `root`.
-    /// Without a readable one there is none, also where there was one before.
-    /// Operation: conditional read, own call in the closure.
-    pub fn read_index(&mut self, root: &Path) -> Result<(), String> {
-        self.index = None;
-        let files = || collect_filtered_files(root, self);
-        let read = |paths: &[String]| ScipIndex::read(paths, root, &files()).map(Arc::new);
-        let index = match self.scip_index.as_slice() {
-            [] => None,
-            paths => Some(read(paths)?),
-        };
-        self.index = index;
-        Ok(())
-    }
-
-    /// Write a stamp beside each SCIP index configured for an analysis of
-    /// `root` (`--stamp-index`); the paths of the stamps.
-    /// Operation: check + delegation, own call in the closure.
-    pub fn stamp_index(&self, root: &Path) -> Result<Vec<String>, String> {
-        let files = || collect_filtered_files(root, self);
-        match self.scip_index.as_slice() {
-            [] => Err("--stamp-index needs an index: --scip <INDEX> or `scip_index`".to_string()),
-            paths => scip_inputs::stamp(paths, root, &files()),
-        }
-    }
-
-    /// Read the coverage report `test_quality.coverage_file` names, if any.
-    /// Operation: option mapping, the read delegated.
-    pub fn read_coverage(&mut self) {
-        let read = |path: &String| Arc::new(CoverageFile::read(path));
-        self.coverage = self.test_quality.coverage_file.as_ref().map(read);
-    }
-
-    /// Read it for watch mode, which reads it again on every run: from a
-    /// file only (`CoverageFile::read_in_watch`).
-    /// Operation: option mapping, the read delegated.
-    pub fn read_coverage_in_watch(&mut self) {
-        let read = |path: &String| Arc::new(CoverageFile::read_in_watch(path));
-        self.coverage = self.test_quality.coverage_file.as_ref().map(read);
     }
 
     /// Whether a file holds test helpers (`[tests].helper_paths`).

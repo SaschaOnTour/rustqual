@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 use quote::ToTokens;
 use syn::visit::Visit;
 
-use crate::adapters::shared::crate_roots::{crate_root_of, CrateRootKind};
+use crate::adapters::shared::crate_roots::CrateRoots;
 use crate::adapters::shared::macro_params;
 use crate::adapters::shared::macro_tokens::all_idents;
 use crate::adapters::shared::use_tree::{leaves, UseLeaves};
@@ -60,6 +60,8 @@ pub(crate) struct DeclaredNames {
     pub(crate) other_types: HashSet<String>,
     /// Every `use … as`, (alias, original).
     pub(crate) renames: Vec<(String, String)>,
+    /// The names of the workspace's functions, free or not, at any depth.
+    pub(crate) functions: HashSet<String>,
 }
 
 impl DeclaredNames {
@@ -79,7 +81,10 @@ const PATH_ROOTS: [&str; 3] = ["crate", "self", "super"];
 /// One pass over every file for `DeclaredNames`, wherever the items sit — a
 /// nested module, a function body.
 /// Integration: one visit over the files, then the result.
-pub(crate) fn collect_declared_names(parsed: &[(String, String, syn::File)]) -> DeclaredNames {
+pub(crate) fn collect_declared_names(
+    parsed: &[(String, String, syn::File)],
+    roots: &CrateRoots,
+) -> DeclaredNames {
     let mut collector = DeclaredNamesCollector::default();
     collector
         .names
@@ -89,7 +94,7 @@ pub(crate) fn collect_declared_names(parsed: &[(String, String, syn::File)]) -> 
         .iter()
         .for_each(|(_, _, file)| collector.visit_file(file));
     // Before any `use` adds the crates themselves to the modules.
-    collector.names.std_crates = collector.untaken_std_crates(parsed);
+    collector.names.std_crates = collector.untaken_std_crates(roots);
     // A `use` path starts at a module, an external crate, or a type in scope
     // — and the last of these cannot be told from a same-named crate here, so
     // every root counts as a module. Aliases resolve below, not here.
@@ -140,17 +145,13 @@ struct DeclaredNamesCollector {
 }
 
 impl DeclaredNamesCollector {
-    /// The crates of the standard library whose name nothing here takes. The
-    /// package name of a library is not in the sources, its directory is.
+    /// The crates of the standard library whose name nothing here takes: a
+    /// module, a rename, a library of the workspace (its crate name where
+    /// cargo says it, its directory otherwise).
     /// Operation: one filter, own call in the closure.
-    fn untaken_std_crates(&self, parsed: &[(String, String, syn::File)]) -> HashSet<String> {
+    fn untaken_std_crates(&self, roots: &CrateRoots) -> HashSet<String> {
         let is_std = |name: &str| STD_CRATES.contains(&name);
-        let libraries: HashSet<&str> = parsed
-            .iter()
-            .filter_map(|(path, _, _)| crate_root_of(path))
-            .filter(|(_, kind)| *kind == CrateRootKind::Lib)
-            .filter_map(|(package, _)| package.rsplit('/').next())
-            .collect();
+        let libraries = roots.libraries();
         let renamed = |name: &str| {
             let mut renames = self.renames.iter();
             renames.any(|(alias, original)| alias == name && !is_std(original))
@@ -179,6 +180,27 @@ impl<'ast> Visit<'ast> for DeclaredNamesCollector {
     fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
         self.names.modules.insert(node.ident.to_string());
         syn::visit::visit_item_mod(self, node);
+    }
+
+    /// Operation: one set insert, then the default walk.
+    fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
+        let name = syn::ext::IdentExt::unraw(&node.sig.ident).to_string();
+        self.names.functions.insert(name);
+        syn::visit::visit_item_fn(self, node);
+    }
+
+    /// Operation: one set insert, then the default walk.
+    fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
+        let name = syn::ext::IdentExt::unraw(&node.sig.ident).to_string();
+        self.names.functions.insert(name);
+        syn::visit::visit_impl_item_fn(self, node);
+    }
+
+    /// Operation: one set insert, then the default walk.
+    fn visit_foreign_item_fn(&mut self, node: &'ast syn::ForeignItemFn) {
+        let name = syn::ext::IdentExt::unraw(&node.sig.ident).to_string();
+        self.names.functions.insert(name);
+        syn::visit::visit_foreign_item_fn(self, node);
     }
 
     /// Operation: one set insert, then the default walk.

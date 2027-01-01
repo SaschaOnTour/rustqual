@@ -21,7 +21,7 @@ use super::own_macros::OwnMacros;
 use super::path_uses::Position;
 use super::split_names::{test_scoped_visits, SplitNames};
 use super::use_bindings::{self, DeclaredNames};
-use crate::adapters::shared::{cfg_test, declared_function::CallForm, macro_tokens, use_tree};
+use crate::adapters::shared::{cfg_test, declared_function::CallForm, macro_tokens};
 
 /// AST visitor that collects every use of a function.
 #[derive(Default)]
@@ -39,6 +39,9 @@ pub(super) struct CallTargetCollector {
     pub(super) bodies: Vec<BodyRecord>,
     /// Inside a body, which a function declared there is part of.
     pub(super) in_body: bool,
+    /// Inside a test's own body, whose `const`s stay part of it (see
+    /// `of_one_value`).
+    pub(super) in_a_test: bool,
     /// What each function uses — see `of_function`.
     pub(super) by_function: ByFunction,
     /// The `macro_rules!` definitions walked so far.
@@ -50,6 +53,10 @@ pub(super) struct CallTargetCollector {
     /// what a helper of `helper_files` uses: a test reaches it only by calling
     /// it.
     pub(super) inside_tests: Sets,
+    /// What the functions of test code that are no test use, outside any
+    /// other body: a use, but a start for TQ-003 only where the function is
+    /// not dead itself (see `test_function_node`).
+    pub(super) test_functions: Sets,
     /// The files of `[tests] helper_paths`: test code to the names, but no
     /// test, so their functions are nodes of their own (see `of_function`).
     pub(super) helper_files: HashSet<String>,
@@ -227,19 +234,28 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
     fn visit_trait_item_fn(&mut self, node: &'ast syn::TraitItemFn) {
         self.by_function.share_with(node);
         let walk = |v: &mut Self| v.in_own_scope(|v| syn::visit::visit_trait_item_fn(v, node));
-        self.of_one_function(signature_owners(&node.sig), walk);
+        let at = node.sig.ident.span().start();
+        self.of_one_function(signature_owners(&node.sig), (at.line, at.column), walk);
     }
 
-    /// Whoever names a `static` or a `const` uses what initialises it.
+    /// Whoever names a `static` or a `const` uses what initialises it. A
+    /// `static` the linker keeps (`#[used]`, `#[no_mangle]`, a global
+    /// allocator) is used by being compiled, in test code too: a constructor
+    /// table runs what it holds.
     fn visit_item_static(&mut self, node: &'ast syn::ItemStatic) {
-        self.of_one_body(vec![node.ident.to_string()], |v| {
+        let mut owners = vec![node.ident.to_string()];
+        // Also in a body (`const _: () = { #[used] static … }`).
+        if self.names.in_test && super::allow_scope::is_export_root(&node.attrs) {
+            owners.push(super::body_uses::TEST_CODE.to_string());
+        }
+        self.of_one_value(owners, |v| {
             v.in_own_scope(|v| syn::visit::visit_item_static(v, node));
         });
     }
 
     fn visit_item_const(&mut self, node: &'ast syn::ItemConst) {
         let walk = |v: &mut Self| v.in_own_scope(|v| syn::visit::visit_item_const(v, node));
-        self.of_one_body(vec![node.ident.to_string()], walk);
+        self.of_one_value(vec![node.ident.to_string()], walk);
     }
 
     fn visit_impl_item_const(&mut self, node: &'ast syn::ImplItemConst) {
@@ -253,7 +269,7 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
 
     fn visit_trait_item_const(&mut self, node: &'ast syn::TraitItemConst) {
         let walk = |v: &mut Self| syn::visit::visit_trait_item_const(v, node);
-        self.of_one_body(vec![node.ident.to_string()], walk);
+        self.of_one_value(vec![node.ident.to_string()], walk);
     }
 
     /// `lazy_static! { static ref CELL: u8 = work(); }`, or a definition,
@@ -280,14 +296,13 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
         self.in_own_scope(|v| syn::visit::visit_foreign_item_fn(v, node));
     }
 
-    /// A module sees nothing of the blocks around it, functions neither.
-    /// A module sees nothing of the body around it but its own functions.
+    fn visit_file(&mut self, node: &'ast syn::File) {
+        self.in_module(&node.items, |v| syn::visit::visit_file(v, node));
+    }
+
     fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
         let items = node.content.as_ref().map_or(&[][..], |(_, items)| items);
-        let own = self.locals.of_module(items);
-        let outer = std::mem::replace(&mut self.locals, own);
-        syn::visit::visit_item_mod(self, node);
-        self.locals = outer;
+        self.in_module(items, |v| syn::visit::visit_item_mod(v, node));
     }
 
     fn visit_block(&mut self, node: &'ast syn::Block) {
@@ -396,6 +411,6 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
     /// reaches `work`. A re-exported entry point the workspace really does not
     /// consume is what `// qual:api` is for.
     fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
-        self.names.record_use(use_tree::leaves(&node.tree));
+        self.record_use_item(node);
     }
 }

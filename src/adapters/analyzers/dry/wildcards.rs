@@ -26,11 +26,10 @@ pub struct WildcardImportWarning {
 /// Trivial: creates visitor and delegates to visit_all_files.
 pub fn detect_wildcard_imports(
     parsed: &[(String, String, syn::File)],
+    cfg_test_files: &std::collections::HashSet<String>,
 ) -> Vec<WildcardImportWarning> {
-    let cfg_test_files =
-        crate::adapters::shared::cfg_test_files::collect_cfg_test_file_paths(parsed);
     let mut collector = WildcardCollector {
-        cfg_test_files,
+        cfg_test_files: cfg_test_files.clone(),
         file: String::new(),
         warnings: Vec::new(),
         in_test: false,
@@ -58,7 +57,7 @@ impl FileVisitor for WildcardCollector {
         // set's keys). `self.file` is separately separator-normalised so
         // the emitted warning path is stable on Windows.
         self.file_is_test = self.cfg_test_files.contains(file_path);
-        self.file = file_path.replace('\\', "/");
+        self.file = crate::adapters::source::filesystem::slashed_text(file_path);
         self.in_test = false;
         self.current_fn = None;
     }

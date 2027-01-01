@@ -10,6 +10,7 @@ use super::declared_fields::DeclaredFields;
 use super::field_uses::FieldUses;
 use super::function_uses::collect_function_uses;
 use super::function_uses::UsedFunctions;
+use super::include_names::Includes;
 use super::macro_reach::collect_macro_bodies;
 use super::resolved::Resolved;
 use super::split_names::ContextRefs;
@@ -22,6 +23,7 @@ use crate::adapters::shared::declared_function::DeclaredFunction;
 use crate::adapters::shared::declared_type::DeclaredType;
 use crate::adapters::shared::marked_declaration::{mark_annotated, MarkerLines};
 use crate::adapters::shared::reachability::{compute_external_reach, ExternalReach};
+use crate::adapters::shared::workspace::Workspace;
 use crate::adapters::source::scip::ScipIndex;
 
 /// What a marker on a type says holds for its fields, but code outside sees the
@@ -50,7 +52,8 @@ pub(crate) struct Usage<'a> {
     pub(crate) api: &'a MarkerLines,
     /// The lines of `// qual:test_helper`.
     pub(crate) test_helper: &'a MarkerLines,
-    pub(crate) cfg_test_files: &'a HashSet<String>,
+    /// The crate roots and the files of test builds.
+    pub(crate) workspace: &'a Workspace,
     /// The files of `[tests].helper_paths`: their items are test helpers,
     /// what they use is used by tests.
     helper_files: &'a HashSet<String>,
@@ -78,13 +81,13 @@ impl<'a> Usage<'a> {
         parsed: &'a [(String, String, syn::File)],
         api: &'a MarkerLines,
         test_helper: &'a MarkerLines,
-        cfg_test_files: &'a HashSet<String>,
+        workspace: &'a Workspace,
     ) -> Self {
         Self {
             parsed,
             api,
             test_helper,
-            cfg_test_files,
+            workspace,
             helper_files: &NO_FILES,
             test_context: OnceCell::new(),
             index: None,
@@ -117,7 +120,11 @@ impl<'a> Usage<'a> {
     /// Operation: lazy union, no own calls.
     fn test_context(&self) -> &HashSet<String> {
         self.test_context.get_or_init(|| {
-            let both = self.cfg_test_files.iter().chain(self.helper_files);
+            let both = self
+                .workspace
+                .cfg_test_files
+                .iter()
+                .chain(self.helper_files);
             both.cloned().collect()
         })
     }
@@ -131,17 +138,21 @@ impl<'a> Usage<'a> {
     /// Trivial: one lookup around the collection.
     fn names(&self) -> &Rc<DeclaredNames> {
         self.names
-            .get_or_init(|| Rc::new(collect_declared_names(self.parsed)))
+            .get_or_init(|| Rc::new(collect_declared_names(self.parsed, &self.workspace.roots)))
     }
 
     /// Every declared function, with its markers and whether it is test code.
     /// Integration: collect, then mark.
     pub(crate) fn functions(&self) -> &[DeclaredFunction] {
         self.functions.get_or_init(|| {
-            let mut declared = super::collect_declared_functions(self.parsed, self.cfg_test_files);
+            let mut declared = super::collect_declared_functions(
+                self.parsed,
+                &self.workspace.cfg_test_files,
+                &self.workspace.roots,
+            );
             declared
                 .iter_mut()
-                .filter(|d| self.cfg_test_files.contains(&d.file))
+                .filter(|d| self.workspace.cfg_test_files.contains(&d.file))
                 .for_each(|d| d.is_test = true);
             mark_annotated(&mut declared, self.api, |d| d.is_api = true);
             mark_annotated(&mut declared, self.test_helper, |d| d.is_test_helper = true);
@@ -166,8 +177,11 @@ impl<'a> Usage<'a> {
     /// Integration: collect, then mark.
     fn types_and_fields(&self) -> &(Vec<DeclaredType>, DeclaredFields) {
         self.types.get_or_init(|| {
-            let (mut types, mut fields) =
-                super::collect_declared_types(self.parsed, self.cfg_test_files);
+            let (mut types, mut fields) = super::collect_declared_types(
+                self.parsed,
+                &self.workspace.cfg_test_files,
+                &self.workspace.roots,
+            );
             mark_annotated(&mut types, self.api, |d| d.is_api = true);
             mark_annotated(&mut types, self.test_helper, |d| d.is_test_helper = true);
             mark_annotated(&mut fields.fields, self.api, |d| d.is_api = true);
@@ -218,7 +232,7 @@ impl<'a> Usage<'a> {
                 .iter()
                 .map(|(p, _, f)| (p.as_str(), f))
                 .collect();
-            unmounted_test_files(&refs)
+            unmounted_test_files(&refs, &self.workspace.roots)
         })
     }
 
@@ -270,12 +284,14 @@ impl<'a> Usage<'a> {
         self.unseen.get_or_init(|| {
             let own_macros = || collect_macro_bodies(self.parsed).into_keys().collect();
             let own_macros: HashSet<String> = own_macros();
+            let files: Vec<&syn::File> = self.parsed.iter().map(|(_, _, file)| file).collect();
+            let includes = Includes::of(&files);
             // A helper file serves the tests: all of it is test code here.
             let for_tests = |path: &String| {
-                self.cfg_test_files.contains(path) || self.helper_files.contains(path)
+                self.workspace.cfg_test_files.contains(path) || self.helper_files.contains(path)
             };
             let writes = |(path, _, file): &&(String, String, syn::File)| {
-                writes_unseen_code(file, &own_macros, for_tests(path))
+                writes_unseen_code(file, &own_macros, &includes, for_tests(path))
             };
             let files = self.parsed.iter().filter(writes);
             files.map(|(path, _, _)| path.clone()).collect()
@@ -310,7 +326,7 @@ impl<'a> Usage<'a> {
     /// Trivial: one lookup around the computation.
     pub(crate) fn reach(&self) -> &ExternalReach {
         self.reach
-            .get_or_init(|| compute_external_reach(self.parsed))
+            .get_or_init(|| compute_external_reach(self.parsed, &self.workspace.roots))
     }
 
     /// What the index says about every function, type and field. Without one it says
@@ -329,7 +345,7 @@ impl<'a> Usage<'a> {
             let of = |index| {
                 let fields = self.field_uses();
                 let code = (self.parsed, self.test_context());
-                Resolved::of(index, code, fields, &declared())
+                Resolved::of(index, code, fields, &declared(), &self.workspace.roots)
             };
             self.index.map(of).unwrap_or_default()
         })

@@ -17,6 +17,7 @@ pub(super) fn project() -> (tempfile::TempDir, PathBuf, String) {
     let here = dir.path().join("here");
     std::fs::create_dir_all(here.join("src")).expect("a directory");
     std::fs::write(here.join("src/lib.rs"), "pub fn f() {}").expect("write");
+    package(&here, "here");
     let path = here.join("index.scip");
     let bytes = index(&address(&here), &[document("src/lib.rs", &[])]);
     std::fs::write(&path, bytes).expect("write");
@@ -24,6 +25,36 @@ pub(super) fn project() -> (tempfile::TempDir, PathBuf, String) {
     later(&path, 1);
     let path = path.display().to_string();
     (dir, here, path)
+}
+
+/// A manifest of the package `name` at `dir` and a lock file that lists it,
+/// both older than anything written later.
+pub(super) fn package(dir: &Path, name: &str) {
+    let manifest =
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+    std::fs::write(dir.join("Cargo.toml"), manifest).expect("write");
+    lock(dir, &[name]);
+    later(&dir.join("Cargo.toml"), 0);
+}
+
+/// A lock file at `dir` that lists the `packages`, each at version 0.1.0.
+pub(super) fn lock(dir: &Path, packages: &[&str]) {
+    let entries = packages
+        .iter()
+        .map(|name| format!("\n[[package]]\nname = \"{name}\"\nversion = \"0.1.0\"\n"));
+    let text: String = std::iter::once("version = 4\n".to_string())
+        .chain(entries)
+        .collect();
+    std::fs::write(dir.join("Cargo.lock"), text).expect("write");
+    later(&dir.join("Cargo.lock"), 0);
+}
+
+/// Why the index at `path` is not used, where a stamp beside it says it
+/// cannot vouch for it.
+pub(super) fn refused(path: &str, root: &Path) -> Vec<String> {
+    let paths = [path.to_string()];
+    let read = ScipIndex::read(&paths, root, &collect_rust_files(root));
+    read.expect("an index").refused
 }
 
 /// Set the time of `path` to `seconds` from now.
@@ -98,15 +129,6 @@ fn a_new_input_breaks_the_stamp() {
 }
 
 #[test]
-fn another_index_breaks_the_stamp() {
-    let (_dir, here, path) = project();
-    stamp(&path, &here).expect("stamped");
-    index_again(&here, &path, "src/x.rs", 1);
-    later(&here.join("src/lib.rs"), 5);
-    assert_eq!(outdated(&path, &here), ["src/lib.rs"]);
-}
-
-#[test]
 fn an_outdated_index_is_not_stamped() {
     let (_dir, here, path) = project();
     later(&here.join("src/lib.rs"), 5);
@@ -137,14 +159,23 @@ fn a_vanished_input_breaks_the_stamp() {
 }
 
 #[test]
-fn a_file_written_after_the_stamp_or_gone_since_outdates_the_index() {
+fn a_document_gone_since_outdates_the_index_and_a_file_it_does_not_know_does_not() {
     let (_dir, here, path) = project();
     std::fs::write(here.join("src/old.rs"), "").expect("write");
+    later(&here.join("src/old.rs"), 0);
+    let bytes = index(
+        &address(&here),
+        &[document("src/lib.rs", &[]), document("src/old.rs", &[])],
+    );
+    std::fs::write(&path, bytes).expect("write");
+    later(Path::new(&path), 1);
     stamp(&path, &here).expect("stamped");
     std::fs::remove_file(here.join("src/old.rs")).expect("remove");
+    // No `mod` names it, or a document would have changed: the index says
+    // nothing about it, and the analysis judges what it uses by names.
     std::fs::create_dir(here.join("tests")).expect("a directory");
     std::fs::write(here.join("tests/new.rs"), "").expect("write");
     later(&here.join("tests/new.rs"), 2);
     later(Path::new(&path), 5);
-    assert_eq!(outdated(&path, &here), ["src/old.rs", "tests/new.rs"]);
+    assert_eq!(outdated(&path, &here), ["src/old.rs"]);
 }

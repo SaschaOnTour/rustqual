@@ -149,4 +149,7 @@ pub(crate) struct JsonSummary {
     pub(crate) suppression_ratio_exceeded: bool,
     /// Whether a SCIP index was given that does not fit the code.
     pub(crate) index_not_used: bool,
+    /// `cargo` where `cargo metadata` gave the crate targets, `paths`
+    /// where the path rules did.
+    pub(crate) crate_targets: &'static str,
 }

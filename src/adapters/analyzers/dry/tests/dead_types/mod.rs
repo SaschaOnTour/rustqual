@@ -23,7 +23,10 @@ fn dead_types_in(
     test_helper: &Markers,
     cfg_test_files: &HashSet<String>,
 ) -> Vec<DeadTypeWarning> {
-    let usage = Usage::of(parsed, api, test_helper, cfg_test_files);
+    let workspace =
+        crate::adapters::shared::workspace::Workspace::with_tests(parsed, cfg_test_files);
+
+    let usage = Usage::of(parsed, api, test_helper, &workspace);
     detect_dead_types(&usage)
 }
 

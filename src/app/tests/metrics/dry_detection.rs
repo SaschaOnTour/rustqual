@@ -18,7 +18,10 @@ fn run_dry(config: &crate::config::Config, code: &str) -> DryResults {
     let api = std::collections::HashMap::new();
     let test_helper = std::collections::HashMap::new();
     let cfg_test_files = std::collections::HashSet::new();
-    let usage = Usage::of(&parsed, &api, &test_helper, &cfg_test_files);
+    let workspace =
+        crate::adapters::shared::workspace::Workspace::with_tests(&parsed, &cfg_test_files);
+
+    let usage = Usage::of(&parsed, &api, &test_helper, &workspace);
     run_dry_detection(&usage, config, &sups)
 }
 
@@ -107,7 +110,10 @@ fn dry_groups_with_test_min_tokens(min_tokens: Option<usize>, is_test: bool) -> 
         .into_iter()
         .collect();
     let empty = std::collections::HashMap::new();
-    let usage = Usage::of(&parsed, &empty, &empty, &cfg_test_files);
+    let workspace =
+        crate::adapters::shared::workspace::Workspace::with_tests(&parsed, &cfg_test_files);
+
+    let usage = Usage::of(&parsed, &empty, &empty, &workspace);
     let dry = run_dry_detection(&usage, &config, &std::collections::HashMap::new());
     (dry.duplicates.len(), dry.fragments.len())
 }

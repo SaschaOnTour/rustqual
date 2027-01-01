@@ -145,6 +145,13 @@ pub(crate) struct Cli {
     #[arg(long, value_name = "INDEX")]
     pub scip: Vec<PathBuf>,
 
+    /// Where the crate targets come from: `auto` asks `cargo metadata`
+    /// where a `Cargo.toml` is above the path and guesses them from paths
+    /// where it cannot answer, `required` stops then, `off` always guesses.
+    /// Overrides `cargo_metadata` in the config.
+    #[arg(long, value_name = "MODE", value_parser = ["auto", "required", "off"])]
+    pub cargo_metadata: Option<String>,
+
     /// Write a stamp beside each SCIP index (`<INDEX>.stamp`) of what it was
     /// made from, by content, and exit. An index restored from a CI cache is
     /// older than a fresh checkout by its time; with the stamp it is used as

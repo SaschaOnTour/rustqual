@@ -45,7 +45,12 @@ fn unmounted(files: &[(&str, &str)]) -> Vec<String> {
         .map(|(p, c)| (*p, syn::parse_file(c).unwrap()))
         .collect();
     let refs: Vec<(&str, &syn::File)> = parsed.iter().map(|(p, f)| (*p, f)).collect();
-    let mut found: Vec<String> = unmounted_test_files(&refs).into_iter().collect();
+    let mut found: Vec<String> = unmounted_test_files(
+        &refs,
+        &crate::adapters::shared::crate_roots::CrateRoots::of(refs.iter().map(|(p, _)| *p), None),
+    )
+    .into_iter()
+    .collect();
     found.sort();
     found
 }

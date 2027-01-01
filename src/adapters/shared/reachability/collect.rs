@@ -10,7 +10,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::super::child_paths::{ChildPathResolver, ParsedRefs};
-use super::super::crate_roots::{crate_root_of, CrateRootKind};
+use super::super::crate_roots::CrateRoots;
 use super::keys::{candidate_paths, module_key};
 
 /// One `pub use path::Name` (or `… as Alias`). `targets` holds every module
@@ -103,23 +103,20 @@ struct Walk<'a> {
     tree: ModuleTree,
 }
 
-/// Walk every crate's module tree.
-/// Integration: resolver setup + per-root traversal.
-pub(super) fn walk_crate_tree(parsed: &[(String, String, syn::File)]) -> ModuleTree {
-    let refs: Vec<(&str, &syn::File)> = parsed.iter().map(|(p, _, f)| (p.as_str(), f)).collect();
-    walk_from(&refs, roots_to_walk(&refs))
-}
-
 /// Walk the module trees of `roots`, each with whether it is exposed.
 /// Integration: resolver setup + per-root traversal.
-pub(super) fn walk_from<'a>(refs: &ParsedRefs<'a>, roots: Vec<(&'a str, bool)>) -> ModuleTree {
+pub(super) fn walk_from<'a>(
+    refs: &ParsedRefs<'a>,
+    starts: Vec<(&'a str, bool)>,
+    roots: &CrateRoots,
+) -> ModuleTree {
     let mut walk = Walk {
         asts: refs.iter().copied().collect(),
-        resolver: ChildPathResolver::from_parsed(refs),
+        resolver: ChildPathResolver::from_parsed(refs, roots),
         visited: HashSet::new(),
         tree: ModuleTree::default(),
     };
-    roots.into_iter().for_each(|(root, exposed)| {
+    starts.into_iter().for_each(|(root, exposed)| {
         walk.file(Scope {
             file: root,
             root,
@@ -131,19 +128,6 @@ pub(super) fn walk_from<'a>(refs: &ParsedRefs<'a>, roots: Vec<(&'a str, bool)>) 
         });
     });
     walk.tree
-}
-
-/// The roots to walk, each with whether its tree is externally exposed.
-/// Library roots are; binary roots are walked only so their files count as
-/// known, since nothing in a binary is nameable from outside. Which files are
-/// roots at all is the shared [`crate_root_of`] rule — a file it does not
-/// claim (say `src/bin/tools/helper.rs`) starts no walk and stays unknown.
-/// Operation: filter over the parsed paths, own call hidden in the closure.
-fn roots_to_walk<'a>(refs: &ParsedRefs<'a>) -> Vec<(&'a str, bool)> {
-    refs.iter()
-        .map(|(p, _)| *p)
-        .filter_map(|p| crate_root_of(p).map(|(_, kind)| (p, kind == CrateRootKind::Lib)))
-        .collect()
 }
 
 impl Walk<'_> {

@@ -157,6 +157,17 @@ fn namesakes_on_one_line_are_told_apart_by_the_index() {
     }
 }
 
+/// What `index` resolves in `parsed`, with no test files, no fields and
+/// nothing declared in question.
+fn resolved_alone(
+    index: &crate::adapters::source::scip::ScipIndex,
+    parsed: &[(String, String, syn::File)],
+) -> Resolved {
+    let roots = crate::adapters::shared::crate_roots::CrateRoots::of_parsed(parsed, None);
+    let no_tests = Default::default();
+    Resolved::of(index, (parsed, &no_tests), &Default::default(), &[], &roots)
+}
+
 #[test]
 fn a_crate_the_index_does_not_know_is_named() {
     // The index knows `a` only: what `b` uses is judged by names, which is
@@ -166,12 +177,7 @@ fn a_crate_the_index_does_not_know_is_named() {
     let source = "pub fn other() {}".to_string();
     let syntax = syn::parse_file(&source).unwrap();
     parsed.push(("b/src/lib.rs".to_string(), source, syntax));
-    let resolved = Resolved::of(
-        &code.index,
-        (&parsed, &Default::default()),
-        &Default::default(),
-        &[],
-    );
+    let resolved = resolved_alone(&code.index, &parsed);
     assert_eq!(resolved.unindexed_roots, ["b/src/lib.rs"]);
     assert_eq!(index_warning(&resolved), None);
     let note = crate::app::secondary::index_note(&resolved).expect("a note");
@@ -190,12 +196,7 @@ fn a_fixture_package_of_the_tests_needs_no_index() {
     let source = "pub fn other() {}".to_string();
     let syntax = syn::parse_file(&source).unwrap();
     parsed.push(("tests/fixtures/proj/src/lib.rs".to_string(), source, syntax));
-    let resolved = Resolved::of(
-        &code.index,
-        (&parsed, &Default::default()),
-        &Default::default(),
-        &[],
-    );
+    let resolved = resolved_alone(&code.index, &parsed);
     assert!(
         resolved.unindexed_roots.is_empty(),
         "{:?}",

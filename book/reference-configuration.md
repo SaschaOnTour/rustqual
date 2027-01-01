@@ -19,6 +19,7 @@ Below is the full schema, grouped by section. Every field has a default; a minim
 | `strict_error_propagation` | `false` | Count `?` as logic |
 | `max_suppression_ratio` | `0.05` | Cap on `qual:allow` annotations as fraction of functions |
 | `scip_index` | `[]` | Paths to SCIP indexes, same as `--scip`, but relative to this file. The flag wins. rustqual stops if the file is missing |
+| `cargo_metadata` | `"auto"` | Where the crate targets come from: `"auto"` asks `cargo metadata` and uses the paths where it cannot answer, `"required"` stops the run then, `"off"` always uses the paths. `--cargo-metadata` wins. See [reference-cli.md](./reference-cli.md#crate-targets) |
 
 ```toml
 exclude_files = ["examples/**", "vendor/**"]

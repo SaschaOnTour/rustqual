@@ -1,5 +1,7 @@
 use super::architecture::collect_architecture_findings;
 use super::secondary::{run_secondary_analysis, SecondaryContext, SecondaryResults};
+use crate::adapters::shared::crate_roots::CrateRoots;
+use crate::adapters::shared::workspace::Workspace;
 
 use crate::adapters::source::filesystem::{collect_filtered_files, read_and_parse_files};
 use crate::adapters::source::markers;
@@ -28,7 +30,7 @@ struct PrimaryResults {
 fn run_primary_analysis(
     parsed: &[(String, String, syn::File)],
     config: &Config,
-    cfg_test_files: &std::collections::HashSet<String>,
+    workspace: &Workspace,
 ) -> PrimaryResults {
     let scope_refs: Vec<(&str, &syn::File)> = parsed
         .iter()
@@ -36,7 +38,7 @@ fn run_primary_analysis(
         .collect();
     let scope = ProjectScope::from_files(&scope_refs);
     let suppression_lines = markers::collect_suppression_lines(parsed);
-    let analyzer = Analyzer::new(config, &scope).with_cfg_test_files(cfg_test_files);
+    let analyzer = Analyzer::new(config, &scope).with_cfg_test_files(&workspace.cfg_test_files);
     let mut all_results: Vec<_> = parsed
         .iter()
         .flat_map(|(path, _, syntax)| {
@@ -54,7 +56,7 @@ fn run_primary_analysis(
         .collect();
     exclude_test_violations(&mut all_results);
     let recursive_lines = markers::collect_recursive_lines(parsed);
-    let modules = crate::adapters::shared::reachability::module_places(parsed);
+    let modules = crate::adapters::shared::reachability::module_places(parsed, &workspace.roots);
     let mut calls = super::call_targets::CallTargets::of(&all_results, &modules);
     super::recursion::apply_recursive_annotations(&mut all_results, &recursive_lines, &mut calls);
     super::leaf_reclassification::apply_leaf_reclassification(&mut all_results, &calls);
@@ -86,23 +88,30 @@ pub(crate) fn run_analysis(
     // `quickcheck!`) before any dimension runs, so every pass — including
     // cfg-test classification below — sees them as ordinary `#[test]` fns.
     crate::adapters::shared::macro_expansion::expand_test_macros(&mut parsed);
+    // What no build has is gone for every dimension, as rustc strips it.
+    // The crate targets, from `cargo metadata` where it answered.
+    let roots = CrateRoots::of_parsed(&parsed, config.cargo.as_deref());
+    crate::adapters::shared::cfg_prune::prune_absent_code(&mut parsed, &roots);
     let parsed = parsed.as_slice();
-    // Compute once and thread through both passes — IOSP uses it to mark
+    // Compute once and thread through every pass — IOSP uses it to mark
     // in-cfg-test functions as test code; DRY dead-code uses it to split
-    // prod vs test calls. Previously built twice.
-    let cfg_test_files =
-        crate::adapters::shared::cfg_test_files::collect_cfg_test_file_paths(parsed);
+    // prod vs test calls.
+    let cfg_test_files = crate::adapters::shared::cfg_test_files::cfg_test_files(parsed, &roots);
+    let workspace = Workspace {
+        roots,
+        cfg_test_files,
+    };
     let PrimaryResults {
         mut all_results,
         mut summary,
         suppression_lines,
-    } = run_primary_analysis(parsed, config, &cfg_test_files);
+    } = run_primary_analysis(parsed, config, &workspace);
     let secondary_ctx = SecondaryContext {
         parsed,
         config,
         all_results: &all_results,
         suppression_lines: &suppression_lines,
-        cfg_test_files: &cfg_test_files,
+        workspace: &workspace,
     };
     let mut secondary = run_secondary_analysis(&secondary_ctx, &mut summary);
     let architecture_findings =

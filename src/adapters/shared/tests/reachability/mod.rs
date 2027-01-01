@@ -9,6 +9,14 @@
 
 pub(super) use crate::adapters::shared::reachability::{compute_external_reach, ExternalReach};
 
+/// What is reachable from outside in `parsed`, its targets by the path rules.
+pub(super) fn reach_of(parsed: &[(String, String, syn::File)]) -> ExternalReach {
+    compute_external_reach(
+        parsed,
+        &crate::adapters::shared::crate_roots::CrateRoots::of_parsed(parsed, None),
+    )
+}
+
 pub(super) fn parse(files: &[(&str, &str)]) -> Vec<(String, String, syn::File)> {
     files
         .iter()

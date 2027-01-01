@@ -23,7 +23,7 @@ fn warning(line: usize, dim: Dimension, suppressed: bool) -> StructuralWarning {
 #[test]
 fn compute_structural_returns_some_when_enabled() {
     // Guards the `!config.structural.enabled` early-return.
-    assert!(compute_structural(&[], &Config::default()).is_some());
+    assert!(compute_structural(&[], &Config::default(), &Default::default()).is_some());
 }
 
 fn struct_suppressed(w_line: usize, sup_line: usize, w_dim: Dimension, sup_dim: Dimension) -> bool {

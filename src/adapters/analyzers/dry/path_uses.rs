@@ -123,6 +123,10 @@ impl CallTargetCollector {
         // A method name is never a local.
         let by_name = !matches!(position, Position::Method);
         let scoped = by_name.then(|| self.block_function(path)).flatten();
+        let resolved = match by_name {
+            true => self.through_block_renames(path, true),
+            false => Meanings::certain(vec![path.clone()]),
+        };
         let target = match (self.named(path, position), self.surroundings, position) {
             (Named::Local, _, _) => return,
             (_, around, Position::Value) if around.is_quotation() => return,
@@ -141,7 +145,92 @@ impl CallTargetCollector {
                 target.note_kind(&key, kind);
                 target.target().insert(key);
             }
-            None => record_expr_path(target, &self.declared.modules, path, kind),
+            None => {
+                let modules = &self.declared.modules;
+                let record = |set: &mut _, path| record_expr_path(set, modules, path, kind);
+                resolved
+                    .certain
+                    .iter()
+                    .for_each(|path| record(target, path));
+                self.possible.in_test = in_test;
+                let possible = &mut self.possible;
+                resolved
+                    .possible
+                    .iter()
+                    .for_each(|path| record(possible, path));
+            }
+        }
+    }
+
+    /// `path` with its first segment read through the renames of the blocks
+    /// and modules around it (`Locals::through_renames`), as if the original
+    /// were written; each path it may be. A bare name in a `value` position
+    /// goes through `here`. Generated code does not see them; a path from the
+    /// crate root (`::x`) none.
+    /// Operation: segment rewrite per name, no own calls.
+    pub(super) fn through_block_renames(
+        &self,
+        path: &syn::Path,
+        value: bool,
+    ) -> Meanings<syn::Path> {
+        let first = path.segments.first();
+        let first =
+            first.filter(|_| path.leading_colon.is_none() && !self.surroundings.is_quotation());
+        let Some(first) = first else {
+            return Meanings::certain(vec![path.clone()]);
+        };
+        let name = syn::ext::IdentExt::unraw(&first.ident).to_string();
+        let names = match (path.segments.len(), value) {
+            (1, true) => self.here(name.clone()),
+            _ => Meanings::certain(self.locals.through_renames(&name, self.names.in_test)),
+        };
+        let rewrite = |original: String| {
+            let mut resolved = path.clone();
+            if let Some(first) = resolved.segments.first_mut() {
+                if original != name {
+                    first.ident = syn::Ident::new(&original, first.ident.span());
+                }
+            }
+            resolved
+        };
+        Meanings {
+            certain: names.certain.into_iter().map(&rewrite).collect(),
+            possible: names.possible.into_iter().map(rewrite).collect(),
+        }
+    }
+
+    /// A bare name read through the renames of the blocks and modules around
+    /// it: each name it may be. A `use` binds a name only in the namespaces
+    /// its original has, so a rename of a module, a crate or a braced type
+    /// binds no function: called or used as a value, the name is what it
+    /// says, a `fn` of that name beside the `use` (`use crate::util as
+    /// helpers; helpers()`). Names are bare here: where a function of the
+    /// workspace shares the original's name too, either may be meant, and
+    /// both are possible only.
+    /// Operation: lookups, no own calls but the delegation.
+    pub(super) fn here(&self, name: String) -> Meanings<String> {
+        if self.surroundings.is_quotation() {
+            return Meanings::certain(vec![name]);
+        }
+        let names = self.locals.through_renames(&name, self.names.in_test);
+        let declared = &self.declared;
+        let no_function = |original: &String| {
+            declared.modules.contains(original)
+                || declared.structs.contains(original)
+                || declared.other_types.contains(original)
+                || declared.traits.contains(original)
+                || declared.enums.contains_key(original)
+        };
+        let original = match names.as_slice() {
+            [original] if original != &name && no_function(original) => original.clone(),
+            _ => return Meanings::certain(names),
+        };
+        match declared.functions.contains(&original) {
+            false => Meanings::certain(vec![name]),
+            true => Meanings {
+                certain: Vec::new(),
+                possible: vec![name, original],
+            },
         }
     }
 
@@ -225,5 +314,28 @@ impl CallTargetCollector {
         if let Some(path) = bare_expr_path(expr) {
             self.record_expr(path, Position::HandedOn);
         }
+    }
+}
+
+/// What a name means: certainly, and possibly besides.
+pub(super) struct Meanings<T> {
+    pub(super) certain: Vec<T>,
+    pub(super) possible: Vec<T>,
+}
+
+impl<T> Meanings<T> {
+    /// `names`, each certain.
+    /// Trivial: construction.
+    pub(super) fn certain(names: Vec<T>) -> Self {
+        Self {
+            certain: names,
+            possible: Vec::new(),
+        }
+    }
+
+    /// Each meaning, certain or not.
+    /// Operation: chain.
+    pub(super) fn all(self) -> Vec<T> {
+        self.certain.into_iter().chain(self.possible).collect()
     }
 }

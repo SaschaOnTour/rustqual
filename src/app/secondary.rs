@@ -55,7 +55,7 @@ pub(crate) struct SecondaryContext<'a> {
     pub(crate) all_results: &'a [FunctionAnalysis],
     pub(crate) suppression_lines:
         &'a std::collections::HashMap<String, Vec<crate::findings::Suppression>>,
-    pub(crate) cfg_test_files: &'a std::collections::HashSet<String>,
+    pub(crate) workspace: &'a crate::adapters::shared::workspace::Workspace,
 }
 
 /// Run coupling, DRY, SRP, and TQ analysis passes, updating summary counts.
@@ -69,15 +69,14 @@ pub(crate) fn run_secondary_analysis(
     let helpers = ctx.parsed.iter().map(|(path, _, _)| path);
     let helpers = helpers.filter(|path| ctx.config.is_test_helper_file(path));
     let helper_files: std::collections::HashSet<String> = helpers.cloned().collect();
-    let usage = Usage::of(
-        ctx.parsed,
-        &api_lines,
-        &test_helper_lines,
-        ctx.cfg_test_files,
-    )
-    .with_helper_files(&helper_files)
-    .with_index(ctx.config.index.as_deref());
+    let usage = Usage::of(ctx.parsed, &api_lines, &test_helper_lines, ctx.workspace)
+        .with_helper_files(&helper_files)
+        .with_index(ctx.config.index.as_deref());
     summary.index_not_used = warn_about_index(&usage, ctx.config);
+    summary.crate_targets = match ctx.workspace.roots.listed_by_cargo() {
+        true => "cargo",
+        false => "paths",
+    };
 
     let coupling = run_coupling_pass(ctx, summary);
     let (dry, repeated_matches) = run_dry_pass(ctx, &usage, summary);
@@ -140,6 +139,10 @@ pub(crate) fn index_note(resolved: &Resolved) -> Option<String> {
 pub(crate) fn index_warning(resolved: &Resolved) -> Option<String> {
     let advice = "build it again with `rust-analyzer scip . --output <INDEX>`";
     match (resolved.outdated.first(), resolved.fitting) {
+        _ if !resolved.refused.is_empty() => Some(format!(
+            "Warning: no SCIP index is used: {}",
+            resolved.refused.join("; ")
+        )),
         _ if !resolved.foreign.is_empty() => Some(format!(
             "Warning: no SCIP index is used, as this one was made from other code: {}; {advice}",
             resolved.foreign.join(", ")
@@ -209,7 +212,7 @@ fn run_srp_pass(
     summary: &mut Summary,
 ) -> Option<crate::adapters::analyzers::srp::SrpAnalysis> {
     let file_call_graph = build_file_call_graph(ctx.all_results);
-    let mut srp = compute_srp(ctx.parsed, ctx.config, &file_call_graph);
+    let mut srp = compute_srp(ctx.parsed, ctx.config, &file_call_graph, ctx.workspace);
     apply_parameter_warnings(ctx.all_results, srp.as_mut(), ctx.config);
     mark_srp_suppressions(srp.as_mut(), ctx.suppression_lines, &ctx.config.srp);
     count_srp_warnings(srp.as_ref(), summary);
@@ -240,7 +243,7 @@ fn run_structural_pass(
     ctx: &SecondaryContext<'_>,
     summary: &mut Summary,
 ) -> Option<crate::adapters::analyzers::structural::StructuralAnalysis> {
-    let mut structural = compute_structural(ctx.parsed, ctx.config);
+    let mut structural = compute_structural(ctx.parsed, ctx.config, ctx.workspace);
     mark_structural_suppressions(structural.as_mut(), ctx.suppression_lines);
     count_structural_warnings(structural.as_ref(), summary);
     structural

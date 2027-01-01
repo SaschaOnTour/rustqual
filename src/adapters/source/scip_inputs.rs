@@ -1,18 +1,21 @@
-//! Whether a SCIP index is older than the code it was made from: which files
-//! it was made from (`inputs_of`), which of them were written after it, and
-//! the stamp that answers by content where the times say nothing.
+//! Whether a SCIP index is older than the code it was made from: by its
+//! stamp where one stands beside it, whatever the times; by the times where
+//! none does. And writing that stamp.
 
 use super::scip::Reader;
-use super::scip_stamp::{self, Stamp};
-use std::collections::{BTreeSet, HashSet};
+use super::scip_covered::{covered, hashes, lexical, relative_name, resolved, Covered};
+use super::scip_dates;
+use super::scip_stamp::{self, Found, Hashes, StampFile};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-/// Write a stamp beside each index at `paths`: what its project is made of,
-/// by content, so a copy of it restored later is fresh as long as that has
-/// not changed, whatever the times. Refused for an index its stamp already
-/// calls outdated, one older than its code, one that knows none of the
-/// analysed files, and where a stamp would overwrite an index or something
-/// that is no stamp: then none is written.
+/// Write a stamp beside each index at `paths`: what it was made from, by
+/// content, so a copy of it restored later is fresh as long as that has not
+/// changed, whatever the times. Refused for an index its stamp calls
+/// outdated, one older than its code, one that knows none of the analysed
+/// files, one whose workspace cargo cannot describe or whose inputs cannot
+/// all be read, and where a stamp would overwrite an index or something that
+/// is no stamp of this version: then none is written.
 /// The paths of the stamps written.
 /// Operation: prepare all, then publish, own calls in closures.
 pub(crate) fn stamp(
@@ -26,7 +29,8 @@ pub(crate) fn stamp(
 }
 
 /// The stamp of the index at `path` and where it goes, by the same
-/// judgement reading it gives: its stamp first, its time where none speaks.
+/// judgement reading it gives: its stamp first, its time where none is there
+/// or one of another index.
 /// Operation: read, check, own calls in closures.
 fn prepared(
     path: &String,
@@ -48,215 +52,184 @@ fn prepared(
             "{target} is one of the indexes given; it is not overwritten"
         ));
     }
-    let top = workspace_of(&read.base);
-    let files = project_files(&top);
-    match scip_stamp::check(path, &read.bytes, || files.clone()) {
-        Stamp::Fits => {}
+    let trusted = trust(path, &read.bytes, || current(&read));
+    let now = || current(&read).map_err(|e| format!("cannot stamp {path}: {e}"));
+    let now = match trusted {
+        Trust::Fits => now()?,
         // An index written again may come out byte for byte the same (a
         // comment reworded); nothing tells it from a copy of the old one, so
         // only the one who wrote it can drop the stamp.
-        Stamp::Changed(names) => {
-            let names = shown_again(&top, root, names).join(", ");
+        Trust::Changed(names) => {
+            let names = shown_again(&read.base, root, names).join(", ");
             return Err(format!(
                 "the SCIP index {path} is older than {names}, as its stamp says; write it again first, and if it comes out the same, delete {target}"
             ));
         }
-        Stamp::Foreign => {
-            return Err(format!("{target} is no stamp; it is not overwritten"));
-        }
-        // What is stamped now must be what the index was made of: no file of
-        // the project, analysed or not, may be newer.
-        Stamp::Silent => {
-            let stamped = files.iter().map(|(_, file)| file.clone());
-            let inputs = inputs_of(root, &[analysed, &read.files].concat());
-            let all: Vec<PathBuf> = stamped.chain(inputs).collect();
-            let newer = files_newer_than(Path::new(path), root, &all);
+        Trust::Refused(why) => return Err(why),
+        // What is stamped now must be what the index was made of: no file it
+        // covers, and none analysed, may be newer.
+        Trust::Unstamped | Trust::OtherIndex => {
+            let now = now()?;
+            let covered = now.covered.paths();
+            let newer = scip_dates::newer_than_stamped(path, root, analysed, &read, &covered);
             if !newer.is_empty() {
-                let mut newer = newer;
-                newer.sort();
-                newer.dedup();
                 return Err(format!(
                     "the SCIP index {path} is older than {}; write it again first",
                     newer.join(", ")
                 ));
             }
+            now
         }
-    }
-    Ok((target, scip_stamp::text(&read.bytes, &files)))
+    };
+    let base = relative_name(&resolved(&read.base), &index_folder(path))
+        .map_err(|e| format!("cannot stamp {path}: {e}"))?;
+    let stamp = StampFile::new(&read.bytes, base, now.documents, now.settings);
+    Ok((target, scip_stamp::text(&stamp)))
 }
 
-/// The folder of the workspace `base` belongs to, or `base` itself: what a
-/// stamp covers, as a feature of a sister package may change a name.
-/// Operation: search upwards.
-fn workspace_of(base: &Path) -> PathBuf {
-    let base = base.canonicalize().unwrap_or_else(|_| base.to_path_buf());
-    let is_workspace = |dir: &&Path| {
-        let text = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap_or_default();
-        text.lines()
-            .any(|line| line.trim_start().starts_with("[workspace"))
-    };
-    let top = base.ancestors().find(is_workspace);
-    top.unwrap_or(&base).to_path_buf()
-}
-
-/// The files below `top` a build reads: every Rust file and every setting,
-/// by their path from `top`, sorted. A build's own output and hidden folders
-/// (but `.cargo`) are left out.
-/// Operation: one walk, own calls in closures.
-fn project_files(top: &Path) -> Vec<(String, PathBuf)> {
-    let skipped = |entry: &walkdir::DirEntry| {
-        let name = entry.file_name().to_string_lossy();
-        let hidden = name.starts_with('.') && name != ".cargo";
-        entry.depth() > 0 && entry.file_type().is_dir() && (name == "target" || hidden)
-    };
-    let wanted = |path: &Path| {
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy())
-            .unwrap_or_default();
-        let in_cargo = path.parent().and_then(Path::file_name) == Some(".cargo".as_ref());
-        let setting = SETTINGS
-            .iter()
-            .any(|s| s.rsplit('/').next() == Some(&*name));
-        let setting = setting && (in_cargo || !name.starts_with("config"));
-        path.extension().is_some_and(|e| e == "rs") || setting
-    };
-    let walk = walkdir::WalkDir::new(top).sort_by_file_name().into_iter();
-    let entries = walk.filter_entry(|e| !skipped(e)).filter_map(Result::ok);
-    let files = entries.filter(|e| e.file_type().is_file() && wanted(e.path()));
-    let named = |entry: walkdir::DirEntry| {
-        let below = entry.path().strip_prefix(top).unwrap_or(entry.path());
-        let name = below.to_string_lossy().replace('\\', "/");
-        (name, entry.into_path())
-    };
-    files.map(named).collect()
-}
-
-/// What a folder may say about how its code is built: its manifest, the
-/// settings of cargo, the versions of what it depends on and its compiler.
-const SETTINGS: [&str; 6] = [
-    "Cargo.toml",
-    ".cargo/config.toml",
-    ".cargo/config",
-    "Cargo.lock",
-    "rust-toolchain.toml",
-    "rust-toolchain",
-];
-
-/// The settings above `root` it is built by: those up to its workspace, or up to
-/// its package if there is none.
-/// Operation: search upwards, no own calls.
-fn settings_above(root: &Path) -> Vec<PathBuf> {
-    let root = root.canonicalize().unwrap_or_default();
-    let all: Vec<PathBuf> = root.ancestors().map(|dir| dir.join("Cargo.toml")).collect();
-    let is_workspace = |manifest: &PathBuf| {
-        let text = std::fs::read_to_string(manifest).unwrap_or_default();
-        text.lines()
-            .any(|line| line.trim_start().starts_with("[workspace"))
-    };
-    let last = all.iter().position(is_workspace);
-    let last = last.or_else(|| all.iter().position(|manifest| manifest.exists()));
-    let above = root.ancestors().take(last.map_or(0, |last| last + 1));
-    let settings = |folder: &Path| SETTINGS.map(|name| folder.join(name));
-    above.skip(1).flat_map(settings).collect()
-}
-
-/// An index as read: its bytes, the files it knows that exist, and the
-/// folder its names are relative to (its project, else the root).
+/// An index as read: its bytes, the files it knows that exist, the names of
+/// all its documents, and the folder its names are relative to (its
+/// project, else the root).
 pub(super) struct ReadIndex {
     pub(super) bytes: Vec<u8>,
     pub(super) files: Vec<PathBuf>,
+    pub(super) documents: Vec<String>,
     pub(super) base: PathBuf,
 }
 
-/// Read the index at `path` into `reader`.
+/// Read the index at `path` into `reader`, its project where its stamp
+/// places it, if a stamp of it stands beside it.
 /// Operation: read and decode, errors named.
 pub(super) fn read_one(reader: &mut Reader, path: &str, root: &Path) -> Result<ReadIndex, String> {
     let named = |e: String| format!("cannot use the SCIP index {path}: {e}");
     let bytes = std::fs::read(path).map_err(|e| named(e.to_string()))?;
+    reader.stamped_base = match scip_stamp::found(path) {
+        Found::Stamp(stamp) if scip_stamp::is_stamp_of(&stamp, &bytes) => {
+            Some(index_folder(path).join(&stamp.base))
+        }
+        _ => None,
+    };
     let files = reader.read(&bytes, root).map_err(named)?;
     let base = reader.project.clone().unwrap_or_else(|| root.to_path_buf());
-    Ok(ReadIndex { bytes, files, base })
+    let documents = std::mem::take(&mut reader.documents);
+    Ok(ReadIndex {
+        bytes,
+        files,
+        documents,
+        base,
+    })
 }
 
-/// What changed since the index at `path` was written: by content where its
-/// stamp speaks for it, whatever the times; by time where none does.
+/// What changed since the index at `path` was written, by the names the
+/// analysis gives the files: by content where its stamp speaks for it; by
+/// time where there is none. An error, the reason, where something stands at
+/// the stamp's place that cannot vouch for it: the times cannot be trusted
+/// there either.
 /// Operation: the stamp, then the time check, own calls in closures.
 pub(super) fn newer_inputs(
     path: &str,
     root: &Path,
     analysed: &[PathBuf],
     read: &ReadIndex,
-) -> Vec<String> {
-    let top = workspace_of(&read.base);
-    match scip_stamp::check(path, &read.bytes, || project_files(&top)) {
-        Stamp::Fits => Vec::new(),
-        Stamp::Changed(names) => shown_again(&top, root, names),
-        Stamp::Silent | Stamp::Foreign => {
-            let mut inputs = inputs_of(root, &[analysed, &read.files].concat());
-            // The settings of every package of the workspace, as a stamp has
-            // them: a sister package's feature changes what a name means.
-            let settings = project_files(&top).into_iter().map(|(_, file)| file);
-            inputs.extend(settings.filter(|file| file.extension().is_none_or(|e| e != "rs")));
-            files_newer_than(Path::new(path), root, &inputs)
-        }
+) -> Result<Vec<String>, String> {
+    match trust(path, &read.bytes, || current(read)) {
+        Trust::Fits => Ok(Vec::new()),
+        Trust::Changed(names) => Ok(shown_again(&read.base, root, names)),
+        Trust::Unstamped => Ok(scip_dates::newer_inputs(path, root, analysed, read)),
+        Trust::OtherIndex => Err(format!(
+            "{} is the stamp of another index; stamp this one with `--stamp-index`, or delete it",
+            scip_stamp::target(path)
+        )),
+        Trust::Refused(why) => Err(why),
     }
 }
 
-/// What an index of the `files` under `root` or outside of it was made from:
-/// those written by hand, and the settings they are built by. A feature may
-/// change what a name means, too.
-/// Operation: chains of paths, own calls in closures.
-fn inputs_of(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
-    // A build writes some of its own.
-    let by_hand = |file: &&PathBuf| !file.components().any(|c| c.as_os_str() == "target");
-    let above = || settings_above(root);
-    let folders = files.iter().flat_map(|file| file.ancestors().skip(1));
-    let folders = folders.filter(|folder| folder.starts_with(root));
-    let folders: BTreeSet<&Path> = folders.chain([root]).collect();
-    let settings = |folder: &Path| SETTINGS.map(|name| folder.join(name));
-    let here = folders.into_iter().flat_map(settings);
-    let files = files.iter().filter(by_hand).cloned();
-    files.chain(here).chain(above()).collect()
+/// What the stamp beside an index says about it.
+enum Trust {
+    /// Made of these bytes and of the files as they are now.
+    Fits,
+    /// Made of these bytes, and these files differ since, by the stamp's
+    /// names.
+    Changed(Vec<String>),
+    /// There is none.
+    Unstamped,
+    /// A stamp of another index.
+    OtherIndex,
+    /// Something that cannot vouch for the index, and why: no stamp of this
+    /// version, or one whose files cannot be read now.
+    Refused(String),
 }
 
-/// The `inputs` written after the file at `path`, by the names the analysis
-/// gives them. Without times there are none.
-/// Operation: filter over the inputs, own calls in closures.
-fn files_newer_than(path: &Path, root: &Path, inputs: &[PathBuf]) -> Vec<String> {
-    let written = |path: &Path| path.metadata().and_then(|m| m.modified()).ok();
-    let Some(index) = written(path) else {
-        return Vec::new();
+/// What the stamp beside the index at `path` says, for these bytes and the
+/// files it covers as they are `now` (asked only if it is a stamp of them).
+/// Operation: read and compare, own calls in closures.
+fn trust(path: &str, bytes: &[u8], now: impl FnOnce() -> Result<Current, String>) -> Trust {
+    let target = scip_stamp::target(path);
+    let stamp = match scip_stamp::found(path) {
+        Found::Nothing => return Trust::Unstamped,
+        Found::Foreign(what) => {
+            return Trust::Refused(format!(
+                "{what}: delete it, and stamp the index again if it should have a stamp"
+            ))
+        }
+        Found::Stamp(stamp) => stamp,
     };
-    let newer = inputs.iter().filter(|f| written(f) > Some(index));
-    let shown = shown_from(root);
-    newer.map(|file| shown(file)).collect()
+    if !scip_stamp::is_stamp_of(&stamp, bytes) {
+        return Trust::OtherIndex;
+    }
+    let now = match now() {
+        Ok(now) => now,
+        Err(e) => return Trust::Refused(format!("{target} cannot be checked: {e}")),
+    };
+    let names = scip_stamp::changed(&stamp, &now.documents, &now.settings);
+    match names.is_empty() {
+        true => Trust::Fits,
+        false => Trust::Changed(names),
+    }
 }
 
-/// The `names` of a stamp, relative to `base`, as the analysis of `root`
-/// names those files.
+/// The files a stamp of an index covers, and their hashes now.
+struct Current {
+    covered: Covered,
+    documents: Hashes,
+    settings: Hashes,
+}
+
+/// What a stamp of the index `read` covers, as it is now.
+/// Operation: cover, then hash, own calls.
+fn current(read: &ReadIndex) -> Result<Current, String> {
+    let covered = covered(&read.base, &read.documents)?;
+    let documents = hashes(&covered.documents)?;
+    let settings = hashes(&covered.settings)?;
+    Ok(Current {
+        covered,
+        documents,
+        settings,
+    })
+}
+
+/// The folder of the index at `path`, resolved.
+/// Operation: path arithmetic.
+fn index_folder(path: &str) -> PathBuf {
+    let folder = Path::new(path)
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty());
+    let folder = folder.unwrap_or(Path::new("."));
+    folder.canonicalize().unwrap_or_else(|_| lexical(folder))
+}
+
+/// The `names` of a stamp, relative to `base` (cargo's own settings by
+/// their name), as the analysis of `root` names those files.
 /// Operation: map and sort, own call in the closure.
 fn shown_again(base: &Path, root: &Path, names: Vec<String>) -> Vec<String> {
     let shown = shown_from(root);
-    let mut names: Vec<String> = names.iter().map(|name| shown(&base.join(name))).collect();
+    let show = |name: &String| match name.starts_with("$CARGO_HOME/") {
+        true => name.clone(),
+        false => shown(&base.join(name)),
+    };
+    let mut names: Vec<String> = names.iter().map(show).collect();
     names.sort();
     names
-}
-
-/// `path` made absolute, `.` and `..` resolved by their names, as a stamp needs one
-/// name for one file even where it does not exist.
-/// Operation: fold over the components.
-fn lexical(path: &Path) -> PathBuf {
-    let full = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    let mut plain = PathBuf::new();
-    for part in full.components() {
-        match part {
-            std::path::Component::CurDir => {}
-            std::path::Component::ParentDir if plain.pop() => {}
-            other => plain.push(other),
-        }
-    }
-    plain
 }
 
 /// How a file under `root` or outside of it is named: below the root by its
@@ -264,7 +237,7 @@ fn lexical(path: &Path) -> PathBuf {
 /// name the analysis gives it, however it arrived (as analysed or from the
 /// index).
 /// Operation: path arithmetic, no own calls.
-fn shown_from(root: &Path) -> impl Fn(&Path) -> String + '_ {
+pub(super) fn shown_from(root: &Path) -> impl Fn(&Path) -> String + '_ {
     let full_root = root.canonicalize().unwrap_or_default();
     let plain_root = lexical(root);
     let alone = super::filesystem::display_path(root, root);
@@ -278,8 +251,8 @@ fn shown_from(root: &Path) -> impl Fn(&Path) -> String + '_ {
         let below = below.or_else(|| canonical.as_deref()?.strip_prefix(&full_root).ok());
         match below {
             Some(rest) if rest.as_os_str().is_empty() => alone.clone(),
-            Some(rest) => rest.to_string_lossy().replace('\\', "/"),
-            None => plain.to_string_lossy().replace('\\', "/"),
+            Some(rest) => super::filesystem::slashed(rest),
+            None => super::filesystem::slashed(&plain),
         }
     }
 }

@@ -173,6 +173,7 @@ pub(crate) struct TraitInfo {
 pub(crate) fn collect_metadata(
     parsed: &[(String, String, syn::File)],
     cfg_test_files: &HashSet<String>,
+    roots: &crate::adapters::shared::crate_roots::CrateRoots,
 ) -> StructuralMetadata {
     let mut meta = StructuralMetadata {
         enum_defs: HashMap::new(),
@@ -186,7 +187,7 @@ pub(crate) fn collect_metadata(
         cfg_test_trait_impl_counts: collect_cfg_test_trait_impl_counts(parsed, cfg_test_files),
         inherent_impls: Vec::new(),
     };
-    let places = crate::adapters::shared::reachability::file_places(parsed);
+    let places = crate::adapters::shared::reachability::file_places(parsed, roots);
     meta.file_modules = places.places;
     // Gated by the module tree; a file no crate root reaches is judged by
     // its own `#![cfg]` alone.
@@ -403,19 +404,19 @@ fn visit_item_methods(
 pub(crate) fn analyze_structural(
     parsed: &[(String, String, syn::File)],
     config: &StructuralConfig,
+    workspace: &crate::adapters::shared::workspace::Workspace,
 ) -> StructuralAnalysis {
-    let cfg_test_files =
-        crate::adapters::shared::cfg_test_files::collect_cfg_test_file_paths(parsed);
-    let meta = collect_metadata(parsed, &cfg_test_files);
+    let cfg_test_files = &workspace.cfg_test_files;
+    let meta = collect_metadata(parsed, cfg_test_files, &workspace.roots);
 
     let mut warnings = Vec::new();
-    btc::detect_btc(&mut warnings, parsed, config, &cfg_test_files);
-    slm::detect_slm(&mut warnings, parsed, config, &cfg_test_files);
-    nms::detect_nms(&mut warnings, parsed, config, &cfg_test_files);
-    deh::detect_deh(&mut warnings, parsed, config, &cfg_test_files);
+    btc::detect_btc(&mut warnings, parsed, config, cfg_test_files);
+    slm::detect_slm(&mut warnings, parsed, config, cfg_test_files);
+    nms::detect_nms(&mut warnings, parsed, config, cfg_test_files);
+    deh::detect_deh(&mut warnings, parsed, config, cfg_test_files);
     oi::detect_oi(&mut warnings, &meta, config);
     sit::detect_sit(&mut warnings, &meta, config);
-    iet::detect_iet(&mut warnings, parsed, config, &cfg_test_files);
+    iet::detect_iet(&mut warnings, parsed, config, cfg_test_files);
 
     StructuralAnalysis { warnings }
 }

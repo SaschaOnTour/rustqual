@@ -12,6 +12,12 @@ use syn::{Block, Item, Path, Stmt};
 use crate::adapters::shared::item_shape::item_attrs;
 use crate::adapters::shared::{cfg_test, macro_tokens, use_tree};
 
+mod declared;
+mod renames;
+
+pub(super) use declared::block_functions;
+use declared::{declared_type, spelled_functions};
+
 /// The names in scope, innermost last.
 #[derive(Default)]
 pub(super) struct Locals {
@@ -28,20 +34,6 @@ const GLOB: &str = "*";
 /// values and functions: `type S`, which no name can spell.
 const TYPE: &str = "type ";
 
-/// The name of the type `item` declares, if it declares one.
-/// Operation: item dispatch.
-fn declared_type(item: &Item) -> Option<String> {
-    let ident = match item {
-        Item::Struct(node) => &node.ident,
-        Item::Enum(node) => &node.ident,
-        Item::Union(node) => &node.ident,
-        Item::Type(node) => &node.ident,
-        Item::Trait(node) => &node.ident,
-        _ => return None,
-    };
-    Some(syn::ext::IdentExt::unraw(ident).to_string())
-}
-
 struct Bound {
     name: String,
     /// Where a function a block declares stands: its line and column.
@@ -49,6 +41,8 @@ struct Bound {
     /// Bound under `#[cfg(test)]`: production code after it does not see it.
     test_only: bool,
     names: Named,
+    /// For a `use … as name` of a block or a module: what it names.
+    original: Option<renames::Rename>,
 }
 
 /// What a name stands for.
@@ -77,6 +71,7 @@ impl Locals {
             at,
             test_only,
             names,
+            original: None,
         });
     }
 
@@ -123,7 +118,12 @@ impl Locals {
         let functions = self.bound.iter().enumerate().filter(|(at, b)| {
             (b.names == Named::Function || b.name.starts_with(TYPE)) && !shadowed(*at, b)
         });
-        functions.for_each(|(_, b)| items.bind_at(b.name.clone(), b.test_only, b.names, b.at));
+        functions.for_each(|(_, b)| {
+            items.bind_at(b.name.clone(), b.test_only, b.names, b.at);
+            if let Some(bound) = items.bound.last_mut() {
+                bound.original.clone_from(&b.original);
+            }
+        });
         items
     }
 
@@ -172,6 +172,11 @@ impl Locals {
                 own.bind_at(spelling, false, Named::Function, Some(at));
             }
         }
+        let uses = items.iter().filter_map(|item| match item {
+            Item::Use(node) => Some(node),
+            _ => None,
+        });
+        uses.for_each(|node| own.bind_renames(node, cfg_test::has_cfg_test(&node.attrs)));
         own
     }
 
@@ -234,13 +239,7 @@ impl Locals {
     /// front of any local from outside.
     /// Operation: item dispatch, own calls in closures.
     pub(super) fn enter_block(&mut self, block: &Block) {
-        let imported = |node: &syn::ItemUse| {
-            let leaves = use_tree::leaves(&node.tree);
-            let renamed = leaves.renames.into_iter().map(|(alias, _)| alias);
-            let members = leaves.members.into_iter().map(|(member, _)| member);
-            let globs = leaves.globs.into_iter().map(|_| GLOB.to_string());
-            renamed.chain(members).chain(globs).collect()
-        };
+        let imported = |node: &syn::ItemUse| imported_names(node);
         let places = block_functions(block);
         // What a `#[cfg(test)]` item declares is there in a test build only.
         let test_items: Vec<&Item> = block
@@ -277,7 +276,11 @@ impl Locals {
                     let at = places.get(&name).copied().flatten();
                     (vec![name], at)
                 }
-                Stmt::Item(Item::Use(node)) => (imported(node), None),
+                Stmt::Item(Item::Use(node)) => {
+                    let test_only = cfg_test::has_cfg_test(&node.attrs);
+                    self.bind_renames(node, test_only);
+                    (imported(node), None)
+                }
                 _ => continue,
             };
             let tests = only_tests(&at);
@@ -316,75 +319,14 @@ impl Locals {
     }
 }
 
-/// The functions `block` declares, by name, with the line and column of the
-/// name, or `None` for a name declared twice: variants under different `cfg`s,
-/// either of which a call may mean.
-/// Operation: one fold over the statements.
-pub(super) fn block_functions(block: &Block) -> HashMap<String, Option<(usize, usize)>> {
-    let mut places = HashMap::new();
-    let items = block.stmts.iter().filter_map(|stmt| match stmt {
-        Stmt::Item(item) => Some(item),
-        _ => None,
-    });
-    for (spelling, start) in spelled_functions(&items.collect::<Vec<_>>(), "") {
-        let place = Some((start.line, start.column));
-        let entry = places.entry(spelling);
-        entry.and_modify(|at| *at = None).or_insert(place);
-    }
-    places
-}
-
-/// The functions `items` declare, each as a call there spells it, behind
-/// `prefix`: `q` for `fn q`, `inner::q` for one of `mod inner`, `S::q` for
-/// one of an inherent `impl S`, with where its name starts.
-/// Operation: item dispatch, recursion on inline modules.
-// qual:recursive
-fn spelled_functions(items: &[&Item], prefix: &str) -> Vec<(String, proc_macro2::LineColumn)> {
-    use syn::ext::IdentExt;
-    let spelled = |ident: &syn::Ident| (format!("{prefix}{}", ident.unraw()), ident.span().start());
-    let mut found = Vec::new();
-    for item in items {
-        match *item {
-            Item::Fn(node) => found.push(spelled(&node.sig.ident)),
-            Item::Mod(node) => {
-                let inner = format!("{prefix}{}::", node.ident.unraw());
-                let content: Vec<&Item> =
-                    node.content.iter().flat_map(|(_, items)| items).collect();
-                found.extend(spelled_functions(&content, &inner));
-            }
-            // A trait's function in a body is outranked by an inherent one
-            // of the type: `S::q` may mean either.
-            Item::Impl(node) if node.trait_.is_none() => {
-                let syn::Type::Path(own) = &*node.self_ty else {
-                    continue;
-                };
-                // `impl crate::a::S` may not be the `S` the block names.
-                if own.qself.is_some() || own.path.leading_colon.is_some() {
-                    continue;
-                }
-                let [own] = own.path.segments.iter().collect::<Vec<_>>()[..] else {
-                    continue;
-                };
-                // `impl S<u8>`: `S::q` may name another `impl`'s `q`.
-                if !own.arguments.is_none() {
-                    continue;
-                }
-                let functions = node.items.iter().filter_map(|item| match item {
-                    syn::ImplItem::Fn(f) => Some(&f.sig.ident),
-                    _ => None,
-                });
-                let typed = |f: &syn::Ident| {
-                    (
-                        format!("{prefix}{}::{}", own.ident.unraw(), f.unraw()),
-                        f.span().start(),
-                    )
-                };
-                found.extend(functions.map(typed));
-            }
-            _ => {}
-        }
-    }
-    found
+/// The names a `use` of a block binds beside its renames, which are bound
+/// to what they name (`bind_renames`): its members, and a glob as `GLOB`.
+/// Operation: leaf selection, no own calls.
+fn imported_names(node: &syn::ItemUse) -> Vec<String> {
+    let leaves = use_tree::leaves(&node.tree);
+    let members = leaves.members.into_iter().map(|(member, _)| member);
+    let globs = leaves.globs.into_iter().map(|_| GLOB.to_string());
+    members.chain(globs).collect()
 }
 
 /// The parameters a test framework fills by name: `#[rstest] fn t(store: Db)`

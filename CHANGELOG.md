@@ -34,26 +34,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reported as used by tests only.
 
 ### Added
+- **The crate targets come from `cargo metadata` (#100):** which files are the
+  roots of a library, a binary, a test, an example, a bench or a build script is
+  what Cargo builds, no longer guessed from paths: a `[[test]] path =
+  "checks/smoke.rs"` is a test, a `tests/` file with `autotests = false` and no
+  `[[test]]` is built by nothing, a `[lib] path = "lib/mod.rs"` starts the module
+  tree there, and a binary of another package a test mounts is a binary, not a
+  fixture. The `dead_code` level of a package's `[lints.rust]` (or
+  `[workspace.lints]` through `lints.workspace = true`) is where each of its
+  targets starts: `dead_code` or the group `unused`, whichever has the higher
+  `priority` (with the same one `dead_code`, as cargo passes it last; a `forbid`
+  of either holds), and in a run over
+  one file the level of the package nearest it. rustqual runs `cargo metadata --no-deps --offline` for the
+  `Cargo.toml` above the analysed path (no network, no `Cargo.lock` written, a
+  30 s limit); a package it does not list (a nested project, a vendored crate)
+  and a run without a `Cargo.toml` keep the path rules. `cargo_metadata = "auto"`
+  (the default) warns and uses the path rules where cargo fails, `"required"`
+  stops the run with exit 2, `"off"` never asks for the targets (a stamped index
+  is checked through cargo in every mode); `--cargo-metadata <MODE>`
+  overrides it. The JSON summary says where the targets came from
+  (`crate_targets`: `cargo` or `paths`).
 - **`[tests] helper_paths`:** globs of files that tests share but that are no test
   code, such as a crate of test helpers. Code there is checked like production
   code, its items count as marked `// qual:test_helper` (a marker there is reported
   as having no effect), and what it uses counts as used by tests.
-- **`--stamp-index`:** writes `<index>.stamp` beside each SCIP index, with hashes of
-  the index and of every Rust file and setting of its workspace. While those
+- **`--stamp-index`:** writes `<index>.stamp` beside each SCIP index: JSON with a
+  hash of the index, where its project lies seen from the index, and a hash of
+  every document the index lists and of every setting cargo reads to build its
+  workspace (as `cargo metadata` describes it: manifests, build scripts,
+  `Cargo.lock`, cargo, toolchain and rust-analyzer settings up the tree, and
+  `$CARGO_HOME`), read through links and hidden directories alike. While those
   contents hold, the index is used whatever the file dates say, so a fresh
   checkout or a restored cache no longer makes it outdated; once one differs, it
-  is outdated whatever the dates say, as a copy of the index is newer than code it
-  no longer fits. The stamp names the files relative to the workspace, so it fits
-  an analysis of a part of it too, also after the checkout moved, and sees a change
-  in a sister package. It refuses an index that is already older than the code,
-  that knows none of the analysed files, or that is one of the indexes given as
-  the stamp's path; it overwrites nothing that is no plain file in a stamp's form
-  (a link or a pipe is never opened), writes through a temporary file of its own
-  and renames it, refuses before it writes any stamp, and reads no coverage
-  report. Where the stamp says a file
-  changed but the index written again comes out the same, delete the stamp: the
-  message says so. Without a stamp, the dates of the settings of every package
-  of the workspace count too, also for an analysis of one of them.
+  is outdated whatever the dates say. The stamp covers the whole workspace
+  however much of it is analysed, and places a moved project by the index's own
+  location. Once a stamp stands there, the dates are not trusted: anything at its
+  place that is no stamp of this version, a stamp of another index, or one whose
+  files cannot be read keeps the index from use, and the warning says why. It
+  refuses an index that is already older than the code, that knows none of the
+  analysed files, whose workspace cargo cannot describe or has no `Cargo.lock`,
+  that is built with a local package outside the workspace, or that is one of the
+  indexes given as the stamp's path; it overwrites nothing that is not a stamp of
+  this version (a link or a pipe is never opened), writes through a temporary
+  file of its own and renames it, refuses before it writes any stamp, and reads
+  no coverage report. Where the stamp says a file changed but the index written
+  again comes out the same, delete the stamp: the message says so. Without a
+  stamp, the dates of the settings of every package of the workspace count too,
+  the workspace found as cargo reads its manifest (`[ workspace ]`,
+  `workspace.members`), and a manifest that is no regular file is not opened.
+- **A moved index is placed only where that is certain:** without a stamp, the
+  project of an index whose directory is gone is the one directory above the
+  analysed one that holds every file the index lists; where none or several do,
+  the index is taken for one of other code, not for a package inside the project
+  that has files of the same names.
+- **`\` is part of a file name on Unix:** only on Windows is it read as a
+  separator, in findings, index paths and stamps alike.
 - **A note when the index does not know a crate of the analysed code:** what that
   crate uses is judged by names, which can miss dead code. A fixture project in
   `tests/` is left out of it.
@@ -168,13 +203,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A test no build has (`#[cfg(any())] #[test]`) is no test.
 - **The root of a binary a test of its own package mounts is production code**,
   with what it mounts; a fixture package only another package's test mounts
-  stays test code, and so, as a known limit until the targets come from
-  `cargo metadata` (#100), does a binary of another package a test mounts.
+  stays test code, and so, without `cargo metadata`, does a binary of another
+  package a test mounts.
 - **With an index, helpers of `[tests] helper_paths` that only refer to each
   other are dead as without one**, functions and types alike, and a `const` or
   `static` there tests what it names only once a test names it.
 - **An `include!` in a test block of a production file**, or `include` imported
   under another name, counts as code no one sees for the test code around it.
+- **Code no build has is gone for every dimension:** `cfg` and `cfg_attr`
+  conditions are evaluated as formulas over their predicates, with and without
+  `test`, and an item, statement, expression, arm, field or variant no build has
+  is taken out before anything is collected, as rustc strips it
+  (`#[cfg(any())] #[test] fn gone() { compute() }` calls nothing, and
+  `#[cfg(not(test))] #[cfg_attr(test, test)]` is no test). A file only such
+  modules mount is empty. An attribute that only a build with an optional
+  feature makes a test (`#[cfg_attr(feature = "x", test)]`) leaves the function
+  production code whose calls count.
+- **A lint level is what it is in each build the code is in:** an `allow` is
+  needed only in the builds the item is in (`#[cfg(not(test))]
+  #[cfg_attr(not(test), allow(dead_code))]` is excused), the attributes of one
+  `cfg_attr` apply in source order, and a file mounted by modules of
+  complementary conditions is excused where each mount that has it excuses it.
+- **Each mount of a file carries the builds it is in:** a `tests/` file that is a
+  target of its own and a module of another test keeps its modules beside it in
+  the first role and in a directory of its name in the second; a root's own
+  level starts fresh rather than inheriting an `allow` of a test that mounts it;
+  a module only a test build mounts (`#[cfg_attr(test, path = "real.rs")] mod
+  common;` in a test target) mounts nothing in a build without `test`. A file
+  named `lib.rs` or `main.rs` that is no crate root keeps its modules in a
+  directory of its name.
+- **A bench is test code:** `cargo bench` builds it with `cfg(test)`, as the test
+  harness builds tests, so what only benches use is used by tests only.
+- **The untested check starts from what may run under test:** the tests, each
+  function of test code an attribute may run or a trait implements, the `main`
+  of a test target without the harness, and each
+  other one nothing calls that DRY-002 does not report dead; a helper nothing
+  calls, or one only such a helper calls, no longer makes what it calls tested;
+  a `static` of test code the linker keeps (`#[used]`, `#[global_allocator]`)
+  runs what it holds. A `const` or `static` of test code
+  or of `[tests] helper_paths`, and one declared in a body, is reached through
+  its name only, so `const NEVER: fn() -> u8 = crate::compute;` that nothing
+  names tests nothing.
+- **A `use … as` is read where it stands:** in a block, a function body or a
+  module, the alias means its original there and nowhere else, so two helpers
+  each importing another function as `f` no longer share both, and a call
+  through a module's alias is a production call (the known limit of 1.14.0 that
+  a marker was not spent by such a call is lifted). A rename under `cfg` may mean
+  either name, as the build without it sees another item of the alias's name,
+  and a rename of a module, a crate or a type binds no function: after `use
+  crate::util as helpers;`, `helpers()` calls the `fn helpers` beside it (where
+  a function is named like the original too, either may be meant).
+- **`include!` goes by the names it has where it stands:** a chain of renames
+  (`use std::include as load; use load as invoke;`), a re-export named by a path,
+  a rename a glob (`use super::*`) may bring in, and a macro of the workspace
+  that invokes one count; a rename in another
+  module, a `macro_rules!` of that name in textual scope, or a function named
+  `include` do not.
 - **The duplicate-marker check is linear:** 6,000 markers in one file take a
   tenth of a second.
 

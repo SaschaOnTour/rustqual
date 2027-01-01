@@ -192,6 +192,7 @@ fn lcom4_unites_methods_linked_via_debug_assert_macro() {
         },
         &HashMap::new(),
         300,
+        &crate::adapters::shared::workspace::Workspace::by_paths(&parsed),
     );
     let w = analysis
         .struct_warnings

@@ -15,7 +15,10 @@ fn reported(b: &str, a: &str) -> [Vec<String>; 2] {
     let helpers = collect_test_helper_lines(&code.parsed);
     let tests = collect_cfg_test_file_paths(&code.parsed);
     [Some(&code.index), None].map(|index| {
-        let usage = Usage::of(&code.parsed, &api, &helpers, &tests).with_index(index);
+        let workspace =
+            crate::adapters::shared::workspace::Workspace::with_tests(&code.parsed, &tests);
+
+        let usage = Usage::of(&code.parsed, &api, &helpers, &workspace).with_index(index);
         let functions = detect_dead_code(&usage).into_iter().map(|w| {
             let kind = match w.kind {
                 DeadCodeKind::Uncalled => "unused",
@@ -79,8 +82,10 @@ fn a_namesake_is_blamed_only_if_there_is_one() {
         let code = indexed(&[("b/src/lib.rs", b), ("a/src/lib.rs", a)]);
         let markers = MarkerLines::default();
         let tests = collect_cfg_test_file_paths(&code.parsed);
+        let workspace =
+            crate::adapters::shared::workspace::Workspace::with_tests(&code.parsed, &tests);
         let usage =
-            Usage::of(&code.parsed, &markers, &markers, &tests).with_index(Some(&code.index));
+            Usage::of(&code.parsed, &markers, &markers, &workspace).with_index(Some(&code.index));
         let functions = detect_dead_code(&usage).into_iter();
         let functions = functions.map(|w| (w.file, w.suggestion));
         let types = detect_dead_types(&usage).into_iter();

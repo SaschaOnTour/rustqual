@@ -24,7 +24,14 @@ fn resolved_of(
     tests: &HashSet<String>,
     declared: &[Declaration<'_>],
 ) -> Resolved {
-    Resolved::of(index, (parsed, tests), &Default::default(), declared)
+    let roots = crate::adapters::shared::crate_roots::CrateRoots::of_parsed(parsed, None);
+    Resolved::of(
+        index,
+        (parsed, tests),
+        &Default::default(),
+        declared,
+        &roots,
+    )
 }
 
 /// The verdict on what is declared as `name` in the first file.

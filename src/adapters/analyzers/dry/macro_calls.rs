@@ -16,6 +16,19 @@ impl CallTargetCollector {
     /// than possible: `len(` may be `x.len(`.
     /// Operation: set choice, own call in the operand.
     pub(super) fn record_spelled_call(&mut self, name: String) {
+        let meanings = self.here(name);
+        for name in meanings.certain {
+            self.record_spelled_name(name);
+        }
+        self.possible.in_test = self.names.in_test;
+        for name in meanings.possible {
+            self.possible.record_head(name);
+        }
+    }
+
+    /// `record_spelled_call` of one name it may be.
+    /// Operation: set choice, own call in the operand.
+    fn record_spelled_name(&mut self, name: String) {
         let in_test = self.names.in_test;
         let is_call =
             !self.surroundings.is_generated() && self.named_bare(&name) == Named::Function;
@@ -41,7 +54,10 @@ impl CallTargetCollector {
         self.possible.in_test = self.names.in_test;
         for name in macro_tokens::idents_in_call_position(&node.tokens) {
             if self.named_bare(&name) != Named::Local {
-                self.possible.record_head(name);
+                let names = self.here(name).all();
+                names
+                    .into_iter()
+                    .for_each(|name| self.possible.record_head(name));
             }
         }
         let record = |name| self.record_spelled_call(name);
@@ -58,9 +74,7 @@ impl CallTargetCollector {
     /// Operation: one pass over the tokens, own calls in the scan.
     fn record_tags(&mut self, unread: &TokenStream) {
         if self.surroundings != Surroundings::Spelled {
-            self.possible.in_test = self.names.in_test;
-            let tags = macro_tokens::tag_names(unread).into_iter();
-            tags.for_each(|name| self.possible.record_head(name));
+            self.record_possible_heads(macro_tokens::tag_names(unread));
         }
     }
 
@@ -71,10 +85,22 @@ impl CallTargetCollector {
     /// Operation: one pass over the tokens, own calls in the scan.
     fn record_snake_renders(&mut self, tokens: &TokenStream) {
         if self.surroundings != Surroundings::Spelled {
-            self.possible.in_test = self.names.in_test;
-            let renders = snake_renders(tokens).into_iter();
-            renders.for_each(|name| self.possible.record_head(name));
+            self.record_possible_heads(snake_renders(tokens));
         }
+    }
+
+    /// Record `names` as possible heads, each read through the renames of
+    /// the blocks around it.
+    /// Operation: map, then inserts; own calls in closures.
+    fn record_possible_heads(&mut self, names: impl IntoIterator<Item = String>) {
+        self.possible.in_test = self.names.in_test;
+        let names: Vec<String> = names
+            .into_iter()
+            .flat_map(|name| self.here(name).all())
+            .collect();
+        names
+            .into_iter()
+            .for_each(|name| self.possible.record_head(name));
     }
 
     /// A type named by a path: for a test, see `mention_type`; and a function
@@ -93,8 +119,11 @@ impl CallTargetCollector {
         let named = last.filter(|name| self.components.may_name(name, in_test));
         let spelled = self.surroundings == Surroundings::Spelled;
         if let Some(name) = named.filter(|_| !spelled && !self.declared.leads_to_std(path)) {
+            let names = self.here(name).all();
             self.possible.in_test = in_test;
-            self.possible.record_head(name);
+            names
+                .into_iter()
+                .for_each(|name| self.possible.record_head(name));
         }
     }
 

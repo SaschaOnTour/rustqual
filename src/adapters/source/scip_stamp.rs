@@ -3,24 +3,167 @@
 //! The age of an index says whether its code changed since, as long as both
 //! stay where they were written. A cache gives an index back older than a
 //! fresh checkout of the same code, so its time says nothing then. The stamp,
-//! written beside the index while it is fresh, holds a hash of the index and
-//! of each file of its project (`<index>.stamp`); where all of them still
-//! match, the index fits whatever the times. Where the index is the one
-//! stamped and a file differs, is new or is gone, it is outdated whatever the
-//! times, too: a copy of it is newer than code it no longer fits. Where there
-//! is no stamp, or one of another index, the times decide as before.
+//! written beside the index while it is fresh (`<index>.stamp`), holds a hash
+//! of the index, where its project lies from there, and a hash of each
+//! document the index lists and of each setting cargo reads to build it.
+//! Where all of them still match, the index fits whatever the times; where
+//! one differs, is new or is gone, it is outdated whatever the times. A stamp
+//! is JSON of exactly this form and version; anything else at its place is
+//! no stamp, is never written over, and keeps the index from use, as the
+//! times cannot be trusted where someone meant to stamp it.
 
+use serde::de::{MapAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-/// The first line, so that another file of that name is no stamp; the
-/// number is the version of the format.
-const HEADER: &str = "rustqual SCIP stamp 2";
+/// What the `format` of a stamp says, so that another JSON file of that
+/// name is no stamp.
+const FORMAT: &str = "rustqual SCIP stamp";
 
-/// How the first line of every version begins: a stamp of another version
-/// says nothing, and is written over.
-const ANY_VERSION: &str = "rustqual SCIP stamp ";
+/// The version of the form; a stamp of another one is no stamp of this.
+const VERSION: u32 = 3;
+
+/// How a stamp of an earlier version began, to name it as one.
+const EARLIER: &str = "rustqual SCIP stamp ";
+
+/// A stamp as written.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct StampFile {
+    format: String,
+    version: u32,
+    /// The hash of the index.
+    pub(super) index: String,
+    /// The folder of the index's project, from the folder of the index.
+    pub(super) base: String,
+    /// The hash of each document of the index, by its name in the index.
+    pub(super) documents: Hashes,
+    /// The hash of each setting, by its path from the base.
+    pub(super) settings: Hashes,
+}
+
+/// Hashes by name; read, a name may stand once only.
+#[derive(Debug, Default, Clone, PartialEq, Serialize)]
+#[serde(transparent)]
+pub(super) struct Hashes(pub(super) BTreeMap<String, String>);
+
+impl<'de> Deserialize<'de> for Hashes {
+    /// Integration: the map read by its visitor.
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_map(UniqueNames)
+    }
+}
+
+/// Reads a map of hashes and refuses a name given twice or a value that is
+/// no hash.
+struct UniqueNames;
+
+impl<'de> Visitor<'de> for UniqueNames {
+    type Value = Hashes;
+
+    /// Trivial: the expectation.
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("hashes by name")
+    }
+
+    /// Operation: one entry after the other.
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Hashes, A::Error> {
+        use serde::de::Error;
+        let mut hashes = BTreeMap::new();
+        while let Some((name, hash)) = map.next_entry::<String, String>()? {
+            if !is_hash(&hash) {
+                return Err(A::Error::custom(format!("{hash} is no hash")));
+            }
+            if hashes.insert(name.clone(), hash).is_some() {
+                return Err(A::Error::custom(format!("{name} stands twice")));
+            }
+        }
+        Ok(Hashes(hashes))
+    }
+}
+
+impl StampFile {
+    /// The stamp of an index of these bytes, its project at `base` from the
+    /// index's folder, with these hashes.
+    /// Operation: construction.
+    pub(super) fn new(bytes: &[u8], base: String, documents: Hashes, settings: Hashes) -> Self {
+        Self {
+            format: FORMAT.to_string(),
+            version: VERSION,
+            index: content_hash(bytes),
+            base,
+            documents,
+            settings,
+        }
+    }
+}
+
+/// The text of `stamp`.
+/// Operation: serialise.
+pub(super) fn text(stamp: &StampFile) -> String {
+    let text = serde_json::to_string_pretty(stamp).unwrap_or_default();
+    format!("{text}\n")
+}
+
+/// Whether `stamp` is a stamp of the index of these bytes.
+/// Integration: one comparison.
+pub(super) fn is_stamp_of(stamp: &StampFile, bytes: &[u8]) -> bool {
+    stamp.index == content_hash(bytes)
+}
+
+/// The names whose hash differs between `stamp` and the hashes now, where a
+/// name on one side only differs as well.
+/// Operation: both sides walked, no own calls.
+pub(super) fn changed(stamp: &StampFile, documents: &Hashes, settings: &Hashes) -> Vec<String> {
+    let mut names = Vec::new();
+    for (then, now) in [(&stamp.documents, documents), (&stamp.settings, settings)] {
+        let differs = |name: &&String| then.0.get(*name) != now.0.get(*name);
+        let all = then.0.keys().chain(now.0.keys()).filter(differs);
+        names.extend(all.cloned());
+    }
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// What stands where the stamp of an index would be.
+pub(super) enum Found {
+    Nothing,
+    /// Something that is no stamp of this version, and why.
+    Foreign(String),
+    Stamp(StampFile),
+}
+
+/// What stands at the stamp's place of the index at `index`: read only if
+/// it is a plain file (a pipe would block, a link is not the stamp's to
+/// follow), taken only if it is a stamp of this form and version in every
+/// part.
+/// Operation: metadata, read, parse.
+pub(super) fn found(index: &str) -> Found {
+    let path = target(index);
+    let text = match std::fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Found::Nothing,
+        Ok(meta) if meta.file_type().is_file() => std::fs::read_to_string(&path),
+        _ => return Found::Foreign(format!("{path} is no plain file")),
+    };
+    let Ok(text) = text else {
+        return Found::Foreign(format!("{path} cannot be read as text"));
+    };
+    let parsed = serde_json::from_str::<StampFile>(&text);
+    match parsed {
+        Ok(stamp)
+            if stamp.format == FORMAT && stamp.version == VERSION && is_hash(&stamp.index) =>
+        {
+            Found::Stamp(stamp)
+        }
+        _ if text.starts_with(EARLIER) => Found::Foreign(format!(
+            "{path} is a stamp of an earlier version of rustqual"
+        )),
+        _ => Found::Foreign(format!("{path} is no stamp of this version of rustqual")),
+    }
+}
 
 /// Where the stamp of the index at `index` is written.
 /// Operation: format.
@@ -90,96 +233,6 @@ fn beside(path: &str, text: &str) -> Result<PathBuf, String> {
     Ok(file)
 }
 
-/// What the stamp beside an index says about it.
-#[derive(Debug, PartialEq)]
-pub(super) enum Stamp {
-    /// Made of these bytes and of the files as they are now.
-    Fits,
-    /// Made of these bytes, and these files differ since, by name.
-    Changed(Vec<String>),
-    /// No stamp, one of another index or of another version: it says
-    /// nothing.
-    Silent,
-    /// Something where the stamp would be that is no stamp: no plain file
-    /// (a link, a pipe, a folder) or one that is not in a stamp's form.
-    Foreign,
-}
-
-/// What the stamp beside the index at `index` says, for these bytes and the
-/// `files` of its project as they are now (asked only if there is a stamp).
-/// Operation: read and compare, own calls in closures.
-pub(super) fn check(
-    index: &str,
-    bytes: &[u8],
-    files: impl FnOnce() -> Vec<(String, PathBuf)>,
-) -> Stamp {
-    let stored = match read(&target(index)) {
-        Read::Nothing => return Stamp::Silent,
-        Read::Other => return Stamp::Foreign,
-        Read::Text(text) => text,
-    };
-    let Some((hash, then)) = parsed(&stored) else {
-        return match stored.starts_with(ANY_VERSION) && !stored.starts_with(HEADER) {
-            true => Stamp::Silent,
-            false => Stamp::Foreign,
-        };
-    };
-    if hash != content_hash(bytes) {
-        return Stamp::Silent;
-    }
-    let now: BTreeMap<String, String> = files()
-        .into_iter()
-        .filter_map(|(name, file)| Some((name, file_hash(&file)?)))
-        .collect();
-    let differs = |name: &&String| then.get(*name) != now.get(*name);
-    let names = then.keys().chain(now.keys()).filter(differs);
-    let mut names: Vec<String> = names.cloned().collect();
-    names.sort();
-    names.dedup();
-    match names.is_empty() {
-        true => Stamp::Fits,
-        false => Stamp::Changed(names),
-    }
-}
-
-/// What stands at a path where a stamp would be.
-enum Read {
-    Nothing,
-    /// Not a plain file, or one that cannot be read as text.
-    Other,
-    Text(String),
-}
-
-/// Read the file at `path` only if it is a plain file: a pipe would block,
-/// and a link is not the stamp's to follow.
-/// Operation: metadata, then read.
-fn read(path: &str) -> Read {
-    match std::fs::symlink_metadata(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Read::Nothing,
-        Ok(meta) if meta.file_type().is_file() => {
-            std::fs::read_to_string(path).map_or(Read::Other, Read::Text)
-        }
-        _ => Read::Other,
-    }
-}
-
-/// The index hash and the files of a stamp of this version, or `None` if
-/// the text is not one in every line.
-/// Operation: line by line, no own calls.
-fn parsed(text: &str) -> Option<(String, BTreeMap<String, String>)> {
-    let mut lines = text.lines();
-    (lines.next()? == HEADER).then_some(())?;
-    let hash = lines.next()?.strip_prefix("index ")?;
-    is_hash(hash).then_some(())?;
-    let mut files = BTreeMap::new();
-    for line in lines {
-        let (hash, name) = line.split_once(' ')?;
-        (is_hash(hash) && !name.is_empty()).then_some(())?;
-        files.insert(name.to_string(), hash.to_string());
-    }
-    Some((hash.to_string(), files))
-}
-
 /// How many hex digits a 64-bit hash has.
 const HEX_DIGITS: usize = 16;
 
@@ -193,25 +246,21 @@ fn is_hash(text: &str) -> bool {
     hex && !length.is_empty() && length.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// The text of a stamp: the header, the hash of the index, then one line for
-/// each file in the order given.
-/// Operation: one line per file, own call in the closure.
-pub(super) fn text(bytes: &[u8], files: &[(String, PathBuf)]) -> String {
-    let mut text = format!("{HEADER}\nindex {}\n", content_hash(bytes));
-    let hashed = files
-        .iter()
-        .filter_map(|(name, file)| Some((name, file_hash(file)?)));
-    for (name, hash) in hashed {
-        text.push_str(&format!("{hash} {name}\n"));
+/// The hash of the file at `path`, read through links: `None` where there
+/// is none; an error where something stands there that is no regular file
+/// (a pipe would block) or cannot be read.
+/// Operation: metadata, read, hash.
+pub(super) fn file_hash(path: &Path) -> Result<Option<String>, String> {
+    let meta = match std::fs::metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+        Ok(meta) => meta,
+    };
+    if !meta.is_file() {
+        return Err(format!("{} is no regular file", path.display()));
     }
-    text
-}
-
-/// The hash of a file's contents, if it can be read: one that cannot is
-/// left out, in the stamp and when it is checked alike.
-/// Operation: read and hash.
-fn file_hash(file: &Path) -> Option<String> {
-    std::fs::read(file).ok().map(|bytes| content_hash(&bytes))
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(Some(content_hash(&bytes)))
 }
 
 /// Where 64-bit FNV-1a starts, and what it multiplies by.
@@ -222,7 +271,7 @@ const FNV_PRIME: u64 = 0x0100_0000_01b3;
 /// the next (64-bit FNV-1a), with their length. It is to notice a change, not
 /// to withstand an attack.
 /// Operation: one pass over the bytes.
-fn content_hash(bytes: &[u8]) -> String {
+pub(super) fn content_hash(bytes: &[u8]) -> String {
     let mut hash = FNV_OFFSET;
     for byte in bytes {
         hash ^= u64::from(*byte);

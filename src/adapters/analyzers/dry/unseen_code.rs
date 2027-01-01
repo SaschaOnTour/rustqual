@@ -14,25 +14,25 @@ use std::collections::HashSet;
 use syn::ext::IdentExt;
 use syn::visit::Visit;
 
-use crate::adapters::shared::cfg_test::is_test_scope;
+use super::include_names::{IncludeScopes, Includes};
+use crate::adapters::shared::cfg_test::{has_test_attr, is_test_code};
 use crate::adapters::shared::item_shape::{
     expr_attrs, impl_item_attrs, item_attrs, stmt_attrs, trait_item_attrs,
 };
 
 /// Whether a file holds, among the items of its test code, a macro that
 /// writes such code. The workspace's own macros are read where they are
-/// defined.
+/// defined; `includes` says which names `include!` goes by.
 /// Operation: one walk, no own calls.
-pub(crate) fn writes_unseen_code(
+pub(super) fn writes_unseen_code(
     file: &syn::File,
     own_macros: &HashSet<String>,
+    includes: &Includes,
     in_test_file: bool,
 ) -> bool {
-    let mut names = IncludeNames::default();
-    names.visit_file(file);
     let mut finder = Finder {
         own_macros,
-        includes: names.0,
+        includes: IncludeScopes::new(includes),
         in_test: in_test_file,
         found: false,
     };
@@ -40,50 +40,49 @@ pub(crate) fn writes_unseen_code(
     finder.found
 }
 
-/// The names `include!` goes by in a file: its own, and what a `use … as`
-/// of it calls it, wherever that stands.
-struct IncludeNames(HashSet<String>);
-
-impl Default for IncludeNames {
-    fn default() -> Self {
-        Self(HashSet::from(["include".to_string()]))
-    }
-}
-
-impl<'ast> Visit<'ast> for IncludeNames {
-    fn visit_use_rename(&mut self, node: &'ast syn::UseRename) {
-        if node.ident.unraw() == "include" {
-            self.0.insert(node.rename.unraw().to_string());
-        }
-    }
-}
-
 struct Finder<'a> {
     own_macros: &'a HashSet<String>,
-    includes: HashSet<String>,
+    includes: IncludeScopes<'a>,
     in_test: bool,
     found: bool,
 }
 
 impl Finder<'_> {
-    /// Walk with the test context `attrs` give.
+    /// Walk with the test context `attrs` give: test code, or a function a
+    /// test build runs as a test, though it is production code besides
+    /// (`cfg_attr(test, test)`): what it includes runs in the test build.
     /// Operation: save, set, restore.
     fn scoped(&mut self, attrs: &[syn::Attribute], is_fn: bool, walk: impl FnOnce(&mut Self)) {
         let before = self.in_test;
-        self.in_test |= is_test_scope(attrs, is_fn);
+        self.in_test |= is_test_code(attrs, is_fn) || (is_fn && has_test_attr(attrs));
         walk(self);
         self.in_test = before;
-    }
-
-    /// Whether a macro path names `include!`.
-    /// Operation: lookup.
-    fn is_include(&self, path: &syn::Path) -> bool {
-        let last = path.segments.last();
-        last.is_some_and(|s| self.includes.contains(&s.ident.unraw().to_string()))
     }
 }
 
 impl<'ast> Visit<'ast> for Finder<'_> {
+    fn visit_file(&mut self, node: &'ast syn::File) {
+        self.includes.enter_module(&node.items);
+        syn::visit::visit_file(self, node);
+        self.includes.leave(false);
+    }
+
+    /// A module sees none of the `use`s around it; what a `#[macro_use]`
+    /// one defines stays in textual scope after it.
+    fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
+        let items = node.content.as_ref().map_or(&[][..], |(_, items)| items);
+        let macro_use = node.attrs.iter().any(|a| a.path().is_ident("macro_use"));
+        self.includes.enter_module(items);
+        syn::visit::visit_item_mod(self, node);
+        self.includes.leave(macro_use);
+    }
+
+    fn visit_block(&mut self, node: &'ast syn::Block) {
+        self.includes.enter_block(node);
+        syn::visit::visit_block(self, node);
+        self.includes.leave(false);
+    }
+
     fn visit_item(&mut self, node: &'ast syn::Item) {
         let is_fn = matches!(node, syn::Item::Fn(_));
         self.scoped(item_attrs(node), is_fn, |v| syn::visit::visit_item(v, node));
@@ -115,45 +114,25 @@ impl<'ast> Visit<'ast> for Finder<'_> {
     fn visit_item_macro(&mut self, node: &'ast syn::ItemMacro) {
         let name = node.mac.path.segments.last().map(|s| s.ident.to_string());
         let name = name.unwrap_or_default();
-        // A definition (`macro_rules! name`) writes nothing here.
-        let is_definition = node.ident.is_some();
+        // A definition (`macro_rules! name`) writes nothing here; it is in
+        // textual scope from here on.
+        if let Some(defined) = &node.ident {
+            self.includes.define(defined.unraw().to_string());
+            return;
+        }
         let hands_no_name = || names_nothing(&node.mac.tokens);
         let is_foreign = !self.own_macros.contains(&name);
-        let writes = self.is_include(&node.mac.path) || is_foreign && hands_no_name();
-        self.found |= self.in_test && !is_definition && writes;
+        let writes = self.includes.is_include(&node.mac.path) || is_foreign && hands_no_name();
+        self.found |= self.in_test && writes;
     }
 
     /// `include!` as a statement or an expression of a test, also inside
     /// another macro's input (`assert_eq!(include!("a.inc"), 1)`).
     fn visit_macro(&mut self, node: &'ast syn::Macro) {
-        let is_include = self.is_include(&node.path);
-        self.found |= self.in_test && (is_include || includes(&node.tokens, &self.includes));
+        let is_include = self.includes.is_include(&node.path);
+        let holds = || self.includes.holds_include(&node.tokens);
+        self.found |= self.in_test && (is_include || holds());
     }
-}
-
-/// Whether tokens hold `include!`, under one of its `names`, at any depth.
-/// Operation: token walk over a stack, no own calls.
-fn includes(tokens: &proc_macro2::TokenStream, names: &HashSet<String>) -> bool {
-    let mut stack = vec![tokens.clone()];
-    while let Some(stream) = stack.pop() {
-        let trees: Vec<proc_macro2::TokenTree> = stream.into_iter().collect();
-        for (at, tree) in trees.iter().enumerate() {
-            match tree {
-                proc_macro2::TokenTree::Ident(name)
-                    if names.contains(&name.unraw().to_string()) =>
-                {
-                    let bang = trees.get(at + 1);
-                    if matches!(bang, Some(proc_macro2::TokenTree::Punct(p)) if p.as_char() == '!')
-                    {
-                        return true;
-                    }
-                }
-                proc_macro2::TokenTree::Group(group) => stack.push(group.stream()),
-                _ => {}
-            }
-        }
-    }
-    false
 }
 
 /// Whether tokens hold no name at any depth: texts and numbers only.

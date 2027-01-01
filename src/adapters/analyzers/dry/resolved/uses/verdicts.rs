@@ -22,10 +22,11 @@ impl Uses<'_> {
         &self,
         parsed: &[(String, String, syn::File)],
         declared: &[Declaration<'_>],
+        roots: &crate::adapters::shared::crate_roots::CrateRoots,
     ) -> HashMap<String, HashMap<(Place, String), Verdict>> {
         let in_question = self.in_question(declared);
         let aliases = Aliases::of(parsed);
-        let open = self.unexplained(parsed, &in_question, &aliases);
+        let open = self.unexplained(parsed, &in_question, &aliases, roots);
         self.settled(declared, &open)
     }
 
@@ -54,6 +55,7 @@ impl Uses<'_> {
         parsed: &[(String, String, syn::File)],
         names: &HashSet<&'n str>,
         aliases: &'n Aliases,
+        roots: &crate::adapters::shared::crate_roots::CrateRoots,
     ) -> Unexplained<'n> {
         let all_names = || {
             let mut names = aliases.names_for(names);
@@ -73,7 +75,7 @@ impl Uses<'_> {
             name.symbol
                 .is_none_or(|id| self.explains(id, name.text, aliases))
         };
-        let shared = || shared_files(parsed);
+        let shared = || shared_files(parsed, roots);
         let shared = shared();
         let mut open = self.open_anywhere(aliases);
         for (path, source, _) in parsed {

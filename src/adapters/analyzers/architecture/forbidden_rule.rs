@@ -149,7 +149,7 @@ pub(crate) fn resolve_to_crate_absolute_in(
 /// `src/foo/bar.rs` → `["foo","bar"]`.
 /// Operation: path-component parsing, no own calls.
 pub(crate) fn file_to_module_segments(path: &str) -> Vec<String> {
-    let normalised = path.replace('\\', "/");
+    let normalised = crate::adapters::source::filesystem::slashed_text(path);
     let stripped = normalised.strip_prefix("src/").unwrap_or(&normalised);
     let without_ext = stripped.strip_suffix(".rs").unwrap_or(stripped);
     if without_ext == "lib" || without_ext == "main" {
@@ -194,7 +194,10 @@ pub(crate) fn build_module_segs_to_path_map<'a>(
             continue;
         }
         match out.get(&segs) {
-            Some(existing) if existing.replace('\\', "/").ends_with("/mod.rs") => {
+            Some(existing)
+                if crate::adapters::source::filesystem::slashed_text(existing)
+                    .ends_with("/mod.rs") =>
+            {
                 out.insert(segs, *path);
             }
             Some(_) => {

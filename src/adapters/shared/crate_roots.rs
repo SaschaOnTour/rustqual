@@ -14,7 +14,9 @@
 //! documented gap is a custom `[lib] path = …` / `[[bin]] path = …` layout,
 //! which no path rule can detect. Callers pass forward-slash normalised paths.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+
+use crate::adapters::source::cargo_metadata::{CargoPackage, CargoTargets, TargetKind};
 
 /// Cargo's target directories beside `src/`: each file directly in one, and
 /// each `<name>/main.rs` there, is the root of a crate of its own, named after
@@ -101,9 +103,270 @@ pub(crate) fn target_dir_of(path: &str, package_roots: &HashSet<String>) -> Opti
     (0..segments.len()).find_map(at)
 }
 
-/// Whether Cargo compiles `path` as the root of a crate: a library, a binary,
-/// or a test, example or bench target of a package in `package_roots`.
-/// Integration: two lookups.
-pub(crate) fn is_any_crate_root(path: &str, package_roots: &HashSet<String>) -> bool {
-    crate_root_of(path).is_some() || target_dir_of(path, package_roots).is_some()
+/// The crate roots of one analysis and what each is built as: from `cargo
+/// metadata` for every file of a package it lists, from the path rules
+/// above for the rest (a nested project it does not list, or no metadata).
+#[derive(Debug, Default, Clone)]
+pub(crate) struct CrateRoots {
+    /// Each root and the kinds it is built as.
+    roots: HashMap<String, Vec<TargetKind>>,
+    /// The package directories (`""` for the analysis root).
+    packages: HashSet<String>,
+    /// The directories of the packages metadata lists.
+    listed: HashSet<String>,
+    /// The `dead_code` level each listed package's `[lints]` gives.
+    lints: HashMap<String, String>,
+    /// The crate names of the libraries, and the directory names of those
+    /// the path rules find.
+    libraries: HashSet<String>,
+}
+
+impl CrateRoots {
+    /// The roots among `paths`, with what `cargo` says where it says it.
+    /// Integration: the package sets, then the roots and the names.
+    pub(crate) fn of<'a>(
+        paths: impl Iterator<Item = &'a str> + Clone,
+        cargo: Option<&CargoTargets>,
+    ) -> Self {
+        let listed_packages = cargo.map_or(&[][..], |cargo| cargo.packages.as_slice());
+        let by_paths = package_roots_among(paths.clone());
+        let listed: HashSet<String> = listed_packages.iter().map(|p| p.dir.clone()).collect();
+        let packages: HashSet<String> = by_paths.union(&listed).cloned().collect();
+        let places = Places {
+            packages: &packages,
+            listed: &listed,
+            by_paths: &by_paths,
+        };
+        let (roots, guessed) = places.roots(paths, &listed_roots(listed_packages));
+        let libraries = library_names(listed_packages, &roots, &guessed);
+        let lints = listed_packages
+            .iter()
+            .filter_map(|p| Some((p.dir.clone(), p.dead_code.clone()?)));
+        Self {
+            lints: lints.collect(),
+            libraries,
+            roots,
+            packages,
+            listed,
+        }
+    }
+
+    /// The roots among the parsed files, with what `cargo` says.
+    /// Trivial: the paths of the files.
+    pub(crate) fn of_parsed(
+        parsed: &[(String, String, syn::File)],
+        cargo: Option<&CargoTargets>,
+    ) -> Self {
+        Self::of(parsed.iter().map(|(path, _, _)| path.as_str()), cargo)
+    }
+
+    /// Whether cargo builds `path` as the root of a crate.
+    /// Operation: lookup.
+    pub(crate) fn is_root(&self, path: &str) -> bool {
+        self.roots.contains_key(path)
+    }
+
+    /// Whether `path` is the root of a library or a binary, the two kinds a
+    /// module tree is walked from for what is nameable outside.
+    /// Operation: lookup.
+    pub(crate) fn root_kind(&self, path: &str) -> Option<CrateRootKind> {
+        let kinds = self.roots.get(path)?;
+        let is = |kind| kinds.contains(&kind);
+        match (is(TargetKind::Lib), is(TargetKind::Bin)) {
+            (true, _) => Some(CrateRootKind::Lib),
+            (false, true) => Some(CrateRootKind::Bin),
+            _ => None,
+        }
+    }
+
+    /// Whether a root is built without `test`: a library, a binary, an
+    /// example, a build script. A test target and a bench are built by the
+    /// test harness, with `test`.
+    /// Operation: lookup.
+    pub(crate) fn is_build_root(&self, path: &str) -> bool {
+        let kinds = self.roots.get(path).map_or(&[][..], Vec::as_slice);
+        let built = [
+            TargetKind::Lib,
+            TargetKind::Bin,
+            TargetKind::Example,
+            TargetKind::BuildScript,
+        ];
+        kinds.iter().any(|kind| built.contains(kind))
+    }
+
+    /// Whether cargo builds `path` as a test target. Under the path rules:
+    /// `tests/<name>.rs` or `tests/<name>/main.rs` of the outermost package
+    /// whose `tests/` holds it (a package inside another one's `tests/` is a
+    /// fixture, no targets of its own there).
+    /// Operation: lookup, or the path rule.
+    pub(crate) fn is_test_target(&self, path: &str) -> bool {
+        match nearest(path, &self.packages).is_some_and(|dir| self.listed.contains(dir)) {
+            true => self
+                .roots
+                .get(path)
+                .is_some_and(|k| k.contains(&TargetKind::Test)),
+            false => is_test_target_by_path(path, &self.packages),
+        }
+    }
+
+    /// Whether a package cargo lists holds `path`: metadata decides for it.
+    /// Operation: lookup.
+    pub(crate) fn is_listed(&self, path: &str) -> bool {
+        nearest(path, &self.packages).is_some_and(|dir| self.listed.contains(dir))
+    }
+
+    /// The package directories (`""` for the analysis root).
+    /// Operation: accessor.
+    pub(crate) fn packages(&self) -> &HashSet<String> {
+        &self.packages
+    }
+
+    /// The package that holds `path`: the nearest package directory above it.
+    /// Operation: lookup.
+    pub(crate) fn package_of(&self, path: &str) -> Option<&str> {
+        nearest(path, &self.packages)
+    }
+
+    /// What the `[lints]` of the package holding `path` say about
+    /// `dead_code`, where metadata lists it.
+    /// Operation: lookup.
+    pub(crate) fn dead_code_lint(&self, path: &str) -> Option<&str> {
+        let package = self.package_of(path)?;
+        self.lints.get(package).map(String::as_str)
+    }
+
+    /// The names of the workspace's libraries: their crate names, and the
+    /// directory names of those the path rules find.
+    /// Operation: accessor.
+    pub(crate) fn libraries(&self) -> &HashSet<String> {
+        &self.libraries
+    }
+
+    /// Whether metadata lists any package.
+    /// Operation: emptiness check.
+    pub(crate) fn listed_by_cargo(&self) -> bool {
+        !self.listed.is_empty()
+    }
+}
+
+/// The package directories an analysis knows, and which of them metadata
+/// lists.
+struct Places<'s> {
+    packages: &'s HashSet<String>,
+    listed: &'s HashSet<String>,
+    by_paths: &'s HashSet<String>,
+}
+
+impl Places<'_> {
+    /// Each root among `paths` with its kinds, and the paths the path rules
+    /// decided (no listed package holds them).
+    /// Operation: one pass, own calls in the arms.
+    fn roots<'a>(
+        &self,
+        paths: impl Iterator<Item = &'a str>,
+        listed_roots: &HashMap<&str, Vec<TargetKind>>,
+    ) -> (HashMap<String, Vec<TargetKind>>, HashSet<String>) {
+        let mut roots = HashMap::new();
+        let mut guessed = HashSet::new();
+        for path in paths {
+            let covered = nearest(path, self.packages).is_some_and(|dir| self.listed.contains(dir));
+            let kinds = match covered {
+                true => listed_roots.get(path).cloned().unwrap_or_default(),
+                false => path_kinds(path, self.by_paths),
+            };
+            if !covered {
+                guessed.insert(path.to_string());
+            }
+            if !kinds.is_empty() {
+                roots.insert(path.to_string(), kinds);
+            }
+        }
+        (roots, guessed)
+    }
+}
+
+/// Each root the listed packages name, with its kinds.
+/// Operation: fold.
+fn listed_roots(packages: &[CargoPackage]) -> HashMap<&str, Vec<TargetKind>> {
+    let targets = packages.iter().flat_map(|p| &p.targets);
+    targets.fold(HashMap::new(), |mut roots, target| {
+        roots
+            .entry(target.root.as_str())
+            .or_default()
+            .push(target.kind);
+        roots
+    })
+}
+
+/// The crate names of the listed libraries, and the directory names of the
+/// libraries the path rules found (`guessed`).
+/// Operation: two filters, own call in the closure.
+fn library_names(
+    packages: &[CargoPackage],
+    roots: &HashMap<String, Vec<TargetKind>>,
+    guessed: &HashSet<String>,
+) -> HashSet<String> {
+    let targets = packages.iter().flat_map(|p| &p.targets);
+    let listed = targets
+        .filter(|t| t.kind == TargetKind::Lib)
+        .map(|t| t.name.clone());
+    let directory = |(path, kinds): (&String, &Vec<TargetKind>)| {
+        let (owner, kind) = crate_root_of(path)?;
+        let lib = kind == CrateRootKind::Lib && kinds.contains(&TargetKind::Lib);
+        lib.then(|| owner.rsplit('/').next().map(str::to_string))?
+    };
+    let guessed_roots = roots.iter().filter(|(path, _)| guessed.contains(*path));
+    listed.chain(guessed_roots.filter_map(directory)).collect()
+}
+
+/// The nearest of `packages` at or above `path`.
+/// Operation: filter, max.
+fn nearest<'p>(path: &str, packages: &'p HashSet<String>) -> Option<&'p str> {
+    let holding = packages.iter().filter(|dir| {
+        dir.is_empty()
+            || path
+                .strip_prefix(dir.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+    });
+    holding.max_by_key(|dir| dir.len()).map(String::as_str)
+}
+
+/// The kinds the path rules give `path`.
+/// Operation: two lookups.
+fn path_kinds(path: &str, packages: &HashSet<String>) -> Vec<TargetKind> {
+    let root = crate_root_of(path).map(|(_, kind)| match kind {
+        CrateRootKind::Lib => TargetKind::Lib,
+        CrateRootKind::Bin => TargetKind::Bin,
+    });
+    let target = target_dir_of(path, packages).map(|dir| match dir {
+        "tests" => TargetKind::Test,
+        "examples" => TargetKind::Example,
+        _ => TargetKind::Bench,
+    });
+    root.into_iter().chain(target).collect()
+}
+
+/// The path rule for a test target (see `CrateRoots::is_test_target`).
+/// Operation: owner lookup, then the shape of the rest.
+fn is_test_target_by_path(path: &str, packages: &HashSet<String>) -> bool {
+    let owners = path.char_indices().filter_map(|(i, _)| {
+        let at_segment_start = i == 0 || path.as_bytes()[i - 1] == b'/';
+        let owner = match i {
+            0 => "",
+            _ => &path[..i - 1],
+        };
+        (at_segment_start && path[i..].starts_with("tests/")).then_some(owner)
+    });
+    let Some(owner) = owners.into_iter().find(|owner| packages.contains(*owner)) else {
+        return false;
+    };
+    let rest = match owner.is_empty() {
+        true => path,
+        false => &path[owner.len() + 1..],
+    };
+    let tail = rest.strip_prefix("tests/").unwrap_or_default();
+    match tail.split_once('/') {
+        None => tail.ends_with(".rs"),
+        Some((_, file)) => file == "main.rs",
+    }
 }

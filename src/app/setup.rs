@@ -20,15 +20,19 @@ pub(crate) fn setup_config(cli: &Cli) -> Result<Config, i32> {
     validate_config(&config)?;
     read_coverage_report(&mut config, cli)?;
     read_index(&mut config, cli)?;
+    read_cargo(&mut config, cli)?;
     config.root = cli.path.clone();
     Ok(config)
 }
 
-/// `config` with the index and the coverage report as they are now. Watch
-/// mode runs for as long as the code changes; the index is judged by its
-/// age, and the coverage report is read again, from a file only, and
-/// checked as at the start: one that is no JSON export skips the run with
-/// the error (`None`) instead of a run without its measurement.
+/// `config` with the index, the crate targets and the coverage report as
+/// they are now. Watch mode runs for as long as the code changes; the index
+/// is judged by its age, the targets are asked again (a `Cargo.toml` may
+/// have changed; where they are required and cargo cannot answer, the run
+/// is skipped with the error), and the coverage report is read again, from
+/// a file only, and checked as at the start: one that is no JSON export
+/// skips the run with the error (`None`) instead of a run without its
+/// measurement.
 /// Operation: clone and read, errors are only reported.
 pub(crate) fn with_current_inputs(config: &Config, path: &Path) -> Option<Config> {
     let mut config = config.clone();
@@ -36,6 +40,11 @@ pub(crate) fn with_current_inputs(config: &Config, path: &Path) -> Option<Config
     if let Err(error) = read(&mut config) {
         eprintln!("Warning: {error}");
     }
+    let warning = config.read_cargo(path);
+    let warning = warning.map_err(|error| eprintln!("Error: {error}")).ok()?;
+    warning
+        .iter()
+        .for_each(|warning| eprintln!("Warning: {warning}"));
     config.read_coverage_in_watch();
     let checked = check_coverage(&config);
     checked.map_err(|error| eprintln!("Error: {error}")).ok()?;
@@ -97,6 +106,21 @@ fn read_index(config: &mut Config, cli: &Cli) -> Result<(), i32> {
     config.read_index(&cli.path).map_err(report_config_error)
 }
 
+/// Read the crate targets from `cargo metadata` as the config asks: a
+/// warning where it does without them, exit 2 where they are required;
+/// `--explain` and `--stamp-index` need none.
+/// Operation: mode test, the read delegated.
+fn read_cargo(config: &mut Config, cli: &Cli) -> Result<(), i32> {
+    if cli.explain.is_some() || cli.stamp_index {
+        return Ok(());
+    }
+    let warning = config.read_cargo(&cli.path).map_err(report_config_error)?;
+    warning
+        .iter()
+        .for_each(|warning| eprintln!("Warning: {warning}"));
+    Ok(())
+}
+
 /// Read the coverage report asked for, once (in watch mode from a file
 /// only, as every run reads it again): a report that is no JSON export
 /// (LCOV, which is no longer read) stops the run, as an index does;
@@ -152,6 +176,13 @@ pub(crate) fn apply_cli_overrides(config: &mut Config, cli: &Cli) {
     }
     if let Some(ref coverage) = cli.coverage {
         config.test_quality.coverage_file = Some(coverage.display().to_string());
+    }
+    if let Some(mode) = cli.cargo_metadata.as_deref() {
+        config.cargo_metadata = match mode {
+            "required" => config::CargoMetadata::Required,
+            "off" => config::CargoMetadata::Off,
+            _ => config::CargoMetadata::Auto,
+        };
     }
     if !cli.scip.is_empty() {
         let paths = cli.scip.iter().map(|path| path.display().to_string());

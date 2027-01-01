@@ -76,7 +76,7 @@ fn strip_cargo_qual_arg(mut args: Vec<String>) -> Vec<String> {
 /// Normalise Windows backslash paths to forward slashes.
 /// Operation: string replace.
 fn normalize_path(path: &std::path::Path) -> std::path::PathBuf {
-    std::path::PathBuf::from(path.to_string_lossy().replace('\\', "/"))
+    std::path::PathBuf::from(crate::adapters::source::filesystem::slashed(path))
 }
 
 /// Early modes that need no loaded config (`--init`, `--completions`); returns

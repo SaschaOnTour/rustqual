@@ -18,7 +18,9 @@ fn reported_with(parsed: &Parsed, index: Option<&ScipIndex>) -> Vec<(String, Str
     let api = collect_api_lines(parsed);
     let helpers = collect_test_helper_lines(parsed);
     let tests = collect_cfg_test_file_paths(parsed);
-    let usage = Usage::of(parsed, &api, &helpers, &tests).with_index(index);
+    let workspace = crate::adapters::shared::workspace::Workspace::with_tests(parsed, &tests);
+
+    let usage = Usage::of(parsed, &api, &helpers, &workspace).with_index(index);
     let dead = detect_dead_types(&usage);
     let found = detect_unread_fields(&usage, &dead).into_iter();
     let shown = found.map(|w| {

@@ -37,10 +37,20 @@ pub(crate) fn collect_function_uses(
     collector.settle_definitions();
     // The renames of every body, a helper's and a test's local function's
     // included, whose uses are kept apart (`inside_tests`).
-    let inside = collector.inside_tests.calls.uses.clone();
-    collector.names.uses.record(false, inside.production);
-    collector.names.uses.record(true, inside.tests);
-    graph.implied = collector.names.uses.renames();
+    for apart in [
+        &collector.inside_tests.calls,
+        &collector.test_functions.calls,
+    ] {
+        let (uses, blocks) = (apart.uses.clone(), apart.block_renames.clone());
+        collector.names.uses.record(false, uses.production);
+        collector.names.uses.record(true, uses.tests);
+        collector
+            .names
+            .block_renames
+            .record(false, blocks.production);
+        collector.names.block_renames.record(true, blocks.tests);
+    }
+    graph.implied = collector.names.all_renames();
     FunctionUses {
         graph,
         calls: collector.names,
@@ -48,6 +58,7 @@ pub(crate) fn collect_function_uses(
         possible: collector.possible,
         bodies: collector.bodies,
         inside_tests: collector.inside_tests,
+        test_functions: collector.test_functions,
         declared: collector.declared,
     }
 }
@@ -68,6 +79,9 @@ pub(crate) struct FunctionUses {
     /// What the functions declared in a body of test code use: a use, but
     /// no test's own (see `UsedFunctions::reached_by_tests`).
     pub(super) inside_tests: Sets,
+    /// What the functions of test code that are no test use: a use, but a
+    /// start for TQ-003 only through their node (`test_function_node`).
+    pub(super) test_functions: Sets,
     /// Which function uses which — see `call_rings`.
     pub(crate) graph: ReferenceGraph,
     /// With the enums of the workspace, whose variants a `use` may import.
@@ -87,7 +101,9 @@ pub(crate) struct UsedFunctions {
     pub(crate) any: ContextRefs,
     /// What test code itself uses, however sure, widened likewise: `any`'s
     /// test side without what a function declared in a test uses, which a
-    /// test reaches only by calling that function (an edge of `call_graph`).
+    /// test reaches only by calling that function (an edge of `call_graph`),
+    /// and without what a function of test code that is no test uses, which
+    /// is reached through its node (`test_function_node`).
     pub(crate) reached_by_tests: HashSet<String>,
     /// What the uses in test code say about what each name runs.
     pub(crate) test_kinds: HashMap<String, CallKind>,
@@ -130,6 +146,10 @@ impl FunctionUses {
     /// Integration: merge, then widen.
     fn any(mut self) -> ContextRefs {
         let inside = std::mem::take(&mut self.inside_tests);
+        let apart = std::mem::take(&mut self.test_functions);
+        self.calls.absorb(apart.calls);
+        self.calls.absorb(apart.values);
+        self.calls.absorb(apart.possible);
         self.calls.absorb(self.values);
         self.calls.absorb(self.possible);
         self.calls.absorb(inside.calls);
@@ -138,13 +158,14 @@ impl FunctionUses {
         self.calls.widened()
     }
 
-    /// What test code uses itself, however sure, widened.
+    /// What test code uses itself, however sure, widened by the renames of
+    /// modules and files: a block's was resolved where it stands.
     /// Operation: merge of copies, then widen.
     fn used_by_tests(&self) -> HashSet<String> {
         let mut all = self.calls.clone();
         all.absorb(self.values.clone());
         all.absorb(self.possible.clone());
-        all.widened().tests
+        all.widened_by_modules().tests
     }
 
     /// What production certainly uses, called or as a value.

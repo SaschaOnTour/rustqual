@@ -85,7 +85,11 @@ fn detect_meta_with(
     config: &StructuralConfig,
     detect: impl Fn(&mut Vec<StructuralWarning>, &StructuralMetadata, &StructuralConfig),
 ) -> Vec<StructuralWarning> {
-    let meta = super::collect_metadata(parsed, &cfg_test_files_of(parsed));
+    let meta = super::collect_metadata(
+        parsed,
+        &cfg_test_files_of(parsed),
+        &crate::adapters::shared::crate_roots::CrateRoots::of_parsed(parsed, None),
+    );
     warnings_from(|w| detect(w, &meta, config))
 }
 

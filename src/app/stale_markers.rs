@@ -408,7 +408,8 @@ fn reason_for(verdict: Verdict, what: &str, name: &str, kind: Kind) -> String {
         Verdict::NotAttached => format!(
             "{what} is not attached to any declaration — it only affects the \
              declaration-level checks (dead code, dead types, unread fields, untested), so above a \
-             `pub use` re-export, a module, a trait or an `impl` it does nothing: put \
+             `pub use` re-export, a module, a trait or an `impl` it does nothing, nor \
+             above code no build compiles (a `cfg` no build satisfies, `cfg(doc)`): put \
              it directly above the function or type it is meant for, or remove it"
         ),
         Verdict::NoEffectOnExempt { why } => {

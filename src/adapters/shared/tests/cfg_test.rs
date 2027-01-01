@@ -230,7 +230,9 @@ fn a_cfg_counts_as_test_where_no_build_without_test_satisfies_it() {
         ("#[cfg_attr(version(\"1.80\"), cfg(test))]", false),
         ("#[cfg(version(\"1.80\"))]", false),
         ("#[cfg(all(test, not(doctest)))]", true),
-        ("#[cfg(doctest)]", true),
+        // rustdoc's builds compile nothing: code behind `doctest` is in none.
+        ("#[cfg(doctest)]", false),
+        ("#[cfg(doc)]", false),
         ("#[cfg(all(test, version(\"1.80\")))]", true),
         ("#[cfg(all(test, accessible(::std::mem)))]", true),
     ];
@@ -243,4 +245,32 @@ fn a_cfg_counts_as_test_where_no_build_without_test_satisfies_it() {
         ("#[cfg_attr(version(\"1.80\"), test)]", true),
     ];
     assert_eq!(misjudged(&tests, has_test_attr), Vec::<&str>::new());
+}
+
+#[test]
+fn conditions_that_hold_together_are_read_together() {
+    use crate::adapters::shared::cfg_test::never_present;
+    let never = [
+        ("#[cfg(feature = \"x\")] #[cfg(not(feature = \"x\"))]", true),
+        (
+            "#[cfg(target_os = \"linux\")] #[cfg(target_os = \"windows\")]",
+            true,
+        ),
+        ("#[cfg(doc)]", true),
+        ("#[cfg(doctest)]", true),
+        ("#[cfg(not(doc))]", false),
+        ("#[cfg(unix)] #[cfg(target_family = \"unix\")]", false),
+        ("#[cfg(unix)] #[cfg(not(target_family = \"unix\"))]", true),
+        // A target may be `unix` and `wasm` at once (emscripten).
+        (
+            "#[cfg(target_family = \"unix\")] #[cfg(target_family = \"wasm\")]",
+            false,
+        ),
+        ("#[cfg(feature = \"a\")] #[cfg(feature = \"b\")]", false),
+        (
+            "#[cfg(version(\"1.80\"))] #[cfg(not(version(\"1.80\")))]",
+            true,
+        ),
+    ];
+    assert_eq!(misjudged(&never, never_present), Vec::<&str>::new());
 }

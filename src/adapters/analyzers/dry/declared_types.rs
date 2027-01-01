@@ -9,7 +9,7 @@
 
 use syn::visit::Visit;
 
-use super::allow_scope::{AllowScope, DeclarationScope, Levels};
+use super::allow_scope::{AllowScope, DeclarationScope};
 use super::declared_fields::{DeclaredFields, OwnerType};
 use super::has_cfg_test;
 use super::inherited_allow::InheritedLevels;
@@ -101,8 +101,8 @@ impl FileVisitor for DeclaredTypeCollector {
         let inherited = self
             .inherited
             .get(file_path)
-            .copied()
-            .unwrap_or(Levels::REPORT);
+            .cloned()
+            .unwrap_or_else(crate::adapters::shared::mount_conditions::Arrival::everywhere);
         self.allow = AllowScope::with_baseline(inherited);
     }
 }

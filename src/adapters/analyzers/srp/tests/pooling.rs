@@ -2,7 +2,7 @@
 //! must not pool their impl methods into one cohesion bucket. Lives in its
 //! own file so `tests/root.rs` stays under the SRP module-length cap.
 
-use crate::adapters::analyzers::srp::analyze_srp;
+use crate::adapters::analyzers::srp::{analyze_srp, SrpWarning};
 use crate::config::sections::SrpConfig;
 
 fn parse_file(code: &str) -> syn::File {
@@ -18,6 +18,19 @@ fn parse_file(code: &str) -> syn::File {
 /// fieldless, isolated LCOM4 components, inflating LCOM4 + method-count +
 /// fan-out past the smell threshold. A struct's cohesion must not depend on
 /// whether an unrelated crate happens to reuse the name.
+/// `entries` as parsed files.
+fn files(entries: &[(&str, &str)]) -> Vec<(String, String, syn::File)> {
+    let file = |(path, code): &(&str, &str)| (path.to_string(), code.to_string(), parse_file(code));
+    entries.iter().map(file).collect()
+}
+
+/// The struct warnings `analyze_srp` gives `parsed` at the default settings.
+fn struct_warnings_of(parsed: &[(String, String, syn::File)]) -> Vec<SrpWarning> {
+    let workspace = crate::adapters::shared::workspace::Workspace::by_paths(parsed);
+    let no_calls = std::collections::HashMap::new();
+    analyze_srp(parsed, &SrpConfig::default(), &no_calls, 300, &workspace).struct_warnings
+}
+
 #[test]
 fn test_analyze_srp_does_not_pool_methods_across_same_named_structs() {
     let code_a = r#"
@@ -42,31 +55,21 @@ fn test_analyze_srp_does_not_pool_methods_across_same_named_structs() {
             fn gb6(&self) { fb6(self.z); }
         }
     "#;
-    let config = SrpConfig::default();
-    let empty = std::collections::HashMap::new();
-
     // Baseline: each cohesive `Dup` is clean when analyzed on its own.
-    let only_a = vec![("a.rs".to_string(), code_a.to_string(), parse_file(code_a))];
-    let only_b = vec![("b.rs".to_string(), code_b.to_string(), parse_file(code_b))];
+    let only_a = files(&[("a.rs", code_a)]);
+    let only_b = files(&[("b.rs", code_b)]);
     assert!(
-        analyze_srp(&only_a, &config, &empty, 300)
-            .struct_warnings
-            .is_empty(),
+        struct_warnings_of(&only_a).is_empty(),
         "file A's Dup is cohesive on its own — must not warn"
     );
     assert!(
-        analyze_srp(&only_b, &config, &empty, 300)
-            .struct_warnings
-            .is_empty(),
+        struct_warnings_of(&only_b).is_empty(),
         "file B's Dup is cohesive on its own — must not warn"
     );
 
     // Together: neither struct changed, so neither should suddenly trip SRP.
-    let both = vec![
-        ("a.rs".to_string(), code_a.to_string(), parse_file(code_a)),
-        ("b.rs".to_string(), code_b.to_string(), parse_file(code_b)),
-    ];
-    let warnings = analyze_srp(&both, &config, &empty, 300).struct_warnings;
+    let both = files(&[("a.rs", code_a), ("b.rs", code_b)]);
+    let warnings = struct_warnings_of(&both);
     assert!(
         !warnings.iter().any(|w| w.struct_name == "Dup"),
         "same-named structs in different files must not pool methods; got {warnings:?}"
@@ -108,6 +111,7 @@ fn god_fixture_warns(code: &str) -> bool {
         &SrpConfig::default(),
         &std::collections::HashMap::new(),
         300,
+        &crate::adapters::shared::workspace::Workspace::by_paths(&parsed),
     )
     .struct_warnings
     .iter()
@@ -206,6 +210,7 @@ fn impl_with_crate_absolute_path_is_accepted_under_report() {
         &SrpConfig::default(),
         &std::collections::HashMap::new(),
         300,
+        &crate::adapters::shared::workspace::Workspace::by_paths(&parsed),
     )
     .struct_warnings
     .iter()

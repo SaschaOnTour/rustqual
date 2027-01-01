@@ -68,7 +68,7 @@ fn only_a_plain_file_in_a_stamps_form_is_a_stamp() {
     let target = stamp_of(&path);
     let refused = |what: &str| {
         let refused = stamp(&path, &here).expect_err(what);
-        assert!(refused.contains("no stamp"), "{what}: {refused}");
+        assert!(refused.contains("delete"), "{what}: {refused}");
     };
     std::os::unix::fs::symlink("absent", &target).expect("a link");
     refused("a link to nothing");
@@ -86,10 +86,9 @@ fn only_a_plain_file_in_a_stamps_form_is_a_stamp() {
     std::fs::write(&target, text).expect("write");
     refused("the header alone");
     assert_eq!(std::fs::read_to_string(&target).expect("kept"), text);
-    // A stamp of an earlier version is written over.
-    std::fs::write(&target, "rustqual SCIP stamp 1\nindex 0-0\n").expect("write");
-    assert_eq!(stamp(&path, &here), Ok(vec![target.clone()]));
     // A link to a real stamp is a link.
+    std::fs::remove_file(&target).expect("remove");
+    assert_eq!(stamp(&path, &here), Ok(vec![target.clone()]));
     let real = here.join("real.stamp");
     std::fs::rename(&target, &real).expect("move");
     std::os::unix::fs::symlink(&real, &target).expect("a link");
@@ -117,57 +116,20 @@ fn an_index_is_stamped_only_if_it_knows_an_analysed_file() {
     assert!(!Path::new(&stamp_of(&both[0])).exists());
 }
 
-/// A workspace of two packages, `first` and `second`, at `here`.
-fn two_members(here: &Path) {
-    std::fs::write(
-        here.join("Cargo.toml"),
-        "[workspace]\nmembers = [\"first\", \"second\"]\n",
-    )
-    .expect("write");
-    for member in ["first", "second"] {
-        std::fs::create_dir_all(here.join(member).join("src")).expect("a directory");
-        std::fs::write(here.join(member).join("Cargo.toml"), "[package]\n").expect("write");
-        std::fs::write(here.join(member).join("src/lib.rs"), "").expect("write");
-        later(&here.join(member).join("Cargo.toml"), 0);
-        later(&here.join(member).join("src/lib.rs"), 0);
-    }
-    later(&here.join("Cargo.toml"), 0);
-}
-
 #[test]
-fn a_stamp_covers_the_settings_of_every_package_of_the_workspace() {
-    let (_dir, here, path) = project();
-    two_members(&here);
-    later(Path::new(&path), 1);
-    // Stamped for one member first; a feature of the other changes.
-    let first = here.join("first");
-    let bytes = index(&address(&here), &[document("first/src/lib.rs", &[])]);
-    std::fs::write(&path, bytes).expect("write");
-    later(Path::new(&path), 1);
-    stamp(&path, &first).expect("stamped");
-    std::fs::write(
-        here.join("second/Cargo.toml"),
-        "[package]\n[features]\ndefault = []\n",
-    )
-    .expect("write");
-    let found = outdated(&path, &first);
-    assert!(
-        found.len() == 1 && found[0].ends_with("second/Cargo.toml"),
-        "{found:?}"
-    );
-}
-
-#[test]
-fn a_stamp_names_what_the_project_holds_now_not_what_it_held() {
+fn a_stamp_names_what_the_index_lists_now_not_what_it_listed() {
     let (_dir, here, path) = project();
     std::fs::write(here.join("src/extra.rs"), "pub fn ok() {}").expect("write");
     later(&here.join("src/extra.rs"), 0);
+    index_again(&here, &path, "src/extra.rs", 1);
     stamp(&path, &here).expect("stamped");
     std::fs::remove_file(here.join("src/extra.rs")).expect("remove");
     let text = |path: &str| std::fs::read_to_string(stamp_of(path)).expect("a stamp");
     assert_eq!(outdated(&path, &here), ["src/extra.rs"]);
     // Made again after the file went: another index, stamped over the old
     // stamp.
+    std::fs::write(here.join("src/gone.rs"), "").expect("write");
+    later(&here.join("src/gone.rs"), 0);
     index_again(&here, &path, "src/gone.rs", 3);
     stamp(&path, &here).expect("stamped");
     assert!(!text(&path).contains("extra.rs"), "{}", text(&path));
@@ -204,21 +166,4 @@ fn a_stamp_that_cannot_be_moved_in_place_says_which_were_written_and_leaves_noth
         .map(|e| e.file_name())
         .collect();
     assert_eq!(left.len(), 2, "{left:?}");
-}
-
-#[test]
-fn without_a_stamp_the_settings_of_every_package_of_the_workspace_count_too() {
-    let (_dir, here, path) = project();
-    two_members(&here);
-    let bytes = index(&address(&here), &[document("first/src/lib.rs", &[])]);
-    std::fs::write(&path, bytes).expect("write");
-    later(Path::new(&path), 1);
-    let first = here.join("first");
-    assert_eq!(outdated(&path, &first), Vec::<String>::new());
-    later(&here.join("second/Cargo.toml"), 2);
-    let found = outdated(&path, &first);
-    assert!(
-        found.len() == 1 && found[0].ends_with("second/Cargo.toml"),
-        "{found:?}"
-    );
 }

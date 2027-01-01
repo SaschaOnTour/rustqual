@@ -71,10 +71,16 @@ fn a_symbol_is_the_same_in_every_file() {
 }
 
 #[test]
-fn a_file_is_found_by_the_name_windows_gives_it() {
+fn a_backslash_separates_the_parts_of_a_name_on_windows_only() {
     let places = [occurrence(&[0, 3, 7], WORK, true)];
     let found = decoded(&index("", &[document(r"src\a\mod.rs", &places)]));
-    assert!(found.places("src/a/mod.rs").is_some());
+    // On Unix it is a character of the name: `src\a\mod.rs` is a file of
+    // the project's folder.
+    let name = match cfg!(windows) {
+        true => "src/a/mod.rs",
+        false => r"src\a\mod.rs",
+    };
+    assert!(found.places(name).is_some());
 }
 
 #[test]

@@ -27,8 +27,9 @@
 //! Every pass that needs the module tree (cfg-test classification, external
 //! reachability) resolves through this, so the rules cannot drift apart.
 
-use super::crate_roots::{is_any_crate_root, package_roots_among};
-use super::path_attributes::{path_attributes, Builds};
+use super::cfg_formula::Formula;
+use super::crate_roots::CrateRoots;
+use super::path_attributes::path_attributes;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -40,11 +41,13 @@ pub(crate) type ParsedRefs<'a> = [(&'a str, &'a syn::File)];
 /// its name.
 pub(crate) type Beside = bool;
 
-/// One file a `mod` names: how that mounts it, and in which builds.
-struct Child {
-    file: String,
-    beside: Beside,
-    builds: Builds,
+/// One file a `mod` names: how that mounts it, and in which builds (those
+/// of the `mod` item, its way and the blocks around it; not those of the
+/// file it stands in).
+pub(crate) struct Child {
+    pub(crate) file: String,
+    pub(crate) beside: Beside,
+    pub(crate) builds: Formula,
 }
 
 /// Resolves `mod name;` declarations to child file paths by probing the
@@ -63,10 +66,9 @@ pub(crate) struct ChildPathResolver<'a> {
 
 impl<'a> ChildPathResolver<'a> {
     /// Operation: two sets from the paths, own calls in closures.
-    pub(crate) fn from_parsed(parsed: &'a ParsedRefs<'a>) -> Self {
+    pub(crate) fn from_parsed(parsed: &'a ParsedRefs<'a>, roots: &CrateRoots) -> Self {
         let paths = || parsed.iter().map(|(p, _)| *p);
-        let packages = package_roots_among(paths());
-        let is_root = |path: &&str| is_any_crate_root(path, &packages);
+        let is_root = |path: &&str| roots.is_root(path);
         let mut resolver = Self {
             known_paths: paths().collect(),
             crate_roots: paths().filter(is_root).collect(),
@@ -93,9 +95,7 @@ impl<'a> ChildPathResolver<'a> {
         roots.sort_unstable();
         let mut open: Vec<(String, Beside)> =
             roots.into_iter().map(|r| (r.to_string(), true)).collect();
-        let mut unreached: Vec<&str> = files.keys().copied().collect();
-        unreached.sort_unstable();
-        let mut unreached = unreached.into_iter();
+        let mut unreached = self.alone_first(parsed).into_iter();
         loop {
             while let Some((path, beside)) = open.pop() {
                 if !mounts.entry(path.clone()).or_default().insert(beside) {
@@ -111,11 +111,32 @@ impl<'a> ChildPathResolver<'a> {
                 }
             }
             match unreached.find(|path| !mounts.contains_key(*path)) {
-                Some(path) => open.push((path.to_string(), false)),
+                Some(path) => open.push((path.to_string(), stands_alone(path))),
                 None => break,
             }
         }
         mounts
+    }
+
+    /// The files in the order a walk starts the ones it did not reach: first
+    /// those no `mod` of any file names, read either way (a crate root the
+    /// path rules do not know, a file a macro mounts), so a file such a one
+    /// mounts is reached through it; then the rest (a ring of `#[path]`s).
+    /// Operation: one pass over the declarations, then a stable sort.
+    pub(crate) fn alone_first<'p>(&self, parsed: &ParsedRefs<'p>) -> Vec<&'p str> {
+        let mut named: HashSet<String> = HashSet::new();
+        for (path, file) in parsed {
+            for declared in super::cfg_test_files::external_mods(&file.items) {
+                for beside in [false, true] {
+                    let children = self.children(path, beside, &declared.enclosing, declared.item);
+                    named.extend(children.into_iter().map(|c| c.file));
+                }
+            }
+        }
+        let mut paths: Vec<&str> = parsed.iter().map(|(p, _)| *p).collect();
+        paths.sort_unstable();
+        paths.sort_by_key(|path| named.contains(*path));
+        paths
     }
 
     /// The ways `path` is mounted; a file the walk did not see stands as it
@@ -124,7 +145,7 @@ impl<'a> ChildPathResolver<'a> {
     pub(crate) fn mounts_of(&self, path: &str) -> Vec<Beside> {
         match self.mounts.get(path) {
             Some(ways) => ways.iter().copied().collect(),
-            None => vec![self.crate_roots.contains(path)],
+            None => vec![self.crate_roots.contains(path) || stands_alone(path)],
         }
     }
 
@@ -139,70 +160,10 @@ impl<'a> ChildPathResolver<'a> {
         enclosing: &[&syn::ItemMod],
         mod_item: &syn::ItemMod,
     ) -> Vec<String> {
-        self.named_where(parent_path, enclosing, mod_item, |_| true)
-    }
-
-    /// The same, in a build with `test` only (`cfg_attr(test, path = …)`).
-    /// Integration: delegation.
-    pub(crate) fn resolve_test_only(
-        &self,
-        parent_path: &str,
-        enclosing: &[&syn::ItemMod],
-        mod_item: &syn::ItemMod,
-    ) -> Vec<String> {
-        self.named_where(parent_path, enclosing, mod_item, |b| {
-            b.with_test && !b.without_test
-        })
-    }
-
-    /// The files one `mod name;` of a file mounted `beside` or not names in
-    /// any build, each with how that mounts it.
-    /// Operation: one map.
-    pub(crate) fn resolve_mounted(
-        &self,
-        parent_path: &str,
-        beside: Beside,
-        enclosing: &[&syn::ItemMod],
-        mod_item: &syn::ItemMod,
-    ) -> Vec<(String, Beside)> {
-        let children = self.children(parent_path, beside, enclosing, mod_item);
-        children.into_iter().map(|c| (c.file, c.beside)).collect()
-    }
-
-    /// The same, in a build without `test` only.
-    /// Operation: filter and map.
-    pub(crate) fn resolve_mounted_without_test(
-        &self,
-        parent_path: &str,
-        beside: Beside,
-        enclosing: &[&syn::ItemMod],
-        mod_item: &syn::ItemMod,
-    ) -> Vec<(String, Beside)> {
-        let children = self.children(parent_path, beside, enclosing, mod_item);
-        let built = children.into_iter().filter(|c| c.builds.without_test);
-        built.map(|c| (c.file, c.beside)).collect()
-    }
-
-    /// Whether `path` is the root of a crate.
-    /// Operation: lookup.
-    pub(crate) fn is_crate_root(&self, path: &str) -> bool {
-        self.crate_roots.contains(path)
-    }
-
-    /// The files one `mod name;` names in the builds `taken` accepts, over
-    /// every way its file is mounted, once each.
-    /// Operation: union over the mounts, own calls in closures.
-    fn named_where(
-        &self,
-        parent_path: &str,
-        enclosing: &[&syn::ItemMod],
-        mod_item: &syn::ItemMod,
-        taken: impl Fn(Builds) -> bool,
-    ) -> Vec<String> {
         let mut found: Vec<String> = Vec::new();
         for beside in self.mounts_of(parent_path) {
             let children = self.children(parent_path, beside, enclosing, mod_item);
-            for child in children.into_iter().filter(|c| taken(c.builds)) {
+            for child in children {
                 if !found.contains(&child.file) {
                     found.push(child.file);
                 }
@@ -211,12 +172,18 @@ impl<'a> ChildPathResolver<'a> {
         found
     }
 
+    /// Whether `path` is the root of a crate.
+    /// Operation: lookup.
+    pub(crate) fn is_crate_root(&self, path: &str) -> bool {
+        self.crate_roots.contains(path)
+    }
+
     /// Resolve one `mod name;` of a file mounted `beside` or not: each file it
     /// may name, over the builds it is in, with how that mounts it. Each way
     /// through the inline blocks around it is followed with its builds.
     /// Operation: one candidate per place and way it names its file, own
     /// calls in closures.
-    fn children(
+    pub(crate) fn children(
         &self,
         parent_path: &str,
         beside: Beside,
@@ -235,8 +202,9 @@ impl<'a> ChildPathResolver<'a> {
         };
         let places: Vec<Place> = enclosing.iter().fold(start, within);
         let ways = path_attributes(&mod_item.attrs);
-        let named = |place: &Place, (explicit, builds): &(Option<String>, Builds)| {
-            let builds = place.builds.and(*builds)?;
+        let named = |place: &Place, (explicit, builds): &(Option<String>, Formula)| {
+            // Kept where no build takes it: the file is there in none.
+            let builds = place.builds.clone().and(builds.clone());
             let (file, beside) = match explicit {
                 // A `#[path]` starts where the modules would be, without the
                 // file's name (rustc's `dir_path`).
@@ -244,15 +212,16 @@ impl<'a> ChildPathResolver<'a> {
                     self.first_known(&[join_lexical(&place.dir, relative)])?,
                     true,
                 ),
+                // Mounted by its name, it is a module like any other, a
+                // crate root of its own too (`tests/common.rs` under
+                // `tests/it.rs`): its modules are where that puts them.
                 None => {
                     let dir = place.modules_dir();
                     let candidates = [
                         join_lexical(&dir, &format!("{name}.rs")),
                         join_lexical(&dir.join(&name), "mod.rs"),
                     ];
-                    let file = self.first_known(&candidates)?;
-                    let beside = self.crate_roots.contains(file.as_str());
-                    (file, beside)
+                    (self.first_known(&candidates)?, false)
                 }
             };
             Some(Child {
@@ -285,26 +254,23 @@ impl<'a> ChildPathResolver<'a> {
 struct Place {
     dir: PathBuf,
     relative: Option<String>,
-    builds: Builds,
+    builds: Formula,
 }
 
 impl Place {
     /// The top level of the file at `path`, mounted `beside` or not:
-    /// `mod.rs` / `lib.rs` / `main.rs` and every file mounted beside (a
-    /// crate root, a file a `#[path]` loads) keep their modules in their own
-    /// directory, any other file in one named after its stem.
+    /// `mod.rs` and every file mounted beside (a crate root, a file a
+    /// `#[path]` loads) keep their modules in their own directory, any other
+    /// file in one named after its stem — a `lib.rs` a `mod lib;` mounts too.
     /// Operation: path arithmetic, no own calls.
     fn of_file(path: &str, beside: Beside) -> Self {
         let file = Path::new(path);
         let stem = file.file_stem().map(|s| s.to_string_lossy().to_string());
-        let own = stem.filter(|s| !beside && !matches!(s.as_str(), "mod" | "lib" | "main"));
+        let own = stem.filter(|s| !beside && s != "mod");
         Self {
             dir: file.parent().unwrap_or(Path::new("")).to_path_buf(),
             relative: own,
-            builds: Builds {
-                with_test: true,
-                without_test: true,
-            },
+            builds: Formula::True,
         }
     }
 
@@ -321,20 +287,20 @@ impl Place {
     /// Operation: one place per way, own calls in closures.
     fn within(&self, block: &syn::ItemMod) -> Vec<Place> {
         let name = unraw(&block.ident.to_string());
-        let inside = |(explicit, builds): (Option<String>, Builds)| {
-            let builds = self.builds.and(builds)?;
+        let inside = |(explicit, builds): (Option<String>, Formula)| {
+            let builds = self.builds.clone().and(builds);
             let dir = match explicit {
                 Some(path) => self.dir.join(path),
                 None => self.modules_dir().join(&name),
             };
-            Some(Place {
+            Place {
                 dir,
                 relative: None,
                 builds,
-            })
+            }
         };
         let ways = path_attributes(&block.attrs).into_iter();
-        ways.filter_map(inside).collect()
+        ways.map(inside).collect()
     }
 }
 
@@ -345,7 +311,7 @@ impl Place {
 /// it. Also normalises the separators `Path::join` produces on Windows.
 /// Operation: fold over the segments, no own calls.
 fn join_lexical(base: &Path, relative: &str) -> String {
-    let joined = base.join(relative).to_string_lossy().replace('\\', "/");
+    let joined = crate::adapters::source::filesystem::slashed(&base.join(relative));
     let mut out: Vec<&str> = Vec::new();
     for segment in joined.split('/') {
         match segment {
@@ -357,6 +323,15 @@ fn join_lexical(base: &Path, relative: &str) -> String {
         }
     }
     out.join("/")
+}
+
+/// How a file nothing mounts is read: a `lib.rs` or `main.rs` as the root of
+/// a crate whose `Cargo.toml` names it (a `[lib] path`), its modules beside
+/// it; any other file as a module.
+/// Operation: path comparison.
+pub(crate) fn stands_alone(path: &str) -> Beside {
+    let stem = Path::new(path).file_stem().and_then(|s| s.to_str());
+    matches!(stem, Some("lib" | "main"))
 }
 
 /// A module name as it appears in a file path: `r#type` → `type`.

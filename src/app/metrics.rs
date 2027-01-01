@@ -111,7 +111,7 @@ pub(super) fn run_dry_detection(
     let parsed = usage.parsed;
     let test_code = crate::adapters::analyzers::dry::token_threshold::TestCode {
         min_tokens: config.tests.min_tokens,
-        files: Some(usage.cfg_test_files),
+        files: Some(&usage.workspace.cfg_test_files),
     };
     let duplicates = run_guarded_detection(
         config.duplicates.enabled,
@@ -141,7 +141,10 @@ pub(super) fn run_dry_detection(
             if !c.duplicates.enabled {
                 return vec![];
             }
-            crate::adapters::analyzers::dry::wildcards::detect_wildcard_imports(p)
+            crate::adapters::analyzers::dry::wildcards::detect_wildcard_imports(
+                p,
+                &usage.workspace.cfg_test_files,
+            )
         },
         parsed,
         config,
@@ -249,6 +252,7 @@ pub(super) fn compute_srp(
     parsed: &[(String, String, syn::File)],
     config: &Config,
     file_call_graph: &HashMap<String, Vec<(String, Vec<String>)>>,
+    workspace: &crate::adapters::shared::workspace::Workspace,
 ) -> Option<crate::adapters::analyzers::srp::SrpAnalysis> {
     let test_file_length = config.tests.file_length.unwrap_or(config.srp.file_length);
     let analyze = || {
@@ -257,6 +261,7 @@ pub(super) fn compute_srp(
             &config.srp,
             file_call_graph,
             test_file_length,
+            workspace,
         )
     };
     config.srp.enabled.then(analyze)

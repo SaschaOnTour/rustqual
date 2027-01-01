@@ -100,7 +100,10 @@ fn the_call_graph_grows_with_the_input_of_an_item_macro_not_with_its_square() {
             syn::parse_file(&code).unwrap(),
         )];
         let (no_markers, no_files) = Default::default();
-        let usage = Usage::of(&parsed, &no_markers, &no_markers, &no_files);
+        let workspace =
+            crate::adapters::shared::workspace::Workspace::with_tests(&parsed, &no_files);
+
+        let usage = Usage::of(&parsed, &no_markers, &no_markers, &workspace);
         let graph = &usage.used_functions().call_graph;
         graph.values().map(Vec::len).sum::<usize>()
     };

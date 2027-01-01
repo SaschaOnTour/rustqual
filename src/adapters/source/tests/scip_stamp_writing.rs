@@ -38,10 +38,6 @@ fn a_fitting_stamp_is_written_again_whatever_the_times() {
 #[test]
 fn a_stamp_written_for_the_project_fits_an_analysis_of_a_part() {
     let (_dir, here, path) = project();
-    std::fs::write(here.join("Cargo.toml"), "[package]").expect("write");
-    std::fs::write(here.join("Cargo.lock"), "").expect("write");
-    later(&here.join("Cargo.toml"), 0);
-    later(&here.join("Cargo.lock"), 0);
     stamp(&path, &here).expect("stamped");
     later(&here.join("src/lib.rs"), 5);
     assert!(outdated(&path, &here.join("src")).is_empty());
@@ -100,12 +96,10 @@ fn no_stamp_is_written_where_one_index_is_refused() {
 #[test]
 fn a_stamp_names_each_file_once_however_the_root_is_spelled() {
     let (_dir, here, path) = project();
-    std::fs::write(here.join("Cargo.toml"), "[package]").expect("write");
-    later(&here.join("Cargo.toml"), 0);
     let spelled = here.join("src/..");
     stamp(&path, &spelled).expect("stamped");
     let text = std::fs::read_to_string(stamp_of(&path)).expect("a stamp");
-    let lines: Vec<&str> = text.lines().filter(|l| l.ends_with("src/lib.rs")).collect();
+    let lines: Vec<&str> = text.lines().filter(|l| l.contains("src/lib.rs")).collect();
     assert_eq!(lines.len(), 1, "{text}");
     later(&here.join("src/lib.rs"), 5);
     assert!(outdated(&path, &here).is_empty());

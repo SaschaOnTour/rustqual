@@ -133,7 +133,10 @@ fn it_is_reported_where_it_stands() {
     let parsed = vec![("src/lib.rs".to_string(), code.to_string(), file)];
     let none = Default::default();
     let tests = Default::default();
-    let usage = crate::adapters::analyzers::dry::usage::Usage::of(&parsed, &none, &none, &tests);
+    let workspace = crate::adapters::shared::workspace::Workspace::with_tests(&parsed, &tests);
+
+    let usage =
+        crate::adapters::analyzers::dry::usage::Usage::of(&parsed, &none, &none, &workspace);
     let found = super::detect_unread_fields(&usage, &[]);
     assert_eq!(found.len(), 1);
     assert_eq!((found[0].file.as_str(), found[0].line), ("src/lib.rs", 3));

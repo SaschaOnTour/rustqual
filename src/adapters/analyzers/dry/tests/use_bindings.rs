@@ -129,7 +129,10 @@ fn declared() -> crate::adapters::analyzers::dry::use_bindings::DeclaredNames {
         DECLARATIONS.to_string(),
         syn::parse_file(DECLARATIONS).unwrap(),
     )];
-    collect_declared_names(&parsed)
+    collect_declared_names(
+        &parsed,
+        &crate::adapters::shared::crate_roots::CrateRoots::of_parsed(&parsed, None),
+    )
 }
 
 #[test]

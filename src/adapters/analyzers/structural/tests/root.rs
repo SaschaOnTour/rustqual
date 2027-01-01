@@ -4,7 +4,11 @@ use crate::adapters::analyzers::structural::*;
 fn metadata_of(source: &str) -> StructuralMetadata {
     let syntax = syn::parse_file(source).expect("test source");
     let parsed = vec![("lib.rs".to_string(), source.to_string(), syntax)];
-    collect_metadata(&parsed, &std::collections::HashSet::new())
+    collect_metadata(
+        &parsed,
+        &std::collections::HashSet::new(),
+        &crate::adapters::shared::crate_roots::CrateRoots::of_parsed(&parsed, None),
+    )
 }
 
 #[test]
@@ -16,7 +20,11 @@ fn test_structural_analysis_default_empty() {
 #[test]
 fn test_collect_metadata_empty() {
     let parsed: Vec<(String, String, syn::File)> = vec![];
-    let meta = collect_metadata(&parsed, &std::collections::HashSet::new());
+    let meta = collect_metadata(
+        &parsed,
+        &std::collections::HashSet::new(),
+        &crate::adapters::shared::crate_roots::CrateRoots::of_parsed(&parsed, None),
+    );
     assert!(meta.enum_defs.is_empty());
     assert!(meta.type_defs.is_empty());
     assert!(meta.trait_defs.is_empty());

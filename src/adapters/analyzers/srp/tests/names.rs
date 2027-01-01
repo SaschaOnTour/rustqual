@@ -2,11 +2,12 @@
 
 use crate::adapters::analyzers::srp::names::topicless_module;
 use crate::config::sections::SrpConfig;
-use std::collections::HashSet;
 
 /// The package roots of the tables: the analysis root and `crates/x`.
-fn roots() -> HashSet<String> {
-    ["", "crates/x"].map(String::from).into()
+fn roots() -> crate::adapters::shared::crate_roots::CrateRoots {
+    let anchors = ["src/lib.rs", "crates/x/src/lib.rs"].into_iter();
+    let paths = CASES.iter().map(|(path, _)| *path).chain(anchors);
+    crate::adapters::shared::crate_roots::CrateRoots::of(paths, None)
 }
 
 /// (path, the name reported, or `None`)
@@ -96,7 +97,10 @@ fn the_lists_are_configurable() {
 #[test]
 fn a_package_under_a_src_directory_has_target_files_too() {
     let config = SrpConfig::default();
-    let roots: HashSet<String> = ["src/tools/x".to_string()].into();
+    let roots = crate::adapters::shared::crate_roots::CrateRoots::of(
+        ["src/tools/x/src/lib.rs"].into_iter(),
+        None,
+    );
     for path in [
         "src/tools/x/tests/utils.rs",
         "src/tools/x/tests/common/mod.rs",
@@ -113,7 +117,7 @@ fn a_package_under_a_src_directory_has_target_files_too() {
 #[test]
 fn without_known_package_roots_a_target_file_is_not_judged() {
     let config = SrpConfig::default();
-    let none = HashSet::new();
+    let none = crate::adapters::shared::crate_roots::CrateRoots::default();
     assert_eq!(
         topicless_module("src/tools/x/tests/utils.rs", &none, &config),
         None

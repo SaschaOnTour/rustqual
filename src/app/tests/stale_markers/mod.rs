@@ -135,7 +135,10 @@ pub(super) fn reach_of(files: &[(&str, &str)]) -> ExternalReach {
             )
         })
         .collect();
-    compute_external_reach(&parsed)
+    compute_external_reach(
+        &parsed,
+        &crate::adapters::shared::crate_roots::CrateRoots::of_parsed(&parsed, None),
+    )
 }
 
 /// A crate root where every named fn is genuine public API.

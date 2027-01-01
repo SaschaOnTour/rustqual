@@ -5,9 +5,11 @@ use crate::adapters::shared::declared_type::{DeclaredType, TypeItemKind};
 
 fn declared(code: &str) -> Vec<DeclaredType> {
     let syntax = syn::parse_file(code).expect("fixture must parse");
+    let parsed = [("src/lib.rs".to_string(), code.to_string(), syntax)];
     collect_declared_types(
-        &[("src/lib.rs".to_string(), code.to_string(), syntax)],
+        &parsed,
         &std::collections::HashSet::new(),
+        &crate::adapters::shared::crate_roots::CrateRoots::of_parsed(&parsed, None),
     )
     .0
 }

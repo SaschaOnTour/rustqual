@@ -137,8 +137,10 @@ fn a_file_every_mount_excuses_is_excused() {
 
 #[test]
 fn a_binary_root_only_another_package_mounts_is_test_code_known_limit() {
-    // rustqual cannot tell this from a fixture package another package's
-    // test mounts (#100): `real` is reported as test-only.
+    // Without `cargo metadata`, rustqual cannot tell this from a fixture
+    // package another package's test mounts: `real` is reported as
+    // test-only. With it, `app` is a listed package and its binary a target
+    // (`cargo_targets::a_binary_another_package_mounts_is_a_target`).
     let files = [
         ("app/src/lib.rs", "pub fn real() {}"),
         ("app/src/main.rs", "mod cli;\nfn main() { cli::run(); app::real() }"),
@@ -206,4 +208,103 @@ fn only_the_first_path_that_certainly_applies_names_the_file() {
         "fn helper() {}\n#[test]\nfn checks() { helper(); }",
     );
     assert_eq!(dead(&[("src/lib.rs", lib), c, d]), [uncalled("unused")]);
+}
+
+#[test]
+fn the_first_path_of_one_cfg_attr_names_the_file() {
+    let it = "#[cfg_attr(test, path = \"dir/a.rs\", path = \"dir/b.rs\")]\nmod demo;";
+    let files = [
+        ("src/lib.rs", ""),
+        ("tests/it.rs", it),
+        ("tests/dir/a.rs", "fn unused_a() {}"),
+        ("tests/dir/b.rs", "fn unused_b() {}"),
+    ];
+    assert_eq!(dead(&files), [uncalled("unused_a")]);
+}
+
+#[test]
+fn a_crate_root_mounted_as_a_module_keeps_its_modules_where_each_puts_them() {
+    // As its own target `tests/common.rs` mounts `tests/child.rs`; as the
+    // module `common` of `tests/it.rs`, `tests/common/child.rs`.
+    let files = [
+        ("src/lib.rs", ""),
+        (
+            "tests/it.rs",
+            "mod common;\n#[test] fn go() { assert_eq!(common::call(), 1); }",
+        ),
+        (
+            "tests/common.rs",
+            "mod child; pub fn call() -> u8 { child::ok() }",
+        ),
+        ("tests/child.rs", "pub fn ok() -> u8 { 2 }"),
+        (
+            "tests/common/child.rs",
+            "pub fn ok() -> u8 { 1 } fn missed() {}",
+        ),
+    ];
+    let found = dead_in(&analysed(&files, &[]));
+    assert!(found.len() == 1 && found[0].contains("missed"), "{found:?}");
+    // A `lib.rs` a `mod lib;` mounts is a module like any other.
+    let files = [
+        ("src/lib.rs", ""),
+        ("tests/it.rs", "mod dir;"),
+        ("tests/dir/mod.rs", "mod lib;"),
+        ("tests/dir/lib.rs", "mod code;"),
+        ("tests/dir/lib/code.rs", "fn missed() {}"),
+    ];
+    let found = dead_in(&analysed(&files, &[]));
+    assert!(found.len() == 1 && found[0].contains("missed"), "{found:?}");
+}
+
+#[test]
+fn a_test_target_builds_what_its_own_build_mounts_at_its_own_level() {
+    for (files, expected) in [
+        // rustc warns when it builds `tests/common.rs` on its own: the
+        // `allow` of `tests/it.rs` does not reach that build.
+        (
+            &[
+                ("src/lib.rs", ""),
+                ("tests/it.rs", "#[allow(dead_code)] mod common;"),
+                (
+                    "tests/common.rs",
+                    "#[path = \"shared/child.rs\"] mod child;",
+                ),
+                ("tests/shared/child.rs", "fn unused() {} struct Ghost;"),
+            ][..],
+            &["unused", "Ghost"][..],
+        ),
+        // `tests/common/mod.rs` is mounted by no build of `tests/it.rs`.
+        (
+            &[
+                ("src/lib.rs", ""),
+                (
+                    "tests/it.rs",
+                    "#[cfg_attr(test, path = \"dir/real.rs\")] mod common;",
+                ),
+                ("tests/dir/real.rs", "fn orphan() {}"),
+                ("tests/common/mod.rs", "fn ghost() {}"),
+            ],
+            &["orphan"],
+        ),
+    ] {
+        let found = dead(files);
+        let named = |name: &&str| found.iter().any(|m| m.contains(name));
+        let all = found.len() == expected.len() && expected.iter().all(named);
+        assert!(all, "{files:?}: {found:?}");
+    }
+}
+
+#[test]
+fn a_file_a_mod_names_is_reached_through_it_whatever_the_order() {
+    // `fs/mod.rs` is mounted by a macro, so it stands alone; `fs/mocks.rs`,
+    // sorted before it, is its test module all the same.
+    let files = [
+        ("src/lib.rs", "cfg_fs! { pub mod fs; }"),
+        (
+            "src/fs/mod.rs",
+            "#[cfg(test)] mod mocks;\n#[cfg(test)] mod tests { #[test] fn t() { super::mocks::run_one(); } }",
+        ),
+        ("src/fs/mocks.rs", "pub(super) fn run_one() {}"),
+    ];
+    assert_eq!(dead(&files), Vec::<String>::new());
 }

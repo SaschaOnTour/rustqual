@@ -103,6 +103,8 @@ fn test_external_type_not_flagged() {
     assert!(w.is_empty(), "external type should not be flagged");
 }
 
+// Only on Windows is `\\` a separator; on Unix it is part of a name.
+#[cfg(windows)]
 #[test]
 fn test_same_module_backslash_paths_not_flagged() {
     // Windows-style backslash paths: same top-level module "db"
@@ -134,7 +136,11 @@ fn test_disabled_check() {
             syn::parse_file("impl Foo { fn bar() {} }").expect("test"),
         ),
     ];
-    let meta = collect_metadata(&parsed, &std::collections::HashSet::new());
+    let meta = collect_metadata(
+        &parsed,
+        &std::collections::HashSet::new(),
+        &crate::adapters::shared::crate_roots::CrateRoots::of_parsed(&parsed, None),
+    );
     let config = StructuralConfig {
         check_oi: false,
         ..StructuralConfig::default()

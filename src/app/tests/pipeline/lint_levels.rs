@@ -204,3 +204,21 @@ fn a_lint_level_behind_an_open_condition_excuses_only_where_it_holds_in_every_bu
     let code = "#[cfg_attr(any(test, feature = \"x\"), allow(dead_code))] fn spare() {}\n#[cfg(test)] mod t { #[cfg_attr(any(test, feature = \"x\"), allow(dead_code))] fn helper() {} }";
     assert!(about(&dead(&[("src/lib.rs", code)]), &["spare"]));
 }
+
+#[test]
+fn the_attributes_of_one_cfg_attr_apply_in_their_order() {
+    // rustc: the later lint level wins, as for attributes written one by one.
+    let code = |levels: &str| {
+        format!("#[cfg(test)] mod t {{ #[cfg_attr(test, {levels})] fn spare() {{}} #[cfg_attr(test, {levels})] struct Ghost; }}")
+    };
+    let found = dead(&[("src/lib.rs", &code("warn(dead_code), allow(dead_code)"))]);
+    assert!(found.is_empty(), "{found:?}");
+    let found = dead(&[("src/lib.rs", &code("allow(dead_code), warn(dead_code)"))]);
+    assert!(about(&found, &["spare", "Ghost"]), "{found:?}");
+}
+
+#[test]
+fn a_lint_attribute_written_raw_calls_nothing() {
+    let code = "#[cfg(test)] mod t { #[r#allow(unused_variables)] fn spare() {} #[r#allow(unused_variables)] struct Ghost; }";
+    assert!(about(&dead(&[("src/lib.rs", code)]), &["spare", "Ghost"]));
+}
