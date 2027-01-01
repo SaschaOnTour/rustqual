@@ -127,18 +127,37 @@ pub(crate) fn run_analysis(
         architecture_findings,
         config,
     );
-    let invalid_qual_allow_lines = markers::collect_invalid_qual_allow_lines(parsed);
-    let mut orphans = crate::app::orphan_suppressions::detect_orphan_suppressions(
-        &suppression_lines,
-        &invalid_qual_allow_lines,
-        &result,
-        config,
-    );
-    orphans.extend(stale_markers);
-    orphans.sort_by(|a, b| a.file.cmp(&b.file).then(a.line.cmp(&b.line)));
+    let orphans = collect_orphans(parsed, &suppression_lines, &result, config, stale_markers);
     result.summary.orphan_suppressions = orphans.len();
     result.findings.orphan_suppressions = orphans;
     result
+}
+
+/// Every marker to report: the `qual:allow` orphans, the stale bare markers
+/// found in the TQ pass, and the `qual:allow(unsafe)` that stand twice; by
+/// place.
+/// Operation: three sources joined and sorted.
+fn collect_orphans(
+    parsed: &[(String, String, syn::File)],
+    suppression_lines: &std::collections::HashMap<String, Vec<crate::findings::Suppression>>,
+    result: &AnalysisResult,
+    config: &Config,
+    stale_markers: Vec<crate::domain::findings::OrphanSuppression>,
+) -> Vec<crate::domain::findings::OrphanSuppression> {
+    let invalid_qual_allow_lines = markers::collect_invalid_qual_allow_lines(parsed);
+    let mut orphans = crate::app::orphan_suppressions::detect_orphan_suppressions(
+        suppression_lines,
+        &invalid_qual_allow_lines,
+        result,
+        config,
+    );
+    orphans.extend(stale_markers);
+    let unsafe_allow_lines = markers::collect_unsafe_allow_lines(parsed);
+    orphans.extend(crate::app::orphan_suppressions::duplicate_unsafe_markers(
+        &unsafe_allow_lines,
+    ));
+    orphans.sort_by(|a, b| a.file.cmp(&b.file).then(a.line.cmp(&b.line)));
+    orphans
 }
 
 /// Assemble the final AnalysisResult. The `_results` parameter is &mut to

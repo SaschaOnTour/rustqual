@@ -17,6 +17,8 @@ fn dead(code: &str) -> Vec<String> {
                 | DryFindingKind::DeadCodeTestOnly
                 | DryFindingKind::DeadTypeUnused
                 | DryFindingKind::DeadTypeTestOnly
+                | DryFindingKind::FieldUnread
+                | DryFindingKind::FieldTestOnly
         )
     };
     let found = result.findings.dry.iter().filter(|f| is_dead(&f.kind));
@@ -86,4 +88,65 @@ fn a_helper_a_test_case_hands_its_result_to_is_used() {
     "#;
     let found = dead(code);
     assert!(names_only(&found, &["unused_check"]), "{found:?}");
+}
+
+#[test]
+fn a_function_a_strategy_hands_on_and_a_field_it_reads_are_used() {
+    for (strategy, expected) in [
+        ("(0..5u8).prop_map(small)", vec!["unused", "v"]),
+        (
+            "(0..5u8).prop_filter(\"reason\", |x| small(*x) < 5)",
+            vec!["unused", "v"],
+        ),
+        ("Just(Small { v: 1 }.v)", vec!["unused", "small"]),
+        ("Just(small(Small { v: 1 }.v))", vec!["unused"]),
+    ] {
+        let code = format!(
+            "// qual:api
+            pub fn run() {{}}
+            #[cfg(test)]
+            mod tests {{
+                use proptest::prelude::*;
+                #[derive(Clone, Debug)] struct Small {{ v: u8 }}
+                fn small(x: u8) -> u8 {{ x }}
+                fn unused() {{}}
+                proptest! {{
+                    #[test]
+                    fn check(x in {strategy}, y: u8) {{
+                        prop_assert_eq!(x, x);
+                        let _ = (y, Small {{ v: 0 }});
+                    }}
+                }}
+            }}"
+        );
+        let found = dead(&code);
+        assert!(names_only(&found, &expected), "{strategy}: {found:?}");
+    }
+}
+
+#[test]
+fn what_an_include_in_test_code_may_use_is_every_declaration_of_that_code() {
+    // The included text may build a type, call a method, read a field; a
+    // namesake outside the test code is judged as without it.
+    for include in [
+        "include!(\"a.inc\");",
+        "#[test] fn t() { include!(\"a.inc\"); }",
+        "#[test] fn t() { assert_eq!(include!(\"a.inc\"), 1); }",
+    ] {
+        let code = format!(
+            "fn helper() {{}}
+            #[cfg(test)]
+            mod t {{
+                struct X {{ v: u8 }}
+                impl X {{ fn get(&self) -> u8 {{ 1 }} }}
+                fn make() -> X {{ X {{ v: 1 }} }}
+                fn helper() {{}}
+                {include}
+            }}"
+        );
+        let found = dead(&code);
+        assert!(names_only(&found, &["helper"]), "{include}: {found:?}");
+        // The namesake outside stays uncalled, not used by tests only.
+        assert!(found[0].contains("never called"), "{include}: {found:?}");
+    }
 }

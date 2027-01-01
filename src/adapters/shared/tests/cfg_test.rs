@@ -196,3 +196,51 @@ fn a_cfg_attr_may_have_a_literal_condition() {
     let never: syn::Attribute = syn::parse_quote!(#[cfg_attr(false, unsafe(no_mangle))]);
     assert!(applied_metas(&never).is_empty());
 }
+
+/// The attributes of `cases` for which `check` does not give the answer
+/// paired with them.
+fn misjudged<'a>(cases: &[(&'a str, bool)], check: fn(&[syn::Attribute]) -> bool) -> Vec<&'a str> {
+    let wrong = |(attr, expected): &&(&str, bool)| {
+        check(&fn_attrs(&format!("{attr} fn t() {{}}"))) != *expected
+    };
+    cases.iter().filter(wrong).map(|(attr, _)| *attr).collect()
+}
+
+#[test]
+fn a_cfg_counts_as_test_where_no_build_without_test_satisfies_it() {
+    let cases = [
+        ("#[cfg(test)]", true),
+        ("#[cfg(test,)]", true),
+        ("#[cfg(r#test)]", true),
+        ("#[r#cfg(test)]", true),
+        ("#[cfg(all(test, true))]", true),
+        ("#[cfg(any(test, false))]", true),
+        ("#[cfg(not(not(test)))]", true),
+        ("#[cfg_attr(all(), cfg(test))]", true),
+        ("#[cfg_attr(true, cfg(test))]", true),
+        ("#[cfg(any(test, feature = \"extra\"))]", false),
+        ("#[cfg(not(test))]", false),
+        ("#[cfg(any())]", false),
+        ("#[cfg_attr(feature = \"x\", cfg(test))]", false),
+        ("#[cfg_attr(test, cfg(test))]", false),
+        ("#[cfg_attr(not(test), cfg(any()))]", true),
+        ("#[cfg_attr(not(test), cfg(false))]", true),
+        ("#[cfg(any(test, doctest))]", true),
+        ("#[cfg_attr(feature = \"x\", cfg(any()))]", false),
+        ("#[cfg_attr(version(\"1.80\"), cfg(test))]", false),
+        ("#[cfg(version(\"1.80\"))]", false),
+        ("#[cfg(all(test, not(doctest)))]", true),
+        ("#[cfg(doctest)]", true),
+        ("#[cfg(all(test, version(\"1.80\")))]", true),
+        ("#[cfg(all(test, accessible(::std::mem)))]", true),
+    ];
+    assert_eq!(misjudged(&cases, has_cfg_test), Vec::<&str>::new());
+    let tests = [
+        ("#[r#test]", true),
+        ("#[cfg_attr(any(), test)]", false),
+        ("#[cfg_attr(false, test)]", false),
+        ("#[cfg_attr(not(any()), test)]", true),
+        ("#[cfg_attr(version(\"1.80\"), test)]", true),
+    ];
+    assert_eq!(misjudged(&tests, has_test_attr), Vec::<&str>::new());
+}

@@ -55,7 +55,7 @@ pub(crate) fn detect_dead_types(usage: &Usage<'_>) -> Vec<DeadTypeWarning> {
     let mut alive = liveness::resolve(
         graph,
         &owner_candidates(declared.iter()),
-        &excused_names(declared),
+        &excused_names(declared, usage.helper_files()),
     );
     let alone = helpers_without_a_user(graph, declared);
     alive.production.retain(|name| !alone.contains(name));
@@ -157,12 +157,16 @@ fn owner_candidates<'a>(declared: impl Iterator<Item = &'a DeclaredType>) -> Has
 /// `unused` — the marker says the tests are its users, and marking a fixture
 /// must not then send the author to annotate every type the fixture names, one
 /// by one. They contribute their references, not their own name: being excused
-/// from a finding is not the same as being alive.
+/// from a finding is not the same as being alive. A type of a helper file
+/// (`[tests] helper_paths`) is not among them: what it names counts for the
+/// tests already, and only a user of its own makes it one (else `struct Cell
+/// { next: Option<Box<Cell>> }` there keeps itself alive).
 /// Operation: filter + collect, own calls hidden in the closures.
-fn excused_names(declared: &[DeclaredType]) -> HashSet<String> {
+fn excused_names(declared: &[DeclaredType], helper_files: &HashSet<String>) -> HashSet<String> {
+    let marked = |d: &DeclaredType| d.is_test_helper && !helper_files.contains(&d.file);
     declared
         .iter()
-        .filter(|d| excluded(d) || d.is_test_helper)
+        .filter(|d| excluded(d) || marked(d))
         .map(|d| d.name.clone())
         .collect()
 }

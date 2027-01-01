@@ -45,11 +45,14 @@ impl Sets {
 
 impl CallTargetCollector {
     /// Walk the function `name`, its uses being its own. Only of a function
-    /// written out in production code is it known what becomes of it: one in a
-    /// test, in a macro's input or in another body belongs to what is around it.
+    /// written out in production code or in a helper file is it known what
+    /// becomes of it: one in a test, in a macro's input or in another body
+    /// belongs to what is around it. What a helper uses seeds no test: a test
+    /// reaches it by calling the helper (`inside_tests`).
     /// Operation: one condition around the walk, own calls in closures.
     pub(super) fn of_function(&mut self, name: &syn::Ident, walk: impl FnOnce(&mut Self)) {
-        if self.in_body || self.names.in_test || self.surroundings != Surroundings::Code {
+        let in_tests = self.names.in_test && !self.in_helper;
+        if self.in_body || in_tests || self.surroundings != Surroundings::Code {
             walk(self);
             return;
         }
@@ -58,8 +61,17 @@ impl CallTargetCollector {
             |own: &Sets, graph: &mut ReferenceGraph| own.add_to(graph, Some(&name.to_string()));
         let own = collect(self);
         keep(&own, &mut self.by_function.graph);
-        let add = |all: &mut Sets| all.absorb(own);
-        add(&mut self.by_function.together);
+        match self.in_helper {
+            true => self.inside_tests.absorb(own),
+            false => self.by_function.together.absorb(own),
+        }
+    }
+
+    /// Add what `sets` use as roots of the graph: they belong to no function
+    /// it holds.
+    /// Operation: delegation.
+    pub(super) fn root(&mut self, sets: &Sets) {
+        sets.add_to(&mut self.by_function.graph, None);
     }
 
     /// The graph of the functions walked. What the rest of the code uses are its
@@ -94,7 +106,9 @@ pub(crate) struct CallRings {
 impl CallRings {
     /// The rings among the declared functions for which `judged` holds. A name
     /// two functions have is not judged: `Term::hide` calling `sys::hide` would
-    /// look like one that calls itself.
+    /// look like one that calls itself. A function of a helper file
+    /// (`[tests] helper_paths`) is judged by what the tests use as well: what
+    /// it uses counts for them, so one calling itself would be its own user.
     /// Operation: candidate selection, own calls in closures.
     pub(crate) fn among(usage: &Usage<'_>, judged: impl Fn(&DeclaredFunction) -> bool) -> Self {
         let (declared, used) = (usage.functions(), usage.used_functions());
@@ -102,14 +116,20 @@ impl CallRings {
         for function in declared {
             *declarations.entry(&function.name).or_default() += 1;
         }
-        let is_open = |d: &&DeclaredFunction| {
-            judged(d) && declarations[d.name.as_str()] == 1 && used.any.production.contains(&d.name)
+        let helper_files = usage.helper_files();
+        let is_used = |d: &DeclaredFunction| {
+            let by_tests = helper_files.contains(&d.file) && used.any.tests.contains(&d.name);
+            used.any.production.contains(&d.name) || by_tests
         };
-        let open = declared.iter().filter(is_open);
-        let candidates: HashSet<String> = open.map(|d| d.name.clone()).collect();
+        let is_open =
+            |d: &&DeclaredFunction| judged(d) && declarations[d.name.as_str()] == 1 && is_used(d);
+        let open: Vec<&DeclaredFunction> = declared.iter().filter(is_open).collect();
+        let candidates: HashSet<String> = open.iter().map(|d| d.name.clone()).collect();
+        let in_helper_files = open.iter().filter(|d| helper_files.contains(&d.file));
+        let helpers: HashSet<String> = in_helper_files.map(|d| d.name.clone()).collect();
         let find = |graph: &ReferenceGraph| {
             let tested = liveness::resolve(graph, &candidates, &HashSet::new()).tests;
-            (liveness::rings(graph, &candidates), tested)
+            (liveness::rings_with(graph, &candidates, &helpers), tested)
         };
         let (rings, tested) = find(&used.graph);
         let outside = || {

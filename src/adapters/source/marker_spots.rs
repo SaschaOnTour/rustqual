@@ -51,12 +51,17 @@ impl<'a> Places<'a> {
     /// directly below its comment block, and ends with it. Above a statement it
     /// belongs to the item around it, up to the next one.
     /// Operation: three lookups over the items, own call in a closure.
-    pub(super) fn spot(&self, line: usize) -> MarkerSpot {
-        let line = self.block_ends.get(&line).copied().unwrap_or(line);
+    pub(super) fn spot(&self, annotation: usize) -> MarkerSpot {
+        let line = self
+            .block_ends
+            .get(&annotation)
+            .copied()
+            .unwrap_or(annotation);
         let code = || self.next_code(line);
         let Some(start) = code() else {
             return MarkerSpot {
                 last: line,
+                annotation,
                 ..MarkerSpot::at(line)
             };
         };
@@ -88,6 +93,7 @@ impl<'a> Places<'a> {
         MarkerSpot {
             inner_items: below.map(inner_items).unwrap_or_default(),
             line,
+            annotation,
             start: below.map_or(start, |item| item.start.max(line + 1)),
             header,
             header_column: below.map(|item| item.header_column),

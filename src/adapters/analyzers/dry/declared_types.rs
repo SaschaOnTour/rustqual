@@ -15,7 +15,9 @@ use super::inherited_allow::InheritedLevels;
 use super::{has_cfg_test, is_test_scope};
 use crate::adapters::shared::declared_type::{DeclaredType, TypeItemKind};
 use crate::adapters::shared::file_visitor::FileVisitor;
-use crate::adapters::shared::item_shape::{impl_item_attrs, item_attrs, trait_item_attrs};
+use crate::adapters::shared::item_shape::{
+    expr_attrs, impl_item_attrs, item_attrs, stmt_attrs, trait_item_attrs,
+};
 use crate::adapters::shared::use_tree::leaves;
 
 /// AST visitor collecting type and constant declarations with their metadata.
@@ -170,5 +172,36 @@ impl<'ast> Visit<'ast> for DeclaredTypeCollector {
         syn::visit::visit_trait_item(self, node);
         self.allow.leave(prev_allow);
         self.in_test = prev_in_test;
+    }
+
+    /// A statement, expression or arm only a test build has holds test code,
+    /// as the function declarations read it (`declared_functions`): a type
+    /// a `#[cfg(test)] { … }` block declares is a test's. An item statement
+    /// is decided by its own visit.
+    fn visit_stmt(&mut self, node: &'ast syn::Stmt) {
+        let attrs = match node {
+            syn::Stmt::Item(_) => &[][..],
+            other => stmt_attrs(other),
+        };
+        self.in_test_if(attrs, |c| syn::visit::visit_stmt(c, node));
+    }
+
+    fn visit_expr(&mut self, node: &'ast syn::Expr) {
+        self.in_test_if(expr_attrs(node), |c| syn::visit::visit_expr(c, node));
+    }
+
+    fn visit_arm(&mut self, node: &'ast syn::Arm) {
+        self.in_test_if(&node.attrs, |c| syn::visit::visit_arm(c, node));
+    }
+}
+
+impl DeclaredTypeCollector {
+    /// Walk `inner` as test code if `attrs` say only a test build has it.
+    /// Operation: flag around the walk.
+    fn in_test_if(&mut self, attrs: &[syn::Attribute], inner: impl FnOnce(&mut Self)) {
+        let before = self.in_test;
+        self.in_test = before || has_cfg_test(attrs);
+        inner(self);
+        self.in_test = before;
     }
 }

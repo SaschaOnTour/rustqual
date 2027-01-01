@@ -74,6 +74,9 @@ pub enum MarkerKind {
     Api,
     /// `// qual:test_helper` — test-helper exclusion.
     TestHelper,
+    /// `// qual:allow(unsafe)` — the CX-006 exclusion, reported only where it
+    /// stands twice.
+    AllowUnsafe,
 }
 
 impl MarkerKind {
@@ -86,6 +89,7 @@ impl MarkerKind {
             MarkerKind::Allow => "allow",
             MarkerKind::Api => "api",
             MarkerKind::TestHelper => "test_helper",
+            MarkerKind::AllowUnsafe => "allow_unsafe",
         }
     }
 }
@@ -181,6 +185,7 @@ impl OrphanSuppression {
         match self.marker {
             MarkerKind::Api => "qual:api".to_string(),
             MarkerKind::TestHelper => "qual:test_helper".to_string(),
+            MarkerKind::AllowUnsafe => "qual:allow(unsafe)".to_string(),
             MarkerKind::Allow => {
                 format!("qual:allow({allow_scope}{})", self.target_suffix())
             }

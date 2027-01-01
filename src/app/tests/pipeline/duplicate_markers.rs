@@ -20,14 +20,14 @@ fn kinds(found: &[OrphanSuppression]) -> Vec<(usize, OrphanKind)> {
 
 #[test]
 fn a_qual_allow_twice_in_one_block_is_a_duplicate() {
-    // Both stand in one comment block, which gives them its last line.
+    // Both stand in one comment block; the nearer one does the work.
     let code = "// qual:allow(complexity, magic_numbers) reason: \"one\"\n\
                 // qual:allow(complexity, magic_numbers) reason: \"two\"\n\
                 pub fn f(x: u32) -> u32 { if x > 1 { x * 4200 } else { 0 } }\n";
     let found = orphans(code);
-    assert_eq!(kinds(&found), [(2, OrphanKind::Duplicate)], "{found:?}");
+    assert_eq!(kinds(&found), [(1, OrphanKind::Duplicate)], "{found:?}");
     let reason = found[0].reason.as_deref().unwrap_or("");
-    assert!(reason.contains("again"), "{reason}");
+    assert!(reason.contains("again on line 2"), "{reason}");
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn a_bare_marker_twice_above_nothing_is_unattached_once() {
     let found = orphans("// qual:api\n// qual:api\npub use std::fmt;\n");
     let mut found = kinds(&found);
     found.sort_by_key(|(_, kind)| *kind == OrphanKind::Duplicate);
-    assert_eq!(found, [(2, OrphanKind::Stale), (2, OrphanKind::Duplicate)]);
+    assert_eq!(found, [(1, OrphanKind::Stale), (2, OrphanKind::Duplicate)]);
 }
 
 #[test]
@@ -143,4 +143,56 @@ fn markers_of_neighbouring_items_or_of_other_kinds_are_no_duplicates() {
             "{code}: {found:?}"
         );
     }
+}
+
+#[test]
+fn a_duplicate_is_shown_where_it_stands_not_where_its_block_ends() {
+    // A marker or a comment below the two moves the end of their block.
+    for below in ["// qual:api", "/// Keep this documentation", "// a comment"] {
+        let code = format!(
+            "// qual:allow(complexity, magic_numbers) reason: \"a\"\n\
+             // qual:allow(complexity, magic_numbers) reason: \"b\"\n\
+             {below}\n\
+             pub fn q(x: u32) -> u32 {{ x * 4200 }}\n"
+        );
+        let found = orphans(&code);
+        let duplicates = found.iter().filter(|o| o.kind == OrphanKind::Duplicate);
+        let lines: Vec<usize> = duplicates.map(|o| o.line).collect();
+        assert_eq!(lines.len(), 1, "{below}: {found:?}");
+        assert!(lines[0] <= 2, "{below}: {found:?}");
+    }
+    let code = "// qual:api\n// qual:api\n// qual:api\npub fn q() {}\n";
+    let found = orphans(code);
+    let mut lines: Vec<usize> = found.iter().map(|o| o.line).collect();
+    lines.sort();
+    assert_eq!(lines, [2, 3], "{found:?}");
+}
+
+#[test]
+fn a_bare_marker_twice_is_a_duplicate_with_test_quality_off() {
+    for marker in ["qual:api", "qual:test_helper"] {
+        let code = format!("// {marker}\n// {marker}\npub fn q() {{}}\n");
+        let syntax = syn::parse_file(&code).unwrap();
+        let parsed = vec![("src/lib.rs".to_string(), code.clone(), syntax)];
+        let mut config = Config::default();
+        config.test_quality.enabled = false;
+        let found = run_analysis(parsed, &config).findings.orphan_suppressions;
+        assert_eq!(
+            kinds(&found),
+            [(2, OrphanKind::Duplicate)],
+            "{marker}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn an_unsafe_marker_twice_is_a_duplicate() {
+    let code = "// qual:api\n// qual:allow(unsafe)\n// qual:allow(unsafe)\n\
+                pub fn f(x: &u8) -> u8 { unsafe { *std::ptr::from_ref(x) } }\n";
+    let found = orphans(code);
+    assert_eq!(kinds(&found), [(2, OrphanKind::Duplicate)], "{found:?}");
+    assert_eq!(found[0].marker_spec(""), "qual:allow(unsafe)");
+    let once = "// qual:api\n// qual:allow(unsafe)\n\
+                pub fn f(x: &u8) -> u8 { unsafe { *std::ptr::from_ref(x) } }\n";
+    assert_eq!(kinds(&orphans(once)), []);
 }

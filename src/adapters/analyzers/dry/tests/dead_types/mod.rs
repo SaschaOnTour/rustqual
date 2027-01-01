@@ -7,6 +7,7 @@
 
 mod exemptions;
 mod reachability;
+mod test_namesakes;
 
 use std::collections::HashSet;
 

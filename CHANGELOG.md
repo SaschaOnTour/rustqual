@@ -42,14 +42,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the index and of every file it was made from. While those contents hold, the
   index is used whatever the file dates say, so a fresh checkout or a restored
   cache no longer makes it outdated; once one differs, it is outdated whatever
-  the dates say, as a copy of the index is newer than code it no longer fits. It refuses an index that is already older
-  than the code or made from other code.
+  the dates say, as a copy of the index is newer than code it no longer fits. The
+  stamp names the files relative to the index's project, so it fits an analysis
+  of a part of it too. It refuses an index that is already older than the code,
+  that knows none of the analysed files, or that is one of the indexes given as
+  the stamp's path; it overwrites no file that is no stamp, refuses before it
+  writes any stamp, and reads no coverage report. Where the stamp says a file
+  changed but the index written again comes out the same, delete the stamp: the
+  message says so.
 - **A note when the index does not know a crate of the analysed code:** what that
   crate uses is judged by names, which can miss dead code. A fixture project in
   `tests/` is left out of it.
 - **Duplicate markers are reported (ORPHAN-001):** the same `qual:allow`,
-  `qual:api` or `qual:test_helper` twice for one item, in one comment block or in
-  two, is named on the one that does no work, in every format. Two pins of one
+  `qual:api`, `qual:test_helper` or `qual:allow(unsafe)` twice for one item, in one
+  comment block or in two, is named on the line where the one that does no work
+  stands, in every format, also with `[test_quality]` disabled. Two pins of one
   target (`max_function_lines=5` and `=8`) are two markers: which one works
   depends on the value.
 
@@ -71,13 +78,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   attribute arguments that do not read as keys and values counts too
   (`formats = { "email" => crate::is_email }`). In the registry these were 24 of
   the new findings in test code.
-- **What code no one sees in test code may call is possibly in use:** another
-  crate's macro handed no name (`libyaml_test_suite::test_parser!()`,
-  `cases!("cases.yaml")`) and `include!` may call a free function of their file
-  by name, so the free functions of the file's test code count as possibly used,
-  with an index or without. In production such a macro is a doctest of the README
-  or a generated table (`doc_comment::doctest!`), which calls nothing of its
-  file: taking it as a caller there hid 3,400 dead functions in the registry.
+- **Test code beside code no one sees is not judged:** another crate's macro
+  handed no name (`libyaml_test_suite::test_parser!()`, `cases!("cases.yaml")`)
+  and an `include!` anywhere in the file, also inside another macro, may use any
+  item of the file's test code, methods, types and fields included, so none of
+  them is reported dead, with an index or without. A file of
+  `[tests] helper_paths` counts as test code here. Nothing beyond the file is
+  taken as used. In production such a macro is a doctest of the README or a
+  generated table (`doc_comment::doctest!`), which uses nothing of its file:
+  taking it as a user there hid 3,400 dead functions in the registry.
 - **A derived `PartialEq` reads the fields of a type in test code:** tests compare
   through `prop_assert_eq!` and generic helpers the syntax does not see, and rustc
   counts the derive as a reader.
@@ -92,6 +101,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is judged by its use like any other.
 - **SARIF says "Reason:"** for an orphan marker, as GitHub does; both share one
   message now.
+- **A type declared in test code only owns no production code:** a test's
+  `struct Vec` made every `impl Vec` look like test code, and what production
+  used there was reported as used by tests only.
+- **An `#[allow(dead_code)]` on an inline module covers the files it mounts**,
+  as rustc applies it.
+- **A `proptest` strategy is read as code:** `prop_map(build)` uses `build`, and
+  a field it reads is read.
+- **What a helper of `[tests] helper_paths` uses is tested only once a test
+  reaches the helper:** what a helper no test calls used was counted as tested,
+  and helpers that only called each other counted as in use. The ring check of
+  DRY-002 now judges them, with its excuses (`#[allow(dead_code)]`, `qual:api`,
+  a leading `_`, exports, `main`).
+- **What a function declared in a test uses is used by tests:** a function only
+  such a local function called (`#[test] fn t() { fn local() { crate::rec() } }`)
+  was reported never called when it called itself; a `use … as` in a helper's
+  body or in such a local function was lost to the ring check as well.
+- **A file of a `tests/` folder that a library's unit tests mount is judged**, and
+  a module a file mounted by `#[path]` declares is looked for beside that file.
+- **A file the binary or the library mounts is production code**, also where a
+  test mounts it as well (`#[path = "../src/support.rs"] mod support;`): what
+  `main` used there was reported as used by tests only. So is a file an example
+  mounts; one a bench mounts stays test code, as the test harness builds it.
+- **`cfg` conditions are evaluated:** `cfg(test,)`, `cfg(r#test)`,
+  `cfg(all(test, true))`, `cfg(not(not(test)))`, `cfg(any(test, doctest))`,
+  `cfg(all(test, not(doctest)))`,
+  `cfg_attr(all(), cfg(test))` and `cfg_attr(not(test), cfg(any()))` are test
+  code; a `cfg_attr` whose condition no build satisfies (`any()`, `false`)
+  applies nothing, so `#[cfg_attr(any(), test)]` makes no test; one whose
+  condition does not parse (`version("1.80")`) applies what it names; and
+  `#[r#test]` is a test.
+- **A type a `#[cfg(test)]` block declares is test code**, as a function there
+  already was.
+- **A `qual:api` on a type named with a leading `_` is reported as having no
+  effect** unless it may excuse one of its fields.
+- **What the parameters of a `quickcheck!` test name stays in use** beside
+  the strategies read as code (`xs: Map` keeps its type in contact with the
+  test).
+- **The stamp names each file once however the analysed directory is spelled**
+  (`.`, a full path), and a file outside the part analysed keeps the hash it
+  had, also when that part is stamped again.
+- **A file mounted both plainly and by `#[path]`** keeps the modules of its
+  plain mount.
+- **The duplicate-marker check is linear:** 6,000 markers in one file take a
+  tenth of a second.
 
 ## [1.14.0] - 2026-12-28
 

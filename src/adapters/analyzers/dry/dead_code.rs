@@ -42,8 +42,12 @@ pub(crate) fn detect_dead_code(usage: &Usage<'_>) -> Vec<DeadCodeWarning> {
     // alive; what a `use` implies once its binding is consumed is in here.
     // See `call_targets::visit_item_use`.
     let mut used = usage.used_functions().any.clone();
-    // A test helper has its user in the tests, if one of them names it.
-    let serves = |d: &DeclaredFunction| d.is_test_helper && used.tests.contains(&d.name);
+    // A test helper has its user in the tests, if one of them names it; one
+    // of a helper file only if a test reaches it, which the rings decide.
+    let in_helper_file = |d: &DeclaredFunction| usage.helper_files().contains(&d.file);
+    let serves = |d: &DeclaredFunction| {
+        d.is_test_helper && !in_helper_file(d) && used.tests.contains(&d.name)
+    };
     let judged = |d: &DeclaredFunction| !should_exclude_uncalled(d) && !serves(d);
     let rings = CallRings::among(usage, judged);
     rings.take_out_of(&mut used);

@@ -179,7 +179,7 @@ by the same limits as production. Field names mirror `[complexity]` and
 | `max_function_lines` | `[complexity].max_function_lines` | `LONG_FN` limit for test fns |
 | `file_length` | `[srp].file_length` | `SRP_MODULE` file-length limit for test files |
 | `min_tokens` | `[duplicates].min_tokens` | Tokens a test fn needs for `DRY-001`, and a statement window in one for `DRY-003` |
-| `helper_paths` | `[]` | Globs of files that tests share but that are no test code (a crate of test helpers): checked like production code, their items count as marked `qual:test_helper`, what they use counts as used by tests; a `qual:test_helper` there is reported as having no effect. Production must not call into them: what a helper production calls uses is then reported as used by tests only |
+| `helper_paths` | `[]` | Globs of files that tests share but that are no test code (a crate of test helpers): checked like production code, their items count as marked `qual:test_helper`, what they use counts as used by tests; a `qual:test_helper` there is reported as having no effect. What a helper uses counts as tested only once a test reaches the helper; helpers that only call each other are dead, as in production code. Production must not call into them: what a helper production calls uses is then reported as used by tests only |
 
 With `min_tokens` set, a production/test pair is reported only if each side
 meets its own threshold. Test code is recognised as everywhere else in

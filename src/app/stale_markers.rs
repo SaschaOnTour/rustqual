@@ -80,8 +80,11 @@ pub(crate) fn detect_stale_marker_orphans(ctx: &MarkerContext<'_>) -> Vec<Orphan
             return Vec::new();
         }
         let marked = collect_marked(ctx, marker);
-        let mut out = attached_orphans(&marked, ctx, marker);
-        out.extend(unattached_orphans(&marked, lines_for(ctx, marker), marker));
+        let lines = lines_for(ctx, marker);
+        let owners = nearest_owners(&marked, lines, marker);
+        let blocks = Blocks::of(lines);
+        let mut out = attached_orphans(&owners, &blocks, ctx, marker);
+        out.extend(unattached_orphans(&marked, &owners, &blocks, lines, marker));
         out
     };
     // A declaration can carry BOTH markers; each is judged on its own, or the
@@ -95,14 +98,15 @@ pub(crate) fn detect_stale_marker_orphans(ctx: &MarkerContext<'_>) -> Vec<Orphan
 /// Markers a declaration claims, with the verdict for each.
 /// Integration: nearest-owner resolution + per-owner classification.
 fn attached_orphans(
-    marked: &[Marked<'_>],
+    owners: &[(usize, &Marked<'_>)],
+    blocks: &Blocks<'_>,
     ctx: &MarkerContext<'_>,
     marker: MarkerKind,
 ) -> Vec<OrphanSuppression> {
-    let lines = lines_for(ctx, marker);
-    nearest_owners(marked, lines, marker)
-        .into_iter()
-        .filter_map(|(line, m)| {
+    owners
+        .iter()
+        .filter_map(|&(line, m)| {
+            let line = blocks.first(m.file, line);
             let by_path = marker == MarkerKind::TestHelper && ctx.helper_files.contains(m.file);
             let verdict = match by_path {
                 true => Some(Verdict::NoEffectOnExempt { why: BY_PATH }),
@@ -174,16 +178,21 @@ fn carries(m: &Marked<'_>, marker: MarkerKind) -> bool {
 /// Operation: one pass over the spots, own calls in closures.
 fn unattached_orphans(
     marked: &[Marked<'_>],
+    owners: &[(usize, &Marked<'_>)],
+    blocks: &Blocks<'_>,
     lines: &MarkerLines,
     marker: MarkerKind,
 ) -> Vec<OrphanSuppression> {
     let what = marker_word(marker);
     // Only a declaration that actually carries THIS marker claims its line — one
     // marked `qual:api` must not make a neighbouring `qual:test_helper` look
-    // attached.
+    // attached. Each block's owner is found once (`nearest_owners`).
+    let claimed = owners.iter().map(|&(line, m)| ((m.file, line), m.display));
     let owners = Owners {
         marked: marked.iter().filter(|m| carries(m, marker)).collect(),
+        claimed: claimed.collect(),
         lines,
+        blocks,
     };
     let bare = |file: &String, line, reason, kind| OrphanSuppression {
         marker,
@@ -202,7 +211,7 @@ fn unattached_orphans(
         for spot in spots {
             let first = seen.insert((file.as_str(), spot.line));
             let judged = judge_spot(&owners, what, (file, spot), first);
-            out.extend(judged.map(|(reason, kind)| bare(file, spot.line, reason, kind)));
+            out.extend(judged.map(|(reason, kind)| bare(file, spot.annotation, reason, kind)));
         }
     }
     out
@@ -219,12 +228,13 @@ fn judge_spot(
     (file, spot): (&str, &MarkerSpot),
     first: bool,
 ) -> Option<(String, OrphanKind)> {
-    let of_block = owners.of_block(file, spot.line);
+    let of_block = owners.claimed.get(&(file, spot.line)).copied();
     let again = |name, line| Some((duplicate_reason(what, name, line), OrphanKind::Duplicate));
+    let first_of_block = owners.blocks.first(file, spot.line);
     match (first, of_block) {
         (true, Some(_)) => None,
-        (false, Some((name, line))) => again(name, line),
-        (false, None) => again("", spot.line),
+        (false, Some(name)) => again(name, first_of_block),
+        (false, None) => again("", first_of_block),
         (true, None) => match owners.nearer(file, spot) {
             Some((name, line)) => again(name, line),
             None => Some((
@@ -238,20 +248,13 @@ fn judge_spot(
 /// The declarations carrying a marker, to find the one a marker belongs to.
 struct Owners<'a> {
     marked: Vec<&'a Marked<'a>>,
+    /// The declaration each comment block (file, last line) claims.
+    claimed: HashMap<(&'a str, usize), &'a str>,
     lines: &'a MarkerLines,
+    blocks: &'a Blocks<'a>,
 }
 
 impl Owners<'_> {
-    /// The declaration the comment block ending on `line` claims: its name
-    /// and that line.
-    /// Operation: search, the attachment delegated.
-    fn of_block(&self, file: &str, line: usize) -> Option<(&str, usize)> {
-        let claims = |m: &&&Marked<'_>| {
-            m.file == file && marker_of(self.lines, m.file, (m.line, Some(m.column))) == Some(line)
-        };
-        self.marked.iter().find(claims).map(|m| (m.display, line))
-    }
-
     /// The declaration `spot` reaches though a nearer marker of its kind
     /// took it: its name and the line of that marker.
     /// Operation: search, the attachment delegated.
@@ -261,7 +264,35 @@ impl Owners<'_> {
         };
         let owner = self.marked.iter().find(named)?;
         let line = marker_of(self.lines, owner.file, (owner.line, Some(owner.column)))?;
-        (line != spot.line).then_some((owner.display, line))
+        (line != spot.line).then_some((owner.display, self.blocks.first(file, line)))
+    }
+}
+
+/// The line of the first marker of each comment block, by file and the
+/// block's last line: where a finding about the block's marker points.
+struct Blocks<'a> {
+    first: HashMap<(&'a str, usize), usize>,
+}
+
+impl<'a> Blocks<'a> {
+    /// Operation: one pass over the spots.
+    fn of(lines: &'a MarkerLines) -> Self {
+        let mut first: HashMap<(&str, usize), usize> = HashMap::new();
+        for (file, spots) in lines {
+            for spot in spots {
+                let entry = first
+                    .entry((file.as_str(), spot.line))
+                    .or_insert(spot.annotation);
+                *entry = (*entry).min(spot.annotation);
+            }
+        }
+        Self { first }
+    }
+
+    /// The first marker of the block ending on `line`, or that line.
+    /// Operation: lookup.
+    fn first(&self, file: &str, line: usize) -> usize {
+        self.first.get(&(file, line)).copied().unwrap_or(line)
     }
 }
 
@@ -272,9 +303,7 @@ fn duplicate_reason(what: &str, name: &str, nearer: usize) -> String {
         true => String::new(),
         false => format!(" above {name}"),
     };
-    format!(
-        "{what} stands again{above} (in the comment block ending on line {nearer}) — remove one"
-    )
+    format!("{what} stands again{above} (as on line {nearer}) — remove one")
 }
 
 /// Why a `qual:test_helper` in a file of `[tests].helper_paths` does nothing.

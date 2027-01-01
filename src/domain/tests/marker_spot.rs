@@ -3,6 +3,7 @@ use crate::domain::MarkerSpot;
 /// A marker on line 2, an item from line 3 to 20 with its name on line 8.
 const SPOT: MarkerSpot = MarkerSpot {
     line: 2,
+    annotation: 2,
     start: 3,
     header: 8,
     header_column: None,
@@ -69,6 +70,7 @@ fn a_bare_line_is_a_plain_window() {
 fn a_column_tells_two_items_on_one_line_apart() {
     let spot = MarkerSpot {
         line: 1,
+        annotation: 1,
         start: 2,
         header: 2,
         header_column: Some(7),

@@ -107,3 +107,77 @@ fn a_package_inside_a_tests_folder_is_unmounted_whole() {
         ]
     );
 }
+
+const SHARED_WITH_PRODUCTION: &[ClassifyCase] = &[
+    (
+        "a file a binary and a test both mount is production",
+        &[
+            ("src/main.rs", "mod support;\nfn main() { support::go() }"),
+            (
+                "src/support.rs",
+                "pub fn go() { probe::real() }\nmod probe;",
+            ),
+            ("src/support/probe.rs", "pub fn real() {}"),
+            ("src/probe.rs", "pub fn real() {}"),
+            (
+                "tests/suite.rs",
+                "#[path = \"../src/support.rs\"]\nmod support;\n#[test] fn t() { support::go() }",
+            ),
+        ],
+        &["tests/suite.rs"],
+        &["src/support.rs", "src/support/probe.rs"],
+    ),
+    (
+        "behind a `#[cfg(test)]` of the binary it stays test code",
+        &[
+            ("src/main.rs", "#[cfg(test)]\nmod support;\nfn main() {}"),
+            ("src/support.rs", "mod probe;"),
+            ("src/support/probe.rs", "pub fn real() {}"),
+        ],
+        &["src/support.rs", "src/support/probe.rs"],
+        &[],
+    ),
+    (
+        "a file a bench and a test mount stays test code",
+        &[
+            ("src/lib.rs", ""),
+            (
+                "benches/speed.rs",
+                "#[path = \"../tests/common/mod.rs\"]\nmod common;\nfn main() {}",
+            ),
+            ("tests/common/mod.rs", "pub fn fixture() {}"),
+            (
+                "tests/it.rs",
+                "mod common;\n#[test] fn t() { common::fixture() }",
+            ),
+        ],
+        &["tests/common/mod.rs", "tests/it.rs"],
+        &[],
+    ),
+    (
+        "a file an example and a test mount is production",
+        &[
+            ("src/lib.rs", ""),
+            ("examples/demo.rs", "#[path = \"../tests/common/mod.rs\"]\nmod common;\nfn main() { common::fixture() }"),
+            ("tests/common/mod.rs", "pub fn fixture() {}"),
+            ("tests/it.rs", "mod common;\n#[test] fn t() { common::fixture() }"),
+        ],
+        &["tests/it.rs"],
+        &["tests/common/mod.rs"],
+    ),
+    (
+        "a file that says `#![cfg(test)]` stays test code",
+        &[
+            ("src/lib.rs", "mod checks;"),
+            ("src/checks.rs", "#![cfg(test)]\nmod deeper;"),
+            ("src/checks/deeper.rs", "pub fn real() {}"),
+        ],
+        &["src/checks.rs", "src/checks/deeper.rs"],
+        &[],
+    ),
+];
+
+#[test]
+fn a_file_production_mounts_is_production_whatever_a_test_mounts() {
+    assert_classification(SHARED_WITH_PRODUCTION);
+}

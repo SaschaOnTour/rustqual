@@ -147,13 +147,16 @@ fn marked_types<'a>(
             is_api: d.is_api,
             is_test_helper: d.is_test_helper,
             // Mirrors `dead_types::excluded` minus the marker flags.
+            // A leading `_` excuses the type, not its fields: a marker that
+            // may excuse one of them has work to do.
             exempt: match d.is_test {
                 true => Some(IN_TEST_CODE),
-                false => (d.dead_code_exempt).then_some(
-                    "it is already exempt from the dead-type check (exempt from dead-code \
+                false => (d.dead_code_exempt || d.name.starts_with('_') && excuses(d).is_none())
+                    .then_some(
+                        "it is already exempt from the dead-type check (exempt from dead-code \
                      analysis: an #[allow(dead_code)] in force, or an export such as \
                      #[no_mangle] or #[wasm_bindgen]; or its name starts with `_`)",
-                ),
+                    ),
             },
             used: production_use(ctx, (&d.file, (d.line, d.column), &d.name), || {
                 attributed_use(&d.name, &d.name, ctx.prod_refs, ambiguous)

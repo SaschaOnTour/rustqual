@@ -39,7 +39,64 @@ pub(crate) fn collect_cfg_test_file_paths_from_refs(parsed: &ParsedRefs<'_>) -> 
     set.extend(inner_cfg_test_files(parsed));
     set.extend(integration_test_files(parsed));
     propagate_cfg_test_through_plain_mods(parsed, &resolver, &mut set);
+    let production = production_files(parsed, &resolver, &set);
+    set.retain(|path| !production.contains(path));
     set
+}
+
+/// Whether a crate root is built without `test`: a library, a binary, an
+/// example. A bench is built by the test harness, unless `Cargo.toml` says
+/// otherwise, which rustqual does not read.
+/// Operation: path comparisons.
+fn is_build_root(root: &str) -> bool {
+    let at = |file: &str| root == file || root.ends_with(&format!("/{file}"));
+    let within = |dir: &str| root.starts_with(dir) || root.contains(&format!("/{dir}"));
+    at("src/lib.rs") || at("src/main.rs") || within("src/bin/") || within("examples/")
+}
+
+/// The files a build without `test` compiles: the roots of the libraries and
+/// binaries, and what they mount through `mod`s no `#[cfg(test)]` leaves out,
+/// down to a file that says `#![cfg(test)]`. A file a test mounts as well
+/// (`#[path = "../src/support.rs"] mod support;`) is still one of them.
+/// Operation: worklist over the module tree, own calls in closures.
+fn production_files(
+    parsed: &ParsedRefs<'_>,
+    resolver: &ChildPathResolver<'_>,
+    tests: &HashSet<String>,
+) -> HashSet<String> {
+    let files: std::collections::HashMap<&str, &syn::File> =
+        parsed.iter().map(|(p, f)| (*p, *f)).collect();
+    let in_test_build = |path: &str| {
+        files
+            .get(path)
+            .is_none_or(|f| super::cfg_test::has_cfg_test(&f.attrs))
+    };
+    let is_production_root =
+        |root: &&str| is_build_root(root) && !tests.contains(*root) && !in_test_build(root);
+    let mut open: Vec<String> = resolver
+        .crate_roots()
+        .filter(is_production_root)
+        .map(String::from)
+        .collect();
+    let mut found: HashSet<String> = open.iter().cloned().collect();
+    let in_production =
+        |e: &ExternalMod<'_>| !e.under_cfg_test && !super::cfg_test::has_cfg_test(&e.item.attrs);
+    while let Some(path) = open.pop() {
+        let Some(file) = files.get(path.as_str()) else {
+            continue;
+        };
+        let mods = external_mods(&file.items).into_iter().filter(in_production);
+        let children = mods.filter_map(|e| resolver.resolve(&path, &e.inline_stack, e.item));
+        for child in children
+            .filter(|child| !in_test_build(child))
+            .collect::<Vec<_>>()
+        {
+            if found.insert(child.clone()) {
+                open.push(child);
+            }
+        }
+    }
+    found
 }
 
 /// Files with a top-level `#![cfg(test)]` inner attribute — the Rust
@@ -123,7 +180,8 @@ fn integration_test_files(parsed: &ParsedRefs<'_>) -> HashSet<String> {
 /// Cargo builds `tests/<name>.rs` and `tests/<name>/main.rs` as test targets,
 /// together with the modules they declare; anything else there (the inputs
 /// of trybuild or compiletest, each a program of its own, unused items often
-/// the point of it) is no code of the package. A test target declared with
+/// the point of it) is no code of the package, unless another crate root
+/// mounts it. A test target declared with
 /// another `path` in `Cargo.toml` is among them, which only withholds findings.
 /// Operation: the targets, their modules, the rest, own calls in closures.
 pub(crate) fn unmounted_test_files(parsed: &ParsedRefs<'_>) -> HashSet<String> {
@@ -132,6 +190,11 @@ pub(crate) fn unmounted_test_files(parsed: &ParsedRefs<'_>) -> HashSet<String> {
     let all = integration_test_files(parsed);
     let is_target = |path: &&String| is_test_target(path, &roots);
     let mut mounted: HashSet<String> = all.iter().filter(is_target).cloned().collect();
+    // What a crate root outside `tests/` mounts (`#[path = "../tests/x.rs"]
+    // mod x;` in a library's unit tests) is compiled too; a package inside
+    // `tests/` is a fixture, its roots no targets.
+    let outside = resolver.crate_roots().filter(|root| !all.contains(*root));
+    mounted.extend(outside.map(str::to_string));
     propagate_cfg_test_through_plain_mods(parsed, &resolver, &mut mounted);
     all.difference(&mounted).cloned().collect()
 }
@@ -167,6 +230,9 @@ fn is_test_target(path: &str, package_roots: &HashSet<String>) -> bool {
 pub(crate) struct ExternalMod<'a> {
     pub(crate) inline_stack: Vec<String>,
     pub(crate) under_cfg_test: bool,
+    /// The inline `mod {}` blocks around the declaration, outermost first:
+    /// their attributes (a lint level) cover it too.
+    pub(crate) enclosing: Vec<&'a syn::ItemMod>,
     pub(crate) item: &'a syn::ItemMod,
 }
 
@@ -174,12 +240,18 @@ pub(crate) struct ExternalMod<'a> {
 /// `mod {}` blocks. A declaration nested in one is a real declaration: it just
 /// needs the enclosing chain to locate its file, since a module's children live
 /// in *its* directory, not the file's.
+/// Trivial: the walk from the file's top.
+pub(crate) fn external_mods(items: &[syn::Item]) -> Vec<ExternalMod<'_>> {
+    mods_within(items, &[], false, &[])
+}
+
 /// Integration: per-item delegation.
 // qual:recursive
-pub(crate) fn external_mods<'a>(
+fn mods_within<'a>(
     items: &'a [syn::Item],
     inline_stack: &[String],
     under_cfg_test: bool,
+    enclosing: &[&'a syn::ItemMod],
 ) -> Vec<ExternalMod<'a>> {
     items
         .iter()
@@ -187,7 +259,7 @@ pub(crate) fn external_mods<'a>(
             syn::Item::Mod(m) => Some(m),
             _ => None,
         })
-        .flat_map(|m| mod_declarations(m, inline_stack, under_cfg_test))
+        .flat_map(|m| mod_declarations(m, inline_stack, under_cfg_test, enclosing))
         .collect()
 }
 
@@ -200,19 +272,23 @@ fn mod_declarations<'a>(
     m: &'a syn::ItemMod,
     inline_stack: &[String],
     under_cfg_test: bool,
+    enclosing: &[&'a syn::ItemMod],
 ) -> Vec<ExternalMod<'a>> {
     let declaration = || {
         vec![ExternalMod {
             inline_stack: inline_stack.to_vec(),
             under_cfg_test,
+            enclosing: enclosing.to_vec(),
             item: m,
         }]
     };
     let descend = |inner: &'a [syn::Item]| {
-        external_mods(
+        let enclosing = [enclosing, &[m]].concat();
+        mods_within(
             inner,
             &child_stack(inline_stack, m),
             under_cfg_test || super::cfg_test::has_cfg_test(&m.attrs),
+            &enclosing,
         )
     };
     m.content
@@ -240,7 +316,7 @@ fn direct_cfg_test_files(
     parsed
         .iter()
         .flat_map(|(path, file)| {
-            external_mods(&file.items, &[], false)
+            external_mods(&file.items)
                 .into_iter()
                 .filter(&is_cfg_test)
                 .filter_map(|e| resolver.resolve(path, &e.inline_stack, e.item))
@@ -268,7 +344,7 @@ fn propagate_cfg_test_through_plain_mods(
                     .map(|f| (parent_path, *f))
             })
             .flat_map(|(parent_path, file)| {
-                external_mods(&file.items, &[], false)
+                external_mods(&file.items)
                     .into_iter()
                     .filter_map(|e| resolver.resolve(parent_path, &e.inline_stack, e.item))
                     .collect::<Vec<_>>()

@@ -125,6 +125,7 @@ fn a_coverage_marker_reaches_up_to_its_items_end() {
     let judged = |unmeasured_column: usize| {
         let spot = MarkerSpot {
             line: 5,
+            annotation: 5,
             start: 6,
             header: 6,
             header_column: Some(4),

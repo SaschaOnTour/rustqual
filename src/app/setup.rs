@@ -19,7 +19,7 @@ pub(crate) fn setup_config(cli: &Cli) -> Result<Config, i32> {
     apply_cli_overrides(&mut config, cli);
     validate_config(&config)?;
     read_coverage_report(&mut config, cli)?;
-    config.read_index(&cli.path).map_err(report_config_error)?;
+    read_index(&mut config, cli)?;
     config.root = cli.path.clone();
     Ok(config)
 }
@@ -87,13 +87,24 @@ fn validate_config(config: &Config) -> Result<(), i32> {
         .map_err(report_config_error)
 }
 
+/// Read the SCIP indexes for the analysis; `--stamp-index` reads each
+/// itself, as it judges it.
+/// Operation: mode test, the read delegated.
+fn read_index(config: &mut Config, cli: &Cli) -> Result<(), i32> {
+    if cli.stamp_index {
+        return Ok(());
+    }
+    config.read_index(&cli.path).map_err(report_config_error)
+}
+
 /// Read the coverage report asked for, once (in watch mode from a file
 /// only, as every run reads it again): a report that is no JSON export
 /// (LCOV, which is no longer read) stops the run, as an index does;
-/// `--explain` reads no report and is not stopped by one.
+/// `--explain` and `--stamp-index` read no report and are not stopped by
+/// one (a pipe would keep the stamp waiting for its writer).
 /// Operation: mode tests, the read and the check delegated.
 fn read_coverage_report(config: &mut Config, cli: &Cli) -> Result<(), i32> {
-    if cli.explain.is_some() {
+    if cli.explain.is_some() || cli.stamp_index {
         return Ok(());
     }
     match cli.watch {

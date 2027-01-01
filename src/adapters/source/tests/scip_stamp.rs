@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 /// A project `here` with `src/lib.rs` and an index of it, older than the file.
-fn project() -> (tempfile::TempDir, PathBuf, String) {
+pub(super) fn project() -> (tempfile::TempDir, PathBuf, String) {
     let dir = tempfile::Builder::new()
         .prefix("scip_")
         .tempdir()
@@ -27,7 +27,7 @@ fn project() -> (tempfile::TempDir, PathBuf, String) {
 }
 
 /// Set the time of `path` to `seconds` from now.
-fn later(path: &Path, seconds: u64) {
+pub(super) fn later(path: &Path, seconds: u64) {
     let file = std::fs::File::options()
         .write(true)
         .open(path)
@@ -36,13 +36,13 @@ fn later(path: &Path, seconds: u64) {
     file.set_modified(time).expect("set the time");
 }
 
-fn outdated(path: &str, root: &Path) -> Vec<String> {
+pub(super) fn outdated(path: &str, root: &Path) -> Vec<String> {
     let paths = [path.to_string()];
     let read = ScipIndex::read(&paths, root, &collect_rust_files(root));
     read.expect("an index").outdated
 }
 
-fn stamp(path: &str, root: &Path) -> Result<Vec<String>, String> {
+pub(super) fn stamp(path: &str, root: &Path) -> Result<Vec<String>, String> {
     scip_inputs::stamp(&[path.to_string()], root, &collect_rust_files(root))
 }
 

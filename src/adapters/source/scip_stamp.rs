@@ -20,18 +20,21 @@ const ABSENT: &str = "absent";
 /// The first line, so that another file of that name is no stamp.
 const HEADER: &str = "rustqual SCIP stamp 1";
 
-/// Write the stamp of the index at `index` with these bytes and `inputs`, by
-/// name; the path of the stamp.
-/// Operation: format and write.
-pub(super) fn write(
-    index: &str,
-    bytes: &[u8],
-    inputs: &[(String, PathBuf)],
-) -> Result<String, String> {
-    let path = format!("{index}.stamp");
-    let text = stamp_of(bytes, inputs);
-    std::fs::write(&path, text).map_err(|e| format!("cannot write {path}: {e}"))?;
-    Ok(path)
+/// Where the stamp of the index at `index` is written.
+/// Operation: format.
+pub(super) fn target(index: &str) -> String {
+    format!("{index}.stamp")
+}
+
+/// Write `text` to `path` whole or not at all: to a file beside it first,
+/// then moved over; `path` as written.
+/// Operation: write and rename.
+pub(super) fn publish(path: &str, text: &str) -> Result<String, String> {
+    let beside = format!("{path}.new");
+    let failed = |e: std::io::Error| format!("cannot write {path}: {e}");
+    std::fs::write(&beside, text).map_err(failed)?;
+    std::fs::rename(&beside, path).map_err(failed)?;
+    Ok(path.to_string())
 }
 
 /// What the stamp beside an index says about it.
@@ -43,6 +46,8 @@ pub(super) enum Stamp {
     Changed(Vec<String>),
     /// No stamp, or one of another index: it says nothing.
     Silent,
+    /// A file where the stamp would be that is no stamp.
+    Foreign,
 }
 
 /// What the stamp beside the index at `index` says, for these bytes and
@@ -51,12 +56,18 @@ pub(super) enum Stamp {
 pub(super) fn check(
     index: &str,
     bytes: &[u8],
+    base: &Path,
     inputs: impl FnOnce() -> Vec<(String, PathBuf)>,
 ) -> Stamp {
-    let Ok(stored) = std::fs::read_to_string(format!("{index}.stamp")) else {
+    let path = target(index);
+    if !Path::new(&path).exists() {
         return Stamp::Silent;
-    };
-    let current = stamp_of(bytes, &inputs());
+    }
+    let stored = std::fs::read_to_string(&path).unwrap_or_default();
+    if stored.lines().next() != Some(HEADER) {
+        return Stamp::Foreign;
+    }
+    let current = text(bytes, &inputs());
     let head = |text: &str| text.lines().take(2).map(str::to_string).collect::<Vec<_>>();
     let entries = |text: &str| -> BTreeMap<String, String> {
         let entry = |line: &str| line.split_once(' ').map(|(h, n)| (n.into(), h.into()));
@@ -75,24 +86,49 @@ pub(super) fn check(
         other.get(name).map_or(ABSENT, String::as_str) != hash
     };
     let changed = now.iter().filter(|(name, hash)| differs(name, hash, &then));
+    // An input this analysis does not reach (another part of the project)
+    // is read where the stamp names it.
     let gone = then.iter().filter(|(name, _)| !now.contains_key(*name));
-    let gone = gone.filter(|(name, hash)| differs(name, hash, &now));
+    let on_disk = |name: &String| file_hash(&base.join(name));
+    let gone = gone.filter(|(name, hash)| on_disk(name) != **hash);
     let mut names: Vec<String> = changed.chain(gone).map(|(name, _)| name.clone()).collect();
     names.sort();
-    Stamp::Changed(names)
+    // Only the names differ (another part analysed, another spelling of a
+    // file): what is there is what was stamped.
+    match names.is_empty() {
+        true => Stamp::Fits,
+        false => Stamp::Changed(names),
+    }
+}
+
+/// The names the stamp beside the index at `index` lists, if there is one.
+/// Operation: read and split.
+pub(super) fn stamped_names(index: &str) -> Vec<String> {
+    let stored = std::fs::read_to_string(target(index)).unwrap_or_default();
+    let name = |line: &str| line.split_once(' ').map(|(_, name)| name.to_string());
+    match stored.lines().next() == Some(HEADER) {
+        true => stored.lines().skip(2).filter_map(name).collect(),
+        false => Vec::new(),
+    }
 }
 
 /// The text of a stamp: the header, the hash of the index, then one line for
 /// each input in the order given.
 /// Operation: one line per input, own call in the closure.
-fn stamp_of(bytes: &[u8], inputs: &[(String, PathBuf)]) -> String {
-    let hash_of = |file: &Path| std::fs::read(file).ok().map(|bytes| content_hash(&bytes));
+pub(super) fn text(bytes: &[u8], inputs: &[(String, PathBuf)]) -> String {
     let mut text = format!("{HEADER}\nindex {}\n", content_hash(bytes));
     for (name, file) in inputs {
-        let hash = hash_of(file).unwrap_or_else(|| ABSENT.to_string());
+        let hash = file_hash(file);
         text.push_str(&format!("{hash} {name}\n"));
     }
     text
+}
+
+/// The hash of a file's contents, or `ABSENT`.
+/// Operation: read and hash.
+fn file_hash(file: &Path) -> String {
+    let hashed = std::fs::read(file).ok().map(|bytes| content_hash(&bytes));
+    hashed.unwrap_or_else(|| ABSENT.to_string())
 }
 
 /// Where 64-bit FNV-1a starts, and what it multiplies by.

@@ -22,9 +22,11 @@ use super::use_bindings::DeclaredNames;
 pub(crate) fn collect_function_uses(
     parsed: &[(String, String, syn::File)],
     cfg_test_files: &HashSet<String>,
+    helper_files: &HashSet<String>,
     declared: &Rc<DeclaredNames>,
 ) -> FunctionUses {
     let mut collector = CallTargetCollector {
+        helper_files: helper_files.clone(),
         own_macros: OwnMacros::of(collect_macro_bodies(parsed), &declared.renames),
         declared: Rc::clone(declared),
         components: collect_components(parsed, cfg_test_files),
@@ -33,7 +35,13 @@ pub(crate) fn collect_function_uses(
     collector.names = collect_split(parsed, cfg_test_files, &mut collector);
     let mut graph = collector.graph_of_functions();
     collector.settle_definitions();
-    graph.implied = collector.names.uses.renames();
+    // The renames of every body, a helper's and a test's local function's
+    // included, whose uses are kept apart (`inside_tests`).
+    let mut uses = collector.names.uses.clone();
+    let inside = collector.inside_tests.calls.uses.clone();
+    uses.record(false, inside.production);
+    uses.record(true, inside.tests);
+    graph.implied = uses.renames();
     FunctionUses {
         graph,
         calls: collector.names,

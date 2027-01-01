@@ -63,7 +63,8 @@ pub(crate) struct JsonArchitectureFinding {
 /// — a per-reporter view type on the public `ReporterImpl` trait.
 #[derive(serde::Serialize)]
 pub struct JsonOrphanSuppression {
-    /// Which annotation is stale: `"allow"`, `"api"`, or `"test_helper"` —
+    /// Which annotation is reported: `"allow"`, `"api"`, `"test_helper"`, or
+    /// `"allow_unsafe"` (only as a duplicate) —
     /// without it a consumer cannot tell a bare `qual:api` marker (no
     /// dimensions, no target) from a blanket `qual:allow`.
     pub(crate) marker: &'static str,

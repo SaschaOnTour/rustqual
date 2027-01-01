@@ -72,7 +72,7 @@ fn collected_calls(code: &str) -> (HashSet<String>, HashSet<String>) {
     let parsed = parse(code);
     let cfg_test_files = collect_cfg_test_file_paths(&parsed);
     let names = collect_declared_names(&parsed).into();
-    let calls = collect_function_uses(&parsed, &cfg_test_files, &names).calls;
+    let calls = collect_function_uses(&parsed, &cfg_test_files, &HashSet::new(), &names).calls;
     (calls.refs.production, calls.refs.tests)
 }
 

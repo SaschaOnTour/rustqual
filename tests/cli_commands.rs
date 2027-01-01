@@ -306,3 +306,17 @@ fn a_duplicate_marker_is_named_in_every_format() {
     let listed = rustqual(dir.path(), &["--findings", "--no-fail"]);
     assert!(stdout(&listed).contains("duplicate"), "{}", stdout(&listed));
 }
+
+#[test]
+fn stamping_an_index_reads_no_coverage_report() {
+    let dir = project();
+    let index = dir.path().join("index.scip");
+    std::fs::write(&index, index_of(dir.path())).unwrap();
+    written_in(&index, 5);
+    // A report that would stop an analysis (no JSON export) stops no stamp.
+    std::fs::write(dir.path().join("report.txt"), "legacy").unwrap();
+    let config = "[test_quality]\ncoverage_file = \"report.txt\"\n";
+    std::fs::write(dir.path().join("rustqual.toml"), config).unwrap();
+    let stamped = rustqual(dir.path(), &["--scip", "index.scip", "--stamp-index"]);
+    assert!(stamped.status.success(), "{}", stderr(&stamped));
+}

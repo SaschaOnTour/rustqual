@@ -13,7 +13,6 @@ use super::paths::form_of_path;
 use super::scopes::Locals;
 use crate::adapters::analyzers::dry::attribute_refs::attribute_refs;
 use crate::adapters::analyzers::dry::split_names::{test_scoped_visits, SplitNames};
-use crate::adapters::analyzers::dry::unseen_code::writes_unseen_code;
 use crate::adapters::shared::cfg_test::{applied_metas, is_test_scope};
 use crate::adapters::shared::item_shape::item_attrs;
 
@@ -57,20 +56,6 @@ impl FileContexts {
         collector.names.in_test = in_test_file;
         collector.found.in_test_file = in_test_file;
         collector.visit_file(file);
-        // Code a macro writes unseen in test code may name any declaration
-        // of the file's test code.
-        if writes_unseen_code(file, own_macros, in_test_file) {
-            let found = &collector.found;
-            let in_test = |place: &Place| {
-                found
-                    .contexts
-                    .get(place)
-                    .map_or(in_test_file, |c| c.in_test)
-            };
-            let declared = found.owners.iter().map(|(place, _)| *place);
-            let declared: Vec<Place> = declared.filter(in_test).collect();
-            collector.found.handed_to_macros.extend(declared);
-        }
         collector.found
     }
 

@@ -6,6 +6,9 @@
 pub struct MarkerSpot {
     /// The last line of the comment block the annotation is in.
     pub line: usize,
+    /// The line the annotation itself stands on: where a finding about the
+    /// marker points.
+    pub annotation: usize,
     /// Where what follows of the item begins, its doc comment included, or the
     /// first line of code below the annotation.
     pub start: usize,
@@ -54,6 +57,7 @@ impl MarkerSpot {
     pub fn at(line: usize) -> Self {
         Self {
             line,
+            annotation: line,
             start: line,
             header: line,
             header_column: None,

@@ -1,7 +1,9 @@
-//! Code no one sees in test code: what a macro of another crate writes
-//! without being handed a name (`suite::test_parser!()`), or what `include!`
-//! puts in place. It can name a function of its file only by knowing it, and
-//! test suites generated from data do call a helper of the file by its name.
+//! Code no one sees in test code: what a macro of another crate writes in
+//! the place of items without being handed a name (`suite::test_parser!()`),
+//! or what `include!` puts in place, as items, a statement or an expression.
+//! It can use a declaration of its file only by knowing it, and test suites
+//! generated from data do call a helper of the file by its name, build its
+//! types and read their fields.
 //! In production such a macro is a doctest of the README or a generated table
 //! (`doc_comment::doctest!`, `include!(concat!(env!("OUT_DIR"), …))`), which
 //! calls nothing of the file: taking it as a caller there hid thousands of
@@ -57,6 +59,40 @@ impl<'ast> Visit<'ast> for Finder<'_> {
         let writes = name == "include" || is_foreign && hands_no_name();
         self.found |= self.in_test && !is_definition && writes;
     }
+
+    /// `include!` as a statement or an expression of a test, also inside
+    /// another macro's input (`assert_eq!(include!("a.inc"), 1)`).
+    fn visit_macro(&mut self, node: &'ast syn::Macro) {
+        let is_include = node
+            .path
+            .segments
+            .last()
+            .is_some_and(|s| s.ident == "include");
+        self.found |= self.in_test && (is_include || includes(&node.tokens));
+    }
+}
+
+/// Whether tokens hold `include!` at any depth.
+/// Operation: token walk over a stack, no own calls.
+fn includes(tokens: &proc_macro2::TokenStream) -> bool {
+    let mut stack = vec![tokens.clone()];
+    while let Some(stream) = stack.pop() {
+        let trees: Vec<proc_macro2::TokenTree> = stream.into_iter().collect();
+        for (at, tree) in trees.iter().enumerate() {
+            match tree {
+                proc_macro2::TokenTree::Ident(name) if name == "include" => {
+                    let bang = trees.get(at + 1);
+                    if matches!(bang, Some(proc_macro2::TokenTree::Punct(p)) if p.as_char() == '!')
+                    {
+                        return true;
+                    }
+                }
+                proc_macro2::TokenTree::Group(group) => stack.push(group.stream()),
+                _ => {}
+            }
+        }
+    }
+    false
 }
 
 /// Whether tokens hold no name at any depth: texts and numbers only.

@@ -46,8 +46,15 @@ pub(super) struct CallTargetCollector {
     /// Inside a body: the sets of the bodies declared in it, added to the
     /// rest when the outermost ends.
     pub(super) nested: Option<Vec<Sets>>,
-    /// What functions declared in a test's body use (see `on_its_own`).
+    /// What functions declared in a test's body use (see `on_its_own`), and
+    /// what a helper of `helper_files` uses: a test reaches it only by calling
+    /// it.
     pub(super) inside_tests: Sets,
+    /// The files of `[tests] helper_paths`: test code to the names, but no
+    /// test, so their functions are nodes of their own (see `of_function`).
+    pub(super) helper_files: HashSet<String>,
+    /// Whether the file walked is one of them.
+    pub(super) in_helper: bool,
     /// The types the current body names.
     pub(super) types: HashSet<String>,
     /// What the current body leads to for the call graph alone — see

@@ -21,6 +21,7 @@ use super::resolved::{place_of, Place};
 use super::split_names::{
     collect_split, test_scoped_visits, ContextRefs, SplitCollector, SplitNames,
 };
+use crate::adapters::shared::macro_expansion::strategies;
 use crate::adapters::shared::text_names::members_in;
 
 /// What code does with a field it names, other than `.field`.
@@ -358,6 +359,9 @@ impl<'ast> Visit<'ast> for Collector {
     }
 
     fn visit_attribute(&mut self, node: &'ast syn::Attribute) {
+        // What a test macro draws from is plain Rust it runs.
+        let drawn = strategies(&node.meta).unwrap_or_default();
+        drawn.iter().for_each(|expr| self.visit_expr(expr));
         if let syn::Meta::NameValue(doc) = &node.meta {
             if let (true, syn::Expr::Lit(text)) = (doc.path.is_ident("doc"), &doc.value) {
                 if let syn::Lit::Str(text) = &text.lit {

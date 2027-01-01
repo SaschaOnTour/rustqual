@@ -1,6 +1,6 @@
 //! Code no one sees in test code: what a macro of another crate writes
 //! without being handed a name (`test_suite!()`), or what `include!` puts in
-//! place, may call any function of the file's test code by name.
+//! place, may use any declaration of the file's test code.
 
 use super::*;
 
@@ -72,9 +72,9 @@ fn a_macro_handed_names_or_one_of_the_workspace_writes_nothing_unseen() {
 }
 
 #[test]
-fn a_method_beside_such_a_macro_vouches_for_no_namesake() {
-    // Generated tests call free helpers of their file; a method of the file
-    // named like a production function (`Logger::flush`) is no use of it.
+fn a_declaration_beside_such_a_macro_vouches_for_no_namesake() {
+    // The test code's own declarations are not judged, a method included;
+    // one named like a production function (`Logger::flush`) is no use of it.
     let parse = |path: &str, code: &str| {
         let file = syn::parse_file(code).expect("parse failed");
         (path.to_string(), code.to_string(), file)
@@ -87,8 +87,5 @@ fn a_method_beside_such_a_macro_vouches_for_no_namesake() {
         ),
     ];
     let found = dead_code_warnings(&files);
-    assert_eq!(
-        names_of_kind(&found, DeadCodeKind::Uncalled),
-        ["flush", "drain"]
-    );
+    assert_eq!(names_of_kind(&found, DeadCodeKind::Uncalled), ["flush"]);
 }

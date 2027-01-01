@@ -176,7 +176,7 @@ The detector reads raw complexity metrics against config thresholds, not the `*_
 
 **Too-loose pins.** A metric pin that *does* cover its finding but sits too far above the actual value is reported as a too-loose orphan: *"pin N sits >10% above the actual value V — tighten to ~V or remove."* The threshold is `[suppression].pin_headroom` (default `0.10`). This stops a pin parked far above the real metric from silently absorbing regressions up to its ceiling. A pin *below* its value (one that re-fires) is left alone — it is legitimately limiting, not stale.
 
-**Duplicates.** The same marker twice for the same item, in one comment block or in two, is reported as a *duplicate* orphan on the one that does no work: *"the same marker stands again …, nearer to the item, and does the work — remove one"*. That holds for `qual:allow`, `qual:api` and `qual:test_helper`.
+**Duplicates.** The same marker twice for the same item, in one comment block or in two, is reported as a *duplicate* orphan on the one that does no work: *"the same marker stands again …, nearer to the item, and does the work — remove one"*. That holds for `qual:allow`, `qual:api`, `qual:test_helper` and `qual:allow(unsafe)`, also with `[test_quality]` disabled, and the finding stands on the line of the marker that does no work.
 
 `ORPHAN-001` is visible in every output format and counts toward `total_findings()`, `--fail-on-warnings`, and default-fail.
 

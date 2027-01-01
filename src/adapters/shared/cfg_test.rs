@@ -5,78 +5,240 @@
 //! keeps the rule simple (no cross-analyzer imports) and the semantics
 //! uniform across IOSP, DRY, TQ, Structural, and Architecture.
 
+use syn::ext::IdentExt;
 use syn::parse::ParseStream;
 use syn::punctuated::Punctuated;
 use syn::Token;
 
-/// True if `attrs` contains a `cfg` that only a test build can satisfy:
-/// `#[cfg(test)]`, `#[cfg(all(test, feature = "x"))]`. Not `any(test, …)`,
-/// which other builds satisfy too.
-/// Operation: attribute inspection logic, own call in the closure.
+/// True if an item with `attrs` is there in test builds only: a `cfg` only
+/// a test build satisfies (`#[cfg(test)]`, `#[cfg(all(test, feature =
+/// "x"))]`), also behind a `cfg_attr` (`#[cfg_attr(all(), cfg(test))]`,
+/// `#[cfg_attr(not(test), cfg(any()))]`). Not `any(test, …)`, which other
+/// builds satisfy too.
+/// Operation: attribute fold, own call in the closure.
 pub fn has_cfg_test(attrs: &[syn::Attribute]) -> bool {
-    let needs_test = |predicate| requires_test(&predicate);
-    attrs.iter().any(|attr| {
-        attr.path().is_ident("cfg") && attr.parse_args::<syn::Meta>().is_ok_and(needs_test)
+    let presence = attrs.iter().map(|attr| presence(&attr.meta));
+    let with_test = all_of(presence.clone().map(|c| c.with_test));
+    let without_test = all_of(presence.map(|c| c.without_test));
+    requires_test(Condition {
+        with_test,
+        without_test,
     })
 }
 
 // qual:recursive
-/// Whether a `cfg` predicate holds in test builds only. `not(…)` never counts:
-/// what it would take to turn it into `test` nobody writes.
-/// Operation: predicate dispatch, recursion over its operands.
-fn requires_test(predicate: &syn::Meta) -> bool {
-    let operands = |list: &syn::MetaList| {
-        list.parse_args_with(Punctuated::<syn::Meta, Token![,]>::parse_terminated)
-            .unwrap_or_default()
+/// When the item an attribute stands on is there: what a `cfg` says; for a
+/// `cfg_attr`, where its condition fails or what it adds says so; always for
+/// anything else. A `cfg` that does not parse is open.
+/// Operation: attribute dispatch, recursion over what a `cfg_attr` adds.
+fn presence(meta: &syn::Meta) -> Condition {
+    let both = |truth| Condition {
+        with_test: truth,
+        without_test: truth,
     };
-    match predicate {
-        syn::Meta::Path(path) => path.is_ident("test"),
-        syn::Meta::List(list) if list.path.is_ident("all") => {
-            operands(list).iter().any(requires_test)
+    let is_cfg = meta.path().get_ident().is_some_and(|i| i.unraw() == "cfg");
+    if let Some((condition, added)) = cfg_attr_parts(meta) {
+        let added: Vec<Condition> = added.iter().map(presence).collect();
+        let one = |pick: fn(&Condition) -> Truth| {
+            let applied = all_of(added.iter().map(pick));
+            any_of([not_of([pick(&condition)].into_iter()), applied].into_iter())
+        };
+        return Condition {
+            with_test: one(|c| c.with_test),
+            without_test: one(|c| c.without_test),
+        };
+    }
+    match meta {
+        syn::Meta::List(list) if is_cfg => {
+            list.parse_args_with(condition).unwrap_or(both(Truth::Open))
         }
-        syn::Meta::List(list) if list.path.is_ident("any") => {
-            let alternatives = operands(list);
-            !alternatives.is_empty() && alternatives.iter().all(requires_test)
+        _ if is_cfg => both(Truth::Open),
+        _ => both(Truth::Holds),
+    }
+}
+
+/// What a `cfg` condition is in a build: known to hold, known not to, or
+/// open (a feature, a target, an option of the build).
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Truth {
+    Holds,
+    Fails,
+    Open,
+}
+
+/// A `cfg` condition, by what it is with and without `test`.
+#[derive(Clone, Copy, Debug)]
+struct Condition {
+    with_test: Truth,
+    without_test: Truth,
+}
+
+/// Whether a condition holds in test builds only: no build without `test`
+/// satisfies it, some build with it may.
+/// Operation: comparisons.
+fn requires_test(condition: Condition) -> bool {
+    condition.without_test == Truth::Fails && condition.with_test != Truth::Fails
+}
+
+/// Whether no build satisfies a condition (`any()`, `false`).
+/// Operation: comparisons.
+fn never_holds(condition: Condition) -> bool {
+    condition.with_test == Truth::Fails && condition.without_test == Truth::Fails
+}
+
+/// A whole `cfg` condition, a trailing comma allowed.
+/// Operation: one predicate, then the end.
+fn condition(input: ParseStream<'_>) -> syn::Result<Condition> {
+    let found = predicate(input)?;
+    input.parse::<Option<Token![,]>>()?;
+    Ok(found)
+}
+
+// qual:recursive
+/// One predicate of a condition: `test`, `key = "value"`, `true`/`false`,
+/// `all(…)`, `any(…)`, `not(…)`; raw names are their plain ones.
+/// Operation: sequential parse, the operands by recursion.
+fn predicate(input: ParseStream<'_>) -> syn::Result<Condition> {
+    let both = |truth| Condition {
+        with_test: truth,
+        without_test: truth,
+    };
+    if let Some(literal) = input.parse::<Option<syn::LitBool>>()? {
+        return Ok(both(if literal.value {
+            Truth::Holds
+        } else {
+            Truth::Fails
+        }));
+    }
+    let name = input.call(syn::Ident::parse_any)?.unraw().to_string();
+    if input.parse::<Option<Token![=]>>()?.is_some() {
+        input.parse::<syn::Lit>()?;
+        return Ok(both(Truth::Open));
+    }
+    if !input.peek(syn::token::Paren) {
+        return Ok(match name.as_str() {
+            "test" => Condition {
+                with_test: Truth::Holds,
+                without_test: Truth::Fails,
+            },
+            // rustdoc's test build: never a build without tests, but not
+            // one with `test` either.
+            "doctest" => Condition {
+                with_test: Truth::Open,
+                without_test: Truth::Fails,
+            },
+            _ => both(Truth::Open),
+        });
+    }
+    let content;
+    syn::parenthesized!(content in input);
+    if !matches!(name.as_str(), "all" | "any" | "not") {
+        // `version("1.80")`, `accessible(::a::b)`: arguments of their own.
+        content.parse::<proc_macro2::TokenStream>()?;
+        return Ok(both(Truth::Open));
+    }
+    let operands = Punctuated::<Condition, Token![,]>::parse_terminated_with(&content, predicate)?;
+    let operands: Vec<Condition> = operands.into_iter().collect();
+    let fold = |pick: fn(&Condition) -> Truth| {
+        let truths = operands.iter().map(pick);
+        match name.as_str() {
+            "all" => all_of(truths),
+            "any" => any_of(truths),
+            "not" => not_of(truths),
+            _ => Truth::Open,
         }
-        _ => false,
+    };
+    Ok(Condition {
+        with_test: fold(|c| c.with_test),
+        without_test: fold(|c| c.without_test),
+    })
+}
+
+/// Operation: fold, no own calls.
+fn all_of(truths: impl Iterator<Item = Truth>) -> Truth {
+    truths.fold(Truth::Holds, |found, truth| match (found, truth) {
+        (Truth::Fails, _) | (_, Truth::Fails) => Truth::Fails,
+        (Truth::Open, _) | (_, Truth::Open) => Truth::Open,
+        _ => Truth::Holds,
+    })
+}
+
+/// Operation: fold, no own calls.
+fn any_of(truths: impl Iterator<Item = Truth>) -> Truth {
+    truths.fold(Truth::Fails, |found, truth| match (found, truth) {
+        (Truth::Holds, _) | (_, Truth::Holds) => Truth::Holds,
+        (Truth::Open, _) | (_, Truth::Open) => Truth::Open,
+        _ => Truth::Fails,
+    })
+}
+
+/// `not` of its one operand; anything else is no condition rustc takes.
+/// Operation: match, no own calls.
+fn not_of(mut truths: impl Iterator<Item = Truth>) -> Truth {
+    match (truths.next(), truths.next()) {
+        (Some(Truth::Holds), None) => Truth::Fails,
+        (Some(Truth::Fails), None) => Truth::Holds,
+        _ => Truth::Open,
     }
 }
 
 /// What `attr` puts on its item: itself, or everything a `cfg_attr` would add —
-/// never its condition. Each with whether only a test build gets it.
+/// never its condition, nothing behind one no build satisfies. Each with
+/// whether only a test build gets it.
 /// Operation: worklist over nested `cfg_attr`s, own call in the closure.
 pub(crate) fn applied_metas(attr: &syn::Attribute) -> Vec<(syn::Meta, bool)> {
-    let needs_test = |predicate| requires_test(&predicate);
     let mut applied = Vec::new();
     let mut open = vec![(attr.meta.clone(), false)];
     while let Some((meta, in_test)) = open.pop() {
-        match &meta {
-            syn::Meta::List(list) if list.path.is_ident("cfg_attr") => {
-                let parts = list.parse_args_with(cfg_attr_parts);
-                let (condition, added) = parts.unwrap_or_default();
-                let in_test = in_test || condition.is_some_and(needs_test);
+        match cfg_attr_parts(&meta) {
+            Some((condition, added)) if !never_holds(condition) => {
+                let in_test = in_test || requires_test(condition);
                 open.extend(added.into_iter().map(|meta| (meta, in_test)));
             }
-            _ => applied.push((meta, in_test)),
+            Some(_) => {}
+            None => applied.push((meta, in_test)),
         }
     }
     applied
 }
 
-/// The arguments of a `cfg_attr`: its condition, unless that is `true`, and the
-/// attributes it adds, none after `false`.
-/// Operation: sequential parse, no own calls.
-fn cfg_attr_parts(input: ParseStream<'_>) -> syn::Result<(Option<syn::Meta>, Vec<syn::Meta>)> {
-    let literal: Option<syn::LitBool> = input.parse()?;
-    let condition = match literal {
-        Some(_) => None,
-        None => Some(input.parse()?),
+/// A `cfg_attr`'s condition and the attributes it adds; `None` for any
+/// other attribute. A condition that does not parse (`version("1.80")`) is
+/// open; attributes that do not parse add nothing.
+/// Operation: path test, sequential parse.
+fn cfg_attr_parts(meta: &syn::Meta) -> Option<(Condition, Vec<syn::Meta>)> {
+    let syn::Meta::List(list) = meta else {
+        return None;
     };
-    input.parse::<Token![,]>()?;
-    let added = Punctuated::<syn::Meta, Token![,]>::parse_terminated(input)?;
-    let applies = literal.is_none_or(|literal| literal.value);
-    let added = added.into_iter().filter(|_| applies).collect();
-    Ok((condition, added))
+    if !list
+        .path
+        .get_ident()
+        .is_some_and(|i| i.unraw() == "cfg_attr")
+    {
+        return None;
+    }
+    let open = Condition {
+        with_test: Truth::Open,
+        without_test: Truth::Open,
+    };
+    let parts = |input: ParseStream<'_>| {
+        let condition = match predicate(&input.fork()) {
+            Ok(_) => predicate(input)?,
+            Err(_) => {
+                while !input.is_empty() && !input.peek(Token![,]) {
+                    input.parse::<proc_macro2::TokenTree>()?;
+                }
+                open
+            }
+        };
+        input.parse::<Token![,]>()?;
+        let added = Punctuated::<syn::Meta, Token![,]>::parse_terminated(input);
+        Ok((
+            condition,
+            added.map(|a| a.into_iter().collect()).unwrap_or_default(),
+        ))
+    };
+    Some(list.parse_args_with(parts).unwrap_or((open, Vec::new())))
 }
 
 /// The attributes that make a function a test.
@@ -153,16 +315,14 @@ pub(crate) fn has_foreign_attribute(attrs: &[syn::Attribute]) -> bool {
 /// Operation: attribute inspection logic, own call in the closure.
 pub fn has_test_attr(attrs: &[syn::Attribute]) -> bool {
     let is_test = |path: &syn::Path| {
-        let last = path.segments.last();
-        last.is_some_and(|last| TEST_ATTRIBUTES.iter().any(|name| last.ident == name))
+        let last = path.segments.last().map(|last| last.ident.unraw());
+        last.is_some_and(|last| TEST_ATTRIBUTES.iter().any(|name| last == name))
     };
     let applies_test = |attr: &syn::Attribute| {
         let applied = applied_metas(attr);
         applied.iter().any(|(meta, _)| is_test(meta.path()))
     };
-    attrs.iter().any(|attr| {
-        is_test(attr.path()) || (attr.path().is_ident("cfg_attr") && applies_test(attr))
-    })
+    attrs.iter().any(applies_test)
 }
 
 /// Whether an item with these attributes is test code, and all that is in it. The

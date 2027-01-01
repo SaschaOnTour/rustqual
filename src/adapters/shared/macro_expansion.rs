@@ -85,6 +85,41 @@ fn is_test_macro(mac: &syn::Macro) -> bool {
 /// arguments is a use of the strategies they name.
 const STRATEGIES: &str = "rustqual_test_parameters";
 
+/// The strategies of a test a macro declares, as its `STRATEGIES` attribute
+/// keeps them: the expression after each `in` (`x in (0..5).prop_map(f)`),
+/// which runs for every case drawn. `None` for any other attribute; empty
+/// where the parameters do not read.
+/// Operation: path test, the parse delegated.
+pub(crate) fn strategies(meta: &syn::Meta) -> Option<Vec<syn::Expr>> {
+    let syn::Meta::List(list) = meta else {
+        return None;
+    };
+    if !list.path.is_ident(STRATEGIES) {
+        return None;
+    }
+    Some(list.parse_args_with(strategy_list).unwrap_or_default())
+}
+
+/// `pat in expr` or `pat: Type`, separated by commas: the expressions.
+/// Operation: sequential parsing.
+fn strategy_list(input: ParseStream) -> syn::Result<Vec<syn::Expr>> {
+    let mut found = Vec::new();
+    while !input.is_empty() {
+        syn::Pat::parse_single(input)?;
+        match input.parse::<Option<syn::Token![in]>>()? {
+            Some(_) => found.push(input.parse()?),
+            None => {
+                input.parse::<syn::Token![:]>()?;
+                input.parse::<syn::Type>()?;
+            }
+        }
+        if !input.is_empty() {
+            input.parse::<syn::Token![,]>()?;
+        }
+    }
+    Ok(found)
+}
+
 /// Parse the macro body into the `fn` items it declares. Returns an empty
 /// vec on any parse failure (the caller then keeps the macro opaque).
 /// Operation: delegates to the lenient `MacroTestFns` parser.

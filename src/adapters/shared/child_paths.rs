@@ -32,6 +32,9 @@ pub(crate) struct ChildPathResolver<'a> {
     /// The files Cargo compiles as the root of a crate, which keep their
     /// modules beside them.
     crate_roots: HashSet<&'a str>,
+    /// The files some `#[path]` loads: rustc keeps their modules beside them
+    /// too, as for a `mod.rs`.
+    by_path: HashSet<String>,
 }
 
 impl<'a> ChildPathResolver<'a> {
@@ -40,10 +43,46 @@ impl<'a> ChildPathResolver<'a> {
         let paths = || parsed.iter().map(|(p, _)| *p);
         let packages = package_roots_among(paths());
         let is_root = |path: &&str| is_any_crate_root(path, &packages);
-        Self {
+        let mut resolver = Self {
             known_paths: paths().collect(),
             crate_roots: paths().filter(is_root).collect(),
+            by_path: HashSet::new(),
+        };
+        resolver.by_path = resolver.loaded_by_path(parsed);
+        resolver
+    }
+
+    /// The files Cargo compiles as the root of a crate.
+    /// Operation: iteration.
+    pub(crate) fn crate_roots(&self) -> impl Iterator<Item = &str> + '_ {
+        self.crate_roots.iter().copied()
+    }
+
+    /// The files a `mod` with a `#[path]` names and no plain `mod` does:
+    /// one mounted both ways has its modules where each mount says, and the
+    /// plain one is kept (a module looked for beside it was another file).
+    /// Operation: one pass over the declarations, own calls in closures.
+    fn loaded_by_path(&self, parsed: &ParsedRefs<'_>) -> HashSet<String> {
+        let mut found = HashSet::new();
+        let mut plain = HashSet::new();
+        for (path, file) in parsed {
+            for declared in super::cfg_test_files::external_mods(&file.items) {
+                let inline = &declared.inline_stack;
+                match path_attribute(&declared.item.attrs) {
+                    Some(p) => found.extend(self.resolve_explicit_path(path, inline, &p)),
+                    None => plain.extend(self.resolve(path, inline, declared.item)),
+                }
+            }
         }
+        found.retain(|file| !plain.contains(file));
+        found
+    }
+
+    /// Whether `path` keeps its modules beside it: a crate root, or a file
+    /// some `#[path]` loads.
+    /// Operation: two lookups.
+    fn keeps_beside(&self, path: &str) -> bool {
+        self.crate_roots.contains(path) || self.by_path.contains(path)
     }
 
     /// Resolve one `mod name;`. `inline_mods` names the inline `mod {}` blocks
@@ -76,7 +115,7 @@ impl<'a> ChildPathResolver<'a> {
         inline_mods: &[String],
         relative: &str,
     ) -> Option<String> {
-        let is_root = self.crate_roots.contains(parent_path);
+        let is_root = self.keeps_beside(parent_path);
         let base = explicit_path_base(parent_path, inline_mods, is_root);
         self.first_known(&[join_lexical(&base, relative)])
     }
@@ -91,11 +130,20 @@ impl<'a> ChildPathResolver<'a> {
         mod_name: &str,
     ) -> Option<String> {
         let is_root = self.crate_roots.contains(parent_path);
-        let dir = module_dir(parent_path, inline_mods, is_root);
-        self.first_known(&[
-            join_lexical(&dir, &format!("{mod_name}.rs")),
-            join_lexical(&dir.join(mod_name), "mod.rs"),
-        ])
+        // A file loaded by `#[path]` may also be mounted the usual way: both
+        // of its directories may hold the module.
+        let beside = self.by_path.contains(parent_path) && !is_root;
+        let dirs = [
+            beside.then(|| module_dir(parent_path, inline_mods, true)),
+            Some(module_dir(parent_path, inline_mods, is_root)),
+        ];
+        let candidates = dirs.into_iter().flatten().flat_map(|dir| {
+            [
+                join_lexical(&dir, &format!("{mod_name}.rs")),
+                join_lexical(&dir.join(mod_name), "mod.rs"),
+            ]
+        });
+        self.first_known(&candidates.collect::<Vec<_>>())
     }
 
     /// The first candidate that names a file in the parsed set.

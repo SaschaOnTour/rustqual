@@ -6,7 +6,10 @@ use crate::app::pipeline::run_analysis;
 use crate::config::Config;
 use crate::domain::findings::{DryFindingKind, OrphanSuppression};
 
-fn analysed(files: &[(&str, &str)], helper_paths: &[&str]) -> crate::report::AnalysisResult {
+pub(super) fn analysed(
+    files: &[(&str, &str)],
+    helper_paths: &[&str],
+) -> crate::report::AnalysisResult {
     let parsed = files
         .iter()
         .map(|(path, code)| {

@@ -14,8 +14,8 @@ use crate::report::Summary;
 /// Compute test quality analysis if enabled, plus the `qual:api` /
 /// `qual:test_helper` markers that have gone stale. Both come from one pass
 /// because the staleness rule needs what TQ reads too — the marked
-/// declarations and what production uses. With TQ disabled the pass does
-/// not run, so no marker is reported (silence, never a false "delete me").
+/// declarations and what production uses. With TQ disabled only a marker
+/// that stands twice is reported (silence, never a false "delete me").
 /// Integration: the pass, if the config asks for it.
 pub(super) fn compute_tq(
     usage: &Usage<'_>,
@@ -28,7 +28,17 @@ pub(super) fn compute_tq(
 ) {
     let analyze = || analyze_tq(usage, config, all_results, dead_code);
     let (analysis, stale) = config.test_quality.enabled.then(analyze).unzip();
-    (analysis, stale.unwrap_or_default())
+    let twice = || duplicates_only(detect_stale_markers(usage));
+    (analysis, stale.unwrap_or_else(twice))
+}
+
+/// A marker that stands twice is one too many whatever the checks say.
+/// Operation: filter.
+fn duplicates_only(
+    mut found: Vec<crate::domain::findings::OrphanSuppression>,
+) -> Vec<crate::domain::findings::OrphanSuppression> {
+    found.retain(|o| o.kind == crate::domain::findings::OrphanKind::Duplicate);
+    found
 }
 
 /// The TQ analysis and the stale markers.

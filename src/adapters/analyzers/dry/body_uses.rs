@@ -144,6 +144,7 @@ impl SplitCollector for CallTargetCollector {
 
     fn enter_file(&mut self, path: &str) {
         self.file = path.to_string();
+        self.in_helper = self.helper_files.contains(path);
     }
 }
 
@@ -186,7 +187,8 @@ impl CallTargetCollector {
     /// Operation: the keys, then the walk; own calls in closures.
     pub(super) fn of_one_body(&mut self, owners: Vec<String>, inner: impl FnOnce(&mut Self)) {
         let mut owners = answering_both(owners);
-        owners.extend(self.names.in_test.then(|| TEST_CODE.to_string()));
+        let test_code = self.names.in_test && !self.in_helper;
+        owners.extend(test_code.then(|| TEST_CODE.to_string()));
         self.within(inner, |own| own.record(owners, None));
     }
 
@@ -199,7 +201,7 @@ impl CallTargetCollector {
         inner: impl FnOnce(&mut Self),
     ) {
         // A function declared in a body is reached through a call alone.
-        let test_code = self.names.in_test && !self.in_body;
+        let test_code = self.names.in_test && !self.in_body && !self.in_helper;
         owners.extend(test_code.then(|| TEST_CODE.to_string()));
         let record = |own: &Sets| own.record(owners, None);
         // What a macro writes may run where it stands, a function too.
@@ -252,10 +254,18 @@ impl CallTargetCollector {
             Some(nested) => nested.extend(done),
             None => {
                 let outermost = done.pop();
-                done.into_iter().for_each(|sets| match sets.calls.in_test {
-                    true => self.inside_tests.absorb(sets),
-                    false => self.absorb_sets(sets),
-                });
+                // In a helper file such a function is part of the helper
+                // around it; in a test what it uses is a root of the ring
+                // graph, as the test's own uses are.
+                let in_helper = self.in_helper;
+                done.into_iter()
+                    .for_each(|sets| match sets.calls.in_test && !in_helper {
+                        true => {
+                            self.root(&sets);
+                            self.inside_tests.absorb(sets)
+                        }
+                        false => self.absorb_sets(sets),
+                    });
                 outermost
                     .into_iter()
                     .for_each(|sets| self.absorb_sets(sets));

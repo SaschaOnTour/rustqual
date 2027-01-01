@@ -7,6 +7,7 @@ use syn::parse::ParseStream;
 use syn::{Expr, Meta, MetaList, Token};
 
 use super::macro_syntax::attribute_values;
+use crate::adapters::shared::macro_expansion::strategies;
 use crate::adapters::shared::macro_tokens::{all_idents, idents_in_call_position};
 
 /// What an attribute names. What its macro does with it cannot be seen, so all
@@ -65,7 +66,14 @@ pub(super) fn attribute_refs(meta: &Meta) -> AttributeRefs {
         called.extend(qualified_names(&list.tokens));
         AttributeRefs { values, called }
     };
-    if is_one_of(&["serde"]) {
+    if let Some(values) = strategies(meta) {
+        // What a test macro draws from is plain Rust it runs, beside what
+        // the tokens give as for any attribute: a parameter that does not
+        // parse, a type a parameter names (`xs: Map`).
+        let mut refs = other();
+        refs.values.extend(values);
+        refs
+    } else if is_one_of(&["serde"]) {
         serde()
     } else if is_one_of(&BUILT_IN) {
         AttributeRefs::default()

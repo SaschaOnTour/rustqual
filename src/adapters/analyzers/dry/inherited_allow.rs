@@ -47,12 +47,15 @@ fn propagate(refs: &[(&str, &syn::File)], resolver: &ChildPathResolver<'_>) -> I
             .flat_map(|(path, file)| {
                 let inherited = levels.get(*path).copied().unwrap_or(DeadCodeLevel::Report);
                 let own = level_under(inherited, &file.attrs);
-                external_mods(&file.items, &[], false)
+                external_mods(&file.items)
                     .into_iter()
                     .filter_map(|e| {
+                        // Each inline block around the declaration has its say.
+                        let around = e.enclosing.iter().map(|m| m.attrs.as_slice());
+                        let level = around.fold(own, level_under);
                         resolver
                             .resolve(path, &e.inline_stack, e.item)
-                            .map(|child| (child, level_under(own, &e.item.attrs)))
+                            .map(|child| (child, level_under(level, &e.item.attrs)))
                     })
                     .collect::<Vec<_>>()
             })

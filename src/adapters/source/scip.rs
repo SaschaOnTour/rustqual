@@ -147,6 +147,9 @@ pub(crate) struct Reader {
     pub(crate) index: ScipIndex,
     /// What the index being read has declared so far.
     declared: HashSet<SymbolId>,
+    /// The folder the index last read was made in, where it names one that
+    /// exists: what its file names are relative to.
+    pub(crate) project: Option<PathBuf>,
 }
 
 impl Reader {
@@ -165,6 +168,7 @@ impl Reader {
         let place = Placement::of(project.as_deref(), root);
         let base = project.as_deref().unwrap_or(root);
         self.declared.clear();
+        self.project = project.clone();
         let documents = message.iter().filter_map(|f| f.message(index::DOCUMENT));
         let mut add = |document| self.add(document, &place);
         let mut files = Vec::new();
