@@ -5,6 +5,7 @@
 
 use std::collections::HashSet;
 
+use super::cfg_prune::AbsentCode;
 use super::cfg_test_files::cfg_test_files;
 use super::crate_roots::CrateRoots;
 
@@ -12,6 +13,8 @@ use super::crate_roots::CrateRoots;
 pub(crate) struct Workspace {
     pub(crate) roots: CrateRoots,
     pub(crate) cfg_test_files: HashSet<String>,
+    /// Where the nodes no build has stood, taken out before any dimension.
+    pub(crate) absent: AbsentCode,
 }
 
 impl Workspace {
@@ -25,6 +28,7 @@ impl Workspace {
         Self {
             roots,
             cfg_test_files,
+            absent: AbsentCode::default(),
         }
     }
 
@@ -40,6 +44,7 @@ impl Workspace {
         Self {
             roots: CrateRoots::of_parsed(parsed, None),
             cfg_test_files: cfg_test_files.clone(),
+            absent: AbsentCode::default(),
         }
     }
 }

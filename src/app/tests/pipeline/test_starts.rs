@@ -4,20 +4,31 @@
 use super::test_reach::untested;
 use crate::domain::findings::TqFindingKind;
 
-#[test]
-fn a_helper_of_test_code_starts_the_search_unless_it_is_dead() {
-    let production = "pub struct B(pub u8);\nimpl B { pub fn q(&self) -> u8 { self.0 } }\n\
-        fn compute() -> u8 { 1 }\n\
-        fn main() { B(1).q(); compute(); }\n";
-    for (helpers, expected) in [
+/// Helpers of test code, and what TQ-003 reports untested beside them.
+const HELPER_STARTS: &[(&str, &[&str])] = &[
         // Nothing calls the helper: no test runs it, it tests nothing.
         (
             "#[cfg(test)] fn unused() { B(1).q(); compute(); }",
-            &["B::q", "compute"][..],
+            &["B::q", "compute"],
         ),
         // A test calls it.
         (
             "#[cfg(test)] fn fixture() { B(1).q(); compute(); }\n#[test] fn t() { fixture(); assert!(true); }",
+            &[],
+        ),
+        // A trait implements it: its caller is not seen.
+        (
+            "#[cfg(test)] struct G;\n#[cfg(test)] impl Drop for G { fn drop(&mut self) { B(1).q(); compute(); } }",
+            &[],
+        ),
+        // The linker keeps an export.
+        (
+            "#[cfg(test)] #[unsafe(no_mangle)] extern \"C\" fn hook() { B(1).q(); compute(); }",
+            &[],
+        ),
+        // Code no one sees may call it (an `include!` in its file's test code).
+        (
+            "#[cfg(test)] mod tests { include!(\"cases.rs\"); fn helper() { crate::B(1).q(); crate::compute(); } }",
             &[],
         ),
         // Excused from DRY-002, it still may run.
@@ -51,9 +62,16 @@ fn a_helper_of_test_code_starts_the_search_unless_it_is_dead() {
             "mod p { pub fn setup() {} }\nfn run() { p::setup(); }\n#[cfg(test)] #[ctor::ctor] fn setup() { compute(); }",
             &["B::q", "p::setup"],
         ),
-    ] {
+];
+
+#[test]
+fn a_helper_of_test_code_starts_the_search_only_where_something_unseen_may_run_it() {
+    let production = "pub struct B(pub u8);\nimpl B { pub fn q(&self) -> u8 { self.0 } }\n\
+        fn compute() -> u8 { 1 }\n\
+        fn main() { B(1).q(); compute(); }\n";
+    for (helpers, expected) in HELPER_STARTS {
         let found = untested(&format!("{production}{helpers}"));
-        assert_eq!(found, expected, "{helpers}");
+        assert_eq!(found, *expected, "{helpers}");
     }
 }
 
@@ -117,15 +135,18 @@ fn a_const_is_reached_through_its_name_alone() {
     }
 }
 
-/// A `use … as` in a helper's body means its original in that body alone:
-/// another body's alias of the same name, or a call of a function that
-/// name has, is no call through it (R3-08).
+/// Aliases in helper bodies.
+/// (case, helper file, tests, what TQ-003 reports). A call through a `use
+/// … as` alias is a possible call of every original of that alias name in
+/// the workspace: where two aliases share a name, or an alias a function's
+/// name, the tests reach both (the exact answer, `compute` untested, needs
+/// an index).
 const ALIASES_IN_BODIES: &[(&str, &str, &str, &[&str])] = &[
     (
         "same_alias_in_two_helpers",
         "pub fn unused() -> u8 { use crate::compute as f; f() }\npub fn fixture() -> u8 { use crate::other as f; f() }",
         "",
-        &["compute"],
+        &[],
     ),
     (
         "two_aliases",
@@ -137,7 +158,7 @@ const ALIASES_IN_BODIES: &[(&str, &str, &str, &[&str])] = &[
         "alias_named_like_a_function",
         "pub fn unused() -> u8 { use crate::compute as other; other() }",
         "#[test] fn ok() { assert_eq!(other(), 1); }",
-        &["compute"],
+        &[],
     ),
     (
         "the_alias_reached",
@@ -148,7 +169,7 @@ const ALIASES_IN_BODIES: &[(&str, &str, &str, &[&str])] = &[
 ];
 
 #[test]
-fn an_alias_in_a_body_means_its_original_there_alone() {
+fn an_alias_is_any_of_its_originals_known_limit() {
     for (case, helper, tests, expected) in ALIASES_IN_BODIES {
         let lib = format!(
             "pub mod support;\npub fn compute() -> u8 {{ 1 }}\npub fn other() -> u8 {{ 1 }}\n\
@@ -213,8 +234,9 @@ fn an_alias_under_a_cfg_may_mean_either_name() {
 }
 
 #[test]
-fn a_rename_of_a_module_hides_no_function_of_its_name() {
-    // `use` binds `helpers` as a module only; `helpers()` calls the `fn`.
+fn a_function_named_like_a_rename_is_neither_dead_nor_untested() {
+    // `helpers()` may call the `fn` or go through the rename: a possible
+    // call, so the `fn` is not dead, and the test reaching `run` tests it.
     for rename in [
         "use crate::util as helpers;",
         "use serde_json as helpers;",
@@ -262,8 +284,10 @@ fn a_call_through_a_rename_of_a_function_calls_no_namesake_elsewhere() {
 }
 
 #[test]
-fn a_call_of_a_function_named_like_a_module_alias_is_a_production_call() {
-    // Production certainly runs `helpers`, no test does: it is untested.
+fn a_call_of_a_function_named_like_an_alias_is_no_certain_call_known_limit() {
+    // Production runs `helpers`, no test does, but a `use … as` gives the
+    // name `helpers` too: the call is a possible one only, and TQ-003 asks
+    // for no test (a missed finding; an index would tell).
     let lib = "mod util;\nuse crate::util as helpers;\nfn helpers() -> u32 { 2 }\n\
                // qual:api\npub fn run() -> u32 { helpers() }\n\
                #[cfg(test)] mod tests { #[test] fn t() { assert_eq!(crate::util::value(), 1); } }";
@@ -277,5 +301,5 @@ fn a_call_of_a_function_named_like_a_module_alias_is_a_production_call() {
         .filter(|f| f.kind == TqFindingKind::Untested)
         .map(|f| f.function_name.as_str())
         .collect();
-    assert_eq!(untested, ["helpers"]);
+    assert_eq!(untested, Vec::<&str>::new());
 }

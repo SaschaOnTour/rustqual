@@ -144,14 +144,8 @@ pub fn analyze_srp(
     visit_all_files(parsed, &mut method_collector);
 
     let struct_warnings = cohesion::build_struct_warnings(&structs, &methods, &bridges, config);
-    let cfg_test_files = &workspace.cfg_test_files;
-    let (module_warnings, file_lengths) = module::measure_modules(
-        parsed,
-        config,
-        file_call_graph,
-        cfg_test_files,
-        test_file_length,
-    );
+    let (module_warnings, file_lengths) =
+        module::measure_modules(parsed, config, file_call_graph, workspace, test_file_length);
     let param_warnings = Vec::new();
     let name_warnings = parsed
         .iter()

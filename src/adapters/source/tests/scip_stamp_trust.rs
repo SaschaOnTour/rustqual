@@ -15,7 +15,7 @@ fn stamp_of(path: &str) -> String {
 
 /// Write an index of `here` at `path` that lists `documents`, newer than
 /// everything so far.
-fn index_of(here: &Path, path: &str, documents: &[&str]) {
+pub(super) fn index_of(here: &Path, path: &str, documents: &[&str]) {
     let documents: Vec<Vec<u8>> = documents.iter().map(|d| document(d, &[])).collect();
     std::fs::write(path, index(&address(here), &documents)).expect("write");
     later(Path::new(path), 1);
@@ -75,6 +75,8 @@ fn a_stamp_of_an_earlier_version_is_no_stamp_of_this_one() {
 #[test]
 fn a_stamp_of_another_index_keeps_the_index_from_use_until_it_is_stamped_again() {
     let (_dir, here, path) = project();
+    std::fs::write(here.join("src/x.rs"), "").expect("write");
+    later(&here.join("src/x.rs"), 0);
     stamp(&path, &here).expect("stamped");
     // Written again, or copied from a cache: its time says nothing.
     index_of(&here, &path, &["src/lib.rs", "src/x.rs"]);
@@ -154,72 +156,15 @@ fn what_a_link_points_to_is_stamped() {
         }
         std::os::unix::fs::symlink(&real, &link).expect("a link");
         later(&real, 0);
+        if !here.join("src/driver.rs").exists() {
+            std::fs::write(here.join("src/driver.rs"), "").expect("write");
+            later(&here.join("src/driver.rs"), 0);
+        }
         index_of(&here, &path, &["src/lib.rs", "src/driver.rs"]);
         stamp(&path, &here).unwrap_or_else(|e| panic!("{name}: {e}"));
         let text = std::fs::read_to_string(&real).expect("read");
         std::fs::write(&real, format!("{text}\n# changed\n")).expect("write");
         assert_eq!(outdated(&path, &here), [name], "{name}");
-    }
-}
-
-/// A workspace at `here` of `first` and `second`, its manifest as given.
-fn two_members(here: &Path, manifest: &str) {
-    for member in ["first", "second"] {
-        let dir = here.join(member);
-        std::fs::create_dir_all(dir.join("src")).expect("a directory");
-        std::fs::write(dir.join("src/lib.rs"), "").expect("write");
-        package(&dir, member);
-        std::fs::remove_file(dir.join("Cargo.lock")).expect("remove");
-        later(&dir.join("src/lib.rs"), 0);
-    }
-    std::fs::write(here.join("Cargo.toml"), manifest).expect("write");
-    later(&here.join("Cargo.toml"), 0);
-    lock(here, &["first", "second"]);
-}
-
-const WORKSPACES: [&str; 3] = [
-    "[workspace]\nmembers = [\"first\", \"second\"]\n",
-    "[ workspace ]\nmembers = [\"first\", \"second\"]\n",
-    "workspace.members = [\"first\", \"second\"]\n",
-];
-
-#[test]
-fn a_stamp_covers_every_package_however_the_workspace_is_written() {
-    for manifest in WORKSPACES {
-        let (_dir, here, path) = project();
-        std::fs::remove_file(here.join("src/lib.rs")).expect("remove");
-        two_members(&here, manifest);
-        // Made in the member, as `rust-analyzer scip first` does.
-        let first = here.join("first");
-        index_of(&first, &path, &["src/lib.rs"]);
-        stamp(&path, &first).unwrap_or_else(|e| panic!("{manifest}: {e}"));
-        let second = here.join("second/Cargo.toml");
-        let text = std::fs::read_to_string(&second).expect("read");
-        std::fs::write(&second, format!("{text}[features]\ndefault = []\n")).expect("write");
-        let found = outdated(&path, &first);
-        assert!(
-            found.len() == 1 && found[0].ends_with("second/Cargo.toml"),
-            "{manifest}: {found:?}"
-        );
-    }
-}
-
-#[test]
-fn without_a_stamp_every_package_counts_however_the_workspace_is_written() {
-    for manifest in WORKSPACES {
-        let (_dir, here, path) = project();
-        std::fs::remove_file(here.join("src/lib.rs")).expect("remove");
-        two_members(&here, manifest);
-        // Made in the member, as `rust-analyzer scip first` does.
-        let first = here.join("first");
-        index_of(&first, &path, &["src/lib.rs"]);
-        assert!(outdated(&path, &first).is_empty(), "{manifest}");
-        later(&here.join("second/Cargo.toml"), 3);
-        let found = outdated(&path, &first);
-        assert!(
-            found.len() == 1 && found[0].ends_with("second/Cargo.toml"),
-            "{manifest}: {found:?}"
-        );
     }
 }
 

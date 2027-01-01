@@ -27,6 +27,7 @@ mod function_kinds;
 mod helper_paths;
 mod helper_uses;
 mod implicit_reach;
+mod indexed_test_code;
 mod iosp_marker;
 mod lint_levels;
 mod local_scopes;

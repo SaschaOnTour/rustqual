@@ -22,6 +22,10 @@ use process::{failed, manifest_above, run_cargo};
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct CargoTargets {
     pub packages: Vec<CargoPackage>,
+    /// In a run over one file: its name as the analysis gives it, and its
+    /// path from the folder of the nearest package holding it, which the
+    /// rules of a package's folders (`tests/`) read.
+    pub alone: Option<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -65,7 +69,20 @@ pub fn read(root: &Path, display: Option<&str>) -> Result<CargoTargets, String> 
     let manifest = manifest_above(root)?;
     let output = run_cargo(&manifest)?;
     let value: serde_json::Value = serde_json::from_slice(&output).map_err(failed)?;
-    Ok(targets_of(&value, root, display))
+    match base_of(&value, root, display).package_above(&value) {
+        Some(dir) => Err(format!(
+            "cargo places files of the analysed directory {} by the folder of the package at {dir}, outside it; analyse the package folder",
+            root.display()
+        )),
+        None => Ok(targets_of(&value, root, display)),
+    }
+}
+
+/// Where the analysis root is, for the workspace `value` describes.
+/// Operation: JSON read, construction.
+fn base_of(value: &serde_json::Value, root: &Path, display: Option<&str>) -> Base {
+    let workspace = value.get("workspace_root").and_then(|v| v.as_str());
+    Base::new(root, workspace.map(Path::new), display)
 }
 
 /// The packages and targets of `value` under `root`, named as the analysis
@@ -78,6 +95,11 @@ fn targets_of(value: &serde_json::Value, root: &Path, display: Option<&str>) -> 
         .map(PathBuf::from);
     let base = Base::new(root, workspace.as_deref(), display);
     let packages = value.get("packages").and_then(|v| v.as_array());
+    let dirs = packages.into_iter().flatten().filter_map(|package| {
+        let manifest = Path::new(package.get("manifest_path")?.as_str()?);
+        Some(base.rebased(manifest.parent()?))
+    });
+    let alone = base.alone(dirs.collect());
     let workspace_lints = workspace.as_deref().and_then(workspace_dead_code);
     let packages = packages.into_iter().flatten().filter_map(|package| {
         let manifest = PathBuf::from(package.get("manifest_path")?.as_str()?);
@@ -98,6 +120,7 @@ fn targets_of(value: &serde_json::Value, root: &Path, display: Option<&str>) -> 
     });
     CargoTargets {
         packages: nearest_lints(packages.collect()),
+        alone,
     }
 }
 
@@ -167,6 +190,10 @@ struct Base {
     workspace: Option<(PathBuf, PathBuf)>,
     /// A run over one file: the file, canonical, and its name as given.
     file: Option<(PathBuf, String)>,
+    /// A run over one file: the file in its folder, canonical, without
+    /// following the file itself (a `tests/smoke.rs` that links elsewhere is
+    /// in `tests/`).
+    written: Option<PathBuf>,
 }
 
 impl Base {
@@ -179,9 +206,14 @@ impl Base {
             true => Some((root_canon.clone(), display.unwrap_or_default().to_string())),
             false => None,
         };
+        let in_folder = || {
+            let folder = std::path::absolute(root).ok()?;
+            Some(canonical(folder.parent()?)?.join(root.file_name()?))
+        };
         Self {
             root: root_canon,
             workspace,
+            written: file.as_ref().and_then(|_| in_folder()),
             file,
         }
     }
@@ -195,6 +227,65 @@ impl Base {
         };
         let dir = self.rebased(dir);
         file.starts_with(&dir).then(String::new)
+    }
+
+    /// In a run over one file, its name and its path from the nearest of the
+    /// package folders `dirs` that holds it: as written, where a package
+    /// holds it so, else followed through links.
+    /// Operation: filter, maximum, path arithmetic.
+    fn alone(&self, dirs: Vec<PathBuf>) -> Option<(String, String)> {
+        let (file, display) = self.file.as_ref()?;
+        let within = |file: &Path| {
+            let holding = dirs.iter().filter(|dir| file.starts_with(dir));
+            let nearest = holding.max_by_key(|dir| dir.components().count())?;
+            let rest = file.strip_prefix(nearest).ok()?;
+            Some(super::filesystem::slashed(rest))
+        };
+        let written = self.written.as_deref().and_then(within);
+        let rest = written.or_else(|| within(file))?;
+        Some((display.clone(), rest))
+    }
+
+    /// In a run over a directory, the folder of a package outside it whose
+    /// files cargo places there: one with a target in the directory, or, where
+    /// the directory holds no package, the package nearest around it. Its
+    /// targets, modules and lint level go by its folder, which no name the
+    /// analysis gives reaches. A directory holding members alone (`crates/`
+    /// of a workspace whose root is a package too) is theirs.
+    /// Operation: filter, maximum.
+    fn package_above(&self, value: &serde_json::Value) -> Option<String> {
+        if self.file.is_some() {
+            return None;
+        }
+        let packages = value.get("packages").and_then(|v| v.as_array());
+        let roots = |package: &serde_json::Value| {
+            let targets = package.get("targets").and_then(|v| v.as_array());
+            let roots = targets.into_iter().flatten();
+            let roots =
+                roots.filter_map(|t| Some(self.rebased(Path::new(t.get("src_path")?.as_str()?))));
+            roots.collect::<Vec<_>>()
+        };
+        let packages: Vec<(PathBuf, Vec<PathBuf>)> = packages
+            .into_iter()
+            .flatten()
+            .filter_map(|package| {
+                let manifest = Path::new(package.get("manifest_path")?.as_str()?);
+                Some((self.rebased(manifest.parent()?), roots(package)))
+            })
+            .collect();
+        let reaches_in = |(dir, roots): &&(PathBuf, Vec<PathBuf>)| {
+            !dir.starts_with(&self.root) && roots.iter().any(|r| r.starts_with(&self.root))
+        };
+        if let Some((dir, _)) = packages.iter().find(reaches_in) {
+            return Some(dir.display().to_string());
+        }
+        let dirs: Vec<PathBuf> = packages.into_iter().map(|(dir, _)| dir).collect();
+        if dirs.iter().any(|dir| dir.starts_with(&self.root)) {
+            return None;
+        }
+        let around = dirs.into_iter().filter(|dir| self.root.starts_with(dir));
+        let nearest = around.max_by_key(|dir| dir.components().count())?;
+        (nearest != self.root).then(|| nearest.display().to_string())
     }
 
     /// `path` with cargo's spelling of the workspace root replaced by its

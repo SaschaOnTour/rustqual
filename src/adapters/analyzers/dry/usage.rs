@@ -345,7 +345,7 @@ impl<'a> Usage<'a> {
             let of = |index| {
                 let fields = self.field_uses();
                 let code = (self.parsed, self.test_context());
-                Resolved::of(index, code, fields, &declared(), &self.workspace.roots)
+                Resolved::of(index, code, fields, &declared(), self.workspace)
             };
             self.index.map(of).unwrap_or_default()
         })

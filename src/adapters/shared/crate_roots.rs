@@ -119,6 +119,9 @@ pub(crate) struct CrateRoots {
     /// The crate names of the libraries, and the directory names of those
     /// the path rules find.
     libraries: HashSet<String>,
+    /// In a run over one file metadata answers for: its name, and its path
+    /// from its package's folder.
+    alone: Option<(String, String)>,
 }
 
 impl CrateRoots {
@@ -129,7 +132,14 @@ impl CrateRoots {
         cargo: Option<&CargoTargets>,
     ) -> Self {
         let listed_packages = cargo.map_or(&[][..], |cargo| cargo.packages.as_slice());
-        let by_paths = package_roots_among(paths.clone());
+        let listed_roots = listed_roots(listed_packages);
+        // A file cargo lists as a target is that target, whatever its path
+        // looks like: `[[test]] path = "checks/src/lib.rs"` makes no package
+        // `checks`.
+        let unlisted = paths
+            .clone()
+            .filter(|path| !listed_roots.contains_key(path));
+        let by_paths = package_roots_among(unlisted);
         let listed: HashSet<String> = listed_packages.iter().map(|p| p.dir.clone()).collect();
         let packages: HashSet<String> = by_paths.union(&listed).cloned().collect();
         let places = Places {
@@ -137,7 +147,7 @@ impl CrateRoots {
             listed: &listed,
             by_paths: &by_paths,
         };
-        let (roots, guessed) = places.roots(paths, &listed_roots(listed_packages));
+        let (roots, guessed) = places.roots(paths, &listed_roots);
         let libraries = library_names(listed_packages, &roots, &guessed);
         let lints = listed_packages
             .iter()
@@ -148,6 +158,7 @@ impl CrateRoots {
             roots,
             packages,
             listed,
+            alone: cargo.and_then(|cargo| cargo.alone.clone()),
         }
     }
 
@@ -192,6 +203,13 @@ impl CrateRoots {
             TargetKind::BuildScript,
         ];
         kinds.iter().any(|kind| built.contains(kind))
+    }
+
+    /// Whether `path` is the root of a build script and nothing else.
+    /// Operation: lookup.
+    pub(crate) fn is_build_script(&self, path: &str) -> bool {
+        let kinds = self.roots.get(path).map_or(&[][..], Vec::as_slice);
+        !kinds.is_empty() && kinds.iter().all(|kind| *kind == TargetKind::BuildScript)
     }
 
     /// Whether cargo builds `path` as a test target. Under the path rules:
@@ -240,6 +258,17 @@ impl CrateRoots {
     /// Operation: accessor.
     pub(crate) fn libraries(&self) -> &HashSet<String> {
         &self.libraries
+    }
+
+    /// `path` as the rules of a package's folders read it: the one file of a
+    /// run over one file by its path from its package's folder (it is named
+    /// as given, `/abs/p/tests/it.rs` too), any other as it is.
+    /// Operation: lookup.
+    pub(crate) fn in_package<'p>(&'p self, path: &'p str) -> &'p str {
+        match &self.alone {
+            Some((name, inside)) if name == path => inside,
+            _ => path,
+        }
     }
 
     /// Whether metadata lists any package.

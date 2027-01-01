@@ -24,17 +24,32 @@ needs no network and writes no `Cargo.lock`, and gives up after 30 seconds. So
 count as Cargo reads them, and the `dead_code` level of a package's
 `[lints.rust]` (or `[workspace.lints]` through `lints.workspace = true`) is where
 each of its targets starts: `dead_code`, or the group `unused`, whichever has the
-higher `priority` (with the same one, `dead_code`, as cargo passes it last; a `forbid` of either holds). In a run
-over one file, the package nearest the file decides. A package cargo does not list (a nested project, a
+higher `priority` (with the same one, `dead_code`, as cargo passes it last; a `forbid` of either holds;
+`dead-code` is `dead_code`; where both spellings stand, the higher priority, at
+the same one the more permissive). In a run over one file, the package nearest
+the file decides, and the file is placed in it however it is named (relative or
+absolute). A root cargo lists is the target it is wherever it lies (a `[[bin]]`
+in `tests/` is production code, and `[[test]] path = "checks/src/lib.rs"` makes
+no package `checks`), and a build script has no test build. A run over a
+directory whose files Cargo places by a package outside it cannot name that
+package's targets, modules and lint level: a directory inside a package that
+holds no package of its own (`rustqual src`), or one that holds a target of a
+package outside it (a `[lib] path = "extra/lib.rs"` beside a member in
+`extra/`). `auto` warns and uses the paths, `required` stops; analyse the
+package folder. A directory of members alone (`crates/`) is theirs. A package cargo does not list (a nested project, a
 vendored crate) and a run without a `Cargo.toml` above it are read from the
 paths: `src/lib.rs`, `src/main.rs`, `src/bin/*`, and the files directly in a
-package's `tests/`, `examples/` and `benches/`.
+package's `tests/`, `examples/` and `benches/`. The paths guess: a file in
+`tests/` that `autotests = false` leaves unbuilt, or one in `src/bin/` that
+`autobins = false` does, is judged as a target, which can report what nothing
+builds. Where the targets decide a gate, use `"required"`.
 
 `cargo_metadata = "auto"` (the default) warns and uses the paths where cargo
 fails (a broken manifest, a missing toolchain); `"required"` stops the run with
-exit code 2 then; `"off"` never asks for the targets. A stamped SCIP index
-(`--stamp-index`) is checked through `cargo metadata` in every mode, and not
-used where cargo cannot answer. The JSON summary says where the targets
+exit code 2 then; `"off"` never asks for the targets. A SCIP stamp
+(`--stamp-index`) is written and checked through `cargo metadata` in every
+mode, and a stamped index is not used where cargo cannot answer; an index
+without a stamp is judged without cargo. The JSON summary says where the targets
 came from (`crate_targets`: `cargo` or `paths`). Watch mode asks again on every
 run.
 

@@ -24,13 +24,13 @@ fn resolved_of(
     tests: &HashSet<String>,
     declared: &[Declaration<'_>],
 ) -> Resolved {
-    let roots = crate::adapters::shared::crate_roots::CrateRoots::of_parsed(parsed, None);
+    let workspace = crate::adapters::shared::workspace::Workspace::by_paths(parsed);
     Resolved::of(
         index,
         (parsed, tests),
         &Default::default(),
         declared,
-        &roots,
+        &workspace,
     )
 }
 

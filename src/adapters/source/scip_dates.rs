@@ -3,6 +3,7 @@
 //! settings they are built by, up to the workspace.
 
 use super::scip_inputs::{shown_from, ReadIndex};
+use super::scip_workspace::{is_workspace_manifest, workspace_of};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -21,7 +22,10 @@ pub(super) fn newer_inputs(
     let top = workspace_of(&read.base);
     let settings = project_files(&top).into_iter().map(|(_, file)| file);
     inputs.extend(settings.filter(|file| file.extension().is_none_or(|e| e != "rs")));
-    files_newer_than(Path::new(path), root, &inputs)
+    let mut newer = files_newer_than(Path::new(path), root, &inputs);
+    newer.sort();
+    newer.dedup();
+    newer
 }
 
 /// `newer_inputs` for an index about to be stamped, with the files the stamp
@@ -42,38 +46,21 @@ pub(super) fn newer_than_stamped(
     newer
 }
 
-/// Whether `manifest` is the manifest of a workspace, as cargo reads it:
-/// a `workspace` key, however the TOML writes it. Only a regular file is
-/// read: a pipe would block the run.
-/// Operation: metadata, read, parse.
-fn is_workspace_manifest(manifest: &Path) -> bool {
-    let regular = std::fs::metadata(manifest).is_ok_and(|meta| meta.is_file());
-    let text = regular
-        .then(|| std::fs::read_to_string(manifest).ok())
-        .flatten();
-    let table = text.and_then(|text| text.parse::<toml::Table>().ok());
-    table.is_some_and(|table| table.contains_key("workspace"))
-}
-
-/// The folder of the workspace `base` belongs to, or `base` itself.
-/// Operation: search upwards, own call in the closure.
-fn workspace_of(base: &Path) -> PathBuf {
-    let base = base.canonicalize().unwrap_or_else(|_| base.to_path_buf());
-    let is_workspace = |dir: &&Path| is_workspace_manifest(&dir.join("Cargo.toml"));
-    let top = base.ancestors().find(is_workspace);
-    top.unwrap_or(&base).to_path_buf()
+/// Whether a walk for the project's files passes over `entry`: a folder
+/// named `target` (a build's output, a fixture's too) or hidden (but `.cargo`;
+/// another worktree, a tool's cache).
+/// Operation: name comparisons.
+fn left_out(entry: &walkdir::DirEntry) -> bool {
+    let name = entry.file_name().to_string_lossy();
+    let hidden = name.starts_with('.') && name != ".cargo";
+    entry.depth() > 0 && entry.file_type().is_dir() && (name == "target" || hidden)
 }
 
 /// The files below `top` a build reads: every Rust file and every setting,
-/// by their path from `top`, sorted. A build's own output and hidden folders
-/// (but `.cargo`) are left out. Only their times are read.
+/// by their path from `top`, sorted, through links. What `left_out` says is
+/// left out. Only their times are read.
 /// Operation: one walk, own calls in closures.
 fn project_files(top: &Path) -> Vec<(String, PathBuf)> {
-    let skipped = |entry: &walkdir::DirEntry| {
-        let name = entry.file_name().to_string_lossy();
-        let hidden = name.starts_with('.') && name != ".cargo";
-        entry.depth() > 0 && entry.file_type().is_dir() && (name == "target" || hidden)
-    };
     let wanted = |path: &Path| {
         let name = path
             .file_name()
@@ -86,9 +73,12 @@ fn project_files(top: &Path) -> Vec<(String, PathBuf)> {
         let setting = setting && (in_cargo || !name.starts_with("config"));
         path.extension().is_some_and(|e| e == "rs") || setting
     };
-    let walk = walkdir::WalkDir::new(top).sort_by_file_name().into_iter();
-    let entries = walk.filter_entry(|e| !skipped(e)).filter_map(Result::ok);
-    let files = entries.filter(|e| e.file_type().is_file() && wanted(e.path()));
+    let walk = walkdir::WalkDir::new(top).follow_links(true);
+    let walk = walk.sort_by_file_name().into_iter();
+    let entries = walk.filter_entry(|e| !left_out(e)).filter_map(Result::ok);
+    // Through links: a linked manifest is read as its target.
+    let regular = |e: &walkdir::DirEntry| std::fs::metadata(e.path()).is_ok_and(|m| m.is_file());
+    let files = entries.filter(|e| regular(e) && wanted(e.path()));
     let named = |entry: walkdir::DirEntry| {
         let below = entry.path().strip_prefix(top).unwrap_or(entry.path());
         let name = super::filesystem::slashed(below);

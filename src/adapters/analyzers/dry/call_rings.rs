@@ -45,10 +45,11 @@ impl Sets {
 
 impl CallTargetCollector {
     /// Walk the function `name`, its uses being its own. Only of a function
-    /// written out in production code or in a helper file is it known what
-    /// becomes of it: one in a test, in a macro's input or in another body
-    /// belongs to what is around it. What a helper uses seeds no test: a test
-    /// reaches it by calling the helper (`inside_tests`).
+    /// written out in production code or in a helper file is it known here
+    /// what becomes of it: one in a macro's input or in another body belongs
+    /// to what is around it, one of test code keeps its own apart
+    /// (`ring_node`). What a helper uses seeds no test: a test reaches it by
+    /// calling the helper (`inside_tests`).
     /// Operation: one condition around the walk, own calls in closures.
     pub(super) fn of_function(&mut self, name: &syn::Ident, walk: impl FnOnce(&mut Self)) {
         let in_tests = self.names.in_test && !self.in_helper;
@@ -72,6 +73,13 @@ impl CallTargetCollector {
     /// Operation: delegation.
     pub(super) fn root(&mut self, sets: &Sets) {
         sets.add_to(&mut self.by_function.graph, None);
+    }
+
+    /// Add what `sets` use as the uses of the function `name` of test code:
+    /// a test or what may run unseen leads to it, and nothing else does.
+    /// Operation: delegation.
+    pub(super) fn ring_node(&mut self, sets: &Sets, name: &str) {
+        sets.add_to(&mut self.by_function.graph, Some(name));
     }
 
     /// The graph of the functions walked. What the rest of the code uses are its
@@ -106,9 +114,10 @@ pub(crate) struct CallRings {
 impl CallRings {
     /// The rings among the declared functions for which `judged` holds. A name
     /// two functions have is not judged: `Term::hide` calling `sys::hide` would
-    /// look like one that calls itself. A function of a helper file
-    /// (`[tests] helper_paths`) is judged by what the tests use as well: what
-    /// it uses counts for them, so one calling itself would be its own user.
+    /// look like one that calls itself. A function of test code or of a helper
+    /// file (`[tests] helper_paths`) is judged by what the tests use as well:
+    /// what it uses counts for them, so one calling itself would be its own
+    /// user.
     /// Operation: candidate selection, own calls in closures.
     pub(crate) fn among(usage: &Usage<'_>, judged: impl Fn(&DeclaredFunction) -> bool) -> Self {
         let (declared, used) = (usage.functions(), usage.used_functions());
@@ -117,16 +126,17 @@ impl CallRings {
             *declarations.entry(&function.name).or_default() += 1;
         }
         let helper_files = usage.helper_files();
+        let of_tests = |d: &DeclaredFunction| d.is_test || helper_files.contains(&d.file);
         let is_used = |d: &DeclaredFunction| {
-            let by_tests = helper_files.contains(&d.file) && used.any.tests.contains(&d.name);
+            let by_tests = of_tests(d) && used.any.tests.contains(&d.name);
             used.any.production.contains(&d.name) || by_tests
         };
         let is_open =
             |d: &&DeclaredFunction| judged(d) && declarations[d.name.as_str()] == 1 && is_used(d);
         let open: Vec<&DeclaredFunction> = declared.iter().filter(is_open).collect();
         let candidates: HashSet<String> = open.iter().map(|d| d.name.clone()).collect();
-        let in_helper_files = open.iter().filter(|d| helper_files.contains(&d.file));
-        let helpers: HashSet<String> = in_helper_files.map(|d| d.name.clone()).collect();
+        let in_tests = open.iter().filter(|d| of_tests(d));
+        let helpers: HashSet<String> = in_tests.map(|d| d.name.clone()).collect();
         let find = |graph: &ReferenceGraph| {
             let tested = liveness::resolve(graph, &candidates, &HashSet::new()).tests;
             (liveness::rings_with(graph, &candidates, &helpers), tested)

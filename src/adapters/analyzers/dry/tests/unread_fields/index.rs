@@ -39,7 +39,7 @@ fn a_field_of_the_same_name_hides_nothing() {
     ] {
         let [with, without] = both(&with_body(body), OTHER);
         assert_eq!(names(&with), ["unread S.x"], "{body}");
-        assert!(with[0].1.contains("another item"), "{}", with[0].1);
+        assert!(with[0].1.contains("its name is in use"), "{}", with[0].1);
         assert!(without.is_empty(), "{body}: {without:?}");
     }
 }
@@ -47,7 +47,7 @@ fn a_field_of_the_same_name_hides_nothing() {
 #[test]
 fn without_another_one_none_is_blamed() {
     let [with, _] = both(&with_body(""), "");
-    assert!(!with[0].1.contains("another item"), "{}", with[0].1);
+    assert!(!with[0].1.contains("its name is in use"), "{}", with[0].1);
 }
 
 #[test]

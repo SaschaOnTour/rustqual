@@ -127,14 +127,15 @@ fn a_type_marker_is_not_spent_by_an_alias_implication() {
 }
 
 #[test]
-fn a_marker_is_spent_by_a_call_through_an_alias_where_it_stands() {
-    // Production calls `w()`, which is `work` where the `use` stands: the
-    // walk reads it so, and the marker on `work` is spent.
+fn a_marker_is_not_spent_by_a_call_through_an_alias_known_limit() {
+    // Production calls `w()`, which is `work`; a call through an alias is a
+    // possible one only, and a marker is spent by certain calls: it stays (a
+    // missed finding).
     let analysis = analysed(
         "// qual:api\npub fn work() { let x = 1; }\nuse crate::work as w;\npub fn entry() { w(); }",
     );
     let orphans = &analysis.findings.orphan_suppressions;
-    assert_eq!(orphans.len(), 1, "{orphans:?}");
+    assert!(orphans.is_empty(), "{orphans:?}");
 }
 
 #[test]

@@ -94,18 +94,25 @@ impl<'r> Starts<'r> {
 
     /// A library, binary or example root in every build, unless it lies in
     /// a package's `tests/` or only another package mounts it (a fixture);
-    /// any other root (a test target, a bench) with `test`. A file nothing
-    /// mounts in every build, in a package's `tests/` with `test`.
+    /// any other root (a test target, a bench) with `test`. Where cargo
+    /// lists the root, its kind alone decides, wherever it lies; a build
+    /// script is built without `test` only. A file nothing mounts in every
+    /// build, in a package's `tests/` with `test`.
     /// At the level the package's `[lints]` give, where metadata says.
     /// Operation: comparisons.
     fn of(&self, path: &str) -> Arrival {
-        let built = match self.roots.is_root(path) {
+        let test = Formula::atom(TEST);
+        let root = self.roots.is_root(path);
+        let built = match root {
             true => self.roots.is_build_root(path) && !self.fixtures.contains(path),
             false => true,
         };
-        let present = match built && !self.integration.contains(path) {
-            true => Formula::True,
-            false => Formula::atom(TEST),
+        let present = match (root && self.roots.is_listed(path), built) {
+            _ if self.roots.is_build_script(path) => test.not(),
+            (true, true) => Formula::True,
+            (true, false) => test,
+            (false, true) if !self.integration.contains(path) => Formula::True,
+            (false, _) => test,
         };
         let lint = self.roots.dead_code_lint(path).map(Levels::of_manifest);
         starting(present, &lint.unwrap_or(Levels::REPORT))
@@ -189,7 +196,7 @@ fn integration_test_files(parsed: &ParsedRefs<'_>, roots: &CrateRoots) -> HashSe
     parsed
         .iter()
         .map(|(path, _)| *path)
-        .filter(|p| is_integration_test_path(p, roots.packages()))
+        .filter(|p| is_integration_test_path(roots.in_package(p), roots.packages()))
         .map(String::from)
         .collect()
 }
@@ -205,7 +212,10 @@ fn integration_test_files(parsed: &ParsedRefs<'_>, roots: &CrateRoots) -> HashSe
 pub(crate) fn unmounted_test_files(parsed: &ParsedRefs<'_>, roots: &CrateRoots) -> HashSet<String> {
     let resolver = ChildPathResolver::from_parsed(parsed, roots);
     let all = integration_test_files(parsed, roots);
-    let is_target = |path: &&String| roots.is_test_target(path);
+    // A root cargo lists there is a target whatever its kind (`[[bin]] path
+    // = "tests/tools/app.rs"`).
+    let is_target =
+        |path: &&String| roots.is_test_target(path) || roots.is_listed(path) && roots.is_root(path);
     let mut mounted: HashSet<String> = all.iter().filter(is_target).cloned().collect();
     // What a crate root outside `tests/` mounts (`#[path = "../tests/x.rs"]
     // mod x;` in a library's unit tests) is compiled too; a package inside

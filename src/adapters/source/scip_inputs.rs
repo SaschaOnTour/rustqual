@@ -6,6 +6,7 @@ use super::scip::Reader;
 use super::scip_covered::{covered, hashes, lexical, relative_name, resolved, Covered};
 use super::scip_dates;
 use super::scip_stamp::{self, Found, Hashes, StampFile};
+use super::scip_workspace::made_for_a_part;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -13,7 +14,8 @@ use std::path::{Path, PathBuf};
 /// content, so a copy of it restored later is fresh as long as that has not
 /// changed, whatever the times. Refused for an index its stamp calls
 /// outdated, one older than its code, one that knows none of the analysed
-/// files, one whose workspace cargo cannot describe or whose inputs cannot
+/// files, one made for a part of a workspace, one that lists a document that
+/// is gone, one whose workspace cargo cannot describe or whose inputs cannot
 /// all be read, and where a stamp would overwrite an index or something that
 /// is no stamp of this version: then none is written.
 /// The paths of the stamps written.
@@ -46,6 +48,9 @@ fn prepared(
             "the SCIP index {path} knows none of the analysed files: it was made from other code"
         ));
     }
+    if let Some(why) = made_for_a_part(path, &read) {
+        return Err(why);
+    }
     let target = scip_stamp::target(path);
     if paths.contains(&target) {
         return Err(format!(
@@ -70,6 +75,13 @@ fn prepared(
         // covers, and none analysed, may be newer.
         Trust::Unstamped | Trust::OtherIndex => {
             let now = now()?;
+            let gone = gone_documents(&read);
+            if !gone.is_empty() {
+                return Err(format!(
+                    "the SCIP index {path} lists {}, which is not there any more; write it again first",
+                    gone.join(", ")
+                ));
+            }
             let covered = now.covered.paths();
             let newer = scip_dates::newer_than_stamped(path, root, analysed, &read, &covered);
             if !newer.is_empty() {
@@ -122,9 +134,10 @@ pub(super) fn read_one(reader: &mut Reader, path: &str, root: &Path) -> Result<R
 
 /// What changed since the index at `path` was written, by the names the
 /// analysis gives the files: by content where its stamp speaks for it; by
-/// time where there is none. An error, the reason, where something stands at
-/// the stamp's place that cannot vouch for it: the times cannot be trusted
-/// there either.
+/// time where there is none, and a document it lists that is gone. An error,
+/// the reason, for an index made for a part of a workspace, and where
+/// something stands at the stamp's place that cannot vouch for it: the times
+/// cannot be trusted there either.
 /// Operation: the stamp, then the time check, own calls in closures.
 pub(super) fn newer_inputs(
     path: &str,
@@ -132,16 +145,38 @@ pub(super) fn newer_inputs(
     analysed: &[PathBuf],
     read: &ReadIndex,
 ) -> Result<Vec<String>, String> {
+    if let Some(why) = made_for_a_part(path, read) {
+        return Err(why);
+    }
     match trust(path, &read.bytes, || current(read)) {
         Trust::Fits => Ok(Vec::new()),
         Trust::Changed(names) => Ok(shown_again(&read.base, root, names)),
-        Trust::Unstamped => Ok(scip_dates::newer_inputs(path, root, analysed, read)),
+        Trust::Unstamped => {
+            let mut newer = scip_dates::newer_inputs(path, root, analysed, read);
+            newer.extend(shown_again(&read.base, root, gone_documents(read)));
+            newer.sort();
+            newer.dedup();
+            Ok(newer)
+        }
         Trust::OtherIndex => Err(format!(
             "{} is the stamp of another index; stamp this one with `--stamp-index`, or delete it",
             scip_stamp::target(path)
         )),
         Trust::Refused(why) => Err(why),
     }
+}
+
+/// The documents the index `read` lists that are not there any more, by
+/// their names there; not those in cargo's default target directory of its
+/// project, whose generated files a `cargo clean` removes.
+/// Operation: filter.
+fn gone_documents(read: &ReadIndex) -> Vec<String> {
+    let target = read.base.join("target");
+    let generated = |path: &Path| path.starts_with(&target);
+    let path = |name: &String| read.base.join(name);
+    let gone = read.documents.iter().map(|name| (name, path(name)));
+    let gone = gone.filter(|(_, path)| !generated(path) && std::fs::metadata(path).is_err());
+    gone.map(|(name, _)| name.clone()).collect()
 }
 
 /// What the stamp beside an index says about it.

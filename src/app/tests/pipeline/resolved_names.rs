@@ -163,9 +163,15 @@ fn resolved_alone(
     index: &crate::adapters::source::scip::ScipIndex,
     parsed: &[(String, String, syn::File)],
 ) -> Resolved {
-    let roots = crate::adapters::shared::crate_roots::CrateRoots::of_parsed(parsed, None);
+    let workspace = crate::adapters::shared::workspace::Workspace::by_paths(parsed);
     let no_tests = Default::default();
-    Resolved::of(index, (parsed, &no_tests), &Default::default(), &[], &roots)
+    Resolved::of(
+        index,
+        (parsed, &no_tests),
+        &Default::default(),
+        &[],
+        &workspace,
+    )
 }
 
 #[test]
@@ -288,4 +294,38 @@ fn what_a_test_reaches_through_a_helper_file_is_alive_with_an_index_as_without()
             .collect();
         assert_eq!(messages, Vec::<String>::new(), "{with_index}");
     }
+}
+
+#[test]
+fn a_name_in_code_no_build_has_is_no_open_place_for_the_index() {
+    // The index knows nothing of `hidden`, and the text still holds it: the
+    // place where `compute` stands there was taken out, so it leaves nothing
+    // open, and the index's "nobody" stands (no use in a test either).
+    let b = "pub fn ‹+compute@b›() {}\n\
+             #[cfg(test)] mod t { #[cfg(any())] fn hidden() { let _ = \"🚀\"; crate::compute() } }";
+    assert_eq!(said(b, "", true).0, [DryFindingKind::DeadCodeUncalled]);
+    // Nor a name in a text there.
+    let b = "pub const ‹+LIMIT=LIMIT.@b›: u8 = 1;\n\
+             #[cfg(test)] mod t { #[cfg(any())] fn hidden() { let _ = format!(\"{LIMIT}\"); } }";
+    assert_eq!(said(b, "", true).0, [DryFindingKind::DeadTypeUnused]);
+}
+
+#[test]
+fn a_ring_of_test_helpers_is_missed_with_the_index_known_limit() {
+    // The index sees the calls inside the ring and calls both used by
+    // tests, which test code never is reported for. Letting the ring decide
+    // instead reported helpers a test reaches through `include!` of a file
+    // the index lists, a false finding; without the index the ring decides.
+    let b = "#[cfg(test)] mod t {\n\
+             fn ‹+first=t/first().@b›(n: u8) { if n > 0 { ‹second=t/second().@b›(n - 1) } }\n\
+             fn ‹+second=t/second().@b›(n: u8) { ‹first=t/first().@b›(n) }\n\
+             #[test] fn ‹+ok=t/ok().@b›() { assert!(true); }\n}";
+    let dead = [
+        DryFindingKind::DeadCodeUncalled,
+        DryFindingKind::DeadCodeUncalled,
+    ];
+    assert_eq!(said(b, "", false).0, dead);
+    assert_eq!(said(b, "", true).0, []);
+    let used = b.replace("assert!(true)", "‹first=t/first().@b›(1)");
+    assert_eq!(said(&used, "", true).0, []);
 }

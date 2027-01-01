@@ -126,8 +126,10 @@ impl Callers<'_> {
     }
 }
 
-/// Why a finding the index made names something that stands elsewhere.
-pub(crate) const NAMESAKE: &str = " (what is used is another item of this name)";
+/// Why the index reports what the names call used: the name stands
+/// somewhere, as another item's, or in the item's own body (a recursion).
+pub(crate) const NAMESAKE: &str =
+    " (its name is in use, but the index finds no use of this item outside itself)";
 
 /// Find functions that are never called from anywhere.
 /// `// qual:test_helper` does NOT exclude here — a helper marker on a

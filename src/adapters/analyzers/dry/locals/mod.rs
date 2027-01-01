@@ -13,7 +13,6 @@ use crate::adapters::shared::item_shape::item_attrs;
 use crate::adapters::shared::{cfg_test, macro_tokens, use_tree};
 
 mod declared;
-mod renames;
 
 pub(super) use declared::block_functions;
 use declared::{declared_type, spelled_functions};
@@ -41,8 +40,6 @@ struct Bound {
     /// Bound under `#[cfg(test)]`: production code after it does not see it.
     test_only: bool,
     names: Named,
-    /// For a `use … as name` of a block or a module: what it names.
-    original: Option<renames::Rename>,
 }
 
 /// What a name stands for.
@@ -71,7 +68,6 @@ impl Locals {
             at,
             test_only,
             names,
-            original: None,
         });
     }
 
@@ -118,12 +114,7 @@ impl Locals {
         let functions = self.bound.iter().enumerate().filter(|(at, b)| {
             (b.names == Named::Function || b.name.starts_with(TYPE)) && !shadowed(*at, b)
         });
-        functions.for_each(|(_, b)| {
-            items.bind_at(b.name.clone(), b.test_only, b.names, b.at);
-            if let Some(bound) = items.bound.last_mut() {
-                bound.original.clone_from(&b.original);
-            }
-        });
+        functions.for_each(|(_, b)| items.bind_at(b.name.clone(), b.test_only, b.names, b.at));
         items
     }
 
@@ -172,11 +163,6 @@ impl Locals {
                 own.bind_at(spelling, false, Named::Function, Some(at));
             }
         }
-        let uses = items.iter().filter_map(|item| match item {
-            Item::Use(node) => Some(node),
-            _ => None,
-        });
-        uses.for_each(|node| own.bind_renames(node, cfg_test::has_cfg_test(&node.attrs)));
         own
     }
 
@@ -276,11 +262,7 @@ impl Locals {
                     let at = places.get(&name).copied().flatten();
                     (vec![name], at)
                 }
-                Stmt::Item(Item::Use(node)) => {
-                    let test_only = cfg_test::has_cfg_test(&node.attrs);
-                    self.bind_renames(node, test_only);
-                    (imported(node), None)
-                }
+                Stmt::Item(Item::Use(node)) => (imported(node), None),
                 _ => continue,
             };
             let tests = only_tests(&at);
@@ -319,14 +301,15 @@ impl Locals {
     }
 }
 
-/// The names a `use` of a block binds beside its renames, which are bound
-/// to what they name (`bind_renames`): its members, and a glob as `GLOB`.
+/// The names a `use` of a block binds: its aliases and members, and a glob
+/// as `GLOB`.
 /// Operation: leaf selection, no own calls.
 fn imported_names(node: &syn::ItemUse) -> Vec<String> {
     let leaves = use_tree::leaves(&node.tree);
+    let renamed = leaves.renames.into_iter().map(|(alias, _)| alias);
     let members = leaves.members.into_iter().map(|(member, _)| member);
     let globs = leaves.globs.into_iter().map(|_| GLOB.to_string());
-    members.chain(globs).collect()
+    renamed.chain(members).chain(globs).collect()
 }
 
 /// The parameters a test framework fills by name: `#[rstest] fn t(store: Db)`

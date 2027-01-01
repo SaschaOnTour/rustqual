@@ -11,10 +11,9 @@
 
 use std::collections::HashSet;
 
-use syn::ext::IdentExt;
 use syn::visit::Visit;
 
-use super::include_names::{IncludeScopes, Includes};
+use super::include_names::Includes;
 use crate::adapters::shared::cfg_test::{has_test_attr, is_test_code};
 use crate::adapters::shared::item_shape::{
     expr_attrs, impl_item_attrs, item_attrs, stmt_attrs, trait_item_attrs,
@@ -32,7 +31,7 @@ pub(super) fn writes_unseen_code(
 ) -> bool {
     let mut finder = Finder {
         own_macros,
-        includes: IncludeScopes::new(includes),
+        includes,
         in_test: in_test_file,
         found: false,
     };
@@ -42,7 +41,7 @@ pub(super) fn writes_unseen_code(
 
 struct Finder<'a> {
     own_macros: &'a HashSet<String>,
-    includes: IncludeScopes<'a>,
+    includes: &'a Includes,
     in_test: bool,
     found: bool,
 }
@@ -61,28 +60,6 @@ impl Finder<'_> {
 }
 
 impl<'ast> Visit<'ast> for Finder<'_> {
-    fn visit_file(&mut self, node: &'ast syn::File) {
-        self.includes.enter_module(&node.items);
-        syn::visit::visit_file(self, node);
-        self.includes.leave(false);
-    }
-
-    /// A module sees none of the `use`s around it; what a `#[macro_use]`
-    /// one defines stays in textual scope after it.
-    fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
-        let items = node.content.as_ref().map_or(&[][..], |(_, items)| items);
-        let macro_use = node.attrs.iter().any(|a| a.path().is_ident("macro_use"));
-        self.includes.enter_module(items);
-        syn::visit::visit_item_mod(self, node);
-        self.includes.leave(macro_use);
-    }
-
-    fn visit_block(&mut self, node: &'ast syn::Block) {
-        self.includes.enter_block(node);
-        syn::visit::visit_block(self, node);
-        self.includes.leave(false);
-    }
-
     fn visit_item(&mut self, node: &'ast syn::Item) {
         let is_fn = matches!(node, syn::Item::Fn(_));
         self.scoped(item_attrs(node), is_fn, |v| syn::visit::visit_item(v, node));
@@ -114,10 +91,8 @@ impl<'ast> Visit<'ast> for Finder<'_> {
     fn visit_item_macro(&mut self, node: &'ast syn::ItemMacro) {
         let name = node.mac.path.segments.last().map(|s| s.ident.to_string());
         let name = name.unwrap_or_default();
-        // A definition (`macro_rules! name`) writes nothing here; it is in
-        // textual scope from here on.
-        if let Some(defined) = &node.ident {
-            self.includes.define(defined.unraw().to_string());
+        // A definition (`macro_rules! name`) writes nothing here.
+        if node.ident.is_some() {
             return;
         }
         let hands_no_name = || names_nothing(&node.mac.tokens);

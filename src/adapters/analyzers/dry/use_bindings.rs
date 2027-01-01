@@ -60,8 +60,8 @@ pub(crate) struct DeclaredNames {
     pub(crate) other_types: HashSet<String>,
     /// Every `use … as`, (alias, original).
     pub(crate) renames: Vec<(String, String)>,
-    /// The names of the workspace's functions, free or not, at any depth.
-    pub(crate) functions: HashSet<String>,
+    /// The names a `use … as` gives, anywhere in the workspace.
+    pub(crate) aliases: HashSet<String>,
 }
 
 impl DeclaredNames {
@@ -114,6 +114,8 @@ pub(crate) fn collect_declared_names(
         .traits
         .retain(|name| !std_imports.contains(name));
     collector.names.renames.clone_from(&collector.renames);
+    let aliases = collector.renames.iter().map(|(alias, _)| alias.clone());
+    collector.names.aliases = aliases.collect();
     // "If the original is a module, so is the alias" — the pairs reversed,
     // to a fixpoint, so an alias of an alias resolves too.
     let aliased: Vec<(String, String)> = collector
@@ -180,27 +182,6 @@ impl<'ast> Visit<'ast> for DeclaredNamesCollector {
     fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
         self.names.modules.insert(node.ident.to_string());
         syn::visit::visit_item_mod(self, node);
-    }
-
-    /// Operation: one set insert, then the default walk.
-    fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
-        let name = syn::ext::IdentExt::unraw(&node.sig.ident).to_string();
-        self.names.functions.insert(name);
-        syn::visit::visit_item_fn(self, node);
-    }
-
-    /// Operation: one set insert, then the default walk.
-    fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
-        let name = syn::ext::IdentExt::unraw(&node.sig.ident).to_string();
-        self.names.functions.insert(name);
-        syn::visit::visit_impl_item_fn(self, node);
-    }
-
-    /// Operation: one set insert, then the default walk.
-    fn visit_foreign_item_fn(&mut self, node: &'ast syn::ForeignItemFn) {
-        let name = syn::ext::IdentExt::unraw(&node.sig.ident).to_string();
-        self.names.functions.insert(name);
-        syn::visit::visit_foreign_item_fn(self, node);
     }
 
     /// Operation: one set insert, then the default walk.

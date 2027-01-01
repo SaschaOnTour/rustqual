@@ -44,23 +44,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `[workspace.lints]` through `lints.workspace = true`) is where each of its
   targets starts: `dead_code` or the group `unused`, whichever has the higher
   `priority` (with the same one `dead_code`, as cargo passes it last; a `forbid`
-  of either holds), and in a run over
-  one file the level of the package nearest it. rustqual runs `cargo metadata --no-deps --offline` for the
+  of either holds; `dead-code` is `dead_code`, and where both spellings stand,
+  the higher priority decides, at the same one the more permissive), and in a
+  run over one file the level of the package nearest it. A root cargo lists is
+  the target it is wherever it lies (a `[[bin]]` in `tests/` is production code,
+  and `[[test]] path = "checks/src/lib.rs"` makes no package `checks`), and a
+  build script has no test build. A run over one file places it in its package
+  however it is named (a relative or an absolute path alike), where it stands,
+  not where a link leads. A run over a
+  directory whose files cargo places by a package outside it cannot name that
+  package's targets, modules and lint level: one inside a package that holds no
+  package of its own (`rustqual src`), or one holding a target of a package
+  outside it (`[lib] path = "extra/lib.rs"` beside a member in `extra/`);
+  `auto` warns and uses the path rules, `required` stops; analyse the package
+  folder. A directory of members alone (`crates/`) is theirs. rustqual runs `cargo metadata --no-deps --offline` for the
   `Cargo.toml` above the analysed path (no network, no `Cargo.lock` written, a
   30 s limit); a package it does not list (a nested project, a vendored crate)
   and a run without a `Cargo.toml` keep the path rules. `cargo_metadata = "auto"`
   (the default) warns and uses the path rules where cargo fails, `"required"`
-  stops the run with exit 2, `"off"` never asks for the targets (a stamped index
-  is checked through cargo in every mode); `--cargo-metadata <MODE>`
+  stops the run with exit 2, `"off"` never asks for the targets (a stamp is
+  written and checked through cargo in every mode); `--cargo-metadata <MODE>`
   overrides it. The JSON summary says where the targets came from
   (`crate_targets`: `cargo` or `paths`).
 - **`[tests] helper_paths`:** globs of files that tests share but that are no test
   code, such as a crate of test helpers. Code there is checked like production
   code, its items count as marked `// qual:test_helper` (a marker there is reported
   as having no effect), and what it uses counts as used by tests.
+- **An index is used only where it was made for the whole workspace:** one made
+  for a member (`ridx scip first`) lists that member's files alone, and a change
+  in another member (a return type, a feature) gives its names another meaning
+  unseen; it is not used, and the warning says where to make it. The workspace
+  is found as cargo finds it, from the manifests (`package.workspace`,
+  `exclude`, and a `members` entry that outranks it).
 - **`--stamp-index`:** writes `<index>.stamp` beside each SCIP index: JSON with a
   hash of the index, where its project lies seen from the index, and a hash of
-  every document the index lists and of every setting cargo reads to build its
+  every document the index lists (made at the workspace, that is the code of
+  every member) and of every setting cargo reads to build its
   workspace (as `cargo metadata` describes it: manifests, build scripts,
   `Cargo.lock`, cargo, toolchain and rust-analyzer settings up the tree, and
   `$CARGO_HOME`), read through links and hidden directories alike. While those
@@ -71,15 +90,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   location. Once a stamp stands there, the dates are not trusted: anything at its
   place that is no stamp of this version, a stamp of another index, or one whose
   files cannot be read keeps the index from use, and the warning says why. It
-  refuses an index that is already older than the code, that knows none of the
+  refuses an index that is already older than the code, that lists a document
+  that is gone, that knows none of the
   analysed files, whose workspace cargo cannot describe or has no `Cargo.lock`,
   that is built with a local package outside the workspace, or that is one of the
   indexes given as the stamp's path; it overwrites nothing that is not a stamp of
   this version (a link or a pipe is never opened), writes through a temporary
   file of its own and renames it, refuses before it writes any stamp, and reads
   no coverage report. Where the stamp says a file changed but the index written
-  again comes out the same, delete the stamp: the message says so. Without a
-  stamp, the dates of the settings of every package of the workspace count too,
+  again comes out the same, delete the stamp: the message says so. A file the
+  index does not list (a new test target) is judged by names; a link retargeted
+  to a folder of older files is seen by the stamp only, and a change in a
+  `path` dependency outside the workspace by none: write the index again then.
+  Without a stamp, a document the index lists that is gone outdates it, with or
+  without cargo (not one in the default `target` folder of its project, which a
+  `cargo clean` removes), and the
+  dates of the settings of every package of the workspace count too, read
+  through links,
   the workspace found as cargo reads its manifest (`[ workspace ]`,
   `workspace.members`), and a manifest that is no regular file is not opened.
 - **A moved index is placed only where that is certain:** without a stamp, the
@@ -218,7 +245,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `#[cfg(not(test))] #[cfg_attr(test, test)]` is no test). A file only such
   modules mount is empty. An attribute that only a build with an optional
   feature makes a test (`#[cfg_attr(feature = "x", test)]`) leaves the function
-  production code whose calls count.
+  production code whose calls count. The file's text stays as it was: the
+  index's open places leave out where such code stood, it counts no line of a
+  file's length (a build script's `#[cfg(test)] mod tests;` file is empty), and
+  a marker above it stays with it (and is stale). What a macro is handed is left alone: a `cfg`
+  there is the macro's business (one may consume the attribute itself), so
+  `assert_eq!([#[cfg(any())] f(), 1], …)` still calls `f`, a missed finding. A
+  function with the built-in `#[test]` exists with `test` only, so
+  `#[cfg(not(test))] #[test] fn gone()` is in no build; also written
+  `#[r#test]`, by its prelude path, or given by a `cfg_attr`
+  (`#[cfg_attr(not(test), test)]` leaves an ordinary function of test code).
+- **Helpers of test code that only call each other or themselves are dead:**
+  the ring search of DRY-002 takes test code in, so a recursive helper no test
+  calls is reported without an index. With one, the index sees the calls
+  inside the ring as uses, and test code is never reported as used by tests
+  only: such a ring stays unreported (letting the ring decide there reported
+  helpers a test reaches through an `include!` of a file the index lists). A
+  function of test code the index shows in use starts the search for what
+  tests reach, so what such an included file calls is tested. A function
+  declared in a test's body that only calls itself is not reported without an
+  index (rustc warns about it). Where the index reports what the names call used,
+  the message says *its name is in use, but the index finds no use of this item
+  outside itself*.
 - **A lint level is what it is in each build the code is in:** an `allow` is
   needed only in the builds the item is in (`#[cfg(not(test))]
   #[cfg_attr(not(test), allow(dead_code))]` is excused), the attributes of one
@@ -234,31 +282,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   directory of its name.
 - **A bench is test code:** `cargo bench` builds it with `cfg(test)`, as the test
   harness builds tests, so what only benches use is used by tests only.
-- **The untested check starts from what may run under test:** the tests, each
-  function of test code an attribute may run or a trait implements, the `main`
-  of a test target without the harness, and each
-  other one nothing calls that DRY-002 does not report dead; a helper nothing
-  calls, or one only such a helper calls, no longer makes what it calls tested;
-  a `static` of test code the linker keeps (`#[used]`, `#[global_allocator]`)
-  runs what it holds. A `const` or `static` of test code
-  or of `[tests] helper_paths`, and one declared in a body, is reached through
-  its name only, so `const NEVER: fn() -> u8 = crate::compute;` that nothing
-  names tests nothing.
-- **A `use … as` is read where it stands:** in a block, a function body or a
-  module, the alias means its original there and nowhere else, so two helpers
-  each importing another function as `f` no longer share both, and a call
-  through a module's alias is a production call (the known limit of 1.14.0 that
-  a marker was not spent by such a call is lifted). A rename under `cfg` may mean
-  either name, as the build without it sees another item of the alias's name,
-  and a rename of a module, a crate or a type binds no function: after `use
-  crate::util as helpers;`, `helpers()` calls the `fn helpers` beside it (where
-  a function is named like the original too, either may be meant).
-- **`include!` goes by the names it has where it stands:** a chain of renames
-  (`use std::include as load; use load as invoke;`), a re-export named by a path,
-  a rename a glob (`use super::*`) may bring in, and a macro of the workspace
-  that invokes one count; a rename in another
-  module, a `macro_rules!` of that name in textual scope, or a function named
-  `include` do not.
+- **The untested check starts from what may run under test:** the tests, and
+  each function of test code something unseen may run: one an attribute stands
+  on, a trait implements, the `main` of a test target without the harness, or
+  one excused from DRY-002 (`allow(dead_code)`, an export, code no one sees).
+  Any other helper is reached through a caller or not at all, so a helper no
+  test calls, however it calls itself or another one, makes nothing tested, with
+  DRY-002 switched on or off; a `static` of test code the linker keeps (`#[used]`,
+  `#[global_allocator]`) runs what it holds, in a body too. A `const` or `static`
+  of test code or of `[tests] helper_paths`, and one declared in a body, is
+  reached through its name only; one in a test's own body is part of the test
+  (a known limit: an unused one there may hide what the test misses).
+- **A call through a `use … as` alias is a possible call:** which item an alias
+  names is a resolver's question, so a call of a name some `use … as` gives is a
+  possible use of every original of that alias: it keeps them from being dead
+  and counts for the tests, but asks for no test and spends no marker (known
+  limits; an index does not change that yet, see #95).
+- **`include!` goes by every name the workspace gives it:** its own, a name a
+  `use` anywhere gives what ends in one of them (`std::include`, a chain of
+  renames, a re-export), and a macro of the workspace that invokes one, also
+  inside another macro (`assert_eq!(std::include!("a.inc"), 1)`). A macro of the
+  same name elsewhere counts as one too (a known limit: only findings go).
 - **The duplicate-marker check is linear:** 6,000 markers in one file take a
   tenth of a second.
 

@@ -21,7 +21,7 @@ use super::own_macros::OwnMacros;
 use super::path_uses::Position;
 use super::split_names::{test_scoped_visits, SplitNames};
 use super::use_bindings::{self, DeclaredNames};
-use crate::adapters::shared::{cfg_test, declared_function::CallForm, macro_tokens};
+use crate::adapters::shared::{cfg_test, declared_function::CallForm, macro_tokens, use_tree};
 
 /// AST visitor that collects every use of a function.
 #[derive(Default)]
@@ -54,8 +54,8 @@ pub(super) struct CallTargetCollector {
     /// it.
     pub(super) inside_tests: Sets,
     /// What the functions of test code that are no test use, outside any
-    /// other body: a use, but a start for TQ-003 only where the function is
-    /// not dead itself (see `test_function_node`).
+    /// other body: a use, but a start for TQ-003 only where something unseen
+    /// may run the function (see `test_function_node`).
     pub(super) test_functions: Sets,
     /// The files of `[tests] helper_paths`: test code to the names, but no
     /// test, so their functions are nodes of their own (see `of_function`).
@@ -296,13 +296,13 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
         self.in_own_scope(|v| syn::visit::visit_foreign_item_fn(v, node));
     }
 
-    fn visit_file(&mut self, node: &'ast syn::File) {
-        self.in_module(&node.items, |v| syn::visit::visit_file(v, node));
-    }
-
+    /// A module sees nothing of the body around it but its own functions.
     fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
         let items = node.content.as_ref().map_or(&[][..], |(_, items)| items);
-        self.in_module(items, |v| syn::visit::visit_item_mod(v, node));
+        let own = self.locals.of_module(items);
+        let outer = std::mem::replace(&mut self.locals, own);
+        syn::visit::visit_item_mod(self, node);
+        self.locals = outer;
     }
 
     fn visit_block(&mut self, node: &'ast syn::Block) {
@@ -411,6 +411,6 @@ impl<'ast> Visit<'ast> for CallTargetCollector {
     /// reaches `work`. A re-exported entry point the workspace really does not
     /// consume is what `// qual:api` is for.
     fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
-        self.record_use_item(node);
+        self.names.record_use(use_tree::leaves(&node.tree));
     }
 }

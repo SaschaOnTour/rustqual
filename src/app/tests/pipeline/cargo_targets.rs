@@ -36,6 +36,7 @@ fn package(targets: Vec<CargoTarget>, dead_code: Option<&str>) -> CargoTargets {
             targets,
             dead_code: dead_code.map(str::to_string),
         }],
+        alone: None,
     }
 }
 
@@ -162,6 +163,98 @@ fn a_binary_another_package_mounts_is_a_target() {
     ];
     let cargo = CargoTargets {
         packages: vec![package_in("app", app), package_in("it", it)],
+        alone: None,
     };
     assert_eq!(dead(&files, Some(cargo)), []);
+}
+
+#[test]
+fn a_target_cargo_lists_under_tests_is_the_target_it_is() {
+    let files = [LIB, ("tests/tools/app.rs", "fn orphan() {}\nfn main() {}")];
+    let cargo = package(
+        vec![
+            target(TargetKind::Lib, "src/lib.rs"),
+            target(TargetKind::Bin, "tests/tools/app.rs"),
+        ],
+        None,
+    );
+    let names: Vec<String> = dead(&files, Some(cargo))
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect();
+    assert_eq!(names, ["orphan"]);
+    // By the path rules it is a fixture, judged by no one.
+    assert!(dead(&files, None).is_empty());
+}
+
+#[test]
+fn a_build_script_has_no_test_build() {
+    let files = [
+        LIB,
+        ("build.rs", "#[cfg(test)] fn ghost() {}\nfn main() {}"),
+    ];
+    let cargo = package(
+        vec![
+            target(TargetKind::Lib, "src/lib.rs"),
+            target(TargetKind::BuildScript, "build.rs"),
+        ],
+        None,
+    );
+    assert!(dead(&files, Some(cargo)).is_empty());
+}
+
+#[test]
+fn a_target_cargo_lists_invents_no_package_by_its_path() {
+    // `[[test]] path = "checks/src/lib.rs"`: a test target of the root
+    // package, no package `checks`; its helper runs, and the package's
+    // `[lints]` are its own.
+    let files = [
+        (
+            "src/lib.rs",
+            "pub fn compute() {}\n// qual:api\npub fn work() { compute() }",
+        ),
+        (
+            "checks/src/lib.rs",
+            "fn missed() {}\nfn helper() { probe::compute(); }\n#[test] fn ok() { helper(); }",
+        ),
+    ];
+    let targets = || {
+        vec![
+            target(TargetKind::Lib, "src/lib.rs"),
+            target(TargetKind::Test, "checks/src/lib.rs"),
+        ]
+    };
+    let found = dead(&files, Some(package(targets(), None)));
+    assert_eq!(
+        found,
+        [("missed".to_string(), DryFindingKind::DeadCodeUncalled)]
+    );
+    assert!(dead(&files, Some(package(targets(), Some("allow")))).is_empty());
+}
+
+#[test]
+fn a_binary_cargo_lists_in_tests_is_production_code() {
+    // `[[bin]] path = "tests/tools/app.rs"`: its `main` calls `compute` as
+    // production code, not as a test.
+    let files = [
+        ("src/lib.rs", "pub fn compute() {}"),
+        ("tests/tools/app.rs", "fn main() { probe::compute(); }"),
+    ];
+    let targets = vec![
+        target(TargetKind::Lib, "src/lib.rs"),
+        target(TargetKind::Bin, "tests/tools/app.rs"),
+    ];
+    assert!(dead(&files, Some(package(targets, None))).is_empty());
+}
+
+#[test]
+fn one_file_given_by_any_name_is_placed_in_its_package() {
+    // `autotests = false`, no test target: `tests/smoke.rs` is a fixture,
+    // however the run over it names it.
+    for name in ["tests/smoke.rs", "/work/single/tests/smoke.rs"] {
+        let files = [(name, "fn missed() {}\nstruct Ghost;")];
+        let mut cargo = package(vec![], None);
+        cargo.alone = Some((name.to_string(), "tests/smoke.rs".to_string()));
+        assert!(dead(&files, Some(cargo)).is_empty(), "{name}");
+    }
 }

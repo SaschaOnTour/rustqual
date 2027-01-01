@@ -1,10 +1,9 @@
-use crate::adapters::analyzers::dry::body_uses::{
-    test_function_node, BODY, TEST_CODE, TEST_FUNCTION,
-};
+use crate::adapters::analyzers::dry::body_uses::{test_function_node, TEST_CODE};
 use crate::adapters::analyzers::dry::call_kinds::keyed;
 use crate::adapters::analyzers::dry::call_rings::CallRings;
 use crate::adapters::analyzers::dry::dead_code::is_excused_unmarked;
 use crate::adapters::analyzers::dry::dead_types::refs_beyond_rings;
+use crate::adapters::analyzers::dry::resolved::Verdict;
 use crate::adapters::analyzers::dry::unread_fields::{certain_readers, unique_names};
 use crate::adapters::analyzers::dry::usage::Usage;
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
@@ -12,7 +11,6 @@ use crate::adapters::shared::declared_function::DeclaredFunction;
 use crate::config::Config;
 use crate::findings::Suppression;
 use crate::report::Summary;
-use std::collections::HashSet;
 
 /// Compute test quality analysis if enabled, plus the `qual:api` /
 /// `qual:test_helper` markers that have gone stale. Both come from one pass
@@ -68,20 +66,23 @@ fn analyze_tq(
     // Each under its key: a test of the free `q` tests no method `q` (#91).
     let mut test_calls = keyed(&uses.reached_by_tests, &uses.test_kinds);
     test_calls.insert(TEST_CODE.to_string());
-    // A function of test code that is no test starts the search too, where
-    // nothing calls it (a root the harness or a macro may run) and DRY-002
-    // does not report it dead; one with a caller is reached through it.
-    let dead: HashSet<String> = dead_code
-        .iter()
-        .map(|w| test_function_node(&w.file, (w.line, w.column)))
-        .collect();
-    let entries: HashSet<String> = usage
+    // A function of test code that is no test starts the search where
+    // something unseen may run it: an attribute, a trait's caller, the
+    // harness-less `main` of a test target, or what excuses it from DRY-002
+    // (`allow(dead_code)`, an export, code no one sees), or what the index
+    // shows in use (an `include!` of a file it lists may call it). Any other
+    // one is reached through a caller, or not at all.
+    let resolved = usage.resolved();
+    let in_use = |f: &DeclaredFunction| {
+        let verdict = resolved.verdict((&f.file, f.place(), &f.name));
+        matches!(verdict, Verdict::Production | Verdict::Tests)
+    };
+    let starts = usage
         .functions()
         .iter()
-        .filter(|f| f.is_test && (f.is_test_entry || f.is_trait_impl || f.is_main))
-        .map(|f| test_function_node(&f.file, (f.line, f.column)))
-        .collect();
-    test_calls.extend(test_code_starts(&uses.call_graph, &dead, &entries));
+        .filter(|f| f.is_test && (starts_the_search(f) || in_use(f)))
+        .map(|f| test_function_node(&f.file, (f.line, f.column)));
+    test_calls.extend(starts);
     let ctx = crate::adapters::analyzers::tq::TqContext {
         parsed,
         scope: &scope,
@@ -99,43 +100,10 @@ fn analyze_tq(
     (analysis, detect_stale_markers(usage))
 }
 
-/// The functions of test code that start TQ-003's search: each entry (an
-/// attribute may run it, a trait's caller is not seen, the `main` of a test
-/// target without the harness), and each other one
-/// no body but its own leads to, unless it is `dead`.
-/// Operation: the owners of those bodies, one pass over the uses, a filter.
-fn test_code_starts(
-    graph: &crate::adapters::analyzers::dry::body_uses::CallGraph,
-    dead: &HashSet<String>,
-    entries: &HashSet<String>,
-) -> Vec<String> {
-    let starts = graph
-        .iter()
-        .filter(|(node, _)| node.starts_with(TEST_FUNCTION));
-    let test_bodies: HashSet<&str> = starts
-        .clone()
-        .flat_map(|(_, bodies)| bodies.iter().map(String::as_str))
-        .collect();
-    // The names that own the body of a function of test code.
-    let mut owning: std::collections::HashMap<&str, Vec<&str>> = std::collections::HashMap::new();
-    for (name, bodies) in graph.iter().filter(|(node, _)| !node.starts_with(BODY)) {
-        let own = bodies.iter().map(String::as_str);
-        let own: Vec<&str> = own.filter(|body| test_bodies.contains(body)).collect();
-        if !own.is_empty() {
-            owning.insert(name.as_str(), own);
-        }
-    }
-    // Those bodies another body leads to, through a name that owns them.
-    let mut called: HashSet<&str> = HashSet::new();
-    for (body, uses) in graph.iter().filter(|(node, _)| node.starts_with(BODY)) {
-        let reached = uses.iter().filter_map(|used| owning.get(used.as_str()));
-        called.extend(reached.flatten().filter(|other| *other != body));
-    }
-    let starts = starts.filter(|(node, bodies)| {
-        let uncalled = !bodies.iter().any(|body| called.contains(body.as_str()));
-        entries.contains(*node) || (uncalled && !dead.contains(*node))
-    });
-    starts.map(|(node, _)| node.clone()).collect()
+/// Whether a function of test code may run without a call rustqual sees.
+/// Operation: boolean logic.
+fn starts_the_search(f: &DeclaredFunction) -> bool {
+    f.is_test_entry || f.is_trait_impl || f.is_main || f.runs_as_test || f.dead_code_exempt
 }
 
 /// The `qual:api` / `qual:test_helper` markers that have gone stale. One on a

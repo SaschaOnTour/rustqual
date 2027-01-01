@@ -1,4 +1,5 @@
 use super::*;
+use crate::adapters::shared::workspace::Workspace;
 
 #[test]
 fn test_file_length_score_below_threshold() {
@@ -34,7 +35,14 @@ fn test_measure_modules_below_threshold() {
     let config = SrpConfig::default(); // file_length=300
     let call_graph = HashMap::new();
     let cfg_test_files = std::collections::HashSet::new();
-    let warnings = measure_modules(&parsed, &config, &call_graph, &cfg_test_files, 300).0;
+    let warnings = measure_modules(
+        &parsed,
+        &config,
+        &call_graph,
+        &Workspace::with_tests(&parsed, &cfg_test_files),
+        300,
+    )
+    .0;
     assert!(warnings.is_empty());
 }
 
@@ -96,7 +104,7 @@ fn test_measure_modules_length_and_cohesion_by_file_kind() {
             &parsed,
             &SrpConfig::default(),
             &HashMap::new(),
-            &cfg_test_files,
+            &Workspace::with_tests(&parsed, &cfg_test_files),
             300,
         )
         .0;
@@ -121,7 +129,14 @@ fn test_measure_modules_test_lines_excluded() {
     let config = SrpConfig::default();
     let call_graph = HashMap::new();
     let cfg_test_files = std::collections::HashSet::new();
-    let warnings = measure_modules(&parsed, &config, &call_graph, &cfg_test_files, 300).0;
+    let warnings = measure_modules(
+        &parsed,
+        &config,
+        &call_graph,
+        &Workspace::with_tests(&parsed, &cfg_test_files),
+        300,
+    )
+    .0;
     assert!(
         warnings.is_empty(),
         "Test code should not count towards production lines"

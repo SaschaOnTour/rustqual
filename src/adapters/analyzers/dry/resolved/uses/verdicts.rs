@@ -14,6 +14,7 @@ use super::super::{Declaration, Verdict};
 use super::Uses;
 use crate::adapters::analyzers::dry::field_uses::FieldAt;
 use crate::adapters::shared::reachability::shared_files;
+use crate::adapters::shared::workspace::Workspace;
 use crate::adapters::source::scip::SymbolId;
 
 impl Uses<'_> {
@@ -22,11 +23,11 @@ impl Uses<'_> {
         &self,
         parsed: &[(String, String, syn::File)],
         declared: &[Declaration<'_>],
-        roots: &crate::adapters::shared::crate_roots::CrateRoots,
+        workspace: &Workspace,
     ) -> HashMap<String, HashMap<(Place, String), Verdict>> {
         let in_question = self.in_question(declared);
         let aliases = Aliases::of(parsed);
-        let open = self.unexplained(parsed, &in_question, &aliases, roots);
+        let open = self.unexplained(parsed, &in_question, &aliases, workspace);
         self.settled(declared, &open)
     }
 
@@ -48,14 +49,15 @@ impl Uses<'_> {
         declared.iter().filter(is_unused).map(name).collect()
     }
 
-    /// Those of the `names` that stand somewhere the index does not explain.
+    /// Those of the `names` that stand somewhere the index does not explain;
+    /// not where code no build has stood (`Workspace.absent`).
     /// Operation: one pass over the files, own calls in closures.
     fn unexplained<'n>(
         &self,
         parsed: &[(String, String, syn::File)],
         names: &HashSet<&'n str>,
         aliases: &'n Aliases,
-        roots: &crate::adapters::shared::crate_roots::CrateRoots,
+        workspace: &Workspace,
     ) -> Unexplained<'n> {
         let all_names = || {
             let mut names = aliases.names_for(names);
@@ -75,7 +77,7 @@ impl Uses<'_> {
             name.symbol
                 .is_none_or(|id| self.explains(id, name.text, aliases))
         };
-        let shared = || shared_files(parsed, roots);
+        let shared = || shared_files(parsed, &workspace.roots);
         let shared = shared();
         let mut open = self.open_anywhere(aliases);
         for (path, source, _) in parsed {
@@ -92,9 +94,11 @@ impl Uses<'_> {
             };
             let known = known.iter().filter(|name| explains(name)).filter(is_clear);
             let known: HashSet<(Place, &str)> = known.map(|name| (name.place, name.text)).collect();
+            let gone = |place| workspace.absent.holds(path, place);
             for (name, how, form) in standing {
                 let in_test = match how {
                     Standing::At(place) if known.contains(&(place, name.as_str())) => continue,
+                    Standing::At(place) | Standing::InText(place) if gone(place) => continue,
                     Standing::At(place) | Standing::InText(place) => in_test(place),
                     Standing::InExample => true,
                 };

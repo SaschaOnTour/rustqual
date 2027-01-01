@@ -14,7 +14,7 @@ use syn::visit::Visit;
 use crate::adapters::shared::use_tree::UseLeaves;
 
 use super::call_kinds::{CallKind, ContextKinds};
-use super::use_bindings::{ContextUses, Implications};
+use super::use_bindings::ContextUses;
 
 use super::{has_cfg_test, is_test_code};
 
@@ -57,10 +57,6 @@ pub(crate) struct SplitNames {
     /// `use` bound, so only these drive the implications.
     pub(crate) heads: ContextRefs,
     pub(crate) uses: ContextUses,
-    /// The renames of the `use`s of blocks, which the walk resolves where
-    /// they stand (`Locals::through_renames`). Kept for the readers an extra
-    /// name only silences, in case a name reached a set unresolved.
-    pub(crate) block_renames: ContextUses,
     /// What the calls of each name say about what it runs — see `call_kinds`.
     pub(crate) kinds: ContextKinds,
     pub(crate) in_test: bool,
@@ -84,27 +80,8 @@ impl SplitNames {
     /// Integration: clone, widen, return.
     pub(crate) fn widened(&self) -> ContextRefs {
         let mut refs = self.refs.clone();
-        refs.widen_by_implications(&self.heads, &self.all_renames().by_alias());
-        refs
-    }
-
-    /// `widened` by the renames of modules and files alone: a block's rename
-    /// means its original in that block only, where the walk resolved it.
-    /// For a reader an extra name makes invent a finding (what tests reach).
-    /// Integration: clone, widen, return.
-    pub(crate) fn widened_by_modules(&self) -> ContextRefs {
-        let mut refs = self.refs.clone();
         refs.widen_by_implications(&self.heads, &self.uses.renames().by_alias());
         refs
-    }
-
-    /// Every rename, of blocks too.
-    /// Operation: two concatenations, no own calls.
-    pub(crate) fn all_renames(&self) -> Implications {
-        let (mut all, blocks) = (self.uses.renames(), self.block_renames.renames());
-        all.production.extend(blocks.production);
-        all.tests.extend(blocks.tests);
-        all
     }
 
     /// Add what another walk over the same files found.
@@ -116,9 +93,6 @@ impl SplitNames {
         self.heads.tests.extend(other.heads.tests);
         self.uses.production.extend(other.uses.production);
         self.uses.tests.extend(other.uses.tests);
-        let blocks = other.block_renames;
-        self.block_renames.production.extend(blocks.production);
-        self.block_renames.tests.extend(blocks.tests);
         self.kinds.absorb(&other.kinds);
     }
 

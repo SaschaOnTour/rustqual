@@ -1,6 +1,8 @@
 //! What a stamp of an index covers: every document the index lists (hidden
 //! folders and links alike, but not what cargo builds into its target
-//! directory), and every setting cargo reads to build its workspace, as
+//! directory; an index is used only where it was made for the whole
+//! workspace, so these are the code of every member), and every setting
+//! cargo reads to build its workspace, as
 //! `cargo metadata` names the workspace around the index's project: each
 //! package's manifest and build script, the workspace manifest and lock
 //! file, the settings of cargo, the toolchain and rust-analyzer in every

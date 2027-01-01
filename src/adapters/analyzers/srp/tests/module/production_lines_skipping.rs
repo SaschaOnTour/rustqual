@@ -13,7 +13,7 @@ fn check(cases: &[Case]) {
     let wrong: Vec<String> = cases
         .iter()
         .filter_map(|(label, source, expected)| {
-            let got = count_production_lines(source);
+            let got = count_production_lines(source, &[]);
             (got != *expected).then(|| format!("{label}: expected {expected}, got {got}"))
         })
         .collect();

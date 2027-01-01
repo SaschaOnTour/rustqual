@@ -20,6 +20,7 @@ mod scip_covered;
 mod scip_dates;
 pub mod scip_inputs;
 mod scip_stamp;
+mod scip_workspace;
 pub mod watch;
 
 #[cfg(test)]

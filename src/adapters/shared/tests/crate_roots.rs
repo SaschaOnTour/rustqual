@@ -36,6 +36,7 @@ fn roots() -> CrateRoots {
                 (TargetKind::Test, "checks/smoke.rs"),
             ],
         )],
+        alone: None,
     };
     CrateRoots::of(FILES.iter().copied(), Some(&cargo))
 }
@@ -80,6 +81,7 @@ fn a_listed_library_is_named_by_its_crate_name() {
             "crates/my-core",
             &[(TargetKind::Lib, "crates/my-core/src/lib.rs")],
         )],
+        alone: None,
     };
     let mut named = CrateRoots::of(["crates/my-core/src/lib.rs"].into_iter(), Some(&cargo))
         .libraries()

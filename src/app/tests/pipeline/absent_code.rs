@@ -228,3 +228,120 @@ fn a_marker_above_code_no_build_has_says_so() {
         "{reasons:?}"
     );
 }
+
+#[test]
+fn a_test_a_build_without_the_harness_would_need_is_in_no_build() {
+    // `cfg(not(test))` drops it in the test build, the harness in the other.
+    let (dead, tq) = judged("#[cfg(not(test))] #[test] fn gone() { compute() }\nfn compute() {}");
+    assert!(
+        names(&dead, &["compute"]) && tq.is_empty(),
+        "{dead:?} {tq:?}"
+    );
+}
+
+#[test]
+fn a_cfg_in_a_macro_argument_is_the_macro_s_known_limit() {
+    // What a macro does with a `cfg` it is handed is its own business: one
+    // may consume the attribute itself (`take!`), so nothing is taken out
+    // there. A call behind `cfg(any())` in `assert_eq!` still counts as a
+    // call: a missed finding, never a false one.
+    let code = "fn compute() -> u8 { if true { 1 } else { 2 } }\nfn main() { compute(); }\n\
+                #[test] fn ok() { assert_eq!([#[cfg(any())] compute(), 1], [1]); }";
+    let (found, tq) = judged(code);
+    assert!(found.is_empty() && tq.is_empty(), "{found:?} {tq:?}");
+    let code =
+        "#[cfg(test)] mod t {\n    macro_rules! take { (#[cfg(any())] $e:expr) => { $e } }\n    \
+                fn helper() -> u8 { 1 }\n    \
+                #[test] fn check() { let x = take!(#[cfg(any())] helper()); assert_eq!(x, 1); }\n}";
+    let (found, tq) = judged(code);
+    assert!(found.is_empty() && tq.is_empty(), "{found:?} {tq:?}");
+    // `quote!` writes code for another crate: its `cfg` is that code's.
+    let code = "fn helper() {}\nfn main() { let _ = quote!(#[cfg(any())] helper(), x); }\n";
+    let names = dead(&[("build.rs", code)]);
+    assert!(names.is_empty(), "{names:?}");
+}
+
+#[test]
+fn a_marker_above_code_no_build_has_stays_with_it() {
+    // The text is not touched: the marker belongs to `gone`, which no build
+    // has, so it is stale, and `actual` is judged on its own.
+    for between in ["\n", " "] {
+        let code =
+            format!("// qual:api\n#[cfg(any())]{between}pub fn gone() {{}}\npub fn actual() {{}}");
+        let result = analysed(&[("src/lib.rs", &code)], &[]);
+        let stale = result.findings.orphan_suppressions.iter();
+        let stale: Vec<usize> = stale.map(|o| o.line).collect();
+        assert_eq!(stale, [1], "{code}");
+        assert!(names(&dead_in(&result), &["actual"]), "{code}");
+    }
+}
+
+#[test]
+fn marker_text_in_a_string_no_build_has_is_no_marker() {
+    let code = "#[cfg(any())]\nconst HELP: &str = \"\n// qual:api\n// qual:allow(dry, duplicate) reason: x\n\";\n\nfn main() {}";
+    let result = analysed(&[("src/main.rs", code)], &[]);
+    let stale = &result.findings.orphan_suppressions;
+    assert!(stale.is_empty(), "{stale:?}");
+}
+
+#[test]
+fn a_marker_above_code_no_build_has_on_the_line_of_the_next_item_is_its_known_limit() {
+    // The item taken out is no item any more: a marker above it reaches the
+    // item that starts on its line and silences it (a missed finding).
+    let code = "// qual:api\n#[cfg(any())] pub fn gone() {} pub fn actual() {}";
+    let result = analysed(&[("src/lib.rs", code)], &[]);
+    assert!(result.findings.orphan_suppressions.is_empty());
+    assert!(dead_in(&result).is_empty());
+}
+
+#[test]
+fn the_test_attribute_in_every_spelling_adds_the_test_build() {
+    // `#[r#test]`, the prelude path and a `cfg_attr` giving it are the
+    // built-in `#[test]`: a build without the harness drops the function.
+    let work = "pub fn compute() -> u8 { 1 }\n// qual:api\npub fn work() -> u8 { compute() }\n";
+    let helper = "pub fn compute() -> u8 { 1 }\n";
+    for attribute in [
+        "test",
+        "r#test",
+        "core::prelude::v1::test",
+        "cfg_attr(all(), test)",
+    ] {
+        let code = format!(
+            "{work}#[{attribute}] fn ok() {{ #[cfg(not(test))] compute(); assert!(true); }}"
+        );
+        let (found, tq) = judged(&code);
+        assert!(found.is_empty(), "{attribute}: {found:?}");
+        assert!(
+            names(&tq, &["NoSut ok", "Untested compute"]),
+            "{attribute}: {tq:?}"
+        );
+        let code = format!("{helper}#[cfg(not(test))] #[{attribute}] fn gone() {{ compute(); }}");
+        let (found, tq) = judged(&code);
+        assert!(
+            names(&found, &["compute"]) && tq.is_empty(),
+            "{attribute}: {found:?} {tq:?}"
+        );
+    }
+    // Added where there is no `test`, it takes the function out of every
+    // build but the test build, where it is an ordinary function.
+    let code = format!("{helper}#[cfg_attr(not(test), test)] fn only() {{ compute(); }}");
+    let (found, tq) = judged(&code);
+    assert!(
+        names(&found, &["compute", "only"]) && tq.is_empty(),
+        "{found:?} {tq:?}"
+    );
+}
+
+#[test]
+fn code_no_build_has_is_no_production_line() {
+    // A file only a module no build has mounts (a build script's unit tests)
+    // and an item no build has count no line.
+    let child = "fn a() {}\nfn b() {}\n";
+    let lib = "#[cfg(any())]\nmod child;\n#[cfg(any())]\nfn gone() {\n    let x = 1;\n}\npub fn kept() {}\n";
+    let result = analysed(&[("src/lib.rs", lib), ("src/child.rs", child)], &[]);
+    let lines = |name: &str| {
+        let file = result.data.files.iter().find(|f| f.file == name);
+        file.expect("a record").production_lines
+    };
+    assert_eq!((lines("src/lib.rs"), lines("src/child.rs")), (1, 0));
+}

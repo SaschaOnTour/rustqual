@@ -79,3 +79,49 @@ fn a_constructor_table_in_a_block_of_test_code_runs_what_it_holds() {
     ];
     assert_eq!(tq_among(&files).0, Vec::<String>::new());
 }
+
+/// The names TQ-003 reports untested among `files`, under `config`.
+fn untested_under(files: &[(&str, &str)], config: &crate::config::Config) -> Vec<String> {
+    let result = crate::app::pipeline::run_analysis(super::parsed(files), config);
+    let tq = result.findings.test_quality.into_iter();
+    let untested = tq.filter(|f| f.kind == TqFindingKind::Untested);
+    untested.map(|f| f.function_name).collect()
+}
+
+/// Helpers of test code no test calls run nothing, however they call one
+/// another or themselves.
+const DEAD_HELPERS: &[&str] = &[
+    "#[cfg(test)] mod t { fn helper(n: u8) -> u8 { if n == 0 { crate::compute() } else { helper(n - 1) } } }",
+    "#[cfg(test)] mod t { fn ping(n: u8) -> u8 { if n == 0 { crate::compute() } else { pong(n - 1) } }\n\
+     fn pong(n: u8) -> u8 { ping(n) } }",
+    "#[cfg(test)] mod t { fn unused() { crate::compute(); } }",
+];
+
+#[test]
+fn a_helper_no_test_calls_tests_nothing_whatever_checks_are_on() {
+    let production =
+        "pub fn compute() -> u8 { if true { 1 } else { 2 } }\nfn main() { compute(); }\n";
+    let mut quiet = crate::config::Config::default();
+    quiet.duplicates.detect_dead_code = false;
+    for helpers in DEAD_HELPERS {
+        let code = format!("{production}{helpers}");
+        let files = [("src/lib.rs", code.as_str())];
+        for config in [&crate::config::Config::default(), &quiet] {
+            let untested = untested_under(&files, config);
+            assert!(
+                untested.contains(&"compute".to_string()),
+                "{helpers}: {untested:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_const_in_a_test_is_part_of_the_test_known_limit() {
+    // `F` is never used, yet the test counts as reaching `compute` through
+    // it (a missed finding; the unused `F` is reported dead).
+    let code = "pub fn compute() -> u8 { if true { 1 } else { 2 } }\nfn main() { compute(); }\n\
+                #[test] fn ok() { const F: fn() -> u8 = crate::compute; assert_eq!(1, 1); }";
+    let (untested, no_sut) = tq_among(&[("src/lib.rs", code)]);
+    assert!(untested.is_empty() && !no_sut, "{untested:?} {no_sut}");
+}

@@ -22,8 +22,9 @@ pub(crate) type CallGraph = HashMap<String, Vec<String>>;
 pub(crate) const TEST_CODE: &str = "test code";
 
 /// The node that leads to what the function of test code declared at `at` in
-/// `file` uses, where it is no test: TQ-003 starts there unless DRY-002
-/// reports the function dead, since no test runs a function nothing calls.
+/// `file` uses, where it is no test: TQ-003 starts there only where something
+/// unseen may run the function (`tq_metrics::starts_the_search`), else a test
+/// reaches it by calling it.
 /// Trivial: one format.
 pub(crate) fn test_function_node(file: &str, (line, column): (usize, usize)) -> String {
     format!("{TEST_FUNCTION}{file}:{line}:{column}")
@@ -226,7 +227,7 @@ impl CallTargetCollector {
             self.in_body && !self.in_a_test && code,
         ) {
             (true, _) => self.of_a_helper(inner, record),
-            (false, true) => self.on_its_own(inner, record, false),
+            (false, true) => self.on_its_own(inner, record, None),
             (false, false) => self.within(inner, record),
         }
     }
@@ -264,8 +265,10 @@ impl CallTargetCollector {
         inner: impl FnOnce(&mut Self),
     ) {
         // A function declared in a body is reached through a call alone; one
-        // of test code also from its own node, a start unless it is dead.
+        // of test code also from its own node, a start where something unseen
+        // may run it.
         let test_code = self.names.in_test && !self.in_body && !self.in_helper;
+        let owners_name = owners.first().cloned().unwrap_or_default();
         owners.extend(test_code.then(|| test_function_node(&self.file, at)));
         let record = |own: &Sets| own.record(owners, None);
         // Its body is no test's own, not even in a test's body.
@@ -275,9 +278,9 @@ impl CallTargetCollector {
             v.in_a_test = outer;
         };
         // What a macro writes may run where it stands, a function too.
-        match (self.surroundings, test_code) {
-            (Surroundings::Code, false) => self.on_its_own(inner, record, false),
-            (Surroundings::Code, true) => self.on_its_own(inner, record, true),
+        let node = test_code.then(|| owners_name.clone());
+        match self.surroundings {
+            Surroundings::Code => self.on_its_own(inner, record, node),
             _ => self.within(inner, record),
         }
     }
@@ -297,7 +300,7 @@ impl CallTargetCollector {
             inner(v);
             v.in_a_test = outer;
         };
-        self.on_its_own(inner, |own| own.record(owners, Some(site)), false);
+        self.on_its_own(inner, |own| own.record(owners, Some(site)), None);
     }
 
     /// Walk a body into sets of its own and record them; they are also those
@@ -320,7 +323,7 @@ impl CallTargetCollector {
         &mut self,
         inner: impl FnOnce(&mut Self),
         record: impl FnOnce(&Sets) -> BodyRecord,
-        apart: bool,
+        apart: Option<String>,
     ) {
         let outer = self.nested.replace(Vec::new());
         let walk = |v: &mut Self| v.in_own_sets(inner);
@@ -346,13 +349,14 @@ impl CallTargetCollector {
                     });
                 // A function of test code that is no test keeps its own
                 // apart: no test's own use (see `test_function_node`).
-                // It is a root of the ring graph, as a test is.
-                outermost.into_iter().for_each(|sets| match apart {
-                    true => {
-                        self.root(&sets);
+                // It is a node of the ring graph of its own, as a
+                // production function is.
+                outermost.into_iter().for_each(|sets| match &apart {
+                    Some(name) => {
+                        self.ring_node(&sets, name);
                         self.test_functions.absorb(sets)
                     }
-                    false => self.absorb_sets(sets),
+                    None => self.absorb_sets(sets),
                 });
             }
         }
@@ -383,18 +387,15 @@ impl CallTargetCollector {
     /// Remember the type a path names: its last segment if `itself` (a type, or
     /// a value built or taken apart), and what stands in front of it. What
     /// `stringify!` spells names nothing.
-    /// Operation: segment selection, own call for the renames.
+    /// Operation: segment selection.
     pub(super) fn mention_type(&mut self, path: &syn::Path, itself: bool) {
         let spelled = self.surroundings == Surroundings::Spelled;
         if !spelled && !self.declared.leads_to_std(path) {
-            // `P { .. }` after `use crate::Pair as P;` in the block builds a `Pair`.
-            for path in self.through_block_renames(path, false).all() {
-                let skipped = usize::from(!itself);
-                let named = path.segments.iter().rev().skip(skipped);
-                let named = named.take(2 - skipped);
-                self.types
-                    .extend(named.map(|s| syn::ext::IdentExt::unraw(&s.ident).to_string()));
-            }
+            let skipped = usize::from(!itself);
+            let named = path.segments.iter().rev().skip(skipped);
+            let named = named.take(2 - skipped);
+            self.types
+                .extend(named.map(|s| syn::ext::IdentExt::unraw(&s.ident).to_string()));
         }
     }
 }

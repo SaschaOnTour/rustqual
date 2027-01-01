@@ -36,7 +36,10 @@ fn collect<T>(
         if found.is_empty() {
             return None;
         }
-        let literals = literal_spans(syntax);
+        // The literals of the text as written: the syntax tree has lost what
+        // no build has, whose strings are still in the text.
+        let written = syn::parse_file(source).ok();
+        let literals = literal_spans(written.as_ref().unwrap_or(syntax));
         let places = Places::of(source, syntax);
         let found = found.into_iter();
         let genuine: Vec<_> = found

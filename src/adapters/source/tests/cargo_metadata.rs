@@ -6,7 +6,7 @@ use std::path::Path;
 
 use crate::adapters::source::cargo_metadata::{read, CargoTargets, TargetKind, NO_MANIFEST};
 
-fn write(dir: &Path, files: &[(&str, &str)]) {
+pub(super) fn write(dir: &Path, files: &[(&str, &str)]) {
     for (path, text) in files {
         let path = dir.join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -14,12 +14,12 @@ fn write(dir: &Path, files: &[(&str, &str)]) {
     }
 }
 
-fn workspace() -> tempfile::TempDir {
+pub(super) fn workspace() -> tempfile::TempDir {
     tempfile::Builder::new().prefix("test_").tempdir().unwrap()
 }
 
 /// Each (package dir, kind, root) the read gives, sorted.
-fn targets(read: &CargoTargets) -> Vec<(String, TargetKind, String)> {
+pub(super) fn targets(read: &CargoTargets) -> Vec<(String, TargetKind, String)> {
     let mut found: Vec<_> = read
         .packages
         .iter()
@@ -155,6 +155,25 @@ const BY_PRIORITY: &[(&str, &str)] = &[
         "forbid",
     ),
     ("unused = \"warn\"", "warn"),
+    // rustc and cargo take `dead-code` for `dead_code`.
+    ("dead-code = \"allow\"", "allow"),
+    ("unused = \"allow\"\ndead-code = \"warn\"", "warn"),
+    // Both spellings: the higher priority, as cargo passes it last; at the
+    // same one the more permissive, which only withholds findings.
+    (
+        "dead-code = { level = \"allow\", priority = -1 }\ndead_code = { level = \"warn\", priority = 1 }",
+        "warn",
+    ),
+    (
+        "dead-code = { level = \"warn\", priority = -1 }\ndead_code = { level = \"allow\", priority = 1 }",
+        "allow",
+    ),
+    (
+        "dead_code = { level = \"allow\", priority = -1 }\ndead-code = { level = \"warn\", priority = 1 }",
+        "warn",
+    ),
+    ("dead-code = \"warn\"\ndead_code = \"allow\"", "allow"),
+    ("dead-code = \"allow\"\ndead_code = \"warn\"", "allow"),
 ];
 
 #[test]
@@ -215,6 +234,18 @@ fn a_run_over_one_file_names_it_as_given() {
         targets(&read),
         [(String::new(), TargetKind::Bin, "given/main.rs".to_string())]
     );
+    // Its place in the package, whatever name it was given.
+    let alone = Some(("given/main.rs".to_string(), "src/main.rs".to_string()));
+    assert_eq!(read.alone, alone);
+    // A link stands where it is written, not where it leads.
+    write(dir.path(), &[("extra/mod.txt", ""), ("tests/other.rs", "")]);
+    std::os::unix::fs::symlink("../extra/mod.txt", dir.path().join("tests/smoke.rs")).unwrap();
+    let linked = crate::adapters::source::cargo_metadata::read(
+        &dir.path().join("tests/smoke.rs"),
+        Some("t.rs"),
+    );
+    let alone = Some(("t.rs".to_string(), "tests/smoke.rs".to_string()));
+    assert_eq!(linked.expect("cargo answers").alone, alone);
 }
 
 #[test]

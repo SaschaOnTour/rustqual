@@ -91,7 +91,7 @@ pub(crate) fn run_analysis(
     // What no build has is gone for every dimension, as rustc strips it.
     // The crate targets, from `cargo metadata` where it answered.
     let roots = CrateRoots::of_parsed(&parsed, config.cargo.as_deref());
-    crate::adapters::shared::cfg_prune::prune_absent_code(&mut parsed, &roots);
+    let absent = crate::adapters::shared::cfg_prune::prune_absent_code(&mut parsed, &roots);
     let parsed = parsed.as_slice();
     // Compute once and thread through every pass — IOSP uses it to mark
     // in-cfg-test functions as test code; DRY dead-code uses it to split
@@ -100,6 +100,7 @@ pub(crate) fn run_analysis(
     let workspace = Workspace {
         roots,
         cfg_test_files,
+        absent,
     };
     let PrimaryResults {
         mut all_results,

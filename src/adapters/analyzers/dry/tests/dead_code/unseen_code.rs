@@ -104,10 +104,9 @@ fn uncalled_among(files: &[(&str, &str)]) -> Vec<String> {
     names.into_iter().map(str::to_string).collect()
 }
 
-/// `include!` under another name: a `use … as` where it stands, a chain of
-/// them, a re-export named by a path, a macro of the workspace that writes
-/// one; and a name that is none where it stands: a `use` of another module,
-/// a `macro_rules!` in textual scope (R3-13, R3-14).
+/// `include!` under another name: a `use … as`, a chain of them, a
+/// re-export named by a path, a macro of the workspace that writes one, also
+/// through another (the pooled namesakes: `INCLUDE_NAMES_POOL`).
 /// (case, files, what is uncalled)
 type Case = (
     &'static str,
@@ -116,6 +115,11 @@ type Case = (
 );
 
 const INCLUDES_BY_NAME: &[Case] = &[
+    (
+        "a_macro_through_a_macro",
+        &[("src/lib.rs", "macro_rules! inc { ($f:literal) => { include!($f) } }\nmacro_rules! outer { ($f:literal) => { inc!($f) } }\n#[cfg(test)] mod tests { fn helper() {} #[test] fn run() { outer!(\"a.inc\"); } }")],
+        &[],
+    ),
     (
         "glob_from_the_parent",
         &[("src/lib.rs", "#[cfg(test)] use std::include as load;\n#[cfg(test)] mod tests { use super::*; fn helper() {} #[test] fn run() { load!(\"a.inc\"); } }")],
@@ -145,25 +149,49 @@ const INCLUDES_BY_NAME: &[Case] = &[
         &[],
     ),
     (
-        "use_of_another_module",
-        &[("src/lib.rs", "#[cfg(test)] mod other { use std::include as check; }\n#[cfg(test)] mod tests { macro_rules! check { () => { () }; } fn orphan() {} #[test] fn t() { check!(); } }")],
-        &["orphan"],
+        "qualified_in_an_assertion",
+        &[("src/lib.rs", "#[cfg(test)] mod t { fn helper() -> u8 { 1 } #[test] fn run() { assert_eq!(std::include!(\"a.inc\"), 1); } }")],
+        &[],
     ),
     (
-        "shadowed_by_a_macro",
-        &[("src/lib.rs", "#[cfg(test)] mod tests { use std::include as check; macro_rules! check { () => { () }; } fn orphan() {} #[test] fn t() { check!(); } }")],
-        &["orphan"],
-    ),
-    (
-        "a_function_named_include",
-        &[("src/lib.rs", "pub mod util { pub fn include() {} }\npub fn run() { util::include(); }\n#[cfg(test)] mod other { use crate::util::include as check; }\n#[cfg(test)] mod tests { macro_rules! check { () => { () }; } fn orphan() {} #[test] fn t() { check!(); } }")],
-        &["run", "orphan"],
+        "through_core_in_an_assertion",
+        &[("src/lib.rs", "#[cfg(test)] mod t { fn helper() -> u8 { 1 } #[test] fn run() { assert_eq!(core::include!(\"a.inc\"), 1); } }")],
+        &[],
     ),
 ];
 
 #[test]
-fn include_goes_by_the_names_it_has_where_it_stands() {
+fn include_goes_by_the_names_it_has() {
     for (case, files, expected) in INCLUDES_BY_NAME {
+        assert_eq!(uncalled_among(files), *expected, "{case}");
+    }
+}
+
+/// A name a `use` gives `include!` anywhere is one everywhere: a macro of
+/// that name elsewhere, or one that shadows it, or a `use` of a function
+/// named `include`, keeps the file's test code from being judged (a missed
+/// finding; which macro a name means is a resolver's question).
+const INCLUDE_NAMES_POOL: &[Case] = &[
+    (
+        "use_of_another_module",
+        &[("src/lib.rs", "#[cfg(test)] mod other { use std::include as check; }\n#[cfg(test)] mod tests { macro_rules! check { () => { () }; } fn orphan() {} #[test] fn t() { check!(); } }")],
+        &[],
+    ),
+    (
+        "shadowed_by_a_macro",
+        &[("src/lib.rs", "#[cfg(test)] mod tests { use std::include as check; macro_rules! check { () => { () }; } fn orphan() {} #[test] fn t() { check!(); } }")],
+        &[],
+    ),
+    (
+        "a_function_named_include",
+        &[("src/lib.rs", "pub mod util { pub fn include() {} }\npub fn run() { util::include(); }\n#[cfg(test)] mod other { use crate::util::include as check; }\n#[cfg(test)] mod tests { macro_rules! check { () => { () }; } fn orphan() {} #[test] fn t() { check!(); } }")],
+        &["run"],
+    ),
+];
+
+#[test]
+fn a_name_include_has_somewhere_is_one_everywhere_known_limit() {
+    for (case, files, expected) in INCLUDE_NAMES_POOL {
         assert_eq!(uncalled_among(files), *expected, "{case}");
     }
 }

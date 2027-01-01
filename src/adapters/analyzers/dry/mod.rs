@@ -49,7 +49,6 @@ pub mod unread_fields;
 pub(crate) mod unseen_code;
 pub(crate) mod usage;
 pub(crate) mod use_bindings;
-mod use_scopes;
 pub mod wildcards;
 
 use crate::adapters::shared::declared_function::DeclaredFunction;

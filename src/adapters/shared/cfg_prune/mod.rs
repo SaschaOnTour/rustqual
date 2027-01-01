@@ -15,24 +15,50 @@
 //! by what it adds. So `#[cfg(not(test))] #[cfg_attr(test, test)] fn f()` is
 //! an ordinary function and `#[cfg(feature = "x")] #[cfg_attr(feature = "x",
 //! allow(dead_code))]` a plain `allow`, for every reader after this pass.
+//!
+//! A function with the built-in `#[test]` (also `r#test`, its prelude path,
+//! or what a `cfg_attr` adds) is there with `test` only: a build without the
+//! harness drops it. What a macro is handed is left as it is:
+//! whether a `cfg` there takes anything out is the macro's business (one may
+//! consume the attribute itself), so a call there still counts.
+//!
+//! The text stays as it was. Where each node taken out stood is returned
+//! (`AbsentCode`), and a reader of the text (the index's open places) leaves
+//! those places out.
 
 use syn::punctuated::Punctuated;
+use syn::spanned::Spanned;
 use syn::visit_mut::{self, VisitMut};
 
-use super::cfg_formula::Formula;
+use super::cfg_formula::{Formula, TEST};
 use super::cfg_test::{cfg_attr_parts, present};
 use super::cfg_test_files::{mount_conditions, ChildPathResolver};
 use super::crate_roots::CrateRoots;
+mod absent;
+mod resolve;
+mod shapes;
+
+pub(crate) use absent::{AbsentCode, Extent};
+
+use absent::extent_of;
+use resolve::resolve;
+use shapes::{
+    fn_arg_attrs, impl_item_attrs_mut, item_attrs_mut, statement_attrs, trait_item_attrs_mut,
+};
+
 use super::item_shape::{
     expr_attrs, foreign_item_attrs, generic_param_attrs, impl_item_attrs, item_attrs, pat_attrs,
-    stmt_attrs, trait_item_attrs,
+    trait_item_attrs,
 };
 
 /// Take out what no build has, in every file, each in the builds the module
 /// tree compiles it in (a file only test builds mount: with `test`; one only
-/// a `mod` no build has mounts: none).
+/// a `mod` no build has mounts: none); where it stood.
 /// Operation: one walk for the builds, one per file, own calls in closures.
-pub(crate) fn prune_absent_code(parsed: &mut [(String, String, syn::File)], roots: &CrateRoots) {
+pub(crate) fn prune_absent_code(
+    parsed: &mut [(String, String, syn::File)],
+    roots: &CrateRoots,
+) -> AbsentCode {
     let presence: Vec<Formula> = {
         let refs: Vec<(&str, &syn::File)> =
             parsed.iter().map(|(p, _, f)| (p.as_str(), f)).collect();
@@ -41,18 +67,71 @@ pub(crate) fn prune_absent_code(parsed: &mut [(String, String, syn::File)], root
         let of = |(path, _): &(&str, &syn::File)| conditions.of_file(path).present;
         refs.iter().map(of).collect()
     };
+    let mut absent = AbsentCode::default();
     parsed
         .iter_mut()
         .zip(presence)
-        .for_each(|((_, _, file), present)| {
-            let mut pruner = Pruner { present };
+        .for_each(|((path, _, file), present)| {
+            let mut pruner = Pruner {
+                present,
+                removed: Vec::new(),
+            };
             pruner.visit_file_mut(file);
+            if !pruner.removed.is_empty() {
+                absent.add(path, pruner.removed);
+            }
         });
+    absent
 }
 
-/// The walk: the presence of the node it is in.
+/// The walk: the presence of the node it is in, and where what it took out
+/// stood.
 struct Pruner {
     present: Formula,
+    removed: Vec<Extent>,
+}
+
+/// When a node with `attrs` is there: its `cfg`s, and `test` where it has
+/// the built-in `#[test]`, which a build without the harness drops.
+/// Operation: fold, own call in the closure.
+fn presence_of(attrs: &[syn::Attribute]) -> Formula {
+    let under = |attr: &syn::Attribute| harness_under(&attr.meta);
+    let harness = attrs.iter().map(under).fold(Formula::False, Formula::or);
+    present(attrs).and(harness.not().or(Formula::atom(TEST)))
+}
+
+// qual:recursive
+/// Where `meta` gives its node the built-in `#[test]`: always for the
+/// attribute itself, under its condition for a `cfg_attr` that adds it.
+/// Operation: path check, the added attributes by recursion.
+fn harness_under(meta: &syn::Meta) -> Formula {
+    if is_builtin_test(meta.path()) {
+        return Formula::True;
+    }
+    let Some((condition, added)) = cfg_attr_parts(meta) else {
+        return Formula::False;
+    };
+    let added = added.iter().map(harness_under);
+    condition.and(added.fold(Formula::False, Formula::or))
+}
+
+/// Whether `path` names the built-in `#[test]`: `test` (also `r#test`) or
+/// its path through the prelude (`core::prelude::v1::test`).
+/// Operation: segment comparison.
+fn is_builtin_test(path: &syn::Path) -> bool {
+    use syn::ext::IdentExt;
+    let names: Vec<String> = path
+        .segments
+        .iter()
+        .map(|s| s.ident.unraw().to_string())
+        .collect();
+    match names.as_slice() {
+        [test] => test == TEST,
+        [root, prelude, _, test] => {
+            matches!(root.as_str(), "core" | "std") && prelude == "prelude" && test == TEST
+        }
+        _ => false,
+    }
 }
 
 impl Pruner {
@@ -60,70 +139,54 @@ impl Pruner {
     /// against it; the presence around, to put back.
     /// Operation: one conjunction, own call in the closure.
     fn enter(&mut self, attrs: &mut Vec<syn::Attribute>) -> Formula {
-        let inside = self.present.clone().and(present(attrs));
+        let inside = self.present.clone().and(presence_of(attrs));
+        let first = attrs.first().map(Spanned::span);
+        let given = attrs
+            .iter()
+            .any(|a| harness_under(&a.meta) != Formula::False);
         resolve(attrs, &inside);
+        // A `cfg_attr` that gave `#[test]` where there is no `test` leaves an
+        // ordinary function there only with `test`: say so, for every reader.
+        let without_test = |f: &Formula| f.clone().and(Formula::atom(TEST).not()).can_hold();
+        let only_tests = !without_test(&inside) && without_test(&self.present);
+        let kept = attrs.iter().any(|a| is_builtin_test(a.path()));
+        if let Some(span) = first.filter(|_| given && only_tests && !kept) {
+            attrs.push(syn::parse_quote_spanned!(span=> #[cfg(test)]));
+        }
         std::mem::replace(&mut self.present, inside)
     }
 
     /// The presence inside a node with `attrs`, which are left as they are.
     /// Operation: one conjunction.
     fn enter_reading(&mut self, attrs: &[syn::Attribute]) -> Formula {
-        let inside = self.present.clone().and(present(attrs));
+        let inside = self.present.clone().and(presence_of(attrs));
         std::mem::replace(&mut self.present, inside)
     }
 
-    /// Whether a node with `attrs` may be there, here.
-    /// Operation: one question.
-    fn keeps(&self, attrs: &[syn::Attribute]) -> bool {
-        attrs.is_empty() || self.present.clone().and(present(attrs)).can_hold()
+    /// Whether `node`, with `attrs`, may be there, here; where it stood if
+    /// not.
+    /// Operation: one question, own call for the place.
+    fn keeps(&mut self, node: &impl Spanned, attrs: &[syn::Attribute]) -> bool {
+        let keeps = attrs.is_empty() || self.present.clone().and(presence_of(attrs)).can_hold();
+        if !keeps {
+            self.removed.push(extent_of(node));
+        }
+        keeps
     }
 
     /// `punctuated` without what no build has.
     /// Operation: filter, own call in the closure.
-    fn kept<T, P: Default>(
-        &self,
+    fn kept<T: Spanned, P: Default>(
+        &mut self,
         punctuated: &mut Punctuated<T, P>,
         attrs: impl Fn(&T) -> &[syn::Attribute],
     ) {
         let all = std::mem::take(punctuated);
         *punctuated = all
             .into_iter()
-            .filter(|node| self.keeps(attrs(node)))
+            .filter(|node| self.keeps(node, attrs(node)))
             .collect();
     }
-}
-
-/// `attrs` with each `cfg_attr` resolved against `presence`.
-/// Operation: rebuild the list, own call in the closure.
-fn resolve(attrs: &mut Vec<syn::Attribute>, presence: &Formula) {
-    let all = std::mem::take(attrs);
-    *attrs = all
-        .into_iter()
-        .flat_map(|a| resolved(a, presence))
-        .collect();
-}
-
-// qual:recursive
-/// One attribute against `presence`: a `cfg_attr` that cannot apply there is
-/// gone, one that always does is what it adds (those resolved in turn);
-/// anything else stays.
-/// Operation: two questions, the added attributes by recursion.
-fn resolved(attr: syn::Attribute, presence: &Formula) -> Vec<syn::Attribute> {
-    let Some((condition, added)) = cfg_attr_parts(&attr.meta) else {
-        return vec![attr];
-    };
-    if presence.clone().and(condition.clone()).never_holds() {
-        return Vec::new();
-    }
-    if !presence.clone().and(condition.not()).never_holds() {
-        return vec![attr];
-    }
-    let as_attribute = |meta: syn::Meta| syn::Attribute {
-        meta,
-        ..attr.clone()
-    };
-    let added = added.into_iter().map(as_attribute);
-    added.flat_map(|a| resolved(a, presence)).collect()
 }
 
 impl VisitMut for Pruner {
@@ -132,9 +195,11 @@ impl VisitMut for Pruner {
         // Below, a node without attributes is where its parent is, which
         // was kept; the file has no parent to have been asked.
         if self.present.never_holds() {
+            let gone = node.items.iter().map(extent_of);
+            self.removed.extend(gone);
             node.items.clear();
         }
-        node.items.retain(|item| self.keeps(item_attrs(item)));
+        node.items.retain(|item| self.keeps(item, item_attrs(item)));
         visit_mut::visit_file_mut(self, node);
         self.present = around;
     }
@@ -150,24 +215,26 @@ impl VisitMut for Pruner {
 
     fn visit_item_mod_mut(&mut self, node: &mut syn::ItemMod) {
         if let Some((_, items)) = &mut node.content {
-            items.retain(|item| self.keeps(item_attrs(item)));
+            items.retain(|item| self.keeps(item, item_attrs(item)));
         }
         visit_mut::visit_item_mod_mut(self, node);
     }
 
     fn visit_item_impl_mut(&mut self, node: &mut syn::ItemImpl) {
-        node.items.retain(|item| self.keeps(impl_item_attrs(item)));
+        node.items
+            .retain(|item| self.keeps(item, impl_item_attrs(item)));
         visit_mut::visit_item_impl_mut(self, node);
     }
 
     fn visit_item_trait_mut(&mut self, node: &mut syn::ItemTrait) {
-        node.items.retain(|item| self.keeps(trait_item_attrs(item)));
+        node.items
+            .retain(|item| self.keeps(item, trait_item_attrs(item)));
         visit_mut::visit_item_trait_mut(self, node);
     }
 
     fn visit_item_foreign_mod_mut(&mut self, node: &mut syn::ItemForeignMod) {
         node.items
-            .retain(|item| self.keeps(foreign_item_attrs(item)));
+            .retain(|item| self.keeps(item, foreign_item_attrs(item)));
         visit_mut::visit_item_foreign_mod_mut(self, node);
     }
 
@@ -223,7 +290,8 @@ impl VisitMut for Pruner {
     }
 
     fn visit_block_mut(&mut self, node: &mut syn::Block) {
-        node.stmts.retain(|stmt| self.keeps(statement_attrs(stmt)));
+        node.stmts
+            .retain(|stmt| self.keeps(stmt, statement_attrs(stmt)));
         visit_mut::visit_block_mut(self, node);
     }
 
@@ -245,7 +313,7 @@ impl VisitMut for Pruner {
     }
 
     fn visit_expr_match_mut(&mut self, node: &mut syn::ExprMatch) {
-        node.arms.retain(|arm| self.keeps(&arm.attrs));
+        node.arms.retain(|arm| self.keeps(arm, &arm.attrs));
         visit_mut::visit_expr_match_mut(self, node);
     }
 
@@ -304,67 +372,5 @@ impl VisitMut for Pruner {
     fn visit_generics_mut(&mut self, node: &mut syn::Generics) {
         self.kept(&mut node.params, generic_param_attrs);
         visit_mut::visit_generics_mut(self, node);
-    }
-}
-
-/// Operation: shape lookup.
-fn fn_arg_attrs(arg: &syn::FnArg) -> &[syn::Attribute] {
-    match arg {
-        syn::FnArg::Receiver(receiver) => &receiver.attrs,
-        syn::FnArg::Typed(typed) => &typed.attrs,
-    }
-}
-
-/// The attributes of an item, to resolve; `None` for a shape syn does not
-/// know (`Item` is non-exhaustive).
-/// Operation: shape lookup table, no own calls.
-fn item_attrs_mut(item: &mut syn::Item) -> Option<&mut Vec<syn::Attribute>> {
-    Some(match item {
-        syn::Item::Const(i) => &mut i.attrs,
-        syn::Item::Enum(i) => &mut i.attrs,
-        syn::Item::ExternCrate(i) => &mut i.attrs,
-        syn::Item::Fn(i) => &mut i.attrs,
-        syn::Item::ForeignMod(i) => &mut i.attrs,
-        syn::Item::Impl(i) => &mut i.attrs,
-        syn::Item::Macro(i) => &mut i.attrs,
-        syn::Item::Mod(i) => &mut i.attrs,
-        syn::Item::Static(i) => &mut i.attrs,
-        syn::Item::Struct(i) => &mut i.attrs,
-        syn::Item::Trait(i) => &mut i.attrs,
-        syn::Item::TraitAlias(i) => &mut i.attrs,
-        syn::Item::Type(i) => &mut i.attrs,
-        syn::Item::Union(i) => &mut i.attrs,
-        syn::Item::Use(i) => &mut i.attrs,
-        _ => return None,
-    })
-}
-
-/// The attributes of an impl or trait item, to resolve; `None` for a shape
-/// syn does not know.
-macro_rules! associated_attrs_mut {
-    ($name:ident, $kind:ident) => {
-        /// Operation: shape lookup table, no own calls.
-        fn $name(item: &mut syn::$kind) -> Option<&mut Vec<syn::Attribute>> {
-            Some(match item {
-                syn::$kind::Const(i) => &mut i.attrs,
-                syn::$kind::Fn(i) => &mut i.attrs,
-                syn::$kind::Type(i) => &mut i.attrs,
-                syn::$kind::Macro(i) => &mut i.attrs,
-                _ => return None,
-            })
-        }
-    };
-}
-
-associated_attrs_mut!(impl_item_attrs_mut, ImplItem);
-associated_attrs_mut!(trait_item_attrs_mut, TraitItem);
-
-/// The attributes that decide whether a statement is there: an item's are
-/// its own, not the statement's.
-/// Operation: dispatch.
-fn statement_attrs(stmt: &syn::Stmt) -> &[syn::Attribute] {
-    match stmt {
-        syn::Stmt::Item(item) => item_attrs(item),
-        stmt => stmt_attrs(stmt),
     }
 }

@@ -108,14 +108,14 @@ pub fn measure_modules(
     parsed: &[(String, String, syn::File)],
     config: &SrpConfig,
     file_call_graph: &HashMap<String, Vec<(String, Vec<String>)>>,
-    cfg_test_files: &std::collections::HashSet<String>,
+    workspace: &crate::adapters::shared::workspace::Workspace,
     test_file_length: usize,
 ) -> (Vec<ModuleSrpWarning>, Vec<FileRecord>) {
     let mut lengths = Vec::with_capacity(parsed.len());
     let warnings = parsed
         .iter()
         .filter_map(|(path, source, syntax)| {
-            let is_test = cfg_test_files.contains(path);
+            let is_test = workspace.cfg_test_files.contains(path);
             // `test_file_length` is resolved from `[tests]` (defaults to
             // production). Applied to test files only.
             let threshold = if is_test {
@@ -123,7 +123,7 @@ pub fn measure_modules(
             } else {
                 config.file_length
             };
-            let production_lines = count_production_lines(source);
+            let production_lines = count_production_lines(source, workspace.absent.extents(path));
             let score = compute_file_length_score(production_lines, threshold);
             let share = production_lines as f64 / threshold as f64;
             lengths.push(FileRecord {

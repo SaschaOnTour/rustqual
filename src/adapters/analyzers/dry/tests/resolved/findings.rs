@@ -110,7 +110,7 @@ fn a_namesake_is_blamed_only_if_there_is_one() {
     ] {
         let advice = advice(b, a);
         assert_eq!(
-            advice.contains("another item"),
+            advice.contains("its name is in use"),
             expected,
             "{b} {a}: {advice}"
         );

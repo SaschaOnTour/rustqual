@@ -104,11 +104,10 @@ fn allow_dead_code_in_test_code_still_exempts() {
     assert!(found.is_empty(), "{found:?}");
 }
 
-/// Rings are searched among production functions only: the uses of test code
-/// are roots there, so two test helpers calling each other keep each other.
-/// rustc reports them in a test build.
+/// Rings are searched in test code too: two test helpers calling each other
+/// keep nothing alive, as rustc reports them in a test build.
 #[test]
-fn test_helpers_that_only_call_each_other_are_missed_known_limit() {
+fn test_helpers_that_only_call_each_other_are_dead() {
     let code = r#"
         #[cfg(test)]
         mod tests {
@@ -119,7 +118,29 @@ fn test_helpers_that_only_call_each_other_are_missed_known_limit() {
         }
     "#;
     let found = dead_code_warnings(&parse(code));
-    assert!(found.is_empty(), "{found:?}");
+    let mut names = names_of_kind(&found, DeadCodeKind::Uncalled);
+    names.sort();
+    assert_eq!(names, ["ping", "pong"]);
+}
+
+#[test]
+fn a_function_in_a_test_body_that_only_calls_itself_is_missed_known_limit() {
+    // Without an index, a function a body declares is reached through a
+    // call only, and its own call is one: it stays unreported (rustc warns
+    // about it). The index, which finds no use outside it, reports it.
+    let code = r#"
+        #[cfg(test)]
+        mod tests {
+            #[test]
+            fn t() {
+                fn inner(n: u8) { if n > 0 { inner(n - 1) } }
+                fn first(n: u8) { if n > 0 { second(n - 1) } }
+                fn second(n: u8) { first(n) }
+            }
+        }
+    "#;
+    let found = dead_code_warnings(&parse(code));
+    assert!(names_of_kind(&found, DeadCodeKind::Uncalled).is_empty());
 }
 
 #[test]

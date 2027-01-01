@@ -83,6 +83,10 @@ fn a_file_outside_of_what_is_analysed_may_have_changed() {
     let documents = files.map(|file| document(file, &[]));
     std::fs::write(&path, index(&address(&project), &documents)).expect("write");
     std::fs::create_dir_all(project.join("target")).expect("a directory");
+    // There when the index was made: a document gone since outdates it.
+    let old = std::fs::File::create(project.join("other.rs")).expect("create");
+    old.set_modified(std::time::UNIX_EPOCH)
+        .expect("set the time");
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
     let change = |file: &str| {
         let file = std::fs::File::create(project.join(file)).expect("create");
@@ -179,13 +183,15 @@ fn a_manifest_newer_than_the_index_counts_as_changed_code() {
             .expect("set the time");
         assert!(outdated("here").is_empty() && outdated("here/src").is_empty());
     }
-    std::fs::write(&above, "[workspace]").expect("write");
-    let file = std::fs::File::options()
-        .write(true)
-        .open(&above)
-        .expect("open");
-    file.set_modified(later).expect("set the time");
-    assert_eq!(outdated("here").len(), 1);
+    // A workspace above the package: the index made in it is of a part, and
+    // not used whatever the times say.
+    std::fs::write(&above, "[workspace]\nmembers = [\"here\"]").expect("write");
+    let found = read(std::slice::from_ref(&own), &dir.path().join("here"));
+    let refused = found.expect("an index").refused;
+    assert!(
+        refused.len() == 1 && refused[0].contains("a part of the workspace"),
+        "{refused:?}"
+    );
 }
 
 #[test]

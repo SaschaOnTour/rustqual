@@ -32,6 +32,7 @@ use super::field_uses::FieldUses;
 use super::split_names::ContextRefs;
 use crate::adapters::shared::cfg_test_files::unmounted_test_files;
 use crate::adapters::shared::crate_roots::CrateRoots;
+use crate::adapters::shared::workspace::Workspace;
 use crate::adapters::source::scip::ScipIndex;
 
 /// Who uses a declaration.
@@ -119,11 +120,11 @@ impl Resolved {
         (parsed, cfg_test_files): (&[(String, String, syn::File)], &HashSet<String>),
         fields: &FieldUses,
         declared: &[Declaration<'_>],
-        roots: &CrateRoots,
+        workspace: &Workspace,
     ) -> Self {
         let uses = || Uses::of(index, (parsed, cfg_test_files), fields);
         let compared = |uses: &Uses<'_>| uses.compared();
-        let verdicts = |uses: &Uses<'_>| uses.verdicts(parsed, declared, roots);
+        let verdicts = |uses: &Uses<'_>| uses.verdicts(parsed, declared, workspace);
         let not_used = [&index.outdated, &index.foreign, &index.refused];
         if not_used.iter().any(|reasons| !reasons.is_empty()) {
             return Self {
@@ -145,7 +146,7 @@ impl Resolved {
             foreign: Vec::new(),
             refused: Vec::new(),
             fitting: uses.fitting,
-            unindexed_roots: unindexed_roots(index, parsed, roots),
+            unindexed_roots: unindexed_roots(index, parsed, &workspace.roots),
         }
     }
 

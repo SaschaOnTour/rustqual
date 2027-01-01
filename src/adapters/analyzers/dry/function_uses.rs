@@ -41,16 +41,11 @@ pub(crate) fn collect_function_uses(
         &collector.inside_tests.calls,
         &collector.test_functions.calls,
     ] {
-        let (uses, blocks) = (apart.uses.clone(), apart.block_renames.clone());
+        let uses = apart.uses.clone();
         collector.names.uses.record(false, uses.production);
         collector.names.uses.record(true, uses.tests);
-        collector
-            .names
-            .block_renames
-            .record(false, blocks.production);
-        collector.names.block_renames.record(true, blocks.tests);
     }
-    graph.implied = collector.names.all_renames();
+    graph.implied = collector.names.uses.renames();
     FunctionUses {
         graph,
         calls: collector.names,
@@ -158,14 +153,13 @@ impl FunctionUses {
         self.calls.widened()
     }
 
-    /// What test code uses itself, however sure, widened by the renames of
-    /// modules and files: a block's was resolved where it stands.
+    /// What test code uses itself, however sure, widened.
     /// Operation: merge of copies, then widen.
     fn used_by_tests(&self) -> HashSet<String> {
         let mut all = self.calls.clone();
         all.absorb(self.values.clone());
         all.absorb(self.possible.clone());
-        all.widened_by_modules().tests
+        all.widened().tests
     }
 
     /// What production certainly uses, called or as a value.
