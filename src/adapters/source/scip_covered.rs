@@ -4,14 +4,18 @@
 //! workspace, so these are the code of every member), and every setting
 //! cargo reads to build its workspace, as
 //! `cargo metadata` names the workspace around the index's project: each
-//! package's manifest and build script, the workspace manifest and lock
+//! package's manifest and target roots (build script, binaries, tests, …),
+//! the workspace manifest and lock
 //! file, the settings of cargo, the toolchain and rust-analyzer in every
 //! package folder and in the project folder and each one above it, and
-//! cargo's own settings. Not the files an analysis happens to look at: a
-//! stamp says what the index was made from, whoever asks.
+//! cargo's own settings; and where every link in the workspace that leads to
+//! a document points, since an index lists where a link led, not the link (a
+//! module reached through `src/driver` is listed as `src/one/mod.rs`). Not the files an analysis
+//! happens to look at: a stamp says what the index was made from, whoever
+//! asks.
 
 use super::cargo_metadata::{build_inputs, BuildInputs};
-use super::scip_stamp::{file_hash, Hashes};
+use super::scip_stamp::{content_hash, file_hash, Hashes};
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
@@ -21,6 +25,9 @@ pub(super) struct Covered {
     pub(super) documents: BTreeMap<String, PathBuf>,
     /// By their path from the project's folder.
     pub(super) settings: BTreeMap<String, PathBuf>,
+    /// Every link in the workspace that leads to a document, as `<path from
+    /// the project's folder> (link)`, with the hash of where it points.
+    pub(super) links: BTreeMap<String, String>,
 }
 
 impl Covered {
@@ -53,10 +60,54 @@ const IN_CARGO_HOME: [&str; 2] = ["config", "config.toml"];
 pub(super) fn covered(base: &Path, documents: &[String]) -> Result<Covered, String> {
     let inputs = build_inputs(base)?;
     local_packages_known(&inputs)?;
+    let documents = documents_of(base, documents, &inputs.target_directory);
     Ok(Covered {
-        documents: documents_of(base, documents, &inputs.target_directory),
+        links: links_of(base, &inputs, documents.values())?,
         settings: settings_of(base, &inputs)?,
+        documents,
     })
+}
+
+/// Every link in the workspace that leads to one of the `documents` or to a
+/// folder holding one, by its name from `base` with where it points, hashed:
+/// turned elsewhere, it leads to none and is gone from the stamp. Not in a
+/// build's output folder (the target directory, one with a `CACHEDIR.TAG`) or
+/// a hidden folder, and not followed; a link that leads
+/// to no document (a build's `result`, `node_modules`) changes nothing the
+/// index says. An error for a name that is no text.
+/// Operation: one walk.
+fn links_of<'p>(
+    base: &Path,
+    inputs: &BuildInputs,
+    documents: impl Iterator<Item = &'p PathBuf>,
+) -> Result<BTreeMap<String, String>, String> {
+    let real: Vec<PathBuf> = documents.filter_map(|d| d.canonicalize().ok()).collect();
+    let leads_to_one = |link: &Path| {
+        let to = link.canonicalize().ok();
+        to.is_some_and(|to| real.iter().any(|d| d.starts_with(&to)))
+    };
+    // A build's output folder holds no document: cargo marks each one with
+    // a `CACHEDIR.TAG` (a nested workspace's `target`, `fuzz/target`).
+    let skipped = |e: &walkdir::DirEntry| {
+        let hidden = e.depth() > 0 && e.file_name().to_string_lossy().starts_with('.');
+        let built =
+            || e.path() == inputs.target_directory || e.path().join("CACHEDIR.TAG").is_file();
+        e.file_type().is_dir() && (hidden || built())
+    };
+    let base = resolved(base);
+    let walk = walkdir::WalkDir::new(&inputs.workspace_root).sort_by_file_name();
+    let entries = walk.into_iter().filter_entry(|e| !skipped(e));
+    let links = entries
+        .filter_map(Result::ok)
+        .filter(|e| e.path_is_symlink());
+    let mut found = BTreeMap::new();
+    for entry in links.filter(|e| leads_to_one(e.path())) {
+        let name = relative_name(&resolved(entry.path()), &base)?;
+        let points = std::fs::read_link(entry.path()).map_err(|e| e.to_string())?;
+        let hash = content_hash(points.as_os_str().as_encoded_bytes());
+        found.insert(format!("{name} (link)"), hash);
+    }
+    Ok(found)
 }
 
 /// The hash of each of `files` there is, by its name. An error for one that
@@ -146,10 +197,10 @@ fn settings_of(base: &Path, inputs: &BuildInputs) -> Result<BTreeMap<String, Pat
         .iter()
         .filter_map(|package| package.manifest.parent());
     let manifests = inputs.packages.iter().map(|p| p.manifest.clone());
-    let scripts = inputs.packages.iter().flat_map(|p| p.build_scripts.clone());
+    let roots = inputs.packages.iter().flat_map(|p| p.target_roots.clone());
     let workspace = ["Cargo.toml", "Cargo.lock"].map(|name| inputs.workspace_root.join(name));
     let base = resolved(base);
-    let mut paths: Vec<PathBuf> = manifests.chain(scripts).chain(workspace).collect();
+    let mut paths: Vec<PathBuf> = manifests.chain(roots).chain(workspace).collect();
     paths.extend(package_folders.flat_map(in_folder));
     paths.extend(base.ancestors().flat_map(in_folder));
     let mut settings = BTreeMap::new();

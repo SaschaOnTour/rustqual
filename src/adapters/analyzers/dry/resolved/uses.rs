@@ -7,10 +7,10 @@ use std::collections::{HashMap, HashSet};
 
 use super::contexts::{FileContexts, Place};
 use super::forms::Form;
-use super::places::{named_places, Named};
+use super::places::{named_places, plain, Named};
 use super::symbols::{is_field, owner_of, package_of, parent_of};
 use super::value_types::{type_names, Known};
-use super::Declaration;
+use super::{Declaration, DeclaredAt};
 use crate::adapters::analyzers::dry::field_uses::{FieldAt, FieldUses};
 use crate::adapters::analyzers::dry::macro_reach::collect_macro_bodies;
 use crate::adapters::analyzers::dry::split_names::ContextRefs;
@@ -21,6 +21,9 @@ pub(super) struct Uses<'a> {
     index: &'a ScipIndex,
     production: HashSet<SymbolId>,
     tests: HashSet<SymbolId>,
+    /// What a document the analysis does not read uses (an `include!`d
+    /// file, another member's code).
+    unseen: HashSet<SymbolId>,
     /// What stands declared, by file, line and name. `None` if two things do.
     declared: HashMap<Declaration<'a>, Option<SymbolId>>,
     /// Everything with a declaration in the index.
@@ -54,6 +57,7 @@ impl<'a> Uses<'a> {
             index,
             production: HashSet::new(),
             tests: HashSet::new(),
+            unseen: HashSet::new(),
             declared: HashMap::new(),
             known: HashSet::new(),
             of_tests: HashSet::new(),
@@ -161,7 +165,10 @@ impl<'a> Uses<'a> {
     /// names.
     /// Operation: one pass over the places, own calls in closures.
     fn add_unread(&mut self, occurrences: impl Iterator<Item = Occurrence>) {
-        let add = |this: &mut Self, id| this.add_use(id, &HashSet::new(), false);
+        let add = |this: &mut Self, id| {
+            this.unseen.insert(id);
+            this.add_use(id, &HashSet::new(), false)
+        };
         for occurrence in occurrences {
             match (occurrence.symbol, occurrence.defines) {
                 (Some(id), false) => add(self, id),
@@ -169,6 +176,21 @@ impl<'a> Uses<'a> {
                 (None, _) => {}
             }
         }
+    }
+
+    /// Those of `declared` a document the analysis does not read uses.
+    /// Operation: filter, own call in the closure.
+    pub(super) fn used_unseen(&self, declared: &[Declaration<'_>]) -> HashSet<DeclaredAt> {
+        let unseen = |d: &&Declaration<'_>| {
+            let found = self
+                .declared
+                .get(&(d.0, d.1, plain(d.2)))
+                .copied()
+                .flatten();
+            found.is_some_and(|id| self.unseen.contains(&id))
+        };
+        let owned = |d: &Declaration<'_>| (d.0.to_string(), d.1, d.2.to_string());
+        declared.iter().filter(unseen).map(owned).collect()
     }
 
     /// Operation: three inserts, own call in the closure.

@@ -99,8 +99,9 @@ fn a_stamp_names_each_file_once_however_the_root_is_spelled() {
     let spelled = here.join("src/..");
     stamp(&path, &spelled).expect("stamped");
     let text = std::fs::read_to_string(stamp_of(&path)).expect("a stamp");
+    // Once as a document, once as the library's root.
     let lines: Vec<&str> = text.lines().filter(|l| l.contains("src/lib.rs")).collect();
-    assert_eq!(lines.len(), 1, "{text}");
+    assert_eq!(lines.len(), 2, "{text}");
     later(&here.join("src/lib.rs"), 5);
     assert!(outdated(&path, &here).is_empty());
     assert!(outdated(&path, &here.join("src")).is_empty());

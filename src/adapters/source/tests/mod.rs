@@ -1,3 +1,5 @@
+#[cfg(unix)]
+mod cargo_links;
 mod cargo_metadata;
 mod cargo_placement;
 mod filesystem;

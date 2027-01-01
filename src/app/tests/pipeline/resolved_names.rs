@@ -329,3 +329,20 @@ fn a_ring_of_test_helpers_is_missed_with_the_index_known_limit() {
     let used = b.replace("assert!(true)", "‹first=t/first().@b›(1)");
     assert_eq!(said(&used, "", true).0, []);
 }
+
+#[test]
+fn an_example_in_the_doc_of_code_no_build_has_is_a_use_known_limit() {
+    // `cargo test --doc` runs the examples of a `#[cfg(doctest)]` item, and
+    // the index has nothing to say about a doc comment: an example counts
+    // wherever it stands, also on code no build has (a missed finding).
+    for cfg in ["doctest", "any()"] {
+        let b = format!(
+            "pub fn ‹+compute@b›() {{}}\n#[cfg({cfg})]\n/// ```\n/// compute();\n/// ```\npub fn hidden() {{}}"
+        );
+        assert_eq!(
+            said(&b, "", true).0,
+            [DryFindingKind::DeadCodeTestOnly],
+            "{cfg}"
+        );
+    }
+}

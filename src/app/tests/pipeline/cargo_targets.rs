@@ -37,6 +37,7 @@ fn package(targets: Vec<CargoTarget>, dead_code: Option<&str>) -> CargoTargets {
             dead_code: dead_code.map(str::to_string),
         }],
         alone: None,
+        manifest_dirs: None,
     }
 }
 
@@ -164,6 +165,7 @@ fn a_binary_another_package_mounts_is_a_target() {
     let cargo = CargoTargets {
         packages: vec![package_in("app", app), package_in("it", it)],
         alone: None,
+        manifest_dirs: None,
     };
     assert_eq!(dead(&files, Some(cargo)), []);
 }
@@ -230,6 +232,24 @@ fn a_target_cargo_lists_invents_no_package_by_its_path() {
         [("missed".to_string(), DryFindingKind::DeadCodeUncalled)]
     );
     assert!(dead(&files, Some(package(targets(), Some("allow")))).is_empty());
+    // A `main.rs` or `bin/z.rs` beside it makes no package `checks` either,
+    // where no manifest stands there.
+    for (beside, text) in [
+        ("checks/src/main.rs", "fn main() {}"),
+        ("checks/src/bin/z.rs", "fn main() {}"),
+    ] {
+        let mut files = files.to_vec();
+        files.push((beside, text));
+        let known = |dead_code| {
+            let mut cargo = package(targets(), dead_code);
+            cargo.manifest_dirs = Some([String::new()].into());
+            Some(cargo)
+        };
+        let found = dead(&files, known(None));
+        let missed = ("missed".to_string(), DryFindingKind::DeadCodeUncalled);
+        assert_eq!(found, [missed], "{beside}");
+        assert!(dead(&files, known(Some("allow"))).is_empty(), "{beside}");
+    }
 }
 
 #[test]

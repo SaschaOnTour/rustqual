@@ -235,7 +235,8 @@ struct Current {
 fn current(read: &ReadIndex) -> Result<Current, String> {
     let covered = covered(&read.base, &read.documents)?;
     let documents = hashes(&covered.documents)?;
-    let settings = hashes(&covered.settings)?;
+    let mut settings = hashes(&covered.settings)?;
+    settings.0.extend(covered.links.clone());
     Ok(Current {
         covered,
         documents,

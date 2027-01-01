@@ -9,6 +9,7 @@ use std::path::{Component, Path, PathBuf};
 
 mod inputs;
 mod lints;
+mod manifests;
 mod process;
 
 pub use inputs::{build_inputs, BuildInputs, LocalPackage};
@@ -26,6 +27,11 @@ pub struct CargoTargets {
     /// path from the folder of the nearest package holding it, which the
     /// rules of a package's folders (`tests/`) read.
     pub alone: Option<(String, String)>,
+    /// In a run over a directory: the folders below it that hold a
+    /// `Cargo.toml`, by their path from it. A package the path rules guess
+    /// anywhere else is none (`checks/src/main.rs` beside a `[[test]]` in
+    /// `checks/src/lib.rs`). `None`: not known, the guesses stand.
+    pub manifest_dirs: Option<std::collections::HashSet<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -99,11 +105,13 @@ fn targets_of(value: &serde_json::Value, root: &Path, display: Option<&str>) -> 
         let manifest = Path::new(package.get("manifest_path")?.as_str()?);
         Some(base.rebased(manifest.parent()?))
     });
-    let alone = base.alone(dirs.collect());
+    let dirs: Vec<PathBuf> = dirs.collect();
+    let placed = base.placed(&dirs);
+    let alone = base.alone(&dirs);
     let workspace_lints = workspace.as_deref().and_then(workspace_dead_code);
     let packages = packages.into_iter().flatten().filter_map(|package| {
         let manifest = PathBuf::from(package.get("manifest_path")?.as_str()?);
-        let dir = base.relative_dir(manifest.parent()?)?;
+        let dir = base.relative_dir(manifest.parent()?, placed.as_deref())?;
         let targets = package.get("targets").and_then(|v| v.as_array());
         let targets = targets
             .into_iter()
@@ -118,9 +126,11 @@ fn targets_of(value: &serde_json::Value, root: &Path, display: Option<&str>) -> 
         };
         Some((depth, package))
     });
+    let manifest_dirs = root.is_dir().then(|| manifests::manifest_dirs(root));
     CargoTargets {
         packages: nearest_lints(packages.collect()),
         alone,
+        manifest_dirs,
     }
 }
 
@@ -140,14 +150,12 @@ fn nearest_lints(packages: Vec<(usize, CargoPackage)>) -> Vec<CargoPackage> {
     packages.into_iter().map(lint_of).collect()
 }
 
-/// One target: each kind it is built as, with its root under the analysis
-/// root.
+/// One target: each kind it is built as, under each name the analysis gives
+/// its root.
 /// Operation: JSON reads.
 fn target_of(target: &serde_json::Value, base: &Base) -> Vec<CargoTarget> {
     let root = target.get("src_path").and_then(|v| v.as_str());
-    let Some(root) = root.and_then(|path| base.relative(Path::new(path))) else {
-        return Vec::new();
-    };
+    let roots = root.map_or_else(Vec::new, |path| base.names(Path::new(path)));
     let name = target
         .get("name")
         .and_then(|v| v.as_str())
@@ -160,12 +168,15 @@ fn target_of(target: &serde_json::Value, base: &Base) -> Vec<CargoTarget> {
         .filter_map(|kind| kind_of(kind.as_str()?));
     let mut kinds: Vec<TargetKind> = kinds.collect();
     kinds.dedup();
-    let target = |kind| CargoTarget {
+    let target = |(root, kind): (&String, TargetKind)| CargoTarget {
         kind,
         root: root.clone(),
         name: name.clone(),
     };
-    kinds.into_iter().map(target).collect()
+    let each = roots
+        .iter()
+        .flat_map(|root| kinds.iter().map(move |k| (root, *k)));
+    each.map(target).collect()
 }
 
 /// A cargo target kind.
@@ -219,39 +230,51 @@ impl Base {
     }
 
     /// The directory `dir` as the analysis names it, if it lies under the
-    /// root; in a run over one file, `""` for one that holds the file.
+    /// root; in a run over one file, `""` for one that holds the file where
+    /// it is `placed`.
     /// Operation: lexical rebase.
-    fn relative_dir(&self, dir: &Path) -> Option<String> {
-        let Some((file, _)) = &self.file else {
+    fn relative_dir(&self, dir: &Path, placed: Option<&Path>) -> Option<String> {
+        let Some(placed) = placed.filter(|_| self.file.is_some()) else {
             return self.relative(dir);
         };
-        let dir = self.rebased(dir);
-        file.starts_with(&dir).then(String::new)
+        placed.starts_with(self.rebased(dir)).then(String::new)
+    }
+
+    /// In a run over one file, where it stands for the package folders
+    /// `dirs`: as written, where one of them holds it so (its package is the
+    /// one whose folder it is in, whatever a link makes of it), else followed
+    /// through links.
+    /// Operation: filter.
+    fn placed(&self, dirs: &[PathBuf]) -> Option<PathBuf> {
+        let (file, _) = self.file.as_ref()?;
+        let held = |file: &Path| dirs.iter().any(|dir| file.starts_with(dir));
+        let written = self.written.clone().filter(|written| held(written));
+        Some(written.unwrap_or_else(|| file.clone()))
     }
 
     /// In a run over one file, its name and its path from the nearest of the
-    /// package folders `dirs` that holds it: as written, where a package
-    /// holds it so, else followed through links.
+    /// package folders `dirs` that holds it where it is `placed`.
     /// Operation: filter, maximum, path arithmetic.
-    fn alone(&self, dirs: Vec<PathBuf>) -> Option<(String, String)> {
-        let (file, display) = self.file.as_ref()?;
-        let within = |file: &Path| {
-            let holding = dirs.iter().filter(|dir| file.starts_with(dir));
-            let nearest = holding.max_by_key(|dir| dir.components().count())?;
-            let rest = file.strip_prefix(nearest).ok()?;
-            Some(super::filesystem::slashed(rest))
-        };
-        let written = self.written.as_deref().and_then(within);
-        let rest = written.or_else(|| within(file))?;
-        Some((display.clone(), rest))
+    fn alone(&self, dirs: &[PathBuf]) -> Option<(String, String)> {
+        let (_, display) = self.file.as_ref()?;
+        let placed = self.placed(dirs)?;
+        let holding = dirs.iter().filter(|dir| placed.starts_with(dir));
+        let nearest = holding.max_by_key(|dir| dir.components().count())?;
+        let rest = placed.strip_prefix(nearest).ok()?;
+        Some((display.clone(), super::filesystem::slashed(rest)))
     }
 
     /// In a run over a directory, the folder of a package outside it whose
     /// files cargo places there: one with a target in the directory, or, where
     /// the directory holds no package, the package nearest around it. Its
     /// targets, modules and lint level go by its folder, which no name the
-    /// analysis gives reaches. A directory holding members alone (`crates/`
-    /// of a workspace whose root is a package too) is theirs.
+    /// analysis gives reaches. A directory holding packages is theirs (`crates/`
+    /// of a workspace whose root is a package too); a module the package
+    /// around mounts into it by `#[path]` is judged without that package's
+    /// lint level, a documented limit: which file a package mounts is known
+    /// only from its own files, and refusing every directory with a Rust file
+    /// outside its packages refused a folder of members beside a `trybuild`
+    /// input.
     /// Operation: filter, maximum.
     fn package_above(&self, value: &serde_json::Value) -> Option<String> {
         if self.file.is_some() {
@@ -283,9 +306,9 @@ impl Base {
         if dirs.iter().any(|dir| dir.starts_with(&self.root)) {
             return None;
         }
-        let around = dirs.into_iter().filter(|dir| self.root.starts_with(dir));
+        let around = dirs.iter().filter(|dir| self.root.starts_with(dir));
         let nearest = around.max_by_key(|dir| dir.components().count())?;
-        (nearest != self.root).then(|| nearest.display().to_string())
+        (*nearest != self.root).then(|| nearest.display().to_string())
     }
 
     /// `path` with cargo's spelling of the workspace root replaced by its
@@ -300,13 +323,33 @@ impl Base {
         rebased.unwrap_or(path)
     }
 
+    /// Each name the analysis gives the file at `path`: the file a target
+    /// names is that target under every name it is analysed by. In a run
+    /// over one file, the file if it is the one at `path`, through links;
+    /// otherwise `path` under the root as written and, where a link leads
+    /// elsewhere under the root, where it leads (the walk reads a linked
+    /// file by its link's name and does not enter a linked folder).
+    /// Operation: canonicalisation, lexical rebase.
+    fn names(&self, path: &Path) -> Vec<String> {
+        let real = std::fs::canonicalize(path).ok();
+        if let Some((file, display)) = &self.file {
+            let same = real.as_ref() == Some(file) || &self.rebased(path) == file;
+            return same.then(|| display.clone()).into_iter().collect();
+        }
+        let under_root = |real: PathBuf| {
+            let rest = real.strip_prefix(&self.root).ok()?;
+            Some(super::filesystem::slashed(rest))
+        };
+        let mut names: Vec<String> = self.relative(path).into_iter().collect();
+        names.extend(real.and_then(under_root));
+        names.dedup();
+        names
+    }
+
     /// `path` as the analysis names it, if it lies under the root.
     /// Operation: lexical rebase.
     fn relative(&self, path: &Path) -> Option<String> {
         let path = self.rebased(path);
-        if let Some((file, display)) = &self.file {
-            return (&path == file).then(|| display.clone());
-        }
         let rest = path.strip_prefix(&self.root).ok()?;
         Some(super::filesystem::slashed(rest))
     }

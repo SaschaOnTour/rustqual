@@ -139,7 +139,13 @@ impl CrateRoots {
         let unlisted = paths
             .clone()
             .filter(|path| !listed_roots.contains_key(path));
-        let by_paths = package_roots_among(unlisted);
+        // A package the path rules guess where no manifest stands is none.
+        let manifests = cargo.and_then(|cargo| cargo.manifest_dirs.as_ref());
+        let on_disk = |dir: &String| manifests.is_none_or(|dirs| dirs.contains(dir));
+        let by_paths: HashSet<String> = package_roots_among(unlisted)
+            .into_iter()
+            .filter(on_disk)
+            .collect();
         let listed: HashSet<String> = listed_packages.iter().map(|p| p.dir.clone()).collect();
         let packages: HashSet<String> = by_paths.union(&listed).cloned().collect();
         let places = Places {

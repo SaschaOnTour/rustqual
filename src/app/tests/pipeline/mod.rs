@@ -52,6 +52,7 @@ mod run_analysis;
 mod suppression_collection;
 mod suppression_counting;
 mod symbol_patterns;
+mod test_attribute_builds;
 mod test_macro_uses;
 mod test_only_scopes;
 mod test_reach;

@@ -120,16 +120,24 @@ impl Callers<'_> {
         let named = |names: &HashSet<String>| is_named(names, d);
         let in_tests = by == Verdict::Nobody && named(&self.used.tests);
         match named(&self.used.production) || in_tests {
-            true => NAMESAKE,
+            true => namesake(by),
             false => "",
         }
     }
 }
 
 /// Why the index reports what the names call used: the name stands
-/// somewhere, as another item's, or in the item's own body (a recursion).
-pub(crate) const NAMESAKE: &str =
-    " (its name is in use, but the index finds no use of this item outside itself)";
+/// somewhere, as another item's, or in the item's own body (a recursion);
+/// for a test-only finding, in production.
+/// Operation: lookup.
+pub(crate) fn namesake(by: Verdict) -> &'static str {
+    match by {
+        Verdict::Tests => {
+            " (its name is in use in production, but the index finds no production use of this item)"
+        }
+        _ => " (its name is in use, but the index finds no use of this item outside itself)",
+    }
+}
 
 /// Find functions that are never called from anywhere.
 /// `// qual:test_helper` does NOT exclude here — a helper marker on a

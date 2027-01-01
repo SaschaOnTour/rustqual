@@ -100,6 +100,8 @@ impl Uses<'_> {
                     Standing::At(place) if known.contains(&(place, name.as_str())) => continue,
                     Standing::At(place) | Standing::InText(place) if gone(place) => continue,
                     Standing::At(place) | Standing::InText(place) => in_test(place),
+                    // Also in code no build has: `cargo test --doc` runs the
+                    // examples of a `#[cfg(doctest)]` item.
                     Standing::InExample => true,
                 };
                 let places = match in_test {

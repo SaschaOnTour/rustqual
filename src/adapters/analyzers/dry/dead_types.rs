@@ -13,7 +13,7 @@
 
 use std::collections::HashSet;
 
-use super::dead_code::NAMESAKE;
+use super::dead_code::namesake;
 use super::liveness::{self, ReferenceGraph};
 use super::resolved::{Resolved, Verdict};
 use super::split_names::ContextRefs;
@@ -96,7 +96,7 @@ impl Users<'_> {
         let by_name = self.by_name(d, by);
         let in_tests = by == Verdict::Nobody && self.alive.tests.contains(&d.name);
         let is_other = self.alive.production.contains(&d.name) || in_tests;
-        let hint = if is_other { NAMESAKE } else { "" };
+        let hint = if is_other { namesake(by) } else { "" };
         verdict.only(by, by_name).then_some(hint)
     }
 }

@@ -30,15 +30,23 @@ the same one the more permissive). In a run over one file, the package nearest
 the file decides, and the file is placed in it however it is named (relative or
 absolute). A root cargo lists is the target it is wherever it lies (a `[[bin]]`
 in `tests/` is production code, and `[[test]] path = "checks/src/lib.rs"` makes
-no package `checks`), and a build script has no test build. A run over a
+no package `checks`, nor does a `checks/src/main.rs` beside it where no
+`Cargo.toml` stands in `checks`), and a build script has no test build. A
+target reached through a link is the file it names under every name the
+analysis gives that file (a `tests/smoke.rs` that links elsewhere, a test in a
+linked folder), and a run over one file belongs to the package it is written
+in, with that package's lint level, wherever a link leads. A run over a
 directory whose files Cargo places by a package outside it cannot name that
 package's targets, modules and lint level: a directory inside a package that
-holds no package of its own (`rustqual src`), or one that holds a target of a
+holds no package of its own (`rustqual src`), one that holds a target of a
 package outside it (a `[lib] path = "extra/lib.rs"` beside a member in
 `extra/`). `auto` warns and uses the paths, `required` stops; analyse the
-package folder. A directory of members alone (`crates/`) is theirs. A package cargo does not list (a nested project, a
-vendored crate) and a run without a `Cargo.toml` above it are read from the
-paths: `src/lib.rs`, `src/main.rs`, `src/bin/*`, and the files directly in a
+package folder. A directory holding packages (`crates/`) is theirs; a module
+the package around mounts into it by `#[path]` is judged there without that
+package's lint level, since which file a package mounts is known only from
+its own files. A package cargo does not list (a nested project, a
+vendored crate, where its `Cargo.toml` stands) and a run without a
+`Cargo.toml` above it are read from the paths: `src/lib.rs`, `src/main.rs`, `src/bin/*`, and the files directly in a
 package's `tests/`, `examples/` and `benches/`. The paths guess: a file in
 `tests/` that `autotests = false` leaves unbuilt, or one in `src/bin/` that
 `autobins = false` does, is judged as a target, which can report what nothing

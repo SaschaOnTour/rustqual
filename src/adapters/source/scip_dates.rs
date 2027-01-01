@@ -16,12 +16,14 @@ pub(super) fn newer_inputs(
     analysed: &[PathBuf],
     read: &ReadIndex,
 ) -> Vec<String> {
-    let mut inputs = inputs_of(root, &[analysed, &read.files].concat());
+    let generated = read.base.join("target");
+    let mut inputs = inputs_of(root, &generated, &[analysed, &read.files].concat());
     // The settings of every package of the workspace: a sister package's
-    // feature changes what a name means.
+    // feature changes what a name means. And the roots of its targets as
+    // cargo finds them: a new test or binary may call what looked unused,
+    // a new `build.rs` set a `cfg`.
     let top = workspace_of(&read.base);
-    let settings = project_files(&top).into_iter().map(|(_, file)| file);
-    inputs.extend(settings.filter(|file| file.extension().is_none_or(|e| e != "rs")));
+    inputs.extend(settings_and_targets(project_files(&top)));
     let mut newer = files_newer_than(Path::new(path), root, &inputs);
     newer.sort();
     newer.dedup();
@@ -38,7 +40,8 @@ pub(super) fn newer_than_stamped(
     read: &ReadIndex,
     covered: &[PathBuf],
 ) -> Vec<String> {
-    let inputs = inputs_of(root, &[analysed, &read.files].concat());
+    let generated = read.base.join("target");
+    let inputs = inputs_of(root, &generated, &[analysed, &read.files].concat());
     let all: Vec<PathBuf> = covered.iter().cloned().chain(inputs).collect();
     let mut newer = files_newer_than(Path::new(path), root, &all);
     newer.sort();
@@ -112,13 +115,50 @@ fn settings_above(root: &Path) -> Vec<PathBuf> {
     above.skip(1).flat_map(settings).collect()
 }
 
+/// Of the files of a workspace, its settings and the roots of the targets
+/// cargo finds by itself in each package: `build.rs`, `src/lib.rs`,
+/// `src/main.rs`, and what `src/bin`, `tests`, `examples` and `benches`
+/// hold directly or as `<name>/main.rs`.
+/// Operation: nearest package folder and path patterns.
+fn settings_and_targets(files: Vec<(String, PathBuf)>) -> Vec<PathBuf> {
+    let is_rust = |file: &Path| file.extension().is_some_and(|e| e == "rs");
+    let packages: BTreeSet<&Path> = files
+        .iter()
+        .filter(|(_, file)| file.file_name().is_some_and(|n| n == "Cargo.toml"))
+        .filter_map(|(_, file)| file.parent())
+        .collect();
+    let is_target = |file: &Path| {
+        let nearest = file.ancestors().skip(1).find(|dir| packages.contains(dir));
+        let rest = nearest.and_then(|dir| file.strip_prefix(dir).ok());
+        let parts: Vec<String> = rest
+            .into_iter()
+            .flat_map(|rest| rest.iter())
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+        matches!(
+            parts.as_slice(),
+            ["build.rs"]
+                | ["src", "lib.rs" | "main.rs"]
+                | ["src", "bin", _]
+                | ["src", "bin", _, "main.rs"]
+                | ["tests" | "examples" | "benches", _]
+                | ["tests" | "examples" | "benches", _, "main.rs"]
+        )
+    };
+    let wanted = |file: &PathBuf| !is_rust(file) || is_target(file);
+    let files = files.iter().map(|(_, file)| file);
+    files.filter(|file| wanted(file)).cloned().collect()
+}
+
 /// What an index of the `files` under `root` or outside of it was made from:
-/// those written by hand, and the settings they are built by. A feature may
+/// those written by hand (not in `generated`, cargo's default target folder
+/// of its project), and the settings they are built by. A feature may
 /// change what a name means, too.
 /// Operation: chains of paths, own calls in closures.
-fn inputs_of(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
+fn inputs_of(root: &Path, generated: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
     // A build writes some of its own.
-    let by_hand = |file: &&PathBuf| !file.components().any(|c| c.as_os_str() == "target");
+    let by_hand = |file: &&PathBuf| !file.starts_with(generated);
     let above = || settings_above(root);
     let folders = files.iter().flat_map(|file| file.ancestors().skip(1));
     let folders = folders.filter(|folder| folder.starts_with(root));

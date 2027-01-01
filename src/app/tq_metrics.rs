@@ -3,7 +3,6 @@ use crate::adapters::analyzers::dry::call_kinds::keyed;
 use crate::adapters::analyzers::dry::call_rings::CallRings;
 use crate::adapters::analyzers::dry::dead_code::is_excused_unmarked;
 use crate::adapters::analyzers::dry::dead_types::refs_beyond_rings;
-use crate::adapters::analyzers::dry::resolved::Verdict;
 use crate::adapters::analyzers::dry::unread_fields::{certain_readers, unique_names};
 use crate::adapters::analyzers::dry::usage::Usage;
 use crate::adapters::analyzers::iosp::FunctionAnalysis;
@@ -69,18 +68,17 @@ fn analyze_tq(
     // A function of test code that is no test starts the search where
     // something unseen may run it: an attribute, a trait's caller, the
     // harness-less `main` of a test target, or what excuses it from DRY-002
-    // (`allow(dead_code)`, an export, code no one sees), or what the index
-    // shows in use (an `include!` of a file it lists may call it). Any other
-    // one is reached through a caller, or not at all.
+    // (`allow(dead_code)`, an export, code no one sees), or what a document
+    // the index lists and the analysis does not read uses (an `include!`d
+    // file): that use is no edge of the graph. A use the analysis sees is one,
+    // reached or not; starting at every use the index shows made an
+    // unreachable helper's calls count as tested (R6-11).
     let resolved = usage.resolved();
-    let in_use = |f: &DeclaredFunction| {
-        let verdict = resolved.verdict((&f.file, f.place(), &f.name));
-        matches!(verdict, Verdict::Production | Verdict::Tests)
-    };
+    let used_unseen = |f: &DeclaredFunction| resolved.used_unseen((&f.file, f.place(), &f.name));
     let starts = usage
         .functions()
         .iter()
-        .filter(|f| f.is_test && (starts_the_search(f) || in_use(f)))
+        .filter(|f| f.is_test && (starts_the_search(f) || used_unseen(f)))
         .map(|f| test_function_node(&f.file, (f.line, f.column)));
     test_calls.extend(starts);
     let ctx = crate::adapters::analyzers::tq::TqContext {

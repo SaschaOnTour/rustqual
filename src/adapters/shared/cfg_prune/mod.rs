@@ -17,7 +17,8 @@
 //! allow(dead_code))]` a plain `allow`, for every reader after this pass.
 //!
 //! A function with the built-in `#[test]` (also `r#test`, its prelude path,
-//! or what a `cfg_attr` adds) is there with `test` only: a build without the
+//! or what a `cfg_attr` adds; a bare `test` not where a `use` of the file
+//! gives that name) is there with `test` only: a build without the
 //! harness drops it. What a macro is handed is left as it is:
 //! whether a `cfg` there takes anything out is the macro's business (one may
 //! consume the attribute itself), so a call there still counts.
@@ -31,16 +32,17 @@ use syn::spanned::Spanned;
 use syn::visit_mut::{self, VisitMut};
 
 use super::cfg_formula::{Formula, TEST};
-use super::cfg_test::{cfg_attr_parts, present};
 use super::cfg_test_files::{mount_conditions, ChildPathResolver};
 use super::crate_roots::CrateRoots;
 mod absent;
+mod harness;
 mod resolve;
 mod shapes;
 
 pub(crate) use absent::{AbsentCode, Extent};
 
 use absent::extent_of;
+use harness::Harness;
 use resolve::resolve;
 use shapes::{
     fn_arg_attrs, impl_item_attrs_mut, item_attrs_mut, statement_attrs, trait_item_attrs_mut,
@@ -75,6 +77,7 @@ pub(crate) fn prune_absent_code(
             let mut pruner = Pruner {
                 present,
                 removed: Vec::new(),
+                harness: Harness::of(file),
             };
             pruner.visit_file_mut(file);
             if !pruner.removed.is_empty() {
@@ -89,49 +92,8 @@ pub(crate) fn prune_absent_code(
 struct Pruner {
     present: Formula,
     removed: Vec<Extent>,
-}
-
-/// When a node with `attrs` is there: its `cfg`s, and `test` where it has
-/// the built-in `#[test]`, which a build without the harness drops.
-/// Operation: fold, own call in the closure.
-fn presence_of(attrs: &[syn::Attribute]) -> Formula {
-    let under = |attr: &syn::Attribute| harness_under(&attr.meta);
-    let harness = attrs.iter().map(under).fold(Formula::False, Formula::or);
-    present(attrs).and(harness.not().or(Formula::atom(TEST)))
-}
-
-// qual:recursive
-/// Where `meta` gives its node the built-in `#[test]`: always for the
-/// attribute itself, under its condition for a `cfg_attr` that adds it.
-/// Operation: path check, the added attributes by recursion.
-fn harness_under(meta: &syn::Meta) -> Formula {
-    if is_builtin_test(meta.path()) {
-        return Formula::True;
-    }
-    let Some((condition, added)) = cfg_attr_parts(meta) else {
-        return Formula::False;
-    };
-    let added = added.iter().map(harness_under);
-    condition.and(added.fold(Formula::False, Formula::or))
-}
-
-/// Whether `path` names the built-in `#[test]`: `test` (also `r#test`) or
-/// its path through the prelude (`core::prelude::v1::test`).
-/// Operation: segment comparison.
-fn is_builtin_test(path: &syn::Path) -> bool {
-    use syn::ext::IdentExt;
-    let names: Vec<String> = path
-        .segments
-        .iter()
-        .map(|s| s.ident.unraw().to_string())
-        .collect();
-    match names.as_slice() {
-        [test] => test == TEST,
-        [root, prelude, _, test] => {
-            matches!(root.as_str(), "core" | "std") && prelude == "prelude" && test == TEST
-        }
-        _ => false,
-    }
+    /// What names the built-in `#[test]` in this file.
+    harness: Harness,
 }
 
 impl Pruner {
@@ -139,17 +101,17 @@ impl Pruner {
     /// against it; the presence around, to put back.
     /// Operation: one conjunction, own call in the closure.
     fn enter(&mut self, attrs: &mut Vec<syn::Attribute>) -> Formula {
-        let inside = self.present.clone().and(presence_of(attrs));
+        let inside = self.present.clone().and(self.harness.presence_of(attrs));
         let first = attrs.first().map(Spanned::span);
         let given = attrs
             .iter()
-            .any(|a| harness_under(&a.meta) != Formula::False);
+            .any(|a| self.harness.under(&a.meta) != Formula::False);
         resolve(attrs, &inside);
         // A `cfg_attr` that gave `#[test]` where there is no `test` leaves an
         // ordinary function there only with `test`: say so, for every reader.
         let without_test = |f: &Formula| f.clone().and(Formula::atom(TEST).not()).can_hold();
         let only_tests = !without_test(&inside) && without_test(&self.present);
-        let kept = attrs.iter().any(|a| is_builtin_test(a.path()));
+        let kept = attrs.iter().any(|a| self.harness.is_builtin(a.path()));
         if let Some(span) = first.filter(|_| given && only_tests && !kept) {
             attrs.push(syn::parse_quote_spanned!(span=> #[cfg(test)]));
         }
@@ -159,7 +121,7 @@ impl Pruner {
     /// The presence inside a node with `attrs`, which are left as they are.
     /// Operation: one conjunction.
     fn enter_reading(&mut self, attrs: &[syn::Attribute]) -> Formula {
-        let inside = self.present.clone().and(presence_of(attrs));
+        let inside = self.present.clone().and(self.harness.presence_of(attrs));
         std::mem::replace(&mut self.present, inside)
     }
 
@@ -167,7 +129,12 @@ impl Pruner {
     /// not.
     /// Operation: one question, own call for the place.
     fn keeps(&mut self, node: &impl Spanned, attrs: &[syn::Attribute]) -> bool {
-        let keeps = attrs.is_empty() || self.present.clone().and(presence_of(attrs)).can_hold();
+        let keeps = attrs.is_empty()
+            || self
+                .present
+                .clone()
+                .and(self.harness.presence_of(attrs))
+                .can_hold();
         if !keeps {
             self.removed.push(extent_of(node));
         }

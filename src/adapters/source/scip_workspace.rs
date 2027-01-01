@@ -34,7 +34,7 @@ fn manifest_table(manifest: &Path) -> Option<toml::Table> {
 }
 
 /// The folder of the workspace `base` belongs to, or `base` itself, as cargo
-/// finds it: the folder its `package.workspace` names, else the nearest
+/// finds it: the folder its `package.workspace` (or `project.workspace`) names, else the nearest
 /// folder at or above it whose manifest has a `workspace` that does not
 /// `exclude` it, unless `members` names it as it is written.
 /// Operation: search upwards, own calls in closures.
@@ -42,7 +42,10 @@ pub(super) fn workspace_of(base: &Path) -> PathBuf {
     let base = base.canonicalize().unwrap_or_else(|_| base.to_path_buf());
     let lexical = |dir: &Path, entry: &str| super::scip_covered::lexical(&dir.join(entry));
     let manifest = manifest_table(&base.join("Cargo.toml"));
-    let package = manifest.as_ref().and_then(|m| m.get("package"));
+    // `[project]` is the older name cargo still reads for `[package]`.
+    let package = manifest
+        .as_ref()
+        .and_then(|m| m.get("package").or_else(|| m.get("project")));
     let named = package.and_then(|p| p.get("workspace")?.as_str());
     if let Some(named) = named {
         let top = lexical(&base, named);

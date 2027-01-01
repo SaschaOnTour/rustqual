@@ -171,11 +171,60 @@ fn a_document_gone_since_outdates_the_index_and_a_file_it_does_not_know_does_not
     later(Path::new(&path), 1);
     stamp(&path, &here).expect("stamped");
     std::fs::remove_file(here.join("src/old.rs")).expect("remove");
-    // No `mod` names it, or a document would have changed: the index says
-    // nothing about it, and the analysis judges what it uses by names.
-    std::fs::create_dir(here.join("tests")).expect("a directory");
-    std::fs::write(here.join("tests/new.rs"), "").expect("write");
-    later(&here.join("tests/new.rs"), 2);
+    // No `mod` names it, or a document would have changed, and it is no
+    // target: the index says nothing about it, and the analysis judges what
+    // it uses by names.
+    std::fs::write(here.join("src/new.rs"), "").expect("write");
+    later(&here.join("src/new.rs"), 2);
     later(Path::new(&path), 5);
     assert_eq!(outdated(&path, &here), ["src/old.rs"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_retargeted_link_breaks_the_stamp() {
+    // An index lists where a link led (`src/one/mod.rs`), not the link: the
+    // stamp keeps where each link to a document points.
+    for folder in [true, false] {
+        let (_dir, here, path) = project();
+        let (one, two, link) = match folder {
+            true => ("one", "two", "src/driver"),
+            false => ("one.rs", "two.rs", "src/driver.rs"),
+        };
+        for target in [one, two] {
+            let at = here.join("src").join(target);
+            match folder {
+                true => std::fs::create_dir_all(at).expect("a directory"),
+                false => std::fs::write(at, "").expect("write"),
+            }
+        }
+        std::os::unix::fs::symlink(one, here.join(link)).expect("a link");
+        let listed = match folder {
+            true => "src/one/mod.rs",
+            false => "src/one.rs",
+        };
+        std::fs::write(here.join(listed), "").expect("write");
+        let bytes = index(
+            &address(&here),
+            &[document("src/lib.rs", &[]), document(listed, &[])],
+        );
+        std::fs::write(&path, bytes).expect("write");
+        later(Path::new(&path), 1);
+        // A link to no document changes nothing the index says, nor one in a
+        // build's output folder.
+        std::os::unix::fs::symlink("/nonexistent", here.join("result")).expect("a link");
+        std::fs::create_dir_all(here.join("fuzz/target")).expect("a directory");
+        std::fs::write(here.join("fuzz/target/CACHEDIR.TAG"), "").expect("write");
+        std::os::unix::fs::symlink("../../src", here.join("fuzz/target/src")).expect("a link");
+        stamp(&path, &here).expect("stamped");
+        std::fs::remove_file(here.join("result")).expect("remove");
+        std::os::unix::fs::symlink("/elsewhere", here.join("result")).expect("a link");
+        let built = here.join("fuzz/target/src");
+        std::fs::remove_file(&built).expect("remove");
+        std::os::unix::fs::symlink("../..", built).expect("a link");
+        assert!(outdated(&path, &here).is_empty(), "{link}");
+        std::fs::remove_file(here.join(link)).expect("remove");
+        std::os::unix::fs::symlink(two, here.join(link)).expect("a link");
+        assert_eq!(outdated(&path, &here), [format!("{link} (link)")]);
+    }
 }

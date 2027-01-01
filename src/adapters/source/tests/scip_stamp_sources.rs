@@ -80,16 +80,20 @@ fn a_member_its_workspace_key_places_elsewhere_is_a_part() {
     std::fs::write(ws.join("Cargo.toml"), members).expect("write");
     std::fs::write(here.join("Cargo.toml"), "").expect("write");
     let manifest = std::fs::read_to_string(first.join("Cargo.toml")).expect("read");
-    let manifest = manifest.replace("[package]\n", "[package]\nworkspace = \"../ws\"\n");
-    std::fs::write(first.join("Cargo.toml"), manifest).expect("write");
-    later(&ws.join("Cargo.toml"), 0);
-    later(&here.join("Cargo.toml"), 0);
-    later(&first.join("Cargo.toml"), 0);
-    let why = refused(&path, &first);
-    assert!(
-        why.len() == 1 && why[0].contains("a part of the workspace"),
-        "{why:?}"
-    );
+    // Under `[package]`, or `[project]`, the older name cargo still reads.
+    for table in ["[package]\n", "[project]\n"] {
+        let keyed = format!("{table}workspace = \"../ws\"\n");
+        let manifest = manifest.replace("[package]\n", &keyed);
+        std::fs::write(first.join("Cargo.toml"), manifest).expect("write");
+        later(&ws.join("Cargo.toml"), 0);
+        later(&here.join("Cargo.toml"), 0);
+        later(&first.join("Cargo.toml"), 0);
+        let why = refused(&path, &first);
+        assert!(
+            why.len() == 1 && why[0].contains("a part of the workspace"),
+            "{table}: {why:?}"
+        );
+    }
 }
 
 #[test]
@@ -113,11 +117,17 @@ fn a_stamp_covers_the_code_and_settings_of_every_member() {
     for (changed, text) in [
         ("second/src/lib.rs", "pub fn changed() {}"),
         ("second/Cargo.toml", "[package]\nname = \"second\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[features]\ndefault = []\n"),
+        // A new target: a test may call what looked unused, a build script
+        // set a `cfg`.
+        ("second/tests/smoke.rs", "#[test] fn t() {}"),
+        ("second/build.rs", "fn main() {}"),
     ] {
         let (_dir, here, path) = project();
         let top = indexed_workspace(&here, &path, WORKSPACES[0], true);
         stamp(&path, &top).unwrap_or_else(|e| panic!("{changed}: {e}"));
-        std::fs::write(here.join(changed), text).expect("write");
+        let file = here.join(changed);
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("a directory");
+        std::fs::write(file, text).expect("write");
         // Analysed from the member or from the workspace alike.
         for root in [top.clone(), here.join("first")] {
             let found = outdated(&path, &root);
@@ -140,6 +150,46 @@ fn without_a_stamp_every_member_counts_by_its_time() {
         assert!(
             found.iter().any(|f| f.ends_with(changed)),
             "{changed}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn without_a_stamp_a_new_target_outdates_the_index() {
+    // Analysed from `first`, the new file is in no set the analysis has.
+    for new in [
+        "second/build.rs",
+        "second/tests/smoke.rs",
+        "second/src/bin/extra.rs",
+        "second/examples/hello/main.rs",
+    ] {
+        let (_dir, here, path) = project();
+        indexed_workspace(&here, &path, WORKSPACES[0], true);
+        let file = here.join(new);
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("a directory");
+        std::fs::write(&file, "fn main() {}").expect("write");
+        later(&file, 3);
+        let found = outdated(&path, &here.join("first"));
+        assert!(found.iter().any(|f| f.ends_with(new)), "{new}: {found:?}");
+    }
+}
+
+#[test]
+fn without_a_stamp_a_listed_module_in_a_folder_named_target_counts() {
+    // Only the project's own `target` folder holds what a build wrote.
+    let (_dir, here, path) = project();
+    indexed_workspace(&here, &path, WORKSPACES[0], true);
+    let part = here.join("second/src/target/part.rs");
+    std::fs::create_dir_all(part.parent().expect("a folder")).expect("a directory");
+    std::fs::write(&part, "").expect("write");
+    let listed = [MEMBERS[0], MEMBERS[1], "second/src/target/part.rs"];
+    index_of(&here, &path, &listed);
+    later(&part, 3);
+    for root in [here.clone(), here.join("first")] {
+        let found = outdated(&path, &root);
+        assert!(
+            found.iter().any(|f| f.ends_with("target/part.rs")),
+            "{found:?}"
         );
     }
 }

@@ -1,5 +1,6 @@
-//! Test code with a SCIP index: what the index sees in use starts the
-//! search for what tests reach.
+//! Test code with a SCIP index: a use in a document the analysis does not
+//! read starts the search for what tests reach; one it reads is an edge,
+//! reached or not.
 
 use std::sync::Arc;
 
@@ -8,10 +9,11 @@ use crate::app::pipeline::run_analysis;
 use crate::config::Config;
 
 #[test]
-fn a_test_helper_the_index_sees_in_use_is_neither_dead_nor_leaves_untested() {
-    // `include!` of a file the index lists calls `helper`: the names see no
-    // caller, the index does, so `helper` is no ring and what it calls is
-    // tested. `cases.rs` stands for the included file: indexed, not analysed.
+fn a_test_helper_only_the_index_sees_in_use_is_neither_dead_nor_leaves_untested() {
+    // `include!` of a file the index lists calls `helper`: that use is in no
+    // analysed file, so the search starts there and `compute` is tested,
+    // though `other`, which nothing calls, calls `helper` too. `cases.rs` stands for the included file: indexed,
+    // not analysed.
     let code = indexed(&[
         (
             "b/src/lib.rs",
@@ -42,7 +44,22 @@ fn a_test_helper_the_index_sees_in_use_is_neither_dead_nor_leaves_untested() {
         .map(|f| format!("{:?} {}", f.kind, f.function_name))
         .collect();
     assert_eq!(dry, ["DeadCodeUncalled"], "only `other`: {dry:?}");
-    // What the test reaches through `include!` it reaches unseen by names
-    // (TQ-002 reads no index): a documented limit.
     assert_eq!(tq, ["NoSut ok"]);
+}
+
+#[test]
+fn a_helper_no_test_reaches_tests_nothing_with_the_index_too() {
+    // The index sees `outer` call `leaf`; no test reaches either.
+    let code = indexed(&[(
+        "b/src/lib.rs",
+        "pub fn ‹+compute=compute().@b›() -> u8 { 1 }\n// qual:api\npub fn ‹+work=work().@b›() -> u8 { ‹compute=compute().@b›() }\n#[cfg(test)]\nmod t {\n    fn ‹+outer=t/outer().@b›() -> u8 { ‹leaf=t/leaf().@b›() }\n    fn ‹+leaf=t/leaf().@b›() -> u8 { crate::‹compute=compute().@b›() }\n}",
+    )]);
+    let mut config = Config::default();
+    config.index = Some(Arc::new(code.index));
+    let result = run_analysis(code.parsed, &config);
+    let tq = result.findings.test_quality.iter();
+    let tq: Vec<_> = tq
+        .map(|f| format!("{:?} {}", f.kind, f.function_name))
+        .collect();
+    assert_eq!(tq, ["Untested compute"]);
 }

@@ -73,10 +73,16 @@ impl Verdict {
 /// characters) and the name: two declarations of one name may share a line.
 pub(crate) type Declaration<'a> = (&'a str, Place, &'a str);
 
+/// A declaration by owned file, place and name.
+type DeclaredAt = (String, Place, String);
+
 #[derive(Default)]
 pub(crate) struct Resolved {
     /// By file, place and name.
     verdicts: HashMap<String, HashMap<(Place, String), Verdict>>,
+    /// What a document the analysis does not read uses, by file, place and
+    /// name.
+    used_unseen: HashSet<DeclaredAt>,
     /// The types that are compared with a derived `PartialEq`.
     compared: ContextRefs,
     /// The files the index was made from in another state.
@@ -139,8 +145,14 @@ impl Resolved {
             true => verdicts(&uses),
             false => HashMap::new(),
         };
+        // Where an analysed file no longer fits, its old uses read as unseen.
+        let used_unseen = match uses.outdated.is_empty() {
+            true => uses.used_unseen(declared),
+            false => HashSet::new(),
+        };
         Self {
             verdicts,
+            used_unseen,
             compared: compared(&uses),
             outdated: uses.outdated,
             foreign: Vec::new(),
@@ -168,6 +180,15 @@ impl Resolved {
             production: with_contents(&self.compared.production),
             tests: with_contents(&self.compared.tests),
         }
+    }
+
+    /// Whether a document the index lists and the analysis does not read
+    /// uses the item declared there: an `include!`d file, another member's
+    /// code. Such a use is no edge of the call graph.
+    /// Operation: lookup.
+    pub(crate) fn used_unseen(&self, (file, place, name): Declaration<'_>) -> bool {
+        let key = (file.to_string(), place, name.to_string());
+        self.used_unseen.contains(&key)
     }
 
     /// Operation: lookup, no own calls.

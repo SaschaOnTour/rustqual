@@ -48,16 +48,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the higher priority decides, at the same one the more permissive), and in a
   run over one file the level of the package nearest it. A root cargo lists is
   the target it is wherever it lies (a `[[bin]]` in `tests/` is production code,
-  and `[[test]] path = "checks/src/lib.rs"` makes no package `checks`), and a
-  build script has no test build. A run over one file places it in its package
+  and `[[test]] path = "checks/src/lib.rs"` makes no package `checks`, nor does
+  a file beside it where no `Cargo.toml` stands), and a build script has no test
+  build. A target reached through a link is the file it names under every name
+  the analysis gives that file. A run over one file places it in its package
   however it is named (a relative or an absolute path alike), where it stands,
-  not where a link leads. A run over a
+  not where a link leads, with that package's lint level. A run over a
   directory whose files cargo places by a package outside it cannot name that
   package's targets, modules and lint level: one inside a package that holds no
   package of its own (`rustqual src`), or one holding a target of a package
   outside it (`[lib] path = "extra/lib.rs"` beside a member in `extra/`);
   `auto` warns and uses the path rules, `required` stops; analyse the package
-  folder. A directory of members alone (`crates/`) is theirs. rustqual runs `cargo metadata --no-deps --offline` for the
+  folder. A directory holding packages (`crates/`) is theirs; a module the
+  package around mounts into it by `#[path]` is judged without that package's
+  lint level (a known limit). rustqual runs `cargo metadata --no-deps --offline` for the
   `Cargo.toml` above the analysed path (no network, no `Cargo.lock` written, a
   30 s limit); a package it does not list (a nested project, a vendored crate)
   and a run without a `Cargo.toml` keep the path rules. `cargo_metadata = "auto"`
@@ -98,17 +102,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   this version (a link or a pipe is never opened), writes through a temporary
   file of its own and renames it, refuses before it writes any stamp, and reads
   no coverage report. Where the stamp says a file changed but the index written
-  again comes out the same, delete the stamp: the message says so. A file the
-  index does not list (a new test target) is judged by names; a link retargeted
-  to a folder of older files is seen by the stamp only, and a change in a
-  `path` dependency outside the workspace by none: write the index again then.
+  again comes out the same, delete the stamp: the message says so. The stamp
+  covers the roots of every target (a new test, binary or build script changes
+  it) and where every link in the workspace that leads to a listed document
+  points (an index lists where a link led, not the link; links in hidden
+  folders and in build output folders are not looked at); a link retargeted to a folder of older files is seen by
+  the stamp only, and a change in a `path` dependency outside the workspace or
+  in a file a build script reads (`rerun-if-changed`) by none: write the index
+  again then. Without a stamp, a new target root cargo finds by itself
+  (`build.rs`, `tests/x.rs`, `src/bin/x.rs`, …) outdates the index by its date.
   Without a stamp, a document the index lists that is gone outdates it, with or
   without cargo (not one in the default `target` folder of its project, which a
-  `cargo clean` removes), and the
+  `cargo clean` removes; a module in another folder named `target` counts), and the
   dates of the settings of every package of the workspace count too, read
   through links,
   the workspace found as cargo reads its manifest (`[ workspace ]`,
-  `workspace.members`), and a manifest that is no regular file is not opened.
+  `workspace.members`, `package.workspace` or the older `project.workspace`),
+  and a manifest that is no regular file is not opened.
 - **A moved index is placed only where that is certain:** without a stamp, the
   project of an index whose directory is gone is the one directory above the
   analysed one that holds every file the index lists; where none or several do,
@@ -253,20 +263,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `assert_eq!([#[cfg(any())] f(), 1], …)` still calls `f`, a missed finding. A
   function with the built-in `#[test]` exists with `test` only, so
   `#[cfg(not(test))] #[test] fn gone()` is in no build; also written
-  `#[r#test]`, by its prelude path, or given by a `cfg_attr`
-  (`#[cfg_attr(not(test), test)]` leaves an ordinary function of test code).
+  `#[r#test]`, by its prelude path (`core|std::prelude::<edition>::test`), or
+  given by a `cfg_attr` (`#[cfg_attr(not(test), test)]` leaves an ordinary
+  function of test code); a bare `test` is not the built-in one in a file where
+  a `use` gives that name (`use mac::passthrough as test;`), which keeps the
+  item. A doc example counts wherever it stands, also on code no build has
+  (`cargo test --doc` runs those of a `#[cfg(doctest)]` item; a known limit
+  for `#[cfg(any())]`).
 - **Helpers of test code that only call each other or themselves are dead:**
   the ring search of DRY-002 takes test code in, so a recursive helper no test
   calls is reported without an index. With one, the index sees the calls
   inside the ring as uses, and test code is never reported as used by tests
   only: such a ring stays unreported (letting the ring decide there reported
-  helpers a test reaches through an `include!` of a file the index lists). A
-  function of test code the index shows in use starts the search for what
-  tests reach, so what such an included file calls is tested. A function
+  helpers a test reaches through an `include!` of a file the index lists).
+  A helper a file the index lists and the analysis does not read uses (an
+  `include!`d file) starts the search for what tests reach, so what it calls
+  is tested; a use the analysis reads is an edge, reached or not, so an
+  unreachable helper makes nothing tested with an index either. A function
   declared in a test's body that only calls itself is not reported without an
   index (rustc warns about it). Where the index reports what the names call used,
   the message says *its name is in use, but the index finds no use of this item
-  outside itself*.
+  outside itself*; for a test-only finding, *its name is in use in production,
+  but the index finds no production use of this item*.
 - **A lint level is what it is in each build the code is in:** an `allow` is
   needed only in the builds the item is in (`#[cfg(not(test))]
   #[cfg_attr(not(test), allow(dead_code))]` is excused), the attributes of one

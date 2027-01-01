@@ -7,14 +7,14 @@ use super::test_macro_uses::dead_in;
 
 /// The dead-code findings of one `src/lib.rs`, with the names of the TQ
 /// findings after them.
-fn judged(code: &str) -> (Vec<String>, Vec<String>) {
+pub(super) fn judged(code: &str) -> (Vec<String>, Vec<String>) {
     let result = analysed(&[("src/lib.rs", code)], &[]);
     let tq = result.findings.test_quality.iter();
     let tq = tq.map(|f| format!("{:?} {}", f.kind, f.function_name));
     (dead_in(&result), tq.collect())
 }
 
-fn names(found: &[String], names: &[&str]) -> bool {
+pub(super) fn names(found: &[String], names: &[&str]) -> bool {
     let named = |name: &&str| found.iter().any(|m| m.contains(name));
     found.len() == names.len() && names.iter().all(named)
 }
@@ -292,44 +292,6 @@ fn a_marker_above_code_no_build_has_on_the_line_of_the_next_item_is_its_known_li
     let result = analysed(&[("src/lib.rs", code)], &[]);
     assert!(result.findings.orphan_suppressions.is_empty());
     assert!(dead_in(&result).is_empty());
-}
-
-#[test]
-fn the_test_attribute_in_every_spelling_adds_the_test_build() {
-    // `#[r#test]`, the prelude path and a `cfg_attr` giving it are the
-    // built-in `#[test]`: a build without the harness drops the function.
-    let work = "pub fn compute() -> u8 { 1 }\n// qual:api\npub fn work() -> u8 { compute() }\n";
-    let helper = "pub fn compute() -> u8 { 1 }\n";
-    for attribute in [
-        "test",
-        "r#test",
-        "core::prelude::v1::test",
-        "cfg_attr(all(), test)",
-    ] {
-        let code = format!(
-            "{work}#[{attribute}] fn ok() {{ #[cfg(not(test))] compute(); assert!(true); }}"
-        );
-        let (found, tq) = judged(&code);
-        assert!(found.is_empty(), "{attribute}: {found:?}");
-        assert!(
-            names(&tq, &["NoSut ok", "Untested compute"]),
-            "{attribute}: {tq:?}"
-        );
-        let code = format!("{helper}#[cfg(not(test))] #[{attribute}] fn gone() {{ compute(); }}");
-        let (found, tq) = judged(&code);
-        assert!(
-            names(&found, &["compute"]) && tq.is_empty(),
-            "{attribute}: {found:?} {tq:?}"
-        );
-    }
-    // Added where there is no `test`, it takes the function out of every
-    // build but the test build, where it is an ordinary function.
-    let code = format!("{helper}#[cfg_attr(not(test), test)] fn only() {{ compute(); }}");
-    let (found, tq) = judged(&code);
-    assert!(
-        names(&found, &["compute", "only"]) && tq.is_empty(),
-        "{found:?} {tq:?}"
-    );
 }
 
 #[test]

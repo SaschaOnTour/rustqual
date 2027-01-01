@@ -1,6 +1,7 @@
 //! What cargo reads to build a workspace, as far as a stamp of an index made
-//! from it has to cover: the manifests of its packages and their build
-//! scripts, where it puts what it builds, and its packages by name and
+//! from it has to cover: the manifests of its packages and the roots of
+//! their targets (a new test or binary may call what looked unused, a new
+//! build script set a `cfg`), where it puts what it builds, and its packages by name and
 //! version, to tell them from the local packages outside it.
 
 use super::process::{failed, manifest_above, run_cargo};
@@ -21,8 +22,9 @@ pub struct LocalPackage {
     pub name: String,
     pub version: String,
     pub manifest: PathBuf,
-    /// The roots of its `custom-build` targets: `build.rs`.
-    pub build_scripts: Vec<PathBuf>,
+    /// The roots of its targets: library, binaries, tests, examples,
+    /// benches and the build script.
+    pub target_roots: Vec<PathBuf>,
 }
 
 /// The workspace `folder` belongs to, through the `Cargo.toml` at or above
@@ -44,18 +46,14 @@ fn inputs_of(value: &serde_json::Value) -> Option<BuildInputs> {
     let text = |value: &serde_json::Value, key: &str| {
         value.get(key).and_then(|v| v.as_str()).map(str::to_string)
     };
-    let is_build_script = |target: &&serde_json::Value| {
-        let kinds = target.get("kind").and_then(|v| v.as_array());
-        kinds.is_some_and(|kinds| kinds.iter().any(|k| k.as_str() == Some("custom-build")))
-    };
     let package = |package: &serde_json::Value| {
         let targets = package.get("targets").and_then(|v| v.as_array());
-        let scripts = targets.into_iter().flatten().filter(is_build_script);
+        let roots = targets.into_iter().flatten();
         Some(LocalPackage {
             name: text(package, "name")?,
             version: text(package, "version")?,
             manifest: path(package, "manifest_path")?,
-            build_scripts: scripts.filter_map(|t| path(t, "src_path")).collect(),
+            target_roots: roots.filter_map(|t| path(t, "src_path")).collect(),
         })
     };
     let packages = value.get("packages").and_then(|v| v.as_array());

@@ -115,6 +115,15 @@ fn a_namesake_is_blamed_only_if_there_is_one() {
             "{b} {a}: {advice}"
         );
     }
+    // Used by a test, its hint speaks of production alone: the test's call
+    // is a use outside the item.
+    let b = "pub fn ‹+len@b›() {}\n#[cfg(test)] mod t { #[test] fn ‹+t=t/t().@b›() { super::‹len@b›() } }";
+    let advice = advice(b, OWN_LEN);
+    assert!(advice.contains("only called from test code"), "{advice}");
+    assert!(
+        advice.contains("no production use of this item"),
+        "{advice}"
+    );
 }
 
 #[test]

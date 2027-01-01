@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::dead_code::NAMESAKE;
+use super::dead_code::namesake;
 use super::dead_types::DeadTypeWarning;
 use super::resolved::Verdict;
 use super::usage::Usage;
@@ -124,7 +124,13 @@ pub(crate) fn unread(usage: &Usage<'_>, field: &DeclaredField) -> Option<Unread>
             let is_read = compared.production.contains(&field.type_name) || field.is_test;
             (!is_read).then_some((kind, ONLY_COMPARED))
         }
-        _ if by_name().is_none() => Some((kind, NAMESAKE)),
+        _ if by_name().is_none() => {
+            let by = match kind {
+                UnreadFieldKind::TestOnly => Verdict::Tests,
+                UnreadFieldKind::Unread => Verdict::Nobody,
+            };
+            Some((kind, namesake(by)))
+        }
         _ => Some((kind, "")),
     }
 }
