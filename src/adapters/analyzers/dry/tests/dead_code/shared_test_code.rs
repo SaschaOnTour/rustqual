@@ -109,10 +109,10 @@ fn a_module_a_file_mounted_by_path_declares_lives_beside_it() {
 }
 
 #[test]
-fn a_file_mounted_both_ways_keeps_the_modules_of_its_plain_mount() {
+fn a_file_mounted_both_ways_keeps_the_modules_of_each_mount() {
     // Production mounts `foo.rs` plainly, so its `helpers` is
-    // `foo/helpers.rs`; a test loading it by `#[path]` does not make the
-    // library's own `#[cfg(test)] mod helpers` its module.
+    // `foo/helpers.rs`; the test loading it by `#[path]` compiles
+    // `src/helpers.rs` as its `helpers` besides, which stays test code.
     let found = dead_in(&[
         (
             "src/lib.rs",
@@ -125,7 +125,7 @@ fn a_file_mounted_both_ways_keeps_the_modules_of_its_plain_mount() {
         ("src/foo/helpers.rs", "pub fn real() -> u8 { 1 }"),
         (
             "src/helpers.rs",
-            "pub fn fixture() -> u8 { 2 }\n#[test] fn t() { assert_eq!(fixture(), 2); }",
+            "pub fn real() -> u8 { 1 }\npub fn fixture() -> u8 { 2 }\n#[test] fn t() { assert_eq!(fixture(), 2); }",
         ),
         (
             "tests/it.rs",

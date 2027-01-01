@@ -11,7 +11,7 @@
 //! own visitor, so the inherited context lives here rather than in either.
 
 use super::dead_code_level;
-use crate::adapters::shared::cfg_test::applied_metas;
+use crate::adapters::shared::cfg_test::{applied_metas, is_test_scope};
 
 /// The `dead_code` lint level in force. Rust resolves levels innermost-first,
 /// so an inner `deny` really does revoke an outer `allow` — modelling the
@@ -27,15 +27,85 @@ pub(crate) enum DeadCodeLevel {
     Forbid,
 }
 
+impl DeadCodeLevel {
+    /// How strict a level is, for the stricter of two.
+    /// Operation: match.
+    fn strictness(self) -> u8 {
+        match self {
+            Self::Allow => 0,
+            Self::Report => 1,
+            Self::Forbid => 2,
+        }
+    }
+}
+
+/// The level in each build: with `test` and without. A `cfg_attr` may set
+/// it in one of them only.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Levels {
+    with_test: DeadCodeLevel,
+    without_test: DeadCodeLevel,
+}
+
+impl Levels {
+    /// Reported in both builds: what nothing excuses.
+    pub(crate) const REPORT: Self = Self {
+        with_test: DeadCodeLevel::Report,
+        without_test: DeadCodeLevel::Report,
+    };
+
+    /// Whether a declaration in test code (in the test build alone) or in
+    /// production code (in both) is excused: allowed in every build it is in.
+    /// Operation: comparisons.
+    fn allow(self, in_test: bool) -> bool {
+        let allowed = |level| level == DeadCodeLevel::Allow;
+        allowed(self.with_test) && (in_test || allowed(self.without_test))
+    }
+
+    /// The stricter of two in each build: what a file mounted twice keeps,
+    /// as rustc reports in the module that does not allow.
+    /// Operation: comparisons.
+    pub(crate) fn stricter(self, other: Self) -> Self {
+        let pick = |a: DeadCodeLevel, b: DeadCodeLevel| match a.strictness() >= b.strictness() {
+            true => a,
+            false => b,
+        };
+        Self {
+            with_test: pick(self.with_test, other.with_test),
+            without_test: pick(self.without_test, other.without_test),
+        }
+    }
+}
+
+/// A walk that declares things: whether it stands in test code, and the
+/// lint level in force, both set by the attributes of what it enters.
+pub(crate) trait DeclarationScope: Sized {
+    /// Its test flag and its lint level.
+    fn scope(&mut self) -> (&mut bool, &mut AllowScope);
+
+    /// Walk what `attrs` stand on as test code if only a test build has it,
+    /// under the lint level they set.
+    /// Operation: context swap around the walk.
+    fn scoped(&mut self, attrs: &[syn::Attribute], is_fn: bool, walk: impl FnOnce(&mut Self)) {
+        let (in_test, allow) = self.scope();
+        let previous = (*in_test, allow.enter(attrs));
+        *in_test |= is_test_scope(attrs, is_fn);
+        walk(self);
+        let (in_test, allow) = self.scope();
+        *in_test = previous.0;
+        allow.leave(previous.1);
+    }
+}
+
 /// The level in force, tracked down the lexical scopes.
 pub(crate) struct AllowScope {
-    inherited: DeadCodeLevel,
+    inherited: Levels,
 }
 
 impl Default for AllowScope {
     fn default() -> Self {
         Self {
-            inherited: DeadCodeLevel::Report,
+            inherited: Levels::REPORT,
         }
     }
 }
@@ -44,7 +114,7 @@ impl AllowScope {
     /// Start with the level this file inherits from the module that declares
     /// it — see `inherited_allow`. `Report` for a file no module chain reaches.
     /// Operation: struct construction, no own calls.
-    pub(crate) fn with_baseline(inherited: DeadCodeLevel) -> Self {
+    pub(crate) fn with_baseline(inherited: Levels) -> Self {
         Self { inherited }
     }
 
@@ -60,27 +130,28 @@ impl AllowScope {
     /// Enter a scope-forming item, returning the level to restore afterwards.
     /// An explicit level on the item wins over the inherited one.
     /// Trivial: delegates to `effective`.
-    pub(crate) fn enter(&mut self, attrs: &[syn::Attribute]) -> DeadCodeLevel {
+    pub(crate) fn enter(&mut self, attrs: &[syn::Attribute]) -> Levels {
         let previous = self.inherited;
         self.inherited = self.effective(attrs);
         previous
     }
 
     /// Operation: level restore, no own calls.
-    pub(crate) fn leave(&mut self, previous: DeadCodeLevel) {
+    pub(crate) fn leave(&mut self, previous: Levels) {
         self.inherited = previous;
     }
 
-    /// Whether a declaration carrying `attrs` is excused — by its own lint
-    /// level, by the one it inherits, or by being an export.
+    /// Whether a declaration carrying `attrs`, in test code or not, is
+    /// excused — by its own lint level, by the one it inherits, in every
+    /// build it is in, or by being an export.
     /// Operation: two conditions, own calls in the operands.
-    pub(crate) fn covers(&self, attrs: &[syn::Attribute]) -> bool {
-        self.effective(attrs) == DeadCodeLevel::Allow || is_export_root(attrs)
+    pub(crate) fn covers(&self, attrs: &[syn::Attribute], in_test: bool) -> bool {
+        self.effective(attrs).allow(in_test) || is_export_root(attrs)
     }
 
     /// The level in force for a declaration carrying `attrs`.
     /// Trivial: delegates to the free form.
-    fn effective(&self, attrs: &[syn::Attribute]) -> DeadCodeLevel {
+    fn effective(&self, attrs: &[syn::Attribute]) -> Levels {
         level_under(self.inherited, attrs)
     }
 }
@@ -186,9 +257,13 @@ fn wraps_export(meta: &syn::Meta) -> bool {
 /// there is no scope object yet — `inherited_allow` combines a parent module's
 /// level with a `mod` declaration's attributes before any file is walked.
 /// Operation: inherited-level dispatch, own call in the arm.
-pub(crate) fn level_under(inherited: DeadCodeLevel, attrs: &[syn::Attribute]) -> DeadCodeLevel {
-    match inherited {
+pub(crate) fn level_under(inherited: Levels, attrs: &[syn::Attribute]) -> Levels {
+    let under = |inherited: DeadCodeLevel, test: bool| match inherited {
         DeadCodeLevel::Forbid => DeadCodeLevel::Forbid,
-        inherited => dead_code_level(attrs).unwrap_or(inherited),
+        inherited => dead_code_level(attrs, test).unwrap_or(inherited),
+    };
+    Levels {
+        with_test: under(inherited.with_test, true),
+        without_test: under(inherited.without_test, false),
     }
 }

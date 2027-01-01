@@ -62,6 +62,7 @@ pub(crate) fn detect_dead_types(usage: &Usage<'_>) -> Vec<DeadTypeWarning> {
     let users = Users {
         alive,
         resolved: usage.resolved(),
+        helper_files: usage.helper_files(),
     };
     let mut found = find_unused(declared, &users);
     found.extend(find_test_only(declared, &users));
@@ -73,6 +74,7 @@ pub(crate) fn detect_dead_types(usage: &Usage<'_>) -> Vec<DeadTypeWarning> {
 struct Users<'a> {
     alive: ContextRefs,
     resolved: &'a Resolved,
+    helper_files: &'a HashSet<String>,
 }
 
 impl Users<'_> {
@@ -90,6 +92,7 @@ impl Users<'_> {
         let verdict = self
             .resolved
             .verdict((&d.file, (d.line, d.column), &d.name));
+        let verdict = verdict.in_helper_file(self.helper_files.contains(&d.file));
         let by_name = self.by_name(d, by);
         let in_tests = by == Verdict::Nobody && self.alive.tests.contains(&d.name);
         let is_other = self.alive.production.contains(&d.name) || in_tests;

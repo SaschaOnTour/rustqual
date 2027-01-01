@@ -9,10 +9,10 @@
 
 use syn::visit::Visit;
 
-use super::allow_scope::{AllowScope, DeadCodeLevel};
+use super::allow_scope::{AllowScope, DeclarationScope, Levels};
 use super::declared_fields::{DeclaredFields, OwnerType};
+use super::has_cfg_test;
 use super::inherited_allow::InheritedLevels;
-use super::{has_cfg_test, is_test_scope};
 use crate::adapters::shared::declared_type::{DeclaredType, TypeItemKind};
 use crate::adapters::shared::file_visitor::FileVisitor;
 use crate::adapters::shared::item_shape::{
@@ -30,11 +30,17 @@ pub(crate) struct DeclaredTypeCollector {
     /// The `dead_code` level each file arrives with, from the module that
     /// declares it — a lint level does not stop at a file boundary.
     inherited: InheritedLevels,
+    /// The files that are test code as a whole (`cfg_test_files`).
+    test_files: std::collections::HashSet<String>,
 }
 
 impl DeclaredTypeCollector {
-    pub(crate) fn new(inherited: InheritedLevels) -> Self {
+    pub(crate) fn new(
+        inherited: InheritedLevels,
+        test_files: &std::collections::HashSet<String>,
+    ) -> Self {
         Self {
+            test_files: test_files.clone(),
             file: String::new(),
             types: Vec::new(),
             fields: DeclaredFields::default(),
@@ -54,7 +60,9 @@ impl DeclaredTypeCollector {
             line: name.span().start().line,
             column: name.span().start().column,
             is_test: self.in_test || has_cfg_test(attrs),
-            dead_code_exempt: self.allow.covers(attrs),
+            dead_code_exempt: self
+                .allow
+                .covers(attrs, self.in_test || has_cfg_test(attrs)),
             is_api: false,
             is_test_helper: false,
         });
@@ -70,7 +78,11 @@ impl DeclaredTypeCollector {
         fields: &syn::Fields,
     ) {
         let of_variant = variant.map_or(&[][..], |v| v.attrs.as_slice());
-        let is_exempt = |attrs: &[syn::Attribute]| self.allow.covers(&[of_variant, attrs].concat());
+        let in_test = self.in_test;
+        let is_exempt = |attrs: &[syn::Attribute]| {
+            let attrs = [of_variant, attrs].concat();
+            self.allow.covers(&attrs, in_test || has_cfg_test(&attrs))
+        };
         let ty = OwnerType {
             file: &self.file,
             ident,
@@ -85,12 +97,12 @@ impl DeclaredTypeCollector {
 impl FileVisitor for DeclaredTypeCollector {
     fn reset_for_file(&mut self, file_path: &str) {
         self.file = file_path.to_string();
-        self.in_test = false;
+        self.in_test = self.test_files.contains(file_path);
         let inherited = self
             .inherited
             .get(file_path)
             .copied()
-            .unwrap_or(DeadCodeLevel::Report);
+            .unwrap_or(Levels::REPORT);
         self.allow = AllowScope::with_baseline(inherited);
     }
 }
@@ -140,38 +152,22 @@ impl<'ast> Visit<'ast> for DeclaredTypeCollector {
     /// on a function, and a lint level set on an `impl` or a function covers
     /// what is declared inside it.
     fn visit_item(&mut self, node: &'ast syn::Item) {
-        let attrs = item_attrs(node);
-        let prev_in_test = self.in_test;
-        let prev_allow = self.allow.enter(attrs);
         let is_fn = matches!(node, syn::Item::Fn(_));
-        self.in_test = prev_in_test || is_test_scope(attrs, is_fn);
-        syn::visit::visit_item(self, node);
-        self.allow.leave(prev_allow);
-        self.in_test = prev_in_test;
+        self.scoped(item_attrs(node), is_fn, |c| syn::visit::visit_item(c, node));
     }
 
     /// Associated items do not pass through `visit_item`, so the same scoping
     /// happens at their own dispatch — a `#[cfg(test)]` associated const or
     /// type carries references just as a free one does.
     fn visit_impl_item(&mut self, node: &'ast syn::ImplItem) {
-        let attrs = impl_item_attrs(node);
-        let prev_in_test = self.in_test;
-        let prev_allow = self.allow.enter(attrs);
         let is_fn = matches!(node, syn::ImplItem::Fn(_));
-        self.in_test = prev_in_test || is_test_scope(attrs, is_fn);
-        syn::visit::visit_impl_item(self, node);
-        self.allow.leave(prev_allow);
-        self.in_test = prev_in_test;
+        let walk = |c: &mut Self| syn::visit::visit_impl_item(c, node);
+        self.scoped(impl_item_attrs(node), is_fn, walk);
     }
 
     fn visit_trait_item(&mut self, node: &'ast syn::TraitItem) {
-        let attrs = trait_item_attrs(node);
-        let prev_in_test = self.in_test;
-        let prev_allow = self.allow.enter(attrs);
-        self.in_test = prev_in_test || has_cfg_test(attrs);
-        syn::visit::visit_trait_item(self, node);
-        self.allow.leave(prev_allow);
-        self.in_test = prev_in_test;
+        let walk = |c: &mut Self| syn::visit::visit_trait_item(c, node);
+        self.scoped(trait_item_attrs(node), false, walk);
     }
 
     /// A statement, expression or arm only a test build has holds test code,
@@ -183,25 +179,21 @@ impl<'ast> Visit<'ast> for DeclaredTypeCollector {
             syn::Stmt::Item(_) => &[][..],
             other => stmt_attrs(other),
         };
-        self.in_test_if(attrs, |c| syn::visit::visit_stmt(c, node));
+        self.scoped(attrs, false, |c| syn::visit::visit_stmt(c, node));
     }
 
     fn visit_expr(&mut self, node: &'ast syn::Expr) {
-        self.in_test_if(expr_attrs(node), |c| syn::visit::visit_expr(c, node));
+        self.scoped(expr_attrs(node), false, |c| syn::visit::visit_expr(c, node));
     }
 
     fn visit_arm(&mut self, node: &'ast syn::Arm) {
-        self.in_test_if(&node.attrs, |c| syn::visit::visit_arm(c, node));
+        self.scoped(&node.attrs, false, |c| syn::visit::visit_arm(c, node));
     }
 }
 
-impl DeclaredTypeCollector {
-    /// Walk `inner` as test code if `attrs` say only a test build has it.
-    /// Operation: flag around the walk.
-    fn in_test_if(&mut self, attrs: &[syn::Attribute], inner: impl FnOnce(&mut Self)) {
-        let before = self.in_test;
-        self.in_test = before || has_cfg_test(attrs);
-        inner(self);
-        self.in_test = before;
+impl DeclarationScope for DeclaredTypeCollector {
+    /// Operation: two borrows.
+    fn scope(&mut self) -> (&mut bool, &mut AllowScope) {
+        (&mut self.in_test, &mut self.allow)
     }
 }

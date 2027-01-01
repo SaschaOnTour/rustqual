@@ -106,10 +106,28 @@ fn a_file_outside_of_what_is_analysed_may_have_changed() {
 fn one_file_alone_needs_an_index_of_its_project() {
     let (dir, write) = projects();
     let own = write("here", "src/lib.rs");
-    let gone = write("gone", "src/lib.rs");
+    let other = write("there", "src/lib.rs");
     let file = dir.path().join("here/src/lib.rs");
-    let found = read(&[own, gone.clone()], &file).expect("an index");
-    assert_eq!(found.foreign, [gone]);
+    let found = read(&[own, other.clone()], &file).expect("an index");
+    assert_eq!(found.foreign, [other]);
+}
+
+#[test]
+fn a_part_of_a_moved_project_fits_its_index() {
+    // Made where the project was before (a cache, another checkout): its
+    // folder is found again where most of its files are.
+    let (dir, write) = projects();
+    let moved = write("gone", "src/lib.rs");
+    for (part, name) in [("here", "src/lib.rs"), ("here/src", "lib.rs")] {
+        let found = read(std::slice::from_ref(&moved), &dir.path().join(part));
+        let found = found.expect("an index");
+        assert!(found.foreign.is_empty(), "{part}");
+        assert!(found.places(name).is_some(), "{part}");
+    }
+    let file = dir.path().join("here/src/lib.rs");
+    let found = read(std::slice::from_ref(&moved), &file).expect("an index");
+    assert!(found.foreign.is_empty());
+    assert_eq!(found.files().count(), 1);
 }
 
 #[test]

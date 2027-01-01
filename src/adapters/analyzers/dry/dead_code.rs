@@ -56,6 +56,7 @@ pub(crate) fn detect_dead_code(usage: &Usage<'_>) -> Vec<DeadCodeWarning> {
         used,
         rings,
         resolved,
+        helper_files: usage.helper_files(),
     };
     let uncalled = find_uncalled(declared, &callers);
     let test_only = find_test_only(declared, &callers);
@@ -90,6 +91,7 @@ struct Callers<'a> {
     used: ContextRefs,
     rings: CallRings,
     resolved: &'a Resolved,
+    helper_files: &'a HashSet<String>,
 }
 
 impl Callers<'_> {
@@ -106,6 +108,7 @@ impl Callers<'_> {
     /// Operation: verdict dispatch, own calls in closures.
     fn are_only(&self, by: Verdict, d: &DeclaredFunction) -> bool {
         let verdict = self.resolved.verdict((&d.file, d.place(), &d.name));
+        let verdict = verdict.in_helper_file(self.helper_files.contains(&d.file));
         let by_name = self.by_name(d, by);
         let called = verdict == Verdict::Production && !self.rings.contains(&d.name);
         !called && verdict.only(by, by_name)
@@ -216,13 +219,15 @@ fn should_exclude_uncalled(d: &DeclaredFunction) -> bool {
 
 /// Whether a function is excused whatever its markers say: `main`, a root of
 /// the test build (a test entry point, or test code an attribute macro may
-/// call), a trait-impl method, an `#[allow(dead_code)]` or an export, or a
+/// call; a test in some build, which the harness runs, in production code
+/// too), a trait-impl method, an `#[allow(dead_code)]` or an export, or a
 /// name with a leading `_` (rustc's "deliberately unused"). Any other
 /// function in test code is judged like production code.
 /// Operation: boolean logic, no own calls.
 pub(crate) fn is_excused_unmarked(d: &DeclaredFunction) -> bool {
     d.is_main
         || (d.is_test && d.is_test_entry)
+        || d.runs_as_test
         || d.is_trait_impl
         || d.dead_code_exempt
         || d.name.starts_with('_')

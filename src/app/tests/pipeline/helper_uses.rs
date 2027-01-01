@@ -205,3 +205,83 @@ fn what_unseen_code_of_a_helper_file_may_call_is_not_judged() {
         nothing_dead(library, &helper);
     }
 }
+
+#[test]
+fn what_a_helper_a_test_reaches_calls_through_a_local_alias_is_tested() {
+    let library = "pub mod support;\npub fn compute() -> u8 { 1 }\n// qual:api\npub fn work() -> u8 { compute() }\n";
+    let call = "#[test] fn check() { assert_eq!(support::fixture(), 1); }\n";
+    for (helper, test) in [
+        ("pub fn fixture() -> u8 { use crate::compute as x; x() }", call),
+        ("pub fn fixture() -> u8 { fn next() -> u8 { use crate::compute as x; x() } next() }", call),
+        (
+            "pub struct Suit;\nimpl Suit { pub fn fixture() -> u8 { use crate::compute as x; x() } }",
+            "#[test] fn t() { assert_eq!(support::Suit::fixture(), 1); }\n",
+        ),
+        (
+            "pub fn fixture() -> u8 { crate::compute() }",
+            "#[test] fn check() { fn run() -> u8 { use crate::support::fixture as x; x() } assert_eq!(run(), 1); }\n",
+        ),
+    ] {
+        let library = format!("{library}{test}");
+        let files = [("src/lib.rs", library.as_str()), ("src/support.rs", helper)];
+        let result = analysed(&files, &["src/support.rs"]);
+        assert_eq!(untested(&result), Vec::<String>::new(), "{helper} / {test}");
+    }
+    // A helper no test reaches tests nothing through its alias.
+    let helper = "pub fn fixture() -> u8 { use crate::compute as x; x() }";
+    let files = [("src/lib.rs", library), ("src/support.rs", helper)];
+    assert_eq!(
+        untested(&analysed(&files, &["src/support.rs"])),
+        vec!["compute".to_string()]
+    );
+}
+
+#[test]
+fn a_constant_of_a_helper_file_tests_only_where_a_test_names_it() {
+    let library = "pub mod support;\npub const fn compute() -> u8 { 1 }\n// qual:api\npub fn work() -> u8 { compute() }\n";
+    let unnamed = [
+        "pub static F: fn() -> u8 = crate::compute;",
+        "pub const F: u8 = crate::compute();",
+    ];
+    for helper in unnamed {
+        let files = [("src/lib.rs", library), ("src/support.rs", helper)];
+        let result = analysed(&files, &["src/support.rs"]);
+        assert_eq!(untested(&result), vec!["compute".to_string()], "{helper}");
+    }
+    let test = "#[test] fn check() { assert_eq!(support::F, 1); }\n";
+    let library = format!("{library}{test}");
+    let helper = "pub const F: u8 = crate::compute();";
+    let files = [("src/lib.rs", library.as_str()), ("src/support.rs", helper)];
+    assert_eq!(
+        untested(&analysed(&files, &["src/support.rs"])),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_helper_file_body_a_test_reaches_without_naming_it_tests_what_it_calls() {
+    let library = "pub mod support;\npub const fn compute() -> u8 { 1 }\n// qual:api\npub fn work() -> u8 { compute() }\n";
+    for (helper, test) in [
+        (
+            "pub struct Fx(pub u8);\nimpl Default for Fx { fn default() -> Self { Fx(crate::compute()) } }",
+            "#[test] fn check() { let f: support::Fx = Default::default(); assert_eq!(f.0, 1); }",
+        ),
+        (
+            "pub struct G;\nimpl Drop for G { fn drop(&mut self) { crate::compute(); } }\npub fn guard() -> G { G }",
+            "#[test] fn check() { let _g = support::guard(); assert_eq!(1, 1); }",
+        ),
+        (
+            "pub static F: fn() -> u8 = crate::compute;",
+            "use support::F;\n#[test] fn check() { assert_eq!((support::F)(), F()); }",
+        ),
+        (
+            "pub const FNS: [fn() -> u8; 1] = [crate::compute];",
+            "#[test] fn check() { for f in support::FNS { assert_eq!(f(), 1); } }",
+        ),
+    ] {
+        let library = format!("{library}{test}\n");
+        let files = [("src/lib.rs", library.as_str()), ("src/support.rs", helper)];
+        let result = analysed(&files, &["src/support.rs"]);
+        assert_eq!(untested(&result), Vec::<String>::new(), "{helper}");
+    }
+}

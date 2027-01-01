@@ -226,3 +226,65 @@ fn with_an_index_what_only_a_helper_uses_is_test_only() {
     assert_eq!(kinds_in_b(&[]), []);
     assert_eq!(kinds_in_b(&["h/**"]), [DryFindingKind::DeadCodeTestOnly]);
 }
+
+#[test]
+fn a_ring_of_helpers_is_dead_with_an_index_as_without() {
+    // What a helper file (`[tests] helper_paths`) refers to is a test's
+    // use to the index, the references of the ring to itself included.
+    let lib = "pub mod support;\n// qual:api\npub fn ‹+run@b›() {}";
+    let support = "pub fn ‹+a@b›() { ‹b@b›() }\npub fn ‹+b@b›() { ‹a@b›() }\n\
+                   pub struct ‹+A=A#@b›(Box<‹B=B#@b›>);\npub struct ‹+B=B#@b›(Option<Box<‹A=A#@b›>>);";
+    for with_index in [false, true] {
+        let code = indexed(&[("b/src/lib.rs", lib), ("b/src/support.rs", support)]);
+        let mut config = Config::default();
+        config.index = with_index.then(|| Arc::new(code.index));
+        config.tests.helper_paths = vec!["b/src/support.rs".into()];
+        config.compile();
+        let result = run_analysis(code.parsed, &config);
+        let kinds: Vec<(String, DryFindingKind)> = result
+            .findings
+            .dry
+            .into_iter()
+            .map(|f| (f.common.message, f.kind))
+            .collect();
+        let dead = |kind| kinds.iter().filter(|(_, k)| *k == kind).count();
+        assert_eq!(kinds.len(), 4, "{with_index}: {kinds:?}");
+        assert_eq!(
+            dead(DryFindingKind::DeadCodeUncalled),
+            2,
+            "{with_index}: {kinds:?}"
+        );
+        assert_eq!(
+            dead(DryFindingKind::DeadTypeUnused),
+            2,
+            "{with_index}: {kinds:?}"
+        );
+    }
+}
+
+#[test]
+fn what_a_test_reaches_through_a_helper_file_is_alive_with_an_index_as_without() {
+    let lib = "pub mod support;\n// qual:api\npub fn ‹+run@b›() {}\n\
+               #[test] fn ‹+check@b›() { support::‹ping@b›(); support::‹outer@b›(); \
+               support::‹walk@b›(2); assert_eq!(support::‹fixture@b›().‹v=Fx#v.@b›, 1); }";
+    let support = "pub fn ‹+ping@b›() { ‹pong@b›() }\npub fn ‹+pong@b›() { ‹ping@b›() }\n\
+                   pub fn ‹+outer@b›() { ‹inner@b›() }\nfn ‹+inner@b›() {}\n\
+                   pub fn ‹+walk@b›(‹n=›: u8) { if ‹n=› > 0 { ‹walk@b›(‹n=› - 1) } }\n\
+                   pub struct ‹+Fx=Fx#@b› { pub ‹+v=Fx#v.@b›: u8 }\n\
+                   pub fn ‹+fixture@b›() -> ‹Fx=Fx#@b› { ‹Fx=Fx#@b› { ‹v=Fx#v.@b›: 1 } }";
+    for with_index in [false, true] {
+        let code = indexed(&[("b/src/lib.rs", lib), ("b/src/support.rs", support)]);
+        let mut config = Config::default();
+        config.index = with_index.then(|| Arc::new(code.index));
+        config.tests.helper_paths = vec!["b/src/support.rs".into()];
+        config.compile();
+        let result = run_analysis(code.parsed, &config);
+        let messages: Vec<String> = result
+            .findings
+            .dry
+            .into_iter()
+            .map(|f| f.common.message)
+            .collect();
+        assert_eq!(messages, Vec::<String>::new(), "{with_index}");
+    }
+}

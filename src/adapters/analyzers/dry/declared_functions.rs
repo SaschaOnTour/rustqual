@@ -5,10 +5,10 @@ use std::collections::HashSet;
 
 use syn::visit::Visit;
 
-use super::allow_scope::{is_export_root, AllowScope, DeadCodeLevel};
+use super::allow_scope::{is_export_root, AllowScope, DeclarationScope, Levels};
 use super::inherited_allow::InheritedLevels;
 use super::locals::block_functions;
-use super::{has_cfg_test, has_test_attr, is_test_scope, qualify_name};
+use super::{has_test_attr, is_test_scope, qualify_name};
 use crate::adapters::shared::cfg_test::has_foreign_attribute;
 use crate::adapters::shared::declared_function::{scoped_key, CallForm, DeclaredFunction};
 use crate::adapters::shared::file_visitor::FileVisitor;
@@ -38,11 +38,17 @@ pub(crate) struct DeclaredFnCollector {
     /// The `dead_code` level each file arrives with, from the module that
     /// declares it — a lint level does not stop at a file boundary.
     inherited: InheritedLevels,
+    /// The files that are test code as a whole (`cfg_test_files`).
+    test_files: std::collections::HashSet<String>,
 }
 
 impl DeclaredFnCollector {
-    pub(crate) fn new(inherited: InheritedLevels) -> Self {
+    pub(crate) fn new(
+        inherited: InheritedLevels,
+        test_files: &std::collections::HashSet<String>,
+    ) -> Self {
         Self {
+            test_files: test_files.clone(),
             file: String::new(),
             functions: Vec::new(),
             in_test: false,
@@ -61,12 +67,12 @@ impl DeclaredFnCollector {
 impl FileVisitor for DeclaredFnCollector {
     fn reset_for_file(&mut self, file_path: &str) {
         self.file = file_path.to_string();
-        self.in_test = false;
+        self.in_test = self.test_files.contains(file_path);
         let inherited = self
             .inherited
             .get(file_path)
             .copied()
-            .unwrap_or(DeadCodeLevel::Report);
+            .unwrap_or(Levels::REPORT);
         self.allow = AllowScope::with_baseline(inherited);
         self.parent_type = None;
         self.is_trait_impl = false;
@@ -90,17 +96,12 @@ impl DeclaredFnCollector {
         self.exported = exported;
         self.nested = nested;
     }
+}
 
-    /// Walk what `attrs` stand on as test code if only a test build has it,
-    /// under the lint level they set.
-    /// Operation: context swap around the walk.
-    fn scoped(&mut self, attrs: &[syn::Attribute], is_fn: bool, walk: impl FnOnce(&mut Self)) {
-        let prev_in_test = self.in_test;
-        let prev_allow = self.allow.enter(attrs);
-        self.in_test = prev_in_test || is_test_scope(attrs, is_fn);
-        walk(self);
-        self.allow.leave(prev_allow);
-        self.in_test = prev_in_test;
+impl DeclarationScope for DeclaredFnCollector {
+    /// Operation: two borrows.
+    fn scope(&mut self) -> (&mut bool, &mut AllowScope) {
+        (&mut self.in_test, &mut self.allow)
     }
 }
 
@@ -113,12 +114,16 @@ impl<'ast> Visit<'ast> for DeclaredFnCollector {
             is_main: name == "main" && !self.nested,
             scope_key: (self.block_fns.contains(&(start.line, start.column)))
                 .then(|| scoped_key(&name, &self.file, (start.line, start.column))),
-            is_test: self.in_test || has_test_attr(&node.attrs) || has_cfg_test(&node.attrs),
+            is_test: self.in_test || is_test_scope(&node.attrs, true),
             is_test_entry: self.under_macro
                 || has_test_attr(&node.attrs)
                 || has_foreign_attribute(&node.attrs),
+            runs_as_test: has_test_attr(&node.attrs),
             is_pub: matches!(node.vis, syn::Visibility::Public(_)),
-            dead_code_exempt: self.allow.covers(&node.attrs),
+            dead_code_exempt: self.allow.covers(
+                &node.attrs,
+                self.in_test || is_test_scope(&node.attrs, true),
+            ),
             name,
             file: self.file.clone(),
             line: start.line,
@@ -155,14 +160,18 @@ impl<'ast> Visit<'ast> for DeclaredFnCollector {
             qualified_name: qualify_name(&self.parent_type, &name),
             scope_key: (self.block_fns.contains(&(start.line, start.column)))
                 .then(|| scoped_key(&name, &self.file, (start.line, start.column))),
-            is_test: self.in_test || has_test_attr(&node.attrs) || has_cfg_test(&node.attrs),
+            is_test: self.in_test || is_test_scope(&node.attrs, true),
             is_test_entry: self.under_macro
                 || has_test_attr(&node.attrs)
                 || has_foreign_attribute(&node.attrs),
+            runs_as_test: has_test_attr(&node.attrs),
             is_trait_impl: self.is_trait_impl,
             call_form: CallForm::of_item(&node.sig),
             is_pub: matches!(node.vis, syn::Visibility::Public(_)),
-            dead_code_exempt: self.allow.covers(&node.attrs) || self.exported,
+            dead_code_exempt: self.allow.covers(
+                &node.attrs,
+                self.in_test || is_test_scope(&node.attrs, true),
+            ) || self.exported,
             name,
             file: self.file.clone(),
             line: start.line,

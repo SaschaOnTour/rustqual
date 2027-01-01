@@ -42,6 +42,9 @@ pub struct DeclaredFunction {
     /// `impl` or trait around it: in test code a root, which nothing in the
     /// code calls.
     pub is_test_entry: bool,
+    /// A test in some build (`#[test]`, also `#[cfg_attr(test, test)]`): the
+    /// test harness runs it, whatever else calls it.
+    pub runs_as_test: bool,
     pub is_main: bool,
     pub is_trait_impl: bool,
     /// How a call can mean it: by a bare or module path, as a method, or

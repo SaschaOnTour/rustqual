@@ -189,7 +189,29 @@ impl CallTargetCollector {
         let mut owners = answering_both(owners);
         let test_code = self.names.in_test && !self.in_helper;
         owners.extend(test_code.then(|| TEST_CODE.to_string()));
-        self.within(inner, |own| own.record(owners, None));
+        let record = |own: &Sets| own.record(owners, None);
+        // One a helper file declares outside a body is a helper's body: a
+        // test reaches it only by naming it, an edge of the graph.
+        let helpers = self.in_helper && !self.in_body && self.surroundings == Surroundings::Code;
+        match helpers {
+            true => self.of_a_helper(inner, record),
+            false => self.within(inner, record),
+        }
+    }
+
+    /// Walk a body of a helper file into sets of its own and record them;
+    /// they are a use, roots of the ring graph, but no test's own
+    /// (`inside_tests`).
+    /// Operation: the recorded walk, then a union; own calls in closures.
+    fn of_a_helper(
+        &mut self,
+        inner: impl FnOnce(&mut Self),
+        record: impl FnOnce(&Sets) -> BodyRecord,
+    ) {
+        let own = self.in_own_sets(inner);
+        self.bodies.push(record(&own));
+        self.root(&own);
+        self.inside_tests.absorb(own);
     }
 
     /// Walk a body that belongs to what `owners` name, the keys of a

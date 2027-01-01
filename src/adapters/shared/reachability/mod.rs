@@ -34,7 +34,8 @@ mod module_places;
 
 use std::collections::{HashMap, HashSet};
 
-use collect::{walk_crate_tree, GlobUse, ModuleTree, ReexportUse};
+use crate::adapters::shared::crate_roots::{is_any_crate_root, package_roots_among};
+use collect::{walk_crate_tree, walk_from, GlobUse, ModuleTree, ReexportUse};
 pub(crate) use module_places::{module_places, Module, ModulePlaces};
 
 /// Which items a consumer outside the crate can name.
@@ -122,12 +123,25 @@ pub(crate) fn file_places(parsed: &[(String, String, syn::File)]) -> FilePlaces 
 }
 
 /// The files that are several modules: `mod proto;` in `lib.rs` and in
-/// `main.rs`, or one `#[path]` twice. `crate::` or `super::` is another in each.
+/// `main.rs`, one `#[path]` twice, or a plain `mod` and a `#[path]` in a test
+/// target. `crate::` or `super::` is another in each.
 /// Operation: filter, own call in the closure.
 pub(crate) fn shared_files(parsed: &[(String, String, syn::File)]) -> HashSet<String> {
-    let mounts = || walk_crate_tree(parsed).mounts;
+    let mounts = || walk_every_crate_tree(parsed).mounts;
     let shared = mounts().into_iter().filter(|(_, mounts)| *mounts > 1);
     shared.map(|(file, _)| file).collect()
+}
+
+/// Walk the module tree of every crate root, test, example and bench
+/// targets too, none of them exposed: for what asks how often a file is
+/// mounted, which a test target may do twice.
+/// Integration: the roots, then the walk.
+fn walk_every_crate_tree(parsed: &[(String, String, syn::File)]) -> ModuleTree {
+    let refs: Vec<(&str, &syn::File)> = parsed.iter().map(|(p, _, f)| (p.as_str(), f)).collect();
+    let packages = package_roots_among(refs.iter().map(|(p, _)| *p));
+    let roots = refs.iter().map(|(p, _)| *p);
+    let roots = roots.filter(|p| is_any_crate_root(p, &packages));
+    walk_from(&refs, roots.map(|p| (p, false)).collect())
 }
 
 /// Build the reachability facts for the whole parsed set.

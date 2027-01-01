@@ -11,10 +11,11 @@ const TARGET_ROOT_CASES: &[ClassifyCase] = &[
         &[
             ("src/main.rs", "fn main() {}"),
             ("src/bin/tool.rs", "fn main() {}\n#[cfg(test)]\nmod checks;"),
-            ("src/bin/checks.rs", "pub fn helper() {}"),
+            // `src/bin/checks.rs` would be a binary of its own to cargo.
+            ("src/bin/checks/mod.rs", "pub fn helper() {}"),
             ("src/bin/tool/checks.rs", "pub fn other() {}"),
         ],
-        &["src/bin/checks.rs"],
+        &["src/bin/checks/mod.rs"],
         &["src/bin/tool/checks.rs"],
     ),
     (
@@ -25,10 +26,10 @@ const TARGET_ROOT_CASES: &[ClassifyCase] = &[
                 "examples/demo.rs",
                 "fn main() {}\n#[cfg(test)]\nmod checks;",
             ),
-            ("examples/checks.rs", "pub fn helper() {}"),
+            ("examples/checks/mod.rs", "pub fn helper() {}"),
             ("examples/demo/checks.rs", "pub fn other() {}"),
         ],
-        &["examples/checks.rs"],
+        &["examples/checks/mod.rs"],
         &["examples/demo/checks.rs"],
     ),
 ];
@@ -126,6 +127,42 @@ const SHARED_WITH_PRODUCTION: &[ClassifyCase] = &[
         ],
         &["tests/suite.rs"],
         &["src/support.rs", "src/support/probe.rs"],
+    ),
+    (
+        "the root of a binary a test mounts is production, and what it mounts",
+        &[
+            ("src/lib.rs", "pub fn real() {}"),
+            ("src/main.rs", "mod cli;\nfn main() { probe::real() }"),
+            ("src/cli.rs", "pub fn run() {}"),
+            (
+                "tests/it.rs",
+                "#[path = \"../src/main.rs\"]\nmod app;\n#[test] fn t() { probe::real() }",
+            ),
+        ],
+        &["tests/it.rs"],
+        &["src/main.rs", "src/cli.rs"],
+    ),
+    (
+        "the root of a fixture package only another package's test mounts is test code",
+        &[
+            (
+                "src/lib.rs",
+                "#[cfg(test)]\n#[path = \"../testdata/pkg/src/lib.rs\"]\nmod fixture;",
+            ),
+            ("testdata/pkg/src/lib.rs", "pub fn make() {}"),
+        ],
+        &["testdata/pkg/src/lib.rs"],
+        &["src/lib.rs"],
+    ),
+    (
+        "a file only a test build's `#[path]` names is test code",
+        &[
+            ("src/lib.rs", "#[cfg_attr(test, path = \"checks.rs\")]\nmod real;"),
+            ("src/real.rs", "pub fn go() {}"),
+            ("src/checks.rs", "pub fn probe() {}"),
+        ],
+        &["src/checks.rs"],
+        &["src/real.rs"],
     ),
     (
         "behind a `#[cfg(test)]` of the binary it stays test code",

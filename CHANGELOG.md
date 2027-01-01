@@ -39,24 +39,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   code, its items count as marked `// qual:test_helper` (a marker there is reported
   as having no effect), and what it uses counts as used by tests.
 - **`--stamp-index`:** writes `<index>.stamp` beside each SCIP index, with hashes of
-  the index and of every file it was made from. While those contents hold, the
-  index is used whatever the file dates say, so a fresh checkout or a restored
-  cache no longer makes it outdated; once one differs, it is outdated whatever
-  the dates say, as a copy of the index is newer than code it no longer fits. The
-  stamp names the files relative to the index's project, so it fits an analysis
-  of a part of it too. It refuses an index that is already older than the code,
+  the index and of every Rust file and setting of its workspace. While those
+  contents hold, the index is used whatever the file dates say, so a fresh
+  checkout or a restored cache no longer makes it outdated; once one differs, it
+  is outdated whatever the dates say, as a copy of the index is newer than code it
+  no longer fits. The stamp names the files relative to the workspace, so it fits
+  an analysis of a part of it too, also after the checkout moved, and sees a change
+  in a sister package. It refuses an index that is already older than the code,
   that knows none of the analysed files, or that is one of the indexes given as
-  the stamp's path; it overwrites no file that is no stamp, refuses before it
-  writes any stamp, and reads no coverage report. Where the stamp says a file
+  the stamp's path; it overwrites nothing that is no plain file in a stamp's form
+  (a link or a pipe is never opened), writes through a temporary file of its own
+  and renames it, refuses before it writes any stamp, and reads no coverage
+  report. Where the stamp says a file
   changed but the index written again comes out the same, delete the stamp: the
-  message says so.
+  message says so. Without a stamp, the dates of the settings of every package
+  of the workspace count too, also for an analysis of one of them.
 - **A note when the index does not know a crate of the analysed code:** what that
   crate uses is judged by names, which can miss dead code. A fixture project in
   `tests/` is left out of it.
 - **Duplicate markers are reported (ORPHAN-001):** the same `qual:allow`,
   `qual:api`, `qual:test_helper` or `qual:allow(unsafe)` twice for one item, in one
   comment block or in two, is named on the line where the one that does no work
-  stands, in every format, also with `[test_quality]` disabled. Two pins of one
+  stands, in every format that lists findings, also with `[test_quality]`
+  disabled. Two pins of one
   target (`max_function_lines=5` and `=8`) are two markers: which one works
   depends on the value.
 
@@ -138,11 +143,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **What the parameters of a `quickcheck!` test name stays in use** beside
   the strategies read as code (`xs: Map` keeps its type in contact with the
   test).
-- **The stamp names each file once however the analysed directory is spelled**
-  (`.`, a full path), and a file outside the part analysed keeps the hash it
-  had, also when that part is stamped again.
-- **A file mounted both plainly and by `#[path]`** keeps the modules of its
-  plain mount.
+- **A file mounted both plainly and by `#[path]` compiles the modules of each
+  mount**, and a `#[path]` in a file a `#[path]` loads starts from where that file
+  keeps its modules. A `#[path]` behind a `cfg_attr` or written `r#path` is
+  taken, the first a build has, as rustc takes it; a file only a test build's `#[path]` names is test code. An inline
+  `mod`'s `#[path]` is followed in every build it holds in, beside its name
+  where a build goes without it (`cfg_attr(test, path = "mock")`, whose
+  modules are then test code), and joins the directory the file's modules
+  would be in without its name, as rustc does (`#[path = "gen"] mod g { mod
+  t; }` in `src/foo.rs` is `src/gen/t.rs`, where `src/foo/gen/t.rs` was read;
+  this was wrong on 1.14 too). With an index, the names in a file a test target mounts twice are
+  judged by names, as in a file two crates mount.
+- **A lint level counts in the build it is in:** `#[cfg_attr(test,
+  allow(dead_code))]` excuses test code, which only the test build has, and not
+  production code; an `allow` nested in `cfg_attr`s whose conditions never hold
+  together applies nothing; `r#allow` and `r#dead_code` are what they say; an
+  `allow` on a block in a test covers the types there as well as the functions.
+  A file mounted twice is excused only where every mount excuses it, whatever
+  other files the analysis holds, and an `allow` on one mount reaches the modules
+  of that mount only.
+- **A function only a test build makes a test** (`#[cfg_attr(test, test)]`) is
+  production code too: what a binary calls through it is not used by tests only,
+  and it needs no test of its own, as the test harness runs it.
+  A test no build has (`#[cfg(any())] #[test]`) is no test.
+- **The root of a binary a test of its own package mounts is production code**,
+  with what it mounts; a fixture package only another package's test mounts
+  stays test code, and so, as a known limit until the targets come from
+  `cargo metadata` (#100), does a binary of another package a test mounts.
+- **With an index, helpers of `[tests] helper_paths` that only refer to each
+  other are dead as without one**, functions and types alike, and a `const` or
+  `static` there tests what it names only once a test names it.
+- **An `include!` in a test block of a production file**, or `include` imported
+  under another name, counts as code no one sees for the test code around it.
 - **The duplicate-marker check is linear:** 6,000 markers in one file take a
   tenth of a second.
 

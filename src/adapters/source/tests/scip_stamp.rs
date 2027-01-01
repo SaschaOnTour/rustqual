@@ -42,6 +42,17 @@ pub(super) fn outdated(path: &str, root: &Path) -> Vec<String> {
     read.expect("an index").outdated
 }
 
+/// Write another index of `here` at `path`, one that also knows `extra`,
+/// `seconds` from now.
+pub(super) fn index_again(here: &Path, path: &str, extra: &str, seconds: u64) {
+    let other = index(
+        &address(here),
+        &[document("src/lib.rs", &[]), document(extra, &[])],
+    );
+    std::fs::write(path, other).expect("write");
+    later(Path::new(path), seconds);
+}
+
 pub(super) fn stamp(path: &str, root: &Path) -> Result<Vec<String>, String> {
     scip_inputs::stamp(&[path.to_string()], root, &collect_rust_files(root))
 }
@@ -90,12 +101,7 @@ fn a_new_input_breaks_the_stamp() {
 fn another_index_breaks_the_stamp() {
     let (_dir, here, path) = project();
     stamp(&path, &here).expect("stamped");
-    let other = index(
-        &address(&here),
-        &[document("src/lib.rs", &[]), document("src/x.rs", &[])],
-    );
-    std::fs::write(&path, other).expect("write");
-    later(Path::new(&path), 1);
+    index_again(&here, &path, "src/x.rs", 1);
     later(&here.join("src/lib.rs"), 5);
     assert_eq!(outdated(&path, &here), ["src/lib.rs"]);
 }

@@ -164,15 +164,18 @@ impl Reader {
         let metadata = read(metadata.ok_or_else(not_an_index)?)?;
         let project = metadata.iter().find_map(|f| f.text(metadata::PROJECT_ROOT));
         let project = Path::new(project.unwrap_or_default().trim_start_matches("file://"));
-        let project = project.canonicalize().ok();
+        let documents = || message.iter().filter_map(|f| f.message(index::DOCUMENT));
+        let project = project
+            .canonicalize()
+            .ok()
+            .or_else(|| moved_to(documents(), root));
         let place = Placement::of(project.as_deref(), root);
         let base = project.as_deref().unwrap_or(root);
         self.declared.clear();
         self.project = project.clone();
-        let documents = message.iter().filter_map(|f| f.message(index::DOCUMENT));
         let mut add = |document| self.add(document, &place);
         let mut files = Vec::new();
-        for document in documents {
+        for document in documents() {
             let path = add(document).ok_or_else(not_an_index)?;
             files.push(base.join(path));
         }
@@ -285,6 +288,30 @@ impl Reader {
         self.index.ids.insert(name.to_string(), id);
         id
     }
+}
+
+/// Where a project whose folder is gone lies now (a checkout elsewhere, a
+/// cache): the folder at or above `root` below which most of the files the
+/// `documents` name exist, the nearest of equals; none if no file is there.
+/// Operation: count per folder, own calls in closures.
+fn moved_to<'a>(documents: impl Iterator<Item = &'a [u8]>, root: &Path) -> Option<PathBuf> {
+    let path = |document: &'a [u8]| {
+        let fields = fields(document)?;
+        fields.iter().find_map(|f| f.text(document::PATH))
+    };
+    let paths: Vec<&str> = documents.filter_map(path).collect();
+    let root = root.canonicalize().ok()?;
+    let found = |folder: &Path| paths.iter().filter(|p| folder.join(p).is_file()).count();
+    let counted = root.ancestors().map(|folder| (found(folder), folder));
+    let best = counted.fold(
+        None,
+        |best: Option<(usize, &Path)>, (count, folder)| match best {
+            Some((most, _)) if most >= count => best,
+            _ if count > 0 => Some((count, folder)),
+            _ => best,
+        },
+    );
+    best.map(|(_, folder)| folder.to_path_buf())
 }
 
 /// Where the directory under analysis lies, seen from the one that was indexed.

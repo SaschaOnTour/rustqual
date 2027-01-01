@@ -45,6 +45,18 @@ pub(crate) enum Verdict {
 }
 
 impl Verdict {
+    /// The verdict as a declaration of a helper file (`[tests] helper_paths`)
+    /// reads it: its uses are test uses, as code for the tests, so "tests"
+    /// says there what "production" says elsewhere: in use, unless it is a
+    /// ring of its own.
+    /// Operation: one match.
+    pub(crate) fn in_helper_file(self, helper: bool) -> Self {
+        match (self, helper) {
+            (Verdict::Tests, true) => Verdict::Production,
+            (verdict, _) => verdict,
+        }
+    }
+
     /// Whether nothing but `by` uses it. Where the index does not say so, the
     /// names do: what only a dead type uses is found by them.
     /// Operation: one match, no own calls.

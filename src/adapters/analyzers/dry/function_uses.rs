@@ -37,11 +37,10 @@ pub(crate) fn collect_function_uses(
     collector.settle_definitions();
     // The renames of every body, a helper's and a test's local function's
     // included, whose uses are kept apart (`inside_tests`).
-    let mut uses = collector.names.uses.clone();
     let inside = collector.inside_tests.calls.uses.clone();
-    uses.record(false, inside.production);
-    uses.record(true, inside.tests);
-    graph.implied = uses.renames();
+    collector.names.uses.record(false, inside.production);
+    collector.names.uses.record(true, inside.tests);
+    graph.implied = collector.names.uses.renames();
     FunctionUses {
         graph,
         calls: collector.names,

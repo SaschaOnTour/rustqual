@@ -17,13 +17,23 @@ use syn::Token;
 /// builds satisfy too.
 /// Operation: attribute fold, own call in the closure.
 pub fn has_cfg_test(attrs: &[syn::Attribute]) -> bool {
+    requires_test(present(attrs))
+}
+
+/// Whether an item with these attributes is in no build at all (`cfg(any())`).
+/// Operation: delegation.
+pub(crate) fn never_present(attrs: &[syn::Attribute]) -> bool {
+    never_holds(present(attrs))
+}
+
+/// When an item with these attributes is there: when all of them let it be.
+/// Operation: fold over the attributes.
+fn present(attrs: &[syn::Attribute]) -> Condition {
     let presence = attrs.iter().map(|attr| presence(&attr.meta));
-    let with_test = all_of(presence.clone().map(|c| c.with_test));
-    let without_test = all_of(presence.map(|c| c.without_test));
-    requires_test(Condition {
-        with_test,
-        without_test,
-    })
+    Condition {
+        with_test: all_of(presence.clone().map(|c| c.with_test)),
+        without_test: all_of(presence.map(|c| c.without_test)),
+    }
 }
 
 // qual:recursive
@@ -185,18 +195,77 @@ fn not_of(mut truths: impl Iterator<Item = Truth>) -> Truth {
 /// What `attr` puts on its item: itself, or everything a `cfg_attr` would add —
 /// never its condition, nothing behind one no build satisfies. Each with
 /// whether only a test build gets it.
-/// Operation: worklist over nested `cfg_attr`s, own call in the closure.
+/// Operation: delegation, one map.
 pub(crate) fn applied_metas(attr: &syn::Attribute) -> Vec<(syn::Meta, bool)> {
+    let applied = applied_under(attr).into_iter();
+    applied
+        .map(|(meta, when)| (meta, requires_test(when)))
+        .collect()
+}
+
+/// The metas `attr` may apply in a build with `test` or without, each with
+/// whether it certainly does (`true`) or only where an open condition holds.
+/// Operation: filter over the applied metas.
+pub(crate) fn applied_maybe_in(attr: &syn::Attribute, test: bool) -> Vec<(syn::Meta, bool)> {
+    let truth = |when: &Condition| match test {
+        true => when.with_test,
+        false => when.without_test,
+    };
+    let applied = applied_under(attr).into_iter();
+    applied
+        .filter_map(|(meta, when)| match truth(&when) {
+            Truth::Fails => None,
+            found => Some((meta, found == Truth::Holds)),
+        })
+        .collect()
+}
+
+/// Whether an item with these attributes may be in a build with `test` or
+/// without: its `cfg`s do not certainly leave it out.
+/// Operation: one comparison.
+pub(crate) fn may_be_present_in(attrs: &[syn::Attribute], test: bool) -> bool {
+    let condition = present(attrs);
+    let truth = match test {
+        true => condition.with_test,
+        false => condition.without_test,
+    };
+    truth != Truth::Fails
+}
+
+/// What `attr` certainly puts on its item in a build with `test` or in one
+/// without: each `cfg_attr` on the way holds there.
+/// Operation: one filter.
+pub(crate) fn applied_in(attr: &syn::Attribute, test: bool) -> Vec<syn::Meta> {
+    let applied = applied_maybe_in(attr, test).into_iter();
+    applied
+        .filter(|(_, certain)| *certain)
+        .map(|(meta, _)| meta)
+        .collect()
+}
+
+/// What `attr` puts on its item, each with when it does: the conditions of
+/// all the `cfg_attr`s on the way together (`cfg_attr(test, cfg_attr(not(test),
+/// x))` puts on nothing). Nothing no build gets.
+/// Operation: worklist over nested `cfg_attr`s, no own calls.
+fn applied_under(attr: &syn::Attribute) -> Vec<(syn::Meta, Condition)> {
+    let always = Condition {
+        with_test: Truth::Holds,
+        without_test: Truth::Holds,
+    };
     let mut applied = Vec::new();
-    let mut open = vec![(attr.meta.clone(), false)];
-    while let Some((meta, in_test)) = open.pop() {
-        match cfg_attr_parts(&meta) {
-            Some((condition, added)) if !never_holds(condition) => {
-                let in_test = in_test || requires_test(condition);
-                open.extend(added.into_iter().map(|meta| (meta, in_test)));
-            }
-            Some(_) => {}
-            None => applied.push((meta, in_test)),
+    let mut open = vec![(attr.meta.clone(), always)];
+    while let Some((meta, around)) = open.pop() {
+        let Some((condition, added)) = cfg_attr_parts(&meta) else {
+            applied.push((meta, around));
+            continue;
+        };
+        let pair = |a: Truth, b: Truth| all_of([a, b].into_iter());
+        let when = Condition {
+            with_test: pair(around.with_test, condition.with_test),
+            without_test: pair(around.without_test, condition.without_test),
+        };
+        if !never_holds(when) {
+            open.extend(added.into_iter().map(|meta| (meta, when)));
         }
     }
     applied
@@ -314,23 +383,34 @@ pub(crate) fn has_foreign_attribute(attrs: &[syn::Attribute]) -> bool {
 /// Behind a `cfg_attr` they count too: some build runs the test.
 /// Operation: attribute inspection logic, own call in the closure.
 pub fn has_test_attr(attrs: &[syn::Attribute]) -> bool {
-    let is_test = |path: &syn::Path| {
-        let last = path.segments.last().map(|last| last.ident.unraw());
-        last.is_some_and(|last| TEST_ATTRIBUTES.iter().any(|name| last == name))
-    };
     let applies_test = |attr: &syn::Attribute| {
         let applied = applied_metas(attr);
-        applied.iter().any(|(meta, _)| is_test(meta.path()))
+        applied.iter().any(|(meta, _)| is_test_path(meta.path()))
     };
-    attrs.iter().any(applies_test)
+    // An item no build has is no test either (`#[cfg(any())] #[test]`).
+    attrs.iter().any(applies_test) && !never_present(attrs)
+}
+
+/// Whether a path names a test attribute (`test`, `tokio::test`, `rstest`).
+/// Operation: last segment lookup.
+fn is_test_path(path: &syn::Path) -> bool {
+    let last = path.segments.last().map(|last| last.ident.unraw());
+    last.is_some_and(|last| TEST_ATTRIBUTES.iter().any(|name| last == name))
 }
 
 /// Whether an item with these attributes is test code, and all that is in it. The
 /// `#[test]` family counts on a function only: on a type `#[proptest(…)]` is what
-/// `#[derive(Arbitrary)]` reads there.
+/// `#[derive(Arbitrary)]` reads there. It counts where a build without `test`
+/// may have it too, which leaves such a function out (`cfg_attr(not(wasm),
+/// test)` beside `cfg_attr(wasm, wasm_bindgen_test)`); one only a test build
+/// makes a test (`cfg_attr(test, test)`) is an ordinary function in the
+/// other, so production code that is a test besides.
 /// Operation: two attribute checks, own calls in closures.
 pub(crate) fn is_test_scope(attrs: &[syn::Attribute], is_fn: bool) -> bool {
-    let is_test = || has_test_attr(attrs);
-    let is_cfg_test = || has_cfg_test(attrs);
-    is_cfg_test() || (is_fn && is_test())
+    let everywhere = |attr: &syn::Attribute| {
+        let applied = applied_maybe_in(attr, false);
+        applied.iter().any(|(meta, _)| is_test_path(meta.path()))
+    };
+    let is_test = || attrs.iter().any(everywhere) && !never_present(attrs);
+    has_cfg_test(attrs) || (is_fn && is_test())
 }

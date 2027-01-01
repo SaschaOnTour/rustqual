@@ -7,11 +7,12 @@ use super::scip_stamp::{self, Stamp};
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
-/// Write a stamp beside each index at `paths`: what it was made from, by
-/// content, so a copy of it restored later is fresh as long as that has not
-/// changed, whatever the times. Refused for an index its stamp already calls
-/// outdated, one older than its code, one of other code, and where a stamp
-/// would overwrite an index or a file that is no stamp: then none is written.
+/// Write a stamp beside each index at `paths`: what its project is made of,
+/// by content, so a copy of it restored later is fresh as long as that has
+/// not changed, whatever the times. Refused for an index its stamp already
+/// calls outdated, one older than its code, one that knows none of the
+/// analysed files, and where a stamp would overwrite an index or something
+/// that is no stamp: then none is written.
 /// The paths of the stamps written.
 /// Operation: prepare all, then publish, own calls in closures.
 pub(crate) fn stamp(
@@ -21,40 +22,25 @@ pub(crate) fn stamp(
 ) -> Result<Vec<String>, String> {
     let prepare = |path: &String| prepared(path, paths, root, analysed);
     let stamps = paths.iter().map(prepare).collect::<Result<Vec<_>, _>>()?;
-    let known: HashSet<PathBuf> = stamps
-        .iter()
-        .flat_map(|s| s.files.iter())
-        .cloned()
-        .collect();
-    let full = |file: &PathBuf| file.canonicalize().unwrap_or_else(|_| file.clone());
-    if !analysed.iter().any(|file| known.contains(&full(file))) {
-        return Err(
-            "the SCIP index knows none of the analysed files: it was made from other code".into(),
-        );
-    }
-    let publish = |stamp: &Prepared| scip_stamp::publish(&stamp.target, &stamp.text);
-    stamps.iter().map(publish).collect()
+    scip_stamp::publish(&stamps)
 }
 
-/// A stamp ready to be written, and the files its index knows.
-struct Prepared {
-    target: String,
-    text: String,
-    files: Vec<PathBuf>,
-}
-
-/// The stamp of the index at `path`, by the same judgement reading it gives:
-/// its stamp first, its time where none speaks.
+/// The stamp of the index at `path` and where it goes, by the same
+/// judgement reading it gives: its stamp first, its time where none speaks.
 /// Operation: read, check, own calls in closures.
 fn prepared(
     path: &String,
     paths: &[String],
     root: &Path,
     analysed: &[PathBuf],
-) -> Result<Prepared, String> {
+) -> Result<(String, String), String> {
     let read = read_one(&mut Reader::default(), path, root)?;
-    if read.files.is_empty() {
-        return Err(format!("the SCIP index {path} was made from other code"));
+    let full = |file: &PathBuf| file.canonicalize().unwrap_or_else(|_| file.clone());
+    let known: HashSet<PathBuf> = read.files.iter().map(full).collect();
+    if !analysed.iter().any(|file| known.contains(&full(file))) {
+        return Err(format!(
+            "the SCIP index {path} knows none of the analysed files: it was made from other code"
+        ));
     }
     let target = scip_stamp::target(path);
     if paths.contains(&target) {
@@ -62,21 +48,15 @@ fn prepared(
             "{target} is one of the indexes given; it is not overwritten"
         ));
     }
-    let inputs = inputs_of(root, &[analysed, &read.files].concat());
-    let stamped = stamped_inputs(&read.base, &inputs);
-    let older = |newer: Vec<String>| {
-        let newer = newer.join(", ");
-        Err(format!(
-            "the SCIP index {path} is older than {newer}; write it again first"
-        ))
-    };
-    match scip_stamp::check(path, &read.bytes, &read.base, || stamped.clone()) {
+    let top = workspace_of(&read.base);
+    let files = project_files(&top);
+    match scip_stamp::check(path, &read.bytes, || files.clone()) {
         Stamp::Fits => {}
         // An index written again may come out byte for byte the same (a
         // comment reworded); nothing tells it from a copy of the old one, so
         // only the one who wrote it can drop the stamp.
         Stamp::Changed(names) => {
-            let names = shown_again(&read.base, root, names).join(", ");
+            let names = shown_again(&top, root, names).join(", ");
             return Err(format!(
                 "the SCIP index {path} is older than {names}, as its stamp says; write it again first, and if it comes out the same, delete {target}"
             ));
@@ -84,43 +64,72 @@ fn prepared(
         Stamp::Foreign => {
             return Err(format!("{target} is no stamp; it is not overwritten"));
         }
+        // What is stamped now must be what the index was made of: no file of
+        // the project, analysed or not, may be newer.
         Stamp::Silent => {
-            let newer = files_newer_than(Path::new(path), root, &inputs);
+            let stamped = files.iter().map(|(_, file)| file.clone());
+            let inputs = inputs_of(root, &[analysed, &read.files].concat());
+            let all: Vec<PathBuf> = stamped.chain(inputs).collect();
+            let newer = files_newer_than(Path::new(path), root, &all);
             if !newer.is_empty() {
-                return older(newer);
+                let mut newer = newer;
+                newer.sort();
+                newer.dedup();
+                return Err(format!(
+                    "the SCIP index {path} is older than {}; write it again first",
+                    newer.join(", ")
+                ));
             }
         }
     }
-    let stamped = with_the_rest(path, &read.base, stamped);
-    let text = scip_stamp::text(&read.bytes, &stamped);
-    let files = read
-        .files
-        .iter()
-        .map(|f| f.canonicalize().unwrap_or_else(|_| f.clone()));
-    Ok(Prepared {
-        target,
-        text,
-        files: files.collect(),
-    })
+    Ok((target, scip_stamp::text(&read.bytes, &files)))
 }
 
-/// `stamped` and what the stamp beside the index at `path` says of the
-/// files they leave out: a part analysed keeps the rest, which the check
-/// before found unchanged.
-/// Operation: set difference and merge.
-fn with_the_rest(
-    path: &str,
-    base: &Path,
-    mut stamped: Vec<(String, PathBuf)>,
-) -> Vec<(String, PathBuf)> {
-    let known: HashSet<String> = stamped.iter().map(|(name, _)| name.clone()).collect();
-    let rest = scip_stamp::stamped_names(path)
-        .into_iter()
-        .filter(|n| !known.contains(n));
-    let rest: Vec<(String, PathBuf)> = rest.map(|name| (name.clone(), base.join(name))).collect();
-    stamped.extend(rest);
-    stamped.sort();
-    stamped
+/// The folder of the workspace `base` belongs to, or `base` itself: what a
+/// stamp covers, as a feature of a sister package may change a name.
+/// Operation: search upwards.
+fn workspace_of(base: &Path) -> PathBuf {
+    let base = base.canonicalize().unwrap_or_else(|_| base.to_path_buf());
+    let is_workspace = |dir: &&Path| {
+        let text = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap_or_default();
+        text.lines()
+            .any(|line| line.trim_start().starts_with("[workspace"))
+    };
+    let top = base.ancestors().find(is_workspace);
+    top.unwrap_or(&base).to_path_buf()
+}
+
+/// The files below `top` a build reads: every Rust file and every setting,
+/// by their path from `top`, sorted. A build's own output and hidden folders
+/// (but `.cargo`) are left out.
+/// Operation: one walk, own calls in closures.
+fn project_files(top: &Path) -> Vec<(String, PathBuf)> {
+    let skipped = |entry: &walkdir::DirEntry| {
+        let name = entry.file_name().to_string_lossy();
+        let hidden = name.starts_with('.') && name != ".cargo";
+        entry.depth() > 0 && entry.file_type().is_dir() && (name == "target" || hidden)
+    };
+    let wanted = |path: &Path| {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy())
+            .unwrap_or_default();
+        let in_cargo = path.parent().and_then(Path::file_name) == Some(".cargo".as_ref());
+        let setting = SETTINGS
+            .iter()
+            .any(|s| s.rsplit('/').next() == Some(&*name));
+        let setting = setting && (in_cargo || !name.starts_with("config"));
+        path.extension().is_some_and(|e| e == "rs") || setting
+    };
+    let walk = walkdir::WalkDir::new(top).sort_by_file_name().into_iter();
+    let entries = walk.filter_entry(|e| !skipped(e)).filter_map(Result::ok);
+    let files = entries.filter(|e| e.file_type().is_file() && wanted(e.path()));
+    let named = |entry: walkdir::DirEntry| {
+        let below = entry.path().strip_prefix(top).unwrap_or(entry.path());
+        let name = below.to_string_lossy().replace('\\', "/");
+        (name, entry.into_path())
+    };
+    files.map(named).collect()
 }
 
 /// What a folder may say about how its code is built: its manifest, the
@@ -179,12 +188,18 @@ pub(super) fn newer_inputs(
     analysed: &[PathBuf],
     read: &ReadIndex,
 ) -> Vec<String> {
-    let inputs = inputs_of(root, &[analysed, &read.files].concat());
-    let stamped = || stamped_inputs(&read.base, &inputs);
-    match scip_stamp::check(path, &read.bytes, &read.base, stamped) {
+    let top = workspace_of(&read.base);
+    match scip_stamp::check(path, &read.bytes, || project_files(&top)) {
         Stamp::Fits => Vec::new(),
-        Stamp::Changed(names) => shown_again(&read.base, root, names),
-        Stamp::Silent | Stamp::Foreign => files_newer_than(Path::new(path), root, &inputs),
+        Stamp::Changed(names) => shown_again(&top, root, names),
+        Stamp::Silent | Stamp::Foreign => {
+            let mut inputs = inputs_of(root, &[analysed, &read.files].concat());
+            // The settings of every package of the workspace, as a stamp has
+            // them: a sister package's feature changes what a name means.
+            let settings = project_files(&top).into_iter().map(|(_, file)| file);
+            inputs.extend(settings.filter(|file| file.extension().is_none_or(|e| e != "rs")));
+            files_newer_than(Path::new(path), root, &inputs)
+        }
     }
 }
 
@@ -216,18 +231,6 @@ fn files_newer_than(path: &Path, root: &Path, inputs: &[PathBuf]) -> Vec<String>
     let newer = inputs.iter().filter(|f| written(f) > Some(index));
     let shown = shown_from(root);
     newer.map(|file| shown(file)).collect()
-}
-
-/// Each input by its name in the stamp, sorted, once: relative to the
-/// folder the index was made in, so that a stamp written for the project
-/// fits an analysis of a part of it.
-/// Operation: map and sort, own call in the closure.
-fn stamped_inputs(base: &Path, inputs: &[PathBuf]) -> Vec<(String, PathBuf)> {
-    let shown = shown_from(base);
-    let mut named: Vec<(String, PathBuf)> = inputs.iter().map(|f| (shown(f), f.clone())).collect();
-    named.sort();
-    named.dedup_by(|a, b| a.0 == b.0);
-    named
 }
 
 /// The `names` of a stamp, relative to `base`, as the analysis of `root`

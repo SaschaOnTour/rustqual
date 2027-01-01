@@ -9,7 +9,11 @@ use crate::domain::findings::DryFindingKind;
 fn dead(code: &str) -> Vec<String> {
     let syntax = syn::parse_file(code).unwrap();
     let parsed = vec![("src/lib.rs".to_string(), code.to_string(), syntax)];
-    let result = run_analysis(parsed, &Config::default());
+    dead_in(&run_analysis(parsed, &Config::default()))
+}
+
+/// The messages of the dead-code findings of `result`, sorted.
+pub(super) fn dead_in(result: &crate::report::AnalysisResult) -> Vec<String> {
     let is_dead = |kind: &DryFindingKind| {
         matches!(
             kind,
@@ -148,5 +152,24 @@ fn what_an_include_in_test_code_may_use_is_every_declaration_of_that_code() {
         assert!(names_only(&found, &["helper"]), "{include}: {found:?}");
         // The namesake outside stays uncalled, not used by tests only.
         assert!(found[0].contains("never called"), "{include}: {found:?}");
+    }
+}
+
+#[test]
+fn an_include_in_test_code_inside_production_code_may_use_that_code() {
+    // A test-only block, method or arm of a production function, and an
+    // `include!` spelled raw or under another name.
+    for code in [
+        "#[cfg(test)] fn helper() -> u8 { 1 }\npub fn work() { #[cfg(test)] { assert_eq!(include!(\"a.inc\"), 1); } }",
+        "#[cfg(test)] struct Data { v: u8 }\npub fn work() { #[cfg(test)] { assert_eq!(include!(\"a.inc\"), 1); } }",
+        "pub struct S;\nimpl S { #[cfg(test)] fn check() { include!(\"a.inc\"); } }\n#[cfg(test)] fn helper() {}",
+        "pub fn work() { match 0 { #[cfg(test)] 0 => include!(\"a.inc\"), _ => () } }\n#[cfg(test)] fn helper() {}",
+        "#[cfg(test)] mod t { fn helper() {} #[test] fn test() { r#include!(\"a.inc\"); } }",
+        "#[cfg(test)] mod t { use std::include as load; fn helper() {} #[test] fn test() { load!(\"a.inc\"); } }",
+    ] {
+        let found = dead(code);
+        let about_the_test_code = |m: &&String| ["helper", "Data", "check"].iter().any(|n| m.contains(n));
+        let wrong: Vec<&String> = found.iter().filter(about_the_test_code).collect();
+        assert!(wrong.is_empty(), "{code}: {found:?}");
     }
 }

@@ -1,5 +1,6 @@
 use crate::adapters::analyzers::dry::*;
 use crate::config::sections::DuplicatesConfig;
+use std::collections::HashSet;
 
 fn parse(code: &str) -> Vec<(String, String, syn::File)> {
     let syntax = syn::parse_file(code).expect("parse failed");
@@ -177,7 +178,7 @@ fn test_has_test_attr() {
 fn test_collect_declared_functions_basic() {
     let code = "fn foo() {} fn bar() {} fn main() {}";
     let parsed = parse(code);
-    let declared = collect_declared_functions(&parsed);
+    let declared = collect_declared_functions(&parsed, &HashSet::new());
     assert_eq!(declared.len(), 3);
     assert!(declared.iter().any(|d| d.name == "main" && d.is_main));
     assert!(declared.iter().any(|d| d.name == "foo" && !d.is_main));
@@ -185,7 +186,7 @@ fn test_collect_declared_functions_basic() {
 
 /// Whether `fn_name` in `code` is a declared test function (`is_test`).
 fn declared_is_test(code: &str, fn_name: &str) -> bool {
-    collect_declared_functions(&parse(code))
+    collect_declared_functions(&parse(code), &HashSet::new())
         .into_iter()
         .find(|d| d.name == fn_name)
         .unwrap_or_else(|| panic!("fn {fn_name} not found"))
@@ -262,7 +263,7 @@ fn test_collect_declared_functions_trait_impl() {
         }
     "#;
     let parsed = parse(code);
-    let declared = collect_declared_functions(&parsed);
+    let declared = collect_declared_functions(&parsed, &HashSet::new());
     let bar = declared.iter().find(|d| d.name == "bar").unwrap();
     assert!(bar.is_trait_impl);
 }
@@ -271,7 +272,7 @@ fn test_collect_declared_functions_trait_impl() {
 fn test_collect_declared_functions_allow_dead_code() {
     let code = "#[allow(dead_code)] fn unused() {}";
     let parsed = parse(code);
-    let declared = collect_declared_functions(&parsed);
+    let declared = collect_declared_functions(&parsed, &HashSet::new());
     assert_eq!(declared.len(), 1);
     assert!(declared[0].dead_code_exempt);
 }
@@ -283,7 +284,7 @@ fn test_collect_declared_functions_allow_dead_code_in_list() {
     let code =
         "#[allow(unused_variables, dead_code, unused_imports)] fn unused(x: i32) { let y = 1; }";
     let parsed = parse(code);
-    let declared = collect_declared_functions(&parsed);
+    let declared = collect_declared_functions(&parsed, &HashSet::new());
     assert_eq!(declared.len(), 1);
     assert!(
         declared[0].dead_code_exempt,
@@ -296,7 +297,7 @@ fn test_collect_declared_functions_allow_list_without_dead_code() {
     // Control: a list that doesn't include dead_code must not match.
     let code = "#[allow(unused_variables, unused_imports)] fn unused(x: i32) {}";
     let parsed = parse(code);
-    let declared = collect_declared_functions(&parsed);
+    let declared = collect_declared_functions(&parsed, &HashSet::new());
     assert_eq!(declared.len(), 1);
     assert!(!declared[0].dead_code_exempt);
 }

@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::super::child_paths::{inline_dir, ChildPathResolver, ParsedRefs};
+use super::super::child_paths::{ChildPathResolver, ParsedRefs};
 use super::super::crate_roots::{crate_root_of, CrateRootKind};
 use super::keys::{candidate_paths, module_key};
 
@@ -78,9 +78,9 @@ struct Scope<'a> {
     root: &'a str,
     /// Logical module path of the current (possibly inline) scope.
     mod_path: &'a [String],
-    /// The directories of the inline `mod {}` chain within this file, which the
-    /// resolver needs to know where a child module's files live.
-    inline_dirs: &'a [String],
+    /// The inline `mod {}` chain within this file, which the resolver needs
+    /// to know where a child module's files live.
+    inline_mods: &'a [&'a syn::ItemMod],
     /// Whether every `mod` from the crate root down to here is `pub` — this
     /// decides whether the *file* is externally reachable.
     chain_is_pub: bool,
@@ -107,25 +107,29 @@ struct Walk<'a> {
 /// Integration: resolver setup + per-root traversal.
 pub(super) fn walk_crate_tree(parsed: &[(String, String, syn::File)]) -> ModuleTree {
     let refs: Vec<(&str, &syn::File)> = parsed.iter().map(|(p, _, f)| (p.as_str(), f)).collect();
+    walk_from(&refs, roots_to_walk(&refs))
+}
+
+/// Walk the module trees of `roots`, each with whether it is exposed.
+/// Integration: resolver setup + per-root traversal.
+pub(super) fn walk_from<'a>(refs: &ParsedRefs<'a>, roots: Vec<(&'a str, bool)>) -> ModuleTree {
     let mut walk = Walk {
         asts: refs.iter().copied().collect(),
-        resolver: ChildPathResolver::from_parsed(&refs),
+        resolver: ChildPathResolver::from_parsed(refs),
         visited: HashSet::new(),
         tree: ModuleTree::default(),
     };
-    roots_to_walk(&refs)
-        .into_iter()
-        .for_each(|(root, exposed)| {
-            walk.file(Scope {
-                file: root,
-                root,
-                mod_path: &[],
-                inline_dirs: &[],
-                chain_is_pub: exposed,
-                inline_is_pub: true,
-                gated: false,
-            });
+    roots.into_iter().for_each(|(root, exposed)| {
+        walk.file(Scope {
+            file: root,
+            root,
+            mod_path: &[],
+            inline_mods: &[],
+            chain_is_pub: exposed,
+            inline_is_pub: true,
+            gated: false,
         });
+    });
     walk.tree
 }
 
@@ -255,10 +259,10 @@ impl Walk<'_> {
         let gated = scope.gated || has_cfg(&m.attrs);
         match &m.content {
             Some((_, inner)) => {
-                let dirs = [scope.inline_dirs, &[inline_dir(m)]].concat();
+                let blocks = [scope.inline_mods, &[m]].concat();
                 let inner_scope = Scope {
                     mod_path: &nested,
-                    inline_dirs: &dirs,
+                    inline_mods: &blocks,
                     chain_is_pub,
                     inline_is_pub: scope.inline_is_pub && is_pub(&m.vis),
                     gated,
@@ -268,13 +272,14 @@ impl Walk<'_> {
                 self.items(inner_scope, inner);
             }
             None => {
-                if let Some(child) = self.resolver.resolve(scope.file, scope.inline_dirs, m) {
+                // Each file the `mod` names in some build or mount.
+                for child in self.resolver.resolve(scope.file, scope.inline_mods, m) {
                     self.file(Scope {
                         file: &child,
                         root: scope.root,
                         mod_path: &nested,
                         // A new file starts a fresh inline chain.
-                        inline_dirs: &[],
+                        inline_mods: &[],
                         inline_is_pub: true,
                         chain_is_pub,
                         gated,

@@ -138,7 +138,7 @@ impl<'a> Usage<'a> {
     /// Integration: collect, then mark.
     pub(crate) fn functions(&self) -> &[DeclaredFunction] {
         self.functions.get_or_init(|| {
-            let mut declared = super::collect_declared_functions(self.parsed);
+            let mut declared = super::collect_declared_functions(self.parsed, self.cfg_test_files);
             declared
                 .iter_mut()
                 .filter(|d| self.cfg_test_files.contains(&d.file))

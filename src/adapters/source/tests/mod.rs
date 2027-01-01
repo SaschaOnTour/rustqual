@@ -5,5 +5,6 @@ mod scip;
 pub(crate) mod scip_bytes;
 mod scip_fit;
 mod scip_stamp;
+mod scip_stamp_files;
 mod scip_stamp_writing;
 mod watch;

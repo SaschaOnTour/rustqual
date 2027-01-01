@@ -13,8 +13,7 @@ use std::collections::HashSet;
 /// tuple), just path + AST — so the internal helpers only take these.
 /// Adapters (`collect_cfg_test_file_paths`) translate from their
 /// richer tuple shape without cloning the ASTs.
-use super::child_paths::inline_dir;
-pub(crate) use super::child_paths::{ChildPathResolver, ParsedRefs};
+pub(crate) use super::child_paths::{Beside, ChildPathResolver, ParsedRefs};
 use super::crate_roots::package_roots_among;
 
 /// Compute the set of source paths that are reachable only under
@@ -37,9 +36,10 @@ pub(crate) fn collect_cfg_test_file_paths_from_refs(parsed: &ParsedRefs<'_>) -> 
     let resolver = ChildPathResolver::from_parsed(parsed);
     let mut set = direct_cfg_test_files(parsed, &resolver);
     set.extend(inner_cfg_test_files(parsed));
-    set.extend(integration_test_files(parsed));
+    let integration = integration_test_files(parsed);
+    set.extend(integration.iter().cloned());
     propagate_cfg_test_through_plain_mods(parsed, &resolver, &mut set);
-    let production = production_files(parsed, &resolver, &set);
+    let production = production_files(parsed, &resolver, &integration, &set);
     set.retain(|path| !production.contains(path));
     set
 }
@@ -57,11 +57,15 @@ fn is_build_root(root: &str) -> bool {
 /// The files a build without `test` compiles: the roots of the libraries and
 /// binaries, and what they mount through `mod`s no `#[cfg(test)]` leaves out,
 /// down to a file that says `#![cfg(test)]`. A file a test mounts as well
-/// (`#[path = "../src/support.rs"] mod support;`) is still one of them.
+/// (`#[path = "../src/support.rs"] mod support;`) is still one of them, a
+/// root too where a file of its own package mounts it; a package inside the
+/// tests of another (`integration`) or one only another package's test
+/// mounts (`testdata/pkg/src/lib.rs`: a fixture) is none.
 /// Operation: worklist over the module tree, own calls in closures.
 fn production_files(
     parsed: &ParsedRefs<'_>,
     resolver: &ChildPathResolver<'_>,
+    integration: &HashSet<String>,
     tests: &HashSet<String>,
 ) -> HashSet<String> {
     let files: std::collections::HashMap<&str, &syn::File> =
@@ -71,29 +75,65 @@ fn production_files(
             .get(path)
             .is_none_or(|f| super::cfg_test::has_cfg_test(&f.attrs))
     };
-    let is_production_root =
-        |root: &&str| is_build_root(root) && !tests.contains(*root) && !in_test_build(root);
-    let mut open: Vec<String> = resolver
+    let own = mounted_by_own_package(parsed, resolver);
+    let no_fixture = |root: &str| !tests.contains(root) || own.contains(root);
+    let is_production_root = |root: &&str| {
+        is_build_root(root)
+            && !integration.contains(*root)
+            && !in_test_build(root)
+            && no_fixture(root)
+    };
+    // Each file with the way it is mounted: its modules depend on it.
+    let mut open: Vec<(String, Beside)> = resolver
         .crate_roots()
         .filter(is_production_root)
-        .map(String::from)
+        .map(|root| (root.to_string(), true))
         .collect();
-    let mut found: HashSet<String> = open.iter().cloned().collect();
+    let mut seen: HashSet<(String, Beside)> = open.iter().cloned().collect();
     let in_production =
         |e: &ExternalMod<'_>| !e.under_cfg_test && !super::cfg_test::has_cfg_test(&e.item.attrs);
-    while let Some(path) = open.pop() {
+    while let Some((path, beside)) = open.pop() {
         let Some(file) = files.get(path.as_str()) else {
             continue;
         };
         let mods = external_mods(&file.items).into_iter().filter(in_production);
-        let children = mods.filter_map(|e| resolver.resolve(&path, &e.inline_stack, e.item));
+        let children = mods.flat_map(|e| {
+            resolver.resolve_mounted_without_test(&path, beside, &e.enclosing, e.item)
+        });
         for child in children
-            .filter(|child| !in_test_build(child))
+            .filter(|(child, _)| !in_test_build(child))
             .collect::<Vec<_>>()
         {
-            if found.insert(child.clone()) {
+            if seen.insert(child.clone()) {
                 open.push(child);
             }
+        }
+    }
+    let found = seen.into_iter().map(|(path, _)| path);
+    found.collect()
+}
+
+/// The crate roots a file of their own package mounts by a `mod`.
+/// Operation: filter over the declarations, own calls in closures.
+fn mounted_by_own_package(
+    parsed: &ParsedRefs<'_>,
+    resolver: &ChildPathResolver<'_>,
+) -> HashSet<String> {
+    let packages = package_roots(parsed);
+    let package_of = |path: &str| {
+        let holding = packages
+            .iter()
+            .filter(|p| p.is_empty() || path.starts_with(&format!("{p}/")));
+        holding.max_by_key(|p| p.len()).cloned()
+    };
+    let mut found = HashSet::new();
+    for (path, file) in parsed {
+        for e in external_mods(&file.items) {
+            let children = resolver.resolve(path, &e.enclosing, e.item).into_iter();
+            let own = children.filter(|child| {
+                resolver.is_crate_root(child) && package_of(child) == package_of(path)
+            });
+            found.extend(own);
         }
     }
     found
@@ -228,7 +268,6 @@ fn is_test_target(path: &str, package_roots: &HashSet<String>) -> bool {
 /// `inherited_allow`). One walk, so the two cannot disagree about which file a
 /// `mod` names.
 pub(crate) struct ExternalMod<'a> {
-    pub(crate) inline_stack: Vec<String>,
     pub(crate) under_cfg_test: bool,
     /// The inline `mod {}` blocks around the declaration, outermost first:
     /// their attributes (a lint level) cover it too.
@@ -242,14 +281,13 @@ pub(crate) struct ExternalMod<'a> {
 /// in *its* directory, not the file's.
 /// Trivial: the walk from the file's top.
 pub(crate) fn external_mods(items: &[syn::Item]) -> Vec<ExternalMod<'_>> {
-    mods_within(items, &[], false, &[])
+    mods_within(items, false, &[])
 }
 
 /// Integration: per-item delegation.
 // qual:recursive
 fn mods_within<'a>(
     items: &'a [syn::Item],
-    inline_stack: &[String],
     under_cfg_test: bool,
     enclosing: &[&'a syn::ItemMod],
 ) -> Vec<ExternalMod<'a>> {
@@ -259,7 +297,7 @@ fn mods_within<'a>(
             syn::Item::Mod(m) => Some(m),
             _ => None,
         })
-        .flat_map(|m| mod_declarations(m, inline_stack, under_cfg_test, enclosing))
+        .flat_map(|m| mod_declarations(m, under_cfg_test, enclosing))
         .collect()
 }
 
@@ -270,13 +308,11 @@ fn mods_within<'a>(
 // qual:recursive
 fn mod_declarations<'a>(
     m: &'a syn::ItemMod,
-    inline_stack: &[String],
     under_cfg_test: bool,
     enclosing: &[&'a syn::ItemMod],
 ) -> Vec<ExternalMod<'a>> {
     let declaration = || {
         vec![ExternalMod {
-            inline_stack: inline_stack.to_vec(),
             under_cfg_test,
             enclosing: enclosing.to_vec(),
             item: m,
@@ -286,7 +322,6 @@ fn mod_declarations<'a>(
         let enclosing = [enclosing, &[m]].concat();
         mods_within(
             inner,
-            &child_stack(inline_stack, m),
             under_cfg_test || super::cfg_test::has_cfg_test(&m.attrs),
             &enclosing,
         )
@@ -294,14 +329,6 @@ fn mod_declarations<'a>(
     m.content
         .as_ref()
         .map_or_else(declaration, |(_, inner)| descend(inner))
-}
-
-/// Operation: clone + push, own call in the closure.
-fn child_stack(inline_stack: &[String], m: &syn::ItemMod) -> Vec<String> {
-    let dir = || inline_dir(m);
-    let mut nested = inline_stack.to_vec();
-    nested.push(dir());
-    nested
 }
 
 /// Files referenced by an explicit `#[cfg(test)] mod foo;` in a parent file —
@@ -313,13 +340,17 @@ fn direct_cfg_test_files(
 ) -> HashSet<String> {
     let is_cfg_test =
         |e: &ExternalMod<'_>| e.under_cfg_test || super::cfg_test::has_cfg_test(&e.item.attrs);
+    // A file only a test build's `cfg_attr(test, path = …)` names is one too.
+    let named = |path: &str, e: &ExternalMod<'_>| match is_cfg_test(e) {
+        true => resolver.resolve(path, &e.enclosing, e.item),
+        false => resolver.resolve_test_only(path, &e.enclosing, e.item),
+    };
     parsed
         .iter()
         .flat_map(|(path, file)| {
             external_mods(&file.items)
                 .into_iter()
-                .filter(&is_cfg_test)
-                .filter_map(|e| resolver.resolve(path, &e.inline_stack, e.item))
+                .flat_map(|e| named(path, &e))
                 .collect::<Vec<_>>()
         })
         .collect()
@@ -346,7 +377,7 @@ fn propagate_cfg_test_through_plain_mods(
             .flat_map(|(parent_path, file)| {
                 external_mods(&file.items)
                     .into_iter()
-                    .filter_map(|e| resolver.resolve(parent_path, &e.inline_stack, e.item))
+                    .flat_map(|e| resolver.resolve(parent_path, &e.enclosing, e.item))
                     .collect::<Vec<_>>()
             })
             .filter(|child| !set.contains(child))
