@@ -85,7 +85,11 @@ fn a_target_linked_to_another_package_s_file_keeps_its_package() {
     let dir = linked(&files, "../../second/src/x.rs", "checks/src/lib.rs");
     let read = alone(&dir.path().join("checks/src/lib.rs"));
     assert_eq!(kinds_of(&read, "t.rs"), [TargetKind::Test]);
-    let holding: Vec<_> = read.packages.iter().filter(|p| p.dir.is_empty()).collect();
+    let holding: Vec<_> = read
+        .packages
+        .iter()
+        .filter(|p| p.dir.as_deref() == Some(""))
+        .collect();
     assert_eq!(holding.len(), 1, "{holding:?}");
     assert_eq!(holding[0].dead_code.as_deref(), Some("allow"));
     let place = Some(("t.rs".to_string(), "checks/src/lib.rs".to_string()));
@@ -106,5 +110,5 @@ fn a_target_linked_outside_its_package_is_still_its_target() {
     );
     let read = alone(&dir.path().join("pkg/checks/src/lib.rs"));
     assert_eq!(kinds_of(&read, "t.rs"), [TargetKind::Test]);
-    assert!(read.packages.iter().any(|p| p.dir.is_empty()));
+    assert!(read.packages.iter().any(|p| p.dir.as_deref() == Some("")));
 }

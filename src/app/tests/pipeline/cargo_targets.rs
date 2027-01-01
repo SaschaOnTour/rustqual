@@ -16,13 +16,14 @@ fn target(kind: TargetKind, root: &str) -> CargoTarget {
         kind,
         root: root.to_string(),
         name: "probe".to_string(),
+        dead_code: None,
     }
 }
 
 /// A package in `dir` with `targets`.
 fn package_in(dir: &str, targets: Vec<CargoTarget>) -> CargoPackage {
     CargoPackage {
-        dir: dir.to_string(),
+        dir: Some(dir.to_string()),
         targets,
         dead_code: None,
     }
@@ -32,18 +33,29 @@ fn package_in(dir: &str, targets: Vec<CargoTarget>) -> CargoPackage {
 fn package(targets: Vec<CargoTarget>, dead_code: Option<&str>) -> CargoTargets {
     CargoTargets {
         packages: vec![CargoPackage {
-            dir: String::new(),
-            targets,
+            dir: Some(String::new()),
+            // The reader gives each target the level of its package.
+            targets: targets
+                .into_iter()
+                .map(|t| CargoTarget {
+                    dead_code: dead_code.map(str::to_string),
+                    ..t
+                })
+                .collect(),
             dead_code: dead_code.map(str::to_string),
         }],
         alone: None,
         manifest_dirs: None,
+        built_from: Vec::new(),
     }
 }
 
 /// The dead-code findings of `files`, as (name, kind), with `cargo` as the
 /// targets, or the path rules.
-fn dead(files: &[(&str, &str)], cargo: Option<CargoTargets>) -> Vec<(String, DryFindingKind)> {
+pub(super) fn dead(
+    files: &[(&str, &str)],
+    cargo: Option<CargoTargets>,
+) -> Vec<(String, DryFindingKind)> {
     let mut config = Config::default();
     config.cargo = cargo.map(Arc::new);
     let result = run_analysis(parsed(files), &config);
@@ -166,6 +178,7 @@ fn a_binary_another_package_mounts_is_a_target() {
         packages: vec![package_in("app", app), package_in("it", it)],
         alone: None,
         manifest_dirs: None,
+        built_from: Vec::new(),
     };
     assert_eq!(dead(&files, Some(cargo)), []);
 }

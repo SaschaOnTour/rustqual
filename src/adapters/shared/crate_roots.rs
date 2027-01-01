@@ -116,6 +116,10 @@ pub(crate) struct CrateRoots {
     listed: HashSet<String>,
     /// The `dead_code` level each listed package's `[lints]` gives.
     lints: HashMap<String, String>,
+    /// Each root metadata lists, with the `dead_code` level of the package
+    /// declaring it (`None` where it gives none, or where packages declaring
+    /// it give different ones): it decides for that file before any folder.
+    declared: HashMap<String, Option<String>>,
     /// The crate names of the libraries, and the directory names of those
     /// the path rules find.
     libraries: HashSet<String>,
@@ -146,7 +150,10 @@ impl CrateRoots {
             .into_iter()
             .filter(on_disk)
             .collect();
-        let listed: HashSet<String> = listed_packages.iter().map(|p| p.dir.clone()).collect();
+        let listed: HashSet<String> = listed_packages
+            .iter()
+            .filter_map(|p| p.dir.clone())
+            .collect();
         let packages: HashSet<String> = by_paths.union(&listed).cloned().collect();
         let places = Places {
             packages: &packages,
@@ -157,9 +164,10 @@ impl CrateRoots {
         let libraries = library_names(listed_packages, &roots, &guessed);
         let lints = listed_packages
             .iter()
-            .filter_map(|p| Some((p.dir.clone(), p.dead_code.clone()?)));
+            .filter_map(|p| Some((p.dir.clone()?, p.dead_code.clone()?)));
         Self {
             lints: lints.collect(),
+            declared: declared_lints(listed_packages),
             libraries,
             roots,
             packages,
@@ -224,7 +232,7 @@ impl CrateRoots {
     /// fixture, no targets of its own there).
     /// Operation: lookup, or the path rule.
     pub(crate) fn is_test_target(&self, path: &str) -> bool {
-        match nearest(path, &self.packages).is_some_and(|dir| self.listed.contains(dir)) {
+        match self.is_listed(path) {
             true => self
                 .roots
                 .get(path)
@@ -233,10 +241,12 @@ impl CrateRoots {
         }
     }
 
-    /// Whether a package cargo lists holds `path`: metadata decides for it.
+    /// Whether metadata decides for `path`: it lists it as a root, or a
+    /// package it lists holds it.
     /// Operation: lookup.
     pub(crate) fn is_listed(&self, path: &str) -> bool {
-        nearest(path, &self.packages).is_some_and(|dir| self.listed.contains(dir))
+        self.declared.contains_key(path)
+            || nearest(path, &self.packages).is_some_and(|dir| self.listed.contains(dir))
     }
 
     /// The package directories (`""` for the analysis root).
@@ -251,10 +261,14 @@ impl CrateRoots {
         nearest(path, &self.packages)
     }
 
-    /// What the `[lints]` of the package holding `path` say about
-    /// `dead_code`, where metadata lists it.
+    /// What the `[lints]` of the package declaring the root `path` say about
+    /// `dead_code`, where metadata lists it; for another file, those of the
+    /// package holding it.
     /// Operation: lookup.
     pub(crate) fn dead_code_lint(&self, path: &str) -> Option<&str> {
+        if let Some(declared) = self.declared.get(path) {
+            return declared.as_deref();
+        }
         let package = self.package_of(path)?;
         self.lints.get(package).map(String::as_str)
     }
@@ -280,7 +294,7 @@ impl CrateRoots {
     /// Whether metadata lists any package.
     /// Operation: emptiness check.
     pub(crate) fn listed_by_cargo(&self) -> bool {
-        !self.listed.is_empty()
+        !self.listed.is_empty() || !self.declared.is_empty()
     }
 }
 
@@ -304,7 +318,10 @@ impl Places<'_> {
         let mut roots = HashMap::new();
         let mut guessed = HashSet::new();
         for path in paths {
-            let covered = nearest(path, self.packages).is_some_and(|dir| self.listed.contains(dir));
+            // A root metadata lists is what it says, whatever folder holds it.
+            let declared = listed_roots.contains_key(path);
+            let covered = declared
+                || nearest(path, self.packages).is_some_and(|dir| self.listed.contains(dir));
             let kinds = match covered {
                 true => listed_roots.get(path).cloned().unwrap_or_default(),
                 false => path_kinds(path, self.by_paths),
@@ -331,6 +348,24 @@ fn listed_roots(packages: &[CargoPackage]) -> HashMap<&str, Vec<TargetKind>> {
             .push(target.kind);
         roots
     })
+}
+
+/// Each root the listed packages name, with the `dead_code` level of the
+/// package declaring it; `None` where packages declaring one root disagree.
+/// Operation: fold.
+fn declared_lints(packages: &[CargoPackage]) -> HashMap<String, Option<String>> {
+    let targets = packages.iter().flat_map(|p| &p.targets);
+    let mut levels: HashMap<String, Vec<Option<String>>> = HashMap::new();
+    for target in targets {
+        let entry = levels.entry(target.root.clone()).or_default();
+        entry.push(target.dead_code.clone());
+    }
+    let one = |(root, levels): (String, Vec<Option<String>>)| {
+        let agreed = levels.windows(2).all(|pair| pair[0] == pair[1]);
+        let level = levels.into_iter().next().flatten().filter(|_| agreed);
+        (root, level)
+    };
+    levels.into_iter().map(one).collect()
 }
 
 /// The crate names of the listed libraries, and the directory names of the

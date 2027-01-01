@@ -15,15 +15,35 @@ pub(super) fn newer_inputs(
     root: &Path,
     analysed: &[PathBuf],
     read: &ReadIndex,
+    built_from: Option<&[PathBuf]>,
 ) -> Vec<String> {
     let generated = read.base.join("target");
     let mut inputs = inputs_of(root, &generated, &[analysed, &read.files].concat());
     // The settings of every package of the workspace: a sister package's
-    // feature changes what a name means. And the roots of its targets as
-    // cargo finds them: a new test or binary may call what looked unused,
-    // a new `build.rs` set a `cfg`.
+    // feature changes what a name means. And the roots of its targets: a new
+    // test or binary may call what looked unused, a new `build.rs` set a
+    // `cfg`. As cargo says where it was asked, else as it finds them.
     let top = workspace_of(&read.base);
-    inputs.extend(settings_and_targets(project_files(&top)));
+    let files = project_files(&top);
+    let canonical = |path: &Path| path.canonicalize().ok();
+    match built_from {
+        Some(built_from) => {
+            // What cargo does not list (an excluded path dependency, the
+            // index's workspace where cargo answered for a nested project)
+            // is still judged by the path rules.
+            let listed: BTreeSet<PathBuf> =
+                built_from.iter().filter_map(|m| canonical(m)).collect();
+            let manifests = manifests_among(&files);
+            let unlisted = |file: &PathBuf| {
+                let manifest = nearest_manifest(file, &manifests);
+                manifest.is_none_or(|m| canonical(&m).is_none_or(|m| !listed.contains(&m)))
+            };
+            let guessed = settings_and_targets(files.clone());
+            let guessed = guessed.into_iter().filter(|f| !is_rust(f) || unlisted(f));
+            inputs.extend(guessed.chain(built_from.iter().cloned()));
+        }
+        None => inputs.extend(settings_and_targets(files)),
+    }
     let mut newer = files_newer_than(Path::new(path), root, &inputs);
     newer.sort();
     newer.dedup();
@@ -90,6 +110,27 @@ fn project_files(top: &Path) -> Vec<(String, PathBuf)> {
     files.map(named).collect()
 }
 
+/// Whether `file` is a Rust file.
+/// Operation: extension test.
+fn is_rust(file: &Path) -> bool {
+    file.extension().is_some_and(|e| e == "rs")
+}
+
+/// The manifests among `files`.
+/// Operation: filter.
+fn manifests_among(files: &[(String, PathBuf)]) -> BTreeSet<PathBuf> {
+    let files = files.iter().map(|(_, f)| f);
+    let manifests = files.filter(|f| f.file_name().is_some_and(|n| n == "Cargo.toml"));
+    manifests.cloned().collect()
+}
+
+/// The one of `manifests` nearest above `file`.
+/// Operation: search upwards.
+fn nearest_manifest(file: &Path, manifests: &BTreeSet<PathBuf>) -> Option<PathBuf> {
+    let above = file.ancestors().skip(1).map(|dir| dir.join("Cargo.toml"));
+    above.into_iter().find(|m| manifests.contains(m))
+}
+
 /// What a folder may say about how its code is built: its manifest, the
 /// settings of cargo, the versions of what it depends on and its compiler.
 const SETTINGS: [&str; 6] = [
@@ -121,7 +162,6 @@ fn settings_above(root: &Path) -> Vec<PathBuf> {
 /// hold directly or as `<name>/main.rs`.
 /// Operation: nearest package folder and path patterns.
 fn settings_and_targets(files: Vec<(String, PathBuf)>) -> Vec<PathBuf> {
-    let is_rust = |file: &Path| file.extension().is_some_and(|e| e == "rs");
     let packages: BTreeSet<&Path> = files
         .iter()
         .filter(|(_, file)| file.file_name().is_some_and(|n| n == "Cargo.toml"))

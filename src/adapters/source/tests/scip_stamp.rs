@@ -53,7 +53,7 @@ pub(super) fn lock(dir: &Path, packages: &[&str]) {
 /// cannot vouch for it.
 pub(super) fn refused(path: &str, root: &Path) -> Vec<String> {
     let paths = [path.to_string()];
-    let read = ScipIndex::read(&paths, root, &collect_rust_files(root));
+    let read = ScipIndex::read(&paths, root, &collect_rust_files(root), None);
     read.expect("an index").refused
 }
 
@@ -69,7 +69,7 @@ pub(super) fn later(path: &Path, seconds: u64) {
 
 pub(super) fn outdated(path: &str, root: &Path) -> Vec<String> {
     let paths = [path.to_string()];
-    let read = ScipIndex::read(&paths, root, &collect_rust_files(root));
+    let read = ScipIndex::read(&paths, root, &collect_rust_files(root), None);
     read.expect("an index").outdated
 }
 

@@ -13,6 +13,7 @@ mod call_graph;
 mod call_kinds;
 mod call_limits;
 mod call_resolution;
+mod cargo_declared;
 mod cargo_targets;
 mod components;
 mod coupling;

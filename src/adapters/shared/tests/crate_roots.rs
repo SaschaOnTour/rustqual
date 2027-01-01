@@ -11,9 +11,10 @@ fn listed(dir: &str, targets: &[(TargetKind, &str)]) -> CargoPackage {
         kind: *kind,
         root: root.to_string(),
         name: "probe".to_string(),
+        dead_code: None,
     };
     CargoPackage {
-        dir: dir.to_string(),
+        dir: Some(dir.to_string()),
         targets: targets.iter().map(target).collect(),
         dead_code: None,
     }
@@ -38,6 +39,7 @@ fn roots() -> CrateRoots {
         )],
         alone: None,
         manifest_dirs: None,
+        built_from: Vec::new(),
     };
     CrateRoots::of(FILES.iter().copied(), Some(&cargo))
 }
@@ -84,6 +86,7 @@ fn a_listed_library_is_named_by_its_crate_name() {
         )],
         alone: None,
         manifest_dirs: None,
+        built_from: Vec::new(),
     };
     let mut named = CrateRoots::of(["crates/my-core/src/lib.rs"].into_iter(), Some(&cargo))
         .libraries()

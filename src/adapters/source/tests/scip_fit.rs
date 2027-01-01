@@ -6,7 +6,7 @@ use crate::adapters::source::scip::ScipIndex;
 use std::path::Path;
 
 fn read(paths: &[String], root: &Path) -> Result<ScipIndex, String> {
-    ScipIndex::read(paths, root, &collect_rust_files(root))
+    ScipIndex::read(paths, root, &collect_rust_files(root), None)
 }
 
 /// Two projects beside each other, each with an index that knows its file.

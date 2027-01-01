@@ -44,7 +44,16 @@ package outside it (a `[lib] path = "extra/lib.rs"` beside a member in
 package folder. A directory holding packages (`crates/`) is theirs; a module
 the package around mounts into it by `#[path]` is judged there without that
 package's lint level, since which file a package mounts is known only from
-its own files. A package cargo does not list (a nested project, a
+its own files. A target cargo lists is the target it is and starts at the
+lint level of the package that declares it, wherever its file lies: in the
+folder of another package (`[[test]] path = "checks/src/lib.rs"` beside
+`checks/Cargo.toml`), in a sibling package, behind a linked folder, under a
+second link. Known limits: a `.rs` file a test module brings in with
+`include!` is judged as a file of its own, outside that module's test build;
+and a file that a nested project cargo does not list builds as its library
+while a package declares it as a test is judged as that test alone, since
+what the nested project builds is not in the metadata. A
+package cargo does not list (a nested project, a
 vendored crate, where its `Cargo.toml` stands) and a run without a
 `Cargo.toml` above it are read from the paths: `src/lib.rs`, `src/main.rs`, `src/bin/*`, and the files directly in a
 package's `tests/`, `examples/` and `benches/`. The paths guess: a file in

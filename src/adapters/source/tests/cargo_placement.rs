@@ -141,7 +141,7 @@ fn a_module_mounted_beside_a_member_loses_its_package_s_lints_known_limit() {
         assert!(found
             .packages
             .iter()
-            .all(|p| p.dir == "member" && p.dead_code.is_none()));
+            .all(|p| p.dir.as_deref() == Some("member") && p.dead_code.is_none()));
     }
 }
 

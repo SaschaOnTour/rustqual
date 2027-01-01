@@ -32,12 +32,21 @@ pub struct CargoTargets {
     /// anywhere else is none (`checks/src/main.rs` beside a `[[test]]` in
     /// `checks/src/lib.rs`). `None`: not known, the guesses stand.
     pub manifest_dirs: Option<std::collections::HashSet<String>>,
+    /// The workspace's manifest first, then every manifest of its packages
+    /// and the root of every target they build, as cargo writes them: what
+    /// an index of that workspace without a stamp is judged by, in place of
+    /// the path rules (a `build.rs` in a member folder named `target`, no
+    /// `tests/` where `autotests = false`).
+    pub built_from: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CargoPackage {
-    /// The directory of its `Cargo.toml`.
-    pub dir: String,
+    /// The directory of its `Cargo.toml`, as the analysis names it; `None`
+    /// for a package outside what the analysis names, there for a target of
+    /// it that is an analysed file (a sibling's `[[test]] path =
+    /// "../checks/src/lib.rs"` in a run over that file).
+    pub dir: Option<String>,
     pub targets: Vec<CargoTarget>,
     /// What `[lints.rust] dead_code` says, or `[workspace.lints]` through
     /// `lints.workspace = true`: `allow`, `warn`, `deny`, `forbid`, `expect`.
@@ -51,6 +60,9 @@ pub struct CargoTarget {
     pub root: String,
     /// The target's crate name (`my_lib` for `my-lib`).
     pub name: String,
+    /// What the `[lints]` of the package declaring it say about `dead_code`:
+    /// the target starts at that level, wherever its file lies.
+    pub dead_code: Option<String>,
 }
 
 /// What cargo builds a target as.
@@ -75,12 +87,13 @@ pub fn read(root: &Path, display: Option<&str>) -> Result<CargoTargets, String> 
     let manifest = manifest_above(root)?;
     let output = run_cargo(&manifest)?;
     let value: serde_json::Value = serde_json::from_slice(&output).map_err(failed)?;
-    match base_of(&value, root, display).package_above(&value) {
+    let base = base_of(&value, root, display);
+    match base.package_above(&value) {
         Some(dir) => Err(format!(
             "cargo places files of the analysed directory {} by the folder of the package at {dir}, outside it; analyse the package folder",
             root.display()
         )),
-        None => Ok(targets_of(&value, root, display)),
+        None => Ok(targets_of(&value, root, &base)),
     }
 }
 
@@ -94,12 +107,11 @@ fn base_of(value: &serde_json::Value, root: &Path, display: Option<&str>) -> Bas
 /// The packages and targets of `value` under `root`, named as the analysis
 /// names its files.
 /// Operation: JSON walk.
-fn targets_of(value: &serde_json::Value, root: &Path, display: Option<&str>) -> CargoTargets {
+fn targets_of(value: &serde_json::Value, root: &Path, base: &Base) -> CargoTargets {
     let workspace = value
         .get("workspace_root")
         .and_then(|v| v.as_str())
         .map(PathBuf::from);
-    let base = Base::new(root, workspace.as_deref(), display);
     let packages = value.get("packages").and_then(|v| v.as_array());
     let dirs = packages.into_iter().flatten().filter_map(|package| {
         let manifest = Path::new(package.get("manifest_path")?.as_str()?);
@@ -111,27 +123,56 @@ fn targets_of(value: &serde_json::Value, root: &Path, display: Option<&str>) -> 
     let workspace_lints = workspace.as_deref().and_then(workspace_dead_code);
     let packages = packages.into_iter().flatten().filter_map(|package| {
         let manifest = PathBuf::from(package.get("manifest_path")?.as_str()?);
-        let dir = base.relative_dir(manifest.parent()?, placed.as_deref())?;
+        let dir = base.relative_dir(manifest.parent()?, placed.as_deref());
+        let dead_code = package_dead_code(&manifest, workspace_lints.as_deref());
         let targets = package.get("targets").and_then(|v| v.as_array());
-        let targets = targets
+        let targets: Vec<CargoTarget> = targets
             .into_iter()
             .flatten()
-            .flat_map(|target| target_of(target, &base));
-        let dead_code = package_dead_code(&manifest, workspace_lints.as_deref());
+            .flat_map(|target| target_of(target, base, dead_code.as_deref()))
+            .collect();
+        // A package outside what the analysis names counts for its targets
+        // among the analysed files alone.
+        if dir.is_none() && targets.is_empty() {
+            return None;
+        }
         let depth = manifest.components().count();
         let package = CargoPackage {
             dir,
-            targets: targets.collect(),
+            targets,
             dead_code,
         };
         Some((depth, package))
     });
-    let manifest_dirs = root.is_dir().then(|| manifests::manifest_dirs(root));
+    let manifest_dirs = root.is_dir().then(|| base.links.manifest_dirs.clone());
     CargoTargets {
         packages: nearest_lints(packages.collect()),
         alone,
         manifest_dirs,
+        built_from: workspace
+            .map(|w| w.join("Cargo.toml"))
+            .into_iter()
+            .chain(built_from(value))
+            .collect(),
     }
+}
+
+/// Each manifest of `value`'s packages and each root of their targets.
+/// Operation: JSON walk.
+fn built_from(value: &serde_json::Value) -> Vec<PathBuf> {
+    let packages = value.get("packages").and_then(|v| v.as_array());
+    let files = |package: &serde_json::Value| {
+        let manifest = package.get("manifest_path").and_then(|v| v.as_str());
+        let targets = package.get("targets").and_then(|v| v.as_array());
+        let roots = targets.into_iter().flatten();
+        let roots = roots.filter_map(|t| t.get("src_path").and_then(|v| v.as_str()));
+        manifest
+            .into_iter()
+            .chain(roots)
+            .map(PathBuf::from)
+            .collect::<Vec<_>>()
+    };
+    packages.into_iter().flatten().flat_map(files).collect()
 }
 
 /// The packages, where several hold the one file a run looks at (each then
@@ -139,10 +180,12 @@ fn targets_of(value: &serde_json::Value, root: &Path, display: Option<&str>) -> 
 /// `[lints]` are the file's, or none are.
 /// Operation: maximum, then map.
 fn nearest_lints(packages: Vec<(usize, CargoPackage)>) -> Vec<CargoPackage> {
-    let holding = packages.iter().filter(|(_, p)| p.dir.is_empty());
+    let holding = packages
+        .iter()
+        .filter(|(_, p)| p.dir.as_deref() == Some(""));
     let nearest = holding.map(|(depth, _)| *depth).max();
     let lint_of = |(depth, mut package): (usize, CargoPackage)| {
-        if package.dir.is_empty() && Some(depth) != nearest {
+        if package.dir.as_deref() == Some("") && Some(depth) != nearest {
             package.dead_code = None;
         }
         package
@@ -151,9 +194,9 @@ fn nearest_lints(packages: Vec<(usize, CargoPackage)>) -> Vec<CargoPackage> {
 }
 
 /// One target: each kind it is built as, under each name the analysis gives
-/// its root.
+/// its root, at the lint level `dead_code` of the package declaring it.
 /// Operation: JSON reads.
-fn target_of(target: &serde_json::Value, base: &Base) -> Vec<CargoTarget> {
+fn target_of(target: &serde_json::Value, base: &Base, dead_code: Option<&str>) -> Vec<CargoTarget> {
     let root = target.get("src_path").and_then(|v| v.as_str());
     let roots = root.map_or_else(Vec::new, |path| base.names(Path::new(path)));
     let name = target
@@ -172,6 +215,7 @@ fn target_of(target: &serde_json::Value, base: &Base) -> Vec<CargoTarget> {
         kind,
         root: root.clone(),
         name: name.clone(),
+        dead_code: dead_code.map(str::to_string),
     };
     let each = roots
         .iter()
@@ -205,6 +249,9 @@ struct Base {
     /// following the file itself (a `tests/smoke.rs` that links elsewhere is
     /// in `tests/`).
     written: Option<PathBuf>,
+    /// In a run over a directory, what its walk finds: the folders holding a
+    /// manifest, and each linked `.rs` file by its name under the root.
+    links: manifests::Found,
 }
 
 impl Base {
@@ -221,10 +268,15 @@ impl Base {
             let folder = std::path::absolute(root).ok()?;
             Some(canonical(folder.parent()?)?.join(root.file_name()?))
         };
+        let links = match root_canon.is_dir() {
+            true => manifests::walk(root),
+            false => manifests::Found::default(),
+        };
         Self {
             root: root_canon,
             workspace,
             written: file.as_ref().and_then(|_| in_folder()),
+            links,
             file,
         }
     }
@@ -326,9 +378,10 @@ impl Base {
     /// Each name the analysis gives the file at `path`: the file a target
     /// names is that target under every name it is analysed by. In a run
     /// over one file, the file if it is the one at `path`, through links;
-    /// otherwise `path` under the root as written and, where a link leads
-    /// elsewhere under the root, where it leads (the walk reads a linked
-    /// file by its link's name and does not enter a linked folder).
+    /// otherwise `path` under the root as written, each link under the root
+    /// that leads to the same file, and, where a link leads elsewhere under
+    /// the root, where it leads (the walk reads a linked file by its link's
+    /// name and does not enter a linked folder).
     /// Operation: canonicalisation, lexical rebase.
     fn names(&self, path: &Path) -> Vec<String> {
         let real = std::fs::canonicalize(path).ok();
@@ -341,7 +394,10 @@ impl Base {
             Some(super::filesystem::slashed(rest))
         };
         let mut names: Vec<String> = self.relative(path).into_iter().collect();
+        let linked = real.as_ref().and_then(|real| self.links.linked.get(real));
+        names.extend(linked.into_iter().flatten().cloned());
         names.extend(real.and_then(under_root));
+        names.sort();
         names.dedup();
         names
     }

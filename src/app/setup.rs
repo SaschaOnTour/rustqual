@@ -19,13 +19,13 @@ pub(crate) fn setup_config(cli: &Cli) -> Result<Config, i32> {
     apply_cli_overrides(&mut config, cli);
     validate_config(&config)?;
     read_coverage_report(&mut config, cli)?;
-    read_index(&mut config, cli)?;
     read_cargo(&mut config, cli)?;
+    read_index(&mut config, cli)?;
     config.root = cli.path.clone();
     Ok(config)
 }
 
-/// `config` with the index, the crate targets and the coverage report as
+/// `config` with the crate targets, the index and the coverage report as
 /// they are now. Watch mode runs for as long as the code changes; the index
 /// is judged by its age, the targets are asked again (a `Cargo.toml` may
 /// have changed; where they are required and cargo cannot answer, the run
@@ -36,15 +36,15 @@ pub(crate) fn setup_config(cli: &Cli) -> Result<Config, i32> {
 /// Operation: clone and read, errors are only reported.
 pub(crate) fn with_current_inputs(config: &Config, path: &Path) -> Option<Config> {
     let mut config = config.clone();
-    let read = |config: &mut Config| config.read_index(path);
-    if let Err(error) = read(&mut config) {
-        eprintln!("Warning: {error}");
-    }
     let warning = config.read_cargo(path);
     let warning = warning.map_err(|error| eprintln!("Error: {error}")).ok()?;
     warning
         .iter()
         .for_each(|warning| eprintln!("Warning: {warning}"));
+    let read = |config: &mut Config| config.read_index(path);
+    if let Err(error) = read(&mut config) {
+        eprintln!("Warning: {error}");
+    }
     config.read_coverage_in_watch();
     let checked = check_coverage(&config);
     checked.map_err(|error| eprintln!("Error: {error}")).ok()?;

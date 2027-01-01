@@ -59,15 +59,22 @@ impl ScipIndex {
     /// Read the indexes at `paths` into one. Each is of another build, so a place
     /// may have a meaning in one only, or several. The files are named as seen
     /// from `root`, the directory under analysis, in which `analysed` lie.
+    /// `built_from`: what cargo says the workspace is built from, where it
+    /// was asked (`CargoTargets::built_from`).
     /// Operation: read, decode, compare the times, own calls in closures.
-    pub fn read(paths: &[String], root: &Path, analysed: &[PathBuf]) -> Result<Self, String> {
+    pub fn read(
+        paths: &[String],
+        root: &Path,
+        analysed: &[PathBuf],
+        built_from: Option<&[PathBuf]>,
+    ) -> Result<Self, String> {
         let mut reader = Reader::default();
         let mut foreign = Vec::new();
         let mut outdated = Vec::new();
         let mut refused = Vec::new();
         for path in paths {
             let read = read_one(&mut reader, path, root)?;
-            match newer_inputs(path, root, analysed, &read) {
+            match newer_inputs(path, root, analysed, &read, built_from) {
                 Ok(newer) => outdated.extend(newer),
                 Err(why) => refused.push(why),
             }

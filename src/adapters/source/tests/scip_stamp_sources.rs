@@ -247,3 +247,32 @@ fn a_document_gone_outdates_an_unstamped_index_without_cargo_too() {
     std::fs::remove_file(here.join("Cargo.lock")).expect("remove");
     assert_eq!(outdated(&path, &here), ["tests/gone.rs"]);
 }
+
+#[test]
+fn a_member_outside_the_indexed_folder_refuses_the_stamp() {
+    // `members = ["first", "../second"]`: an indexer lists no file of
+    // `second`, so a module of it could change unseen.
+    let (_dir, here, path) = project();
+    std::fs::remove_file(here.join("Cargo.toml")).expect("remove");
+    let ws = here.join("ws");
+    let first = ws.join("first");
+    let second = here.join("second");
+    for (dir, name) in [(&first, "first"), (&second, "second")] {
+        std::fs::create_dir_all(dir.join("src")).expect("a directory");
+        std::fs::write(dir.join("src/lib.rs"), "").expect("write");
+        package(dir, name);
+        std::fs::remove_file(dir.join("Cargo.lock")).expect("remove");
+        later(&dir.join("src/lib.rs"), 0);
+    }
+    let keyed = std::fs::read_to_string(second.join("Cargo.toml")).expect("read");
+    let keyed = keyed.replace("[package]\n", "[package]\nworkspace = \"../ws\"\n");
+    std::fs::write(second.join("Cargo.toml"), keyed).expect("write");
+    later(&second.join("Cargo.toml"), 0);
+    let members = "[workspace]\nmembers = [\"first\", \"../second\"]\n";
+    std::fs::write(ws.join("Cargo.toml"), members).expect("write");
+    later(&ws.join("Cargo.toml"), 0);
+    lock(&ws, &["first", "second"]);
+    index_of(&ws, &path, &["first/src/lib.rs"]);
+    let said = stamp(&path, &ws).expect_err("refused");
+    assert!(said.contains("outside the indexed folder"), "{said}");
+}

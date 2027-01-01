@@ -60,13 +60,7 @@ impl Harness {
             .collect();
         match names.as_slice() {
             [test] => self.bare && test == TEST,
-            [root, prelude, edition, test] => {
-                matches!(root.as_str(), "core" | "std")
-                    && prelude == "prelude"
-                    && PRELUDES.contains(&edition.as_str())
-                    && test == TEST
-            }
-            _ => false,
+            path => is_prelude_test(path),
         }
     }
 }
@@ -74,24 +68,55 @@ impl Harness {
 /// The preludes of the standard library.
 const PRELUDES: [&str; 5] = ["v1", "rust_2015", "rust_2018", "rust_2021", "rust_2024"];
 
-/// Whether a `use` gives the name `test`.
+/// Whether a `use` gives the name `test` to something other than the
+/// built-in attribute: one no build has gives nothing, and one of the
+/// prelude's `test` (`use core::prelude::v1::test;`) gives the built-in.
 struct TestUses(bool);
 
 impl<'ast> Visit<'ast> for TestUses {
     fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
-        self.0 |= gives_test(&node.tree);
+        let in_some_build = present(&node.attrs).can_hold();
+        self.0 |= in_some_build && gives_test(&node.tree, &mut Vec::new());
     }
 }
 
 // qual:recursive
-/// Whether `tree` gives the name `test`, as a leaf or a rename.
+/// Whether `tree`, under the path `above`, gives the name `test` to
+/// something other than the prelude's, as a leaf or a rename.
 /// Operation: tree walk.
-fn gives_test(tree: &syn::UseTree) -> bool {
+fn gives_test(tree: &syn::UseTree, above: &mut Vec<String>) -> bool {
+    let builtin = |above: &[String], name: &syn::Ident| {
+        let mut path: Vec<String> = above.to_vec();
+        path.push(name.unraw().to_string());
+        is_prelude_test(&path)
+    };
     match tree {
-        syn::UseTree::Path(path) => gives_test(&path.tree),
-        syn::UseTree::Group(group) => group.items.iter().any(gives_test),
-        syn::UseTree::Name(name) => name.ident.unraw() == TEST,
-        syn::UseTree::Rename(rename) => rename.rename.unraw() == TEST,
+        syn::UseTree::Path(path) => {
+            above.push(path.ident.unraw().to_string());
+            let gives = gives_test(&path.tree, above);
+            above.pop();
+            gives
+        }
+        syn::UseTree::Group(group) => group.items.iter().any(|t| gives_test(t, above)),
+        syn::UseTree::Name(name) => name.ident.unraw() == TEST && !builtin(above, &name.ident),
+        syn::UseTree::Rename(rename) => {
+            rename.rename.unraw() == TEST && !builtin(above, &rename.ident)
+        }
         syn::UseTree::Glob(_) => false,
+    }
+}
+
+/// Whether `path` is the built-in `test` through a prelude of the standard
+/// library: `core::prelude::v1::test`, `std::prelude::rust_2021::test`.
+/// Operation: segment comparison.
+fn is_prelude_test(path: &[String]) -> bool {
+    match path {
+        [root, prelude, edition, test] => {
+            matches!(root.as_str(), "core" | "std")
+                && prelude == "prelude"
+                && PRELUDES.contains(&edition.as_str())
+                && test == TEST
+        }
+        _ => false,
     }
 }

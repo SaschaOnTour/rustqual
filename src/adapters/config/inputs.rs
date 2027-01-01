@@ -16,11 +16,15 @@ use crate::adapters::source::scip_inputs;
 impl Config {
     /// Read the SCIP indexes, if any are configured, for an analysis of `root`.
     /// Without a readable one there is none, also where there was one before.
+    /// After `read_cargo`: an index without a stamp is judged by the targets
+    /// cargo names.
     /// Operation: conditional read, own call in the closure.
     pub fn read_index(&mut self, root: &Path) -> Result<(), String> {
         self.index = None;
         let files = || collect_filtered_files(root, self);
-        let read = |paths: &[String]| ScipIndex::read(paths, root, &files()).map(Arc::new);
+        let built_from = self.cargo.as_ref().map(|cargo| cargo.built_from.as_slice());
+        let read =
+            |paths: &[String]| ScipIndex::read(paths, root, &files(), built_from).map(Arc::new);
         let index = match self.scip_index.as_slice() {
             [] => None,
             paths => Some(read(paths)?),

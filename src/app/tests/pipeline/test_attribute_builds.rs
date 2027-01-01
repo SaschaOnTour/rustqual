@@ -50,6 +50,11 @@ fn an_attribute_of_one_s_own_named_test_keeps_its_item() {
     for (import, attribute) in [
         ("use mac::passthrough as test;\n", "test"),
         ("use mac::{test};\n", "test"),
+        // An import only some builds have still gives the name there.
+        (
+            "#[cfg(feature = \"x\")] use mac::passthrough as test;\n",
+            "test",
+        ),
         ("", "std::prelude::custom::test"),
     ] {
         let code = format!(
@@ -57,5 +62,28 @@ fn an_attribute_of_one_s_own_named_test_keeps_its_item() {
         );
         let (found, _) = judged(&code);
         assert!(found.is_empty(), "{attribute}: {found:?}");
+    }
+}
+
+#[test]
+fn an_import_of_test_no_build_has_or_of_the_prelude_s_leaves_the_built_in() {
+    // Neither gives `test` another meaning: `#[test]` is still the built-in,
+    // the test counts and the statement only a build without `test` has
+    // calls nothing.
+    let work = "pub fn compute() -> u8 { 1 }\n// qual:api\npub fn work() -> u8 { compute() }\n";
+    for import in [
+        "#[cfg(any())] use nowhere::test;\n",
+        "use core::prelude::v1::test;\n",
+        "use std::prelude::rust_2021::{test as test};\n",
+    ] {
+        let code = format!(
+            "{import}{work}#[test] fn ok() {{ #[cfg(not(test))] compute(); assert!(true); }}"
+        );
+        let (found, tq) = judged(&code);
+        assert!(found.is_empty(), "{import}: {found:?}");
+        assert!(
+            names(&tq, &["NoSut ok", "Untested compute"]),
+            "{import}: {tq:?}"
+        );
     }
 }

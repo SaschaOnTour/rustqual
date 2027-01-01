@@ -26,7 +26,7 @@ pub(super) fn targets(read: &CargoTargets) -> Vec<(String, TargetKind, String)> 
         .flat_map(|p| {
             p.targets
                 .iter()
-                .map(|t| (p.dir.clone(), t.kind, t.root.clone()))
+                .map(|t| (p.dir.clone().unwrap_or_default(), t.kind, t.root.clone()))
         })
         .collect();
     found.sort_by(|a, b| (&a.0, &a.2).cmp(&(&b.0, &b.2)));
@@ -72,7 +72,7 @@ fn the_targets_are_what_cargo_builds() {
         ],
         "`tests/input.rs` is no target with `autotests = false`"
     );
-    assert_eq!(read.packages[0].dir, "");
+    assert_eq!(read.packages[0].dir.as_deref(), Some(""));
     let lib = read.packages[0]
         .targets
         .iter()
@@ -125,7 +125,7 @@ fn a_lint_level_is_read_from_the_package_or_the_workspace() {
     let mut levels: Vec<_> = read
         .packages
         .iter()
-        .map(|p| (p.dir.as_str(), p.dead_code.as_deref()))
+        .map(|p| (p.dir.as_deref().unwrap_or_default(), p.dead_code.as_deref()))
         .collect();
     levels.sort();
     assert_eq!(
@@ -272,7 +272,10 @@ fn a_run_over_one_file_takes_the_lint_level_of_the_nearest_package() {
         );
         let file = dir.path().join("m/src/lib.rs");
         let read = read(&file, Some("m/src/lib.rs")).expect("cargo answers");
-        let holding = read.packages.iter().filter(|p| p.dir.is_empty());
+        let holding = read
+            .packages
+            .iter()
+            .filter(|p| p.dir.as_deref() == Some(""));
         let levels: Vec<_> = holding.filter_map(|p| p.dead_code.as_deref()).collect();
         assert_eq!(levels, [expected], "{outer} around {inner}");
     }

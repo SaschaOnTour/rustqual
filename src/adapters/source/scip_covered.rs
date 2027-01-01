@@ -54,12 +54,14 @@ const IN_CARGO_HOME: [&str; 2] = ["config", "config.toml"];
 
 /// The files a stamp of an index of the project at `base`, listing
 /// `documents`, covers. An error where cargo cannot describe the workspace,
-/// where it has no lock file, or where a local package outside it may be
-/// built into it: nothing would notice a change there.
+/// where it has no lock file, where a local package outside it may be
+/// built into it, or where a member lies outside the indexed folder (an
+/// indexer lists no file there, so nothing would notice a change there).
 /// Integration: cargo, then the three kinds of file.
 pub(super) fn covered(base: &Path, documents: &[String]) -> Result<Covered, String> {
     let inputs = build_inputs(base)?;
     local_packages_known(&inputs)?;
+    members_inside(base, &inputs)?;
     let documents = documents_of(base, documents, &inputs.target_directory);
     Ok(Covered {
         links: links_of(base, &inputs, documents.values())?,
@@ -168,6 +170,30 @@ fn local_packages_known(inputs: &BuildInputs) -> Result<(), String> {
         false => Err(format!(
             "{} lists local packages outside the workspace, which a stamp cannot cover: {}",
             lock.display(),
+            outside.join(", ")
+        )),
+    }
+}
+
+/// Every package of the workspace must lie in the folder the index was made
+/// of: an indexer lists no file outside it (`members = ["../second"]`), so a
+/// module of such a member could change unseen.
+/// Operation: filter over the manifests.
+fn members_inside(base: &Path, inputs: &BuildInputs) -> Result<(), String> {
+    let base = resolved(base);
+    let folder = |p: &super::cargo_metadata::LocalPackage| p.manifest.parent().map(resolved);
+    let outside: Vec<String> = inputs
+        .packages
+        .iter()
+        .filter_map(folder)
+        .filter(|dir| !dir.starts_with(&base))
+        .map(|dir| dir.display().to_string())
+        .collect();
+    match outside.is_empty() {
+        true => Ok(()),
+        false => Err(format!(
+            "members lie outside the indexed folder {}, whose files no index lists: {}",
+            base.display(),
             outside.join(", ")
         )),
     }

@@ -119,7 +119,12 @@ fn what_is_no_index_is_an_error() {
         let error = error.expect_err(what);
         assert!(error.contains("rust-analyzer scip"), "{what}: {error}");
     }
-    let missing = ScipIndex::read(&["/nowhere/index.scip".to_string()], Path::new("."), &[]);
+    let missing = ScipIndex::read(
+        &["/nowhere/index.scip".to_string()],
+        Path::new("."),
+        &[],
+        None,
+    );
     let missing = missing.expect_err("no file");
     assert!(missing.contains("/nowhere/index.scip"), "{missing}");
 }

@@ -232,7 +232,7 @@ fn crate_with_an_excluded_package(dir: &Path) -> (std::path::PathBuf, String) {
 /// taken for an index of other code.
 fn speaks_for_the_file_of_sub(path: &str, dir: &Path) -> bool {
     let sub = dir.join("moved/sub");
-    let read = ScipIndex::read(&[path.to_string()], &sub, &collect_rust_files(&sub));
+    let read = ScipIndex::read(&[path.to_string()], &sub, &collect_rust_files(&sub), None);
     let read = read.expect("an index");
     read.foreign.is_empty() && read.places("src/lib.rs").is_some()
 }
@@ -270,6 +270,7 @@ fn a_stamp_finds_a_moved_project_where_its_index_is() {
         std::slice::from_ref(&path),
         &moved,
         &collect_rust_files(&moved),
+        None,
     );
     let read = read.expect("an index");
     assert!(read.places("src/lib.rs").is_some());

@@ -47,11 +47,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of either holds; `dead-code` is `dead_code`, and where both spellings stand,
   the higher priority decides, at the same one the more permissive), and in a
   run over one file the level of the package nearest it. A root cargo lists is
-  the target it is wherever it lies (a `[[bin]]` in `tests/` is production code,
-  and `[[test]] path = "checks/src/lib.rs"` makes no package `checks`, nor does
-  a file beside it where no `Cargo.toml` stands), and a build script has no test
-  build. A target reached through a link is the file it names under every name
-  the analysis gives that file. A run over one file places it in its package
+  the target it is wherever it lies, at the level of the package declaring it
+  (a `[[bin]]` in `tests/` is production code, and `[[test]] path =
+  "checks/src/lib.rs"` makes no package `checks`, nor does a file beside it,
+  not even a `checks/Cargo.toml` of its own; a sibling's `[[test]] path =
+  "../checks/src/lib.rs"` is found in a run over that file), and a build script
+  has no test build. A target reached through a link is the file it names
+  under every name the analysis gives that file, a second link to it too. A run over one file places it in its package
   however it is named (a relative or an absolute path alike), where it stands,
   not where a link leads, with that package's lint level. A run over a
   directory whose files cargo places by a package outside it cannot name that
@@ -102,15 +104,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   this version (a link or a pipe is never opened), writes through a temporary
   file of its own and renames it, refuses before it writes any stamp, and reads
   no coverage report. Where the stamp says a file changed but the index written
-  again comes out the same, delete the stamp: the message says so. The stamp
+  again comes out the same, delete the stamp: the message says so. A workspace
+  with a member outside the indexed folder (`members = ["../second"]`) is not
+  stamped: an indexer lists no file there. The stamp
   covers the roots of every target (a new test, binary or build script changes
   it) and where every link in the workspace that leads to a listed document
   points (an index lists where a link led, not the link; links in hidden
   folders and in build output folders are not looked at); a link retargeted to a folder of older files is seen by
   the stamp only, and a change in a `path` dependency outside the workspace or
   in a file a build script reads (`rerun-if-changed`) by none: write the index
-  again then. Without a stamp, a new target root cargo finds by itself
-  (`build.rs`, `tests/x.rs`, `src/bin/x.rs`, …) outdates the index by its date.
+  again then. Without a stamp, a new target root outdates the index by its
+  date: as `cargo metadata` names them where it was asked (it is now read
+  before the index), so a new `build.rs` of a member in a folder named
+  `target` or hidden counts, and a file outside the analysed ones in `tests/`
+  where `autotests = false` does not; for a package cargo does not list (an
+  excluded path dependency) and without metadata, the files cargo would find
+  by their paths (`build.rs`, `tests/x.rs`, `src/bin/x.rs`, …).
   Without a stamp, a document the index lists that is gone outdates it, with or
   without cargo (not one in the default `target` folder of its project, which a
   `cargo clean` removes; a module in another folder named `target` counts), and the
@@ -266,8 +275,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `#[r#test]`, by its prelude path (`core|std::prelude::<edition>::test`), or
   given by a `cfg_attr` (`#[cfg_attr(not(test), test)]` leaves an ordinary
   function of test code); a bare `test` is not the built-in one in a file where
-  a `use` gives that name (`use mac::passthrough as test;`), which keeps the
-  item. A doc example counts wherever it stands, also on code no build has
+  a `use` some build has gives that name (`use mac::passthrough as test;`, not
+  `use core::prelude::v1::test;`), which keeps the item. A module of one's own
+  named `std` or `core` with a `prelude` is taken for the standard library's (a
+  known limit). A doc example counts wherever it stands, also on code no build has
   (`cargo test --doc` runs those of a `#[cfg(doctest)]` item; a known limit
   for `#[cfg(any())]`).
 - **Helpers of test code that only call each other or themselves are dead:**
@@ -279,7 +290,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A helper a file the index lists and the analysis does not read uses (an
   `include!`d file) starts the search for what tests reach, so what it calls
   is tested; a use the analysis reads is an edge, reached or not, so an
-  unreachable helper makes nothing tested with an index either. A function
+  unreachable helper makes nothing tested with an index either (a known limit:
+  the index does not tell an import there from a call). A function
   declared in a test's body that only calls itself is not reported without an
   index (rustc warns about it). Where the index reports what the names call used,
   the message says *its name is in use, but the index finds no use of this item

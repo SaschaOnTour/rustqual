@@ -144,6 +144,7 @@ pub(super) fn newer_inputs(
     root: &Path,
     analysed: &[PathBuf],
     read: &ReadIndex,
+    built_from: Option<&[PathBuf]>,
 ) -> Result<Vec<String>, String> {
     if let Some(why) = made_for_a_part(path, read) {
         return Err(why);
@@ -152,7 +153,7 @@ pub(super) fn newer_inputs(
         Trust::Fits => Ok(Vec::new()),
         Trust::Changed(names) => Ok(shown_again(&read.base, root, names)),
         Trust::Unstamped => {
-            let mut newer = scip_dates::newer_inputs(path, root, analysed, read);
+            let mut newer = scip_dates::newer_inputs(path, root, analysed, read, built_from);
             newer.extend(shown_again(&read.base, root, gone_documents(read)));
             newer.sort();
             newer.dedup();
