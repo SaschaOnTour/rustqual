@@ -31,11 +31,13 @@ the file decides, and the file is placed in it however it is named (relative or
 absolute). A root cargo lists is the target it is wherever it lies (a `[[bin]]`
 in `tests/` is production code, and `[[test]] path = "checks/src/lib.rs"` makes
 no package `checks`, nor does a `checks/src/main.rs` beside it where no
-`Cargo.toml` stands in `checks`), and a build script has no test build. A
-target reached through a link is the file it names under every name the
-analysis gives that file (a `tests/smoke.rs` that links elsewhere, a test in a
-linked folder), and a run over one file belongs to the package it is written
-in, with that package's lint level, wherever a link leads. A run over a
+`Cargo.toml` stands in `checks`), and a build script has no test build.
+Targets and package folders are read where the walk reads them: a folder
+through links (a member folder linking elsewhere in the workspace, a test in a
+linked folder), a file by the name cargo gives it, with its modules beside
+that name, as rustc finds them (a `tests/smoke.rs` linking to `ui/real.rs`
+mounts `tests/cases.rs`); a run over one file belongs to the package it is
+written in, with that package's lint level, wherever a link leads. A run over a
 directory whose files Cargo places by a package outside it cannot name that
 package's targets, modules and lint level: a directory inside a package that
 holds no package of its own (`rustqual src`), one that holds a target of a
@@ -49,7 +51,8 @@ lint level of the package that declares it, wherever its file lies: in the
 folder of another package (`[[test]] path = "checks/src/lib.rs"` beside
 `checks/Cargo.toml`), in a sibling package, behind a linked folder; where
 several packages declare one root at different levels, the most permissive
-counts. Known limits: a second link to a target file is not that target; a
+counts. Known limits: the file a link to a target leads to, under its own
+name, and a second link to it are not that target; a
 run over one file that a nearer project stands around is answered for that
 project, which may not know the target an outer package declares (analyse the
 outer package's folder); a `.rs` file a test module brings in with
@@ -70,7 +73,9 @@ fails (a broken manifest, a missing toolchain); `"required"` stops the run with
 exit code 2 then; `"off"` never asks for the targets. A SCIP stamp
 (`--stamp-index`) is written and checked through `cargo metadata` in every
 mode, and a stamped index is not used where cargo cannot answer; an index
-without a stamp is judged without cargo. The JSON summary says where the targets
+without a stamp is judged by the dates of what cargo names where it was asked
+(else by the paths), and, where cargo was asked, not used where code of its
+workspace lies outside the indexed folder. The JSON summary says where the targets
 came from (`crate_targets`: `cargo` or `paths`). Watch mode asks again on every
 run.
 

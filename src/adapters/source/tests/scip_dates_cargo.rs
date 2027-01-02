@@ -262,3 +262,55 @@ fn an_index_of_a_nested_workspace_is_not_judged_by_the_outer_one_s_targets() {
     let read = read.expect("an index");
     assert!(read.refused.is_empty(), "{:?}", read.refused);
 }
+
+#[cfg(unix)]
+#[test]
+fn code_outside_the_index_of_a_nested_workspace_keeps_it_from_use_in_a_run_around_it() {
+    // The analysis is of the package around `ws`: cargo answers for that
+    // one, and the index's own workspace is asked instead.
+    for how in OUTSIDE {
+        let (_dir, here, path) = project();
+        let ws = with_code_outside(&here, &path, how);
+        written_later(&here.join("src/lib.rs"), "pub fn f() {}", 0);
+        package(&here, "here");
+        let cargo = read(&here, None).expect("cargo answers");
+        let paths = [path.clone()];
+        let analysed = collect_rust_files(&here);
+        let read = ScipIndex::read(&paths, &here, &analysed, Some(&cargo.built_from));
+        let refused = read.expect("an index").refused;
+        let said = |why: &String| why.contains("outside the indexed folder");
+        assert!(
+            refused.iter().any(said),
+            "{how}: {refused:?} {}",
+            ws.display()
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_manifest_or_a_root_that_links_out_of_the_indexed_folder_is_no_code_there() {
+    // A manifest's folder is the package's, and what it says counts as a
+    // setting; a root's modules lie beside the name it is built by, its own
+    // contents are read through the link.
+    for file in ["Cargo.toml", "src/lib.rs"] {
+        let (dir, here, path) = project();
+        linked_out(&dir.path().join("elsewhere"), &here, file);
+        let cargo = read(&here, None).expect("cargo answers");
+        let paths = [path.clone()];
+        let analysed = collect_rust_files(&here);
+        let read = ScipIndex::read(&paths, &here, &analysed, Some(&cargo.built_from));
+        let read = read.expect("an index");
+        assert!(read.refused.is_empty(), "{file}: {:?}", read.refused);
+        assert!(stamp(&path, &here).is_ok(), "{file}");
+    }
+}
+
+/// `file` of the project at `here` moved to `elsewhere` and linked back.
+#[cfg(unix)]
+fn linked_out(elsewhere: &Path, here: &Path, file: &str) {
+    std::fs::create_dir_all(elsewhere).expect("a directory");
+    let name = elsewhere.join(file.replace('/', "_"));
+    std::fs::rename(here.join(file), &name).expect("move");
+    std::os::unix::fs::symlink(&name, here.join(file)).expect("a link");
+}

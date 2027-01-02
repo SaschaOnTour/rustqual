@@ -72,34 +72,42 @@ fn an_import_of_test_no_build_has_or_of_the_prelude_s_leaves_the_built_in() {
     // calls nothing.
     for import in [
         "#[cfg(any())] use nowhere::test;\n",
+        "#[cfg(any())] mod unused { use nowhere::test; }\n",
         "use core::prelude::v1::test;\n",
         "use std::prelude::rust_2021::{test as test};\n",
     ] {
-        let (found, tq) = judged(&with_a_test_gap(import));
-        assert!(found.is_empty(), "{import}: {found:?}");
-        assert!(
-            names(&tq, &["NoSut ok", "Untested compute"]),
-            "{import}: {tq:?}"
-        );
+        // A test no build has is gone, whatever its import.
+        after(import, &["NoSut ok", "Untested compute"], &["compute"]);
     }
 }
 
 #[test]
 fn an_import_of_test_elsewhere_in_the_file_hides_the_built_in_known_limit() {
     // Whether a `use` gives the name `test` is one answer for the whole
-    // file, read before code no build has is taken out, and by name only: an
-    // import in a module no build has, in another module, or of a type
-    // keeps `#[test]` from being read as the built-in. The statement only a
-    // build without `test` has then stays, and the gap is missed.
+    // file, by name only: an import in another module, or of a type, keeps
+    // `#[test]` from being read as the built-in. The statement only a build
+    // without `test` has then stays, and the gap is missed; a test no build
+    // has stays too, and is reported dead.
     for import in [
-        "#[cfg(any())] mod unused { use nowhere::test; }\n",
         "mod unrelated { use std::fmt::Debug as test; }\n",
         "use std::string::String as test;\n",
     ] {
-        let (found, tq) = judged(&with_a_test_gap(import));
-        assert!(found.is_empty(), "{import}: {found:?}");
-        assert!(names(&tq, &[]), "{import}: {tq:?}");
+        after(import, &[], &["gone"]);
     }
+}
+
+/// Checks that after `import`, a test gap (`with_a_test_gap`) gives no dead
+/// code and the test findings `gap`, and a test no build has that calls a
+/// function gives the dead code `gone`.
+fn after(import: &str, gap: &[&str], gone: &[&str]) {
+    let (found, tq) = judged(&with_a_test_gap(import));
+    assert!(
+        found.is_empty() && names(&tq, gap),
+        "{import}: {found:?} {tq:?}"
+    );
+    let test = "pub fn compute() {}\n#[cfg(not(test))] #[test] fn gone() { compute() }";
+    let (found, _) = judged(&format!("{import}{test}"));
+    assert!(names(&found, gone), "{import}: {found:?}");
 }
 
 /// `import`, then a test that runs nothing (its call is in a build without

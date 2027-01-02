@@ -8,18 +8,18 @@ use crate::adapters::source::cargo_metadata::read;
 use crate::domain::findings::DryFindingKind;
 
 /// A manifest of a package `name`, with `more` after its `[package]` table.
-fn manifest(name: &str, more: &str) -> String {
+pub(super) fn manifest(name: &str, more: &str) -> String {
     format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{more}")
 }
 
-const LIB: &str = "pub fn compute() {}\n// qual:api\npub fn work() { compute() }";
+pub(super) const LIB: &str = "pub fn compute() {}\n// qual:api\npub fn work() { compute() }";
 
 /// A test target's file: a helper it runs and a function nothing calls.
-const CHECKS: &str =
+pub(super) const CHECKS: &str =
     "fn missed() {}\nfn helper() { let _ = 1 + 1; }\n#[test] fn ok() { helper(); }";
 
 /// A fresh folder with `files`, canonical.
-fn folder(files: &[(&str, &str)]) -> (tempfile::TempDir, std::path::PathBuf) {
+pub(super) fn folder(files: &[(&str, &str)]) -> (tempfile::TempDir, std::path::PathBuf) {
     let dir = tempfile::Builder::new().prefix("test_").tempdir().unwrap();
     let here = std::fs::canonicalize(dir.path()).unwrap();
     for (path, text) in files {
@@ -32,7 +32,7 @@ fn folder(files: &[(&str, &str)]) -> (tempfile::TempDir, std::path::PathBuf) {
 
 /// The dead-code findings of the analysed `files`, as (name, kind), with
 /// what cargo answers for `root` (a file: named `display`).
-fn dead_with_cargo(
+pub(super) fn dead_with_cargo(
     root: &Path,
     display: Option<&str>,
     files: &[(&str, &str)],
@@ -40,11 +40,11 @@ fn dead_with_cargo(
     super::cargo_targets::dead(files, Some(read(root, display).expect("cargo answers")))
 }
 
-fn missed() -> Vec<(String, DryFindingKind)> {
+pub(super) fn missed() -> Vec<(String, DryFindingKind)> {
     vec![("missed".to_string(), DryFindingKind::DeadCodeUncalled)]
 }
 
-const ALLOW: &str = "[lints.rust]\ndead_code = \"allow\"\n";
+pub(super) const ALLOW: &str = "[lints.rust]\ndead_code = \"allow\"\n";
 
 const SMOKE: &str = "[[test]]\nname = \"smoke\"\npath = \"checks/src/lib.rs\"\n";
 
@@ -152,11 +152,12 @@ fn a_test_in_a_linked_folder_outside_its_package_is_its_in_a_run_over_it() {
 
 #[cfg(unix)]
 #[test]
-fn a_second_link_to_a_test_file_is_production_code_known_limit() {
+fn the_file_a_test_links_to_and_a_second_link_are_production_code_known_limit() {
     // `tests/smoke.rs` links to `src/fixture.rs`, and so does `src/linked.rs`:
-    // the analysis reads all three; the second link is no target (as a target
-    // its name started a module tree from its own folder, which pulled in a
-    // file cargo never builds), so `helper` is reported there as test-only.
+    // the analysis reads all three; neither the file the link leads to nor
+    // the second link is the target (as a target, a name starts a module tree
+    // from its own folder, which pulled in a file cargo never builds), so
+    // `helper` is reported there as test-only.
     let (_dir, here) = folder(&[
         ("Cargo.toml", &manifest("p", "")),
         ("src/lib.rs", LIB),
@@ -175,7 +176,8 @@ fn a_second_link_to_a_test_file_is_production_code_known_limit() {
     ];
     let found = dead_with_cargo(&here, None, &files);
     let uncalled = ("missed".to_string(), DryFindingKind::DeadCodeUncalled);
-    let mut expected = vec![("helper".to_string(), DryFindingKind::DeadCodeTestOnly)];
+    let test_only = ("helper".to_string(), DryFindingKind::DeadCodeTestOnly);
+    let mut expected = vec![test_only; 2];
     expected.extend(vec![uncalled; 3]);
     assert_eq!(found, expected);
 }

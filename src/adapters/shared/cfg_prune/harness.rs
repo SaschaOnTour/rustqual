@@ -74,6 +74,14 @@ const PRELUDES: [&str; 5] = ["v1", "rust_2015", "rust_2018", "rust_2021", "rust_
 struct TestUses(bool);
 
 impl<'ast> Visit<'ast> for TestUses {
+    fn visit_item(&mut self, node: &'ast syn::Item) {
+        // What no build has (`#[cfg(any())] mod m { use x::test; }`) gives
+        // nothing.
+        if present(super::super::item_shape::item_attrs(node)).can_hold() {
+            syn::visit::visit_item(self, node);
+        }
+    }
+
     fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
         let in_some_build = present(&node.attrs).can_hold();
         self.0 |= in_some_build && gives_test(&node.tree, &mut Vec::new());

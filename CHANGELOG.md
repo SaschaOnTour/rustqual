@@ -52,9 +52,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "checks/src/lib.rs"` makes no package `checks`, nor does a file beside it,
   not even a `checks/Cargo.toml` of its own; a sibling's `[[test]] path =
   "../checks/src/lib.rs"` is found in a run over that file), and a build script
-  has no test build. A target reached through a link is the file it names
-  under every name the analysis gives that file (a second link to it is not:
-  as a target it started a module tree in its own folder; a known limit). A run over one file places it in its package
+  has no test build. A target and a package folder are read where the walk
+  reads them: a folder through links (a member folder `sub` linking to
+  `physical`, a test in a linked folder), a file by the name cargo gives it,
+  whose modules rustc finds beside that name (`tests/smoke.rs` linking to
+  `ui/real.rs` mounts `tests/cases.rs`). The file such a link leads to, under
+  its own name, and a second link to it are not the target (a known limit:
+  as a target, a name starts a module tree in its own folder, which cargo
+  never builds). A run over one file places it in its package
   however it is named (a relative or an absolute path alike), where it stands,
   not where a link leads, with that package's lint level. A run over a
   directory whose files cargo places by a package outside it cannot name that
@@ -108,7 +113,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   again comes out the same, delete the stamp: the message says so. A workspace
   with code outside the indexed folder (a member beside it, a member folder
   that links there, a `[lib] path` there) is not stamped, and without a stamp
-  its index is not used where cargo was asked: an indexer lists no file there.
+  its index is not used where cargo was asked (for the index's own workspace,
+  also where the analysis is of a package around it): an indexer lists no file
+  there. A manifest or a target file that links elsewhere is no such code (a
+  manifest is a setting, a file's modules lie beside its name). A module
+  a `#[path]` or an `include!` brings in from outside the indexed folder is
+  none of this: neither a stamp nor the dates see a change there (a known
+  limit; keep the code of the workspace inside it).
   Where packages declaring one target root give different `dead_code` levels,
   the most permissive counts. The stamp
   covers the roots of every target (a new test, binary or build script changes
@@ -280,9 +291,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   given by a `cfg_attr` (`#[cfg_attr(not(test), test)]` leaves an ordinary
   function of test code); a bare `test` is not the built-in one in a file where
   a `use` some build has gives that name (`use mac::passthrough as test;`, not
-  `use core::prelude::v1::test;`), which keeps the item; known limits: that is
-  one answer for the whole file, by name, so an import in a module no build
-  has, in another module or of a type keeps it too (a missed finding), and a
+  `use core::prelude::v1::test;`; one in a module no build has gives nothing),
+  which keeps the item; known limits: that is one answer for the whole file,
+  by name, so an import in another module or of a type keeps it too (a gap
+  missed, and a test no build has reported dead), and a
   module of one's own named `std` or `core` with a `prelude` is taken for the
   standard library's. A doc example counts wherever it stands, also on code no build has
   (`cargo test --doc` runs those of a `#[cfg(doctest)]` item; a known limit

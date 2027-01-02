@@ -155,13 +155,8 @@ pub(super) fn newer_inputs(
         Trust::Fits => Ok(Vec::new()),
         Trust::Changed(names) => Ok(shown_again(&read.base, root, names)),
         Trust::Unstamped => {
-            // What cargo names outside the indexed folder, no index lists;
-            // cargo's answer counts where it is for the index's workspace
-            // (not for a `fuzz/` project indexed on its own).
-            let of_the_index = built_from.filter(|files| is_for(files, &read.base));
-            let outside =
-                of_the_index.map(|files| outside_the_index(&read.base, files.iter().cloned()));
-            outside.unwrap_or(Ok(()))?;
+            // What cargo names outside the indexed folder, no index lists.
+            built_from.map_or(Ok(()), |files| code_inside(&read.base, files))?;
             let mut newer = scip_dates::newer_inputs(path, root, analysed, read, built_from);
             newer.extend(shown_again(&read.base, root, gone_documents(read)));
             newer.sort();
@@ -173,6 +168,26 @@ pub(super) fn newer_inputs(
             scip_stamp::target(path)
         )),
         Trust::Refused(why) => Err(why),
+    }
+}
+
+/// Whether the code of the workspace of the index at `base` lies inside
+/// `base`: by cargo's `built_from` (manifests, each by its folder, and the
+/// roots of targets), where cargo answered for that workspace, else by
+/// asking cargo there (a nested workspace indexed on its own, in a run over
+/// the package around it); where cargo cannot answer there, nothing is
+/// known and nothing is refused.
+/// Operation: the check over cargo's answer, own calls in closures.
+fn code_inside(base: &Path, built_from: &[PathBuf]) -> Result<(), String> {
+    let folder = |path: &PathBuf| match path.file_name().is_some_and(|n| n == "Cargo.toml") {
+        true => path
+            .parent()
+            .map_or_else(|| path.clone(), Path::to_path_buf),
+        false => path.clone(),
+    };
+    match is_for(built_from, base) {
+        true => outside_the_index(base, built_from.iter().map(folder)),
+        false => super::scip_covered::members_of(base).unwrap_or(Ok(())),
     }
 }
 

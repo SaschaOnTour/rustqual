@@ -175,6 +175,14 @@ fn local_packages_known(inputs: &BuildInputs) -> Result<(), String> {
     }
 }
 
+/// Where cargo describes the workspace at `base`: whether its package
+/// folders and target roots lie inside `base` (`members_inside`).
+/// Operation: cargo's answer, then the check.
+pub(super) fn members_of(base: &Path) -> Option<Result<(), String>> {
+    let inputs = build_inputs(base).ok()?;
+    Some(members_inside(base, &inputs))
+}
+
 /// Every package of the workspace and every target root must lie in the
 /// folder the index was made of: an indexer lists no file outside it
 /// (`members = ["../second"]`, a member linked from elsewhere, `[lib] path =
@@ -189,15 +197,20 @@ fn members_inside(base: &Path, inputs: &BuildInputs) -> Result<(), String> {
     outside_the_index(base, paths)
 }
 
-/// An error naming those of `paths` that lie outside the folder `base`, both
-/// followed through links (a member folder that is a link to elsewhere lies
-/// where it leads).
+/// An error naming those of `paths` that lie outside the folder `base`:
+/// folders followed through links (a member folder that is a link to
+/// elsewhere lies where it leads), a file in its folder so followed, the file
+/// itself not (its modules lie beside the name it is built by, and its own
+/// contents are read through the link).
 /// Operation: filter.
 pub(super) fn outside_the_index(
     base: &Path,
     paths: impl Iterator<Item = PathBuf>,
 ) -> Result<(), String> {
-    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| resolved(path));
+    let real = |path: &Path| match path.is_dir() {
+        true => path.canonicalize().unwrap_or_else(|_| resolved(path)),
+        false => resolved(path),
+    };
     let base = real(base);
     let outside: Vec<String> = paths
         .filter(|path| !real(path).starts_with(&base))
