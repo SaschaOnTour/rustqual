@@ -159,6 +159,11 @@ const INCLUDES_BY_NAME: &[Case] = &[
         &[],
     ),
     (
+        "own_macro_forwarding_the_group",
+        &[("src/lib.rs", "#[cfg(test)] mod t { macro_rules! inc { ($args:tt) => { include! $args }; } fn helper() {} #[test] fn run() { inc!((\"a.inc\")); } }")],
+        &[],
+    ),
+    (
         "a_comparison_is_no_invocation",
         &[("src/lib.rs", "#[cfg(test)] mod t { macro_rules! nonzero { ($v:expr) => { { let include = $v; include != 0 } }; } fn helper() {} #[test] fn run() { assert!(nonzero!(1)); } }")],
         &["helper"],
