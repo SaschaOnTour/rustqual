@@ -294,11 +294,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   given by a `cfg_attr` (`#[cfg_attr(not(test), test)]` leaves an ordinary
   function of test code); a bare `test` is not the built-in one in a file where
   a `use` some build has gives that name (`use mac::passthrough as test;`, not
-  `use core::prelude::v1::test;`; one no build has, by its own conditions
-  and those of every node around it, gives nothing),
+  `use core::prelude::v1::test;`; one in an item no build has gives nothing),
   which keeps the item; known limits: that is one answer for the whole file,
-  by name, so an import in another module or of a type keeps it too (a gap
-  missed, and a test no build has reported dead), and a
+  by name, so an import in another module or of a type keeps it too, and so
+  does one no build has only by the conditions of the nodes around it
+  together or by one on a statement, method or arm (a gap missed, and a test
+  no build has reported dead), and a
   module of one's own named `std` or `core` with a `prelude` is taken for the
   standard library's. A doc example counts wherever it stands, also on code no build has
   (`cargo test --doc` runs those of a `#[cfg(doctest)]` item; a known limit

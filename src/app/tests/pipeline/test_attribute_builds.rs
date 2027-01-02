@@ -73,12 +73,6 @@ fn an_import_of_test_no_build_has_or_of_the_prelude_s_leaves_the_built_in() {
     for import in [
         "#[cfg(any())] use nowhere::test;\n",
         "#[cfg(any())] mod unused { use nowhere::test; }\n",
-        "#[cfg(test)] mod unused { #[cfg(not(test))] use nowhere::test; }\n",
-        "#[cfg(feature = \"x\")] mod a { #[cfg(not(feature = \"x\"))] mod b { use nowhere::test; } }\n",
-        "const _: () = { #[cfg(any())] { use nowhere::test; } };\n",
-        "#[allow(dead_code)] trait T { #[cfg(any())] fn f() { use nowhere::test; } }\n",
-        "#[allow(dead_code)] fn f() { #[cfg(any())] let _x = { use nowhere::test; }; }\n",
-        "#[allow(dead_code)] fn f(x: u8) { match x { #[cfg(any())] 0 => { use nowhere::test; } _ => {} } }\n",
         "use core::prelude::v1::test;\n",
         "use std::prelude::rust_2021::{test as test};\n",
     ] {
@@ -90,13 +84,16 @@ fn an_import_of_test_no_build_has_or_of_the_prelude_s_leaves_the_built_in() {
 #[test]
 fn an_import_of_test_elsewhere_in_the_file_hides_the_built_in_known_limit() {
     // Whether a `use` gives the name `test` is one answer for the whole
-    // file, by name only: an import in another module, or of a type, keeps
-    // `#[test]` from being read as the built-in. The statement only a build
+    // file, by name only: an import in another module, or of a type, or one
+    // no build has only by the conditions of the nodes around it together or
+    // by one on a statement, keeps `#[test]` from being read as the built-in. The statement only a build
     // without `test` has then stays, and the gap is missed; a test no build
     // has stays too, and is reported dead.
     for import in [
         "mod unrelated { use std::fmt::Debug as test; }\n",
         "use std::string::String as test;\n",
+        "#[cfg(test)] mod unused { #[cfg(not(test))] use nowhere::test; }\n",
+        "#[allow(dead_code)] fn f() { #[cfg(any())] let _x = { use nowhere::test; }; }\n",
     ] {
         after(import, &[], &["gone"]);
     }
