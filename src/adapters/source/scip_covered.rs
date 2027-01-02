@@ -175,14 +175,6 @@ fn local_packages_known(inputs: &BuildInputs) -> Result<(), String> {
     }
 }
 
-/// Where cargo describes the workspace at `base`: whether its package
-/// folders and target roots lie inside `base` (`members_inside`).
-/// Operation: cargo's answer, then the check.
-pub(super) fn members_of(base: &Path) -> Option<Result<(), String>> {
-    let inputs = build_inputs(base).ok()?;
-    Some(members_inside(base, &inputs))
-}
-
 /// Every package of the workspace and every target root must lie in the
 /// folder the index was made of: an indexer lists no file outside it
 /// (`members = ["../second"]`, a member linked from elsewhere, `[lib] path =

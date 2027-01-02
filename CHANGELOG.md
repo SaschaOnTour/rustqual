@@ -59,7 +59,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ui/real.rs` mounts `tests/cases.rs`). The file such a link leads to, under
   its own name, and a second link to it are not the target (a known limit:
   as a target, a name starts a module tree in its own folder, which cargo
-  never builds). A run over one file places it in its package
+  never builds). A module in a linked folder (`tests/cases` linking to `ui`)
+  is read where the link leads, as the walk enters no linked folder, and
+  judged there (a known limit). A run over one file places it in its package
   however it is named (a relative or an absolute path alike), where it stands,
   not where a link leads, with that package's lint level. A run over a
   directory whose files cargo places by a package outside it cannot name that
@@ -114,12 +116,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with code outside the indexed folder (a member beside it, a member folder
   that links there, a `[lib] path` there) is not stamped, and without a stamp
   its index is not used where cargo was asked (for the index's own workspace,
-  also where the analysis is of a package around it): an indexer lists no file
-  there. A manifest or a target file that links elsewhere is no such code (a
+  also where the analysis is of a package around it, whose dates then go by
+  cargo's answer for that workspace too): an indexer lists no file there. A manifest or a target file that links elsewhere is no such code (a
   manifest is a setting, a file's modules lie beside its name). A module
-  a `#[path]` or an `include!` brings in from outside the indexed folder is
-  none of this: neither a stamp nor the dates see a change there (a known
-  limit; keep the code of the workspace inside it).
+  that lies outside the indexed folder by any other way (a `#[path]`, an
+  `include!`, a module file or folder that links there) is none of this:
+  neither a stamp nor the dates see a change there (a known limit; keep the
+  code of the workspace inside it).
   Where packages declaring one target root give different `dead_code` levels,
   the most permissive counts. The stamp
   covers the roots of every target (a new test, binary or build script changes
@@ -291,7 +294,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   given by a `cfg_attr` (`#[cfg_attr(not(test), test)]` leaves an ordinary
   function of test code); a bare `test` is not the built-in one in a file where
   a `use` some build has gives that name (`use mac::passthrough as test;`, not
-  `use core::prelude::v1::test;`; one in a module no build has gives nothing),
+  `use core::prelude::v1::test;`; one no build has, by its own conditions
+  and those of every node around it, gives nothing),
   which keeps the item; known limits: that is one answer for the whole file,
   by name, so an import in another module or of a type keeps it too (a gap
   missed, and a test no build has reported dead), and a

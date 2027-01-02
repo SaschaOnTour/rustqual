@@ -138,7 +138,8 @@ fn targets_of(value: &serde_json::Value, root: &Path, base: &Base) -> CargoTarge
         if dir.is_none() && targets.is_empty() {
             return None;
         }
-        let depth = manifest.components().count();
+        // How deep the folder lies where links lead, as `placed` compares.
+        let depth = base.real(manifest.parent()?).components().count();
         let package = CargoPackage {
             dir,
             targets,

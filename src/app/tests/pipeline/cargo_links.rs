@@ -4,6 +4,7 @@
 
 use super::cargo_declared::{dead_with_cargo, folder, manifest, missed, ALLOW, CHECKS, LIB};
 use crate::adapters::source::cargo_metadata::read;
+use crate::domain::findings::DryFindingKind;
 
 #[cfg(unix)]
 #[test]
@@ -119,4 +120,65 @@ fn a_target_file_linking_out_of_the_analysed_folder_is_still_a_target_reaching_i
     ]);
     std::os::unix::fs::symlink("../../outside.rs", here.join("sub/src/lib.rs")).unwrap();
     assert!(read(&here.join("sub"), None).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_run_over_a_module_takes_the_level_of_the_deepest_folder_holding_it_where_links_lead() {
+    // The member `parent` is listed through a long link, `child` lies in
+    // its folder and allows dead code: the file is `child`'s, whatever the
+    // link's length.
+    let root =
+        "[workspace]\nmembers = [\"parents/links/current/owner\", \"packages/parent/child\"]\n";
+    let child = manifest("child", ALLOW);
+    let extra = "fn extra() {}";
+    let (_dir, here) = folder(&[
+        ("Cargo.toml", root),
+        ("packages/parent/Cargo.toml", &manifest("parent", "")),
+        ("packages/parent/src/lib.rs", LIB),
+        ("packages/parent/child/Cargo.toml", &child),
+        ("packages/parent/child/src/lib.rs", "mod extra;"),
+        ("packages/parent/child/src/extra.rs", extra),
+    ]);
+    std::fs::create_dir_all(here.join("parents/links/current")).unwrap();
+    let link = here.join("parents/links/current/owner");
+    std::os::unix::fs::symlink("../../../packages/parent", link).unwrap();
+    let file = here.join("packages/parent/child/src/extra.rs");
+    assert_eq!(
+        dead_with_cargo(&file, Some("t.rs"), &[("t.rs", extra)]),
+        vec![]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_module_in_a_linked_folder_is_judged_where_the_link_leads_known_limit() {
+    // `tests/link` links to `src`, and the test mounts `link/cases.rs`: the
+    // walk does not enter a linked folder, so the module is read as
+    // `src/cases.rs`, a file nothing mounts there, and what only the test
+    // calls is reported test-only.
+    let member = manifest(
+        "p",
+        "autotests = false\n[[test]]\nname = \"smoke\"\npath = \"tests/smoke.rs\"\n",
+    );
+    let smoke = "#[path = \"link/cases.rs\"] mod cases;\n#[test] fn ok() { cases::fill(); }";
+    let cases = "fn unused() {}\npub fn fill() { let _ = 1 + 1; }";
+    let (_dir, here) = folder(&[
+        ("Cargo.toml", &member),
+        ("src/lib.rs", LIB),
+        ("src/cases.rs", cases),
+        ("tests/smoke.rs", smoke),
+    ]);
+    std::os::unix::fs::symlink("../src", here.join("tests/link")).unwrap();
+    let files = [
+        ("src/lib.rs", LIB),
+        ("src/cases.rs", cases),
+        ("tests/smoke.rs", smoke),
+    ];
+    let found = dead_with_cargo(&here, None, &files);
+    let expected = vec![
+        ("fill".to_string(), DryFindingKind::DeadCodeTestOnly),
+        ("unused".to_string(), DryFindingKind::DeadCodeUncalled),
+    ];
+    assert_eq!(found, expected);
 }

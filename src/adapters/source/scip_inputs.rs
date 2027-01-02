@@ -155,9 +155,14 @@ pub(super) fn newer_inputs(
         Trust::Fits => Ok(Vec::new()),
         Trust::Changed(names) => Ok(shown_again(&read.base, root, names)),
         Trust::Unstamped => {
-            // What cargo names outside the indexed folder, no index lists.
-            built_from.map_or(Ok(()), |files| code_inside(&read.base, files))?;
-            let mut newer = scip_dates::newer_inputs(path, root, analysed, read, built_from);
+            // What cargo names for the index's workspace: nothing of it
+            // may lie outside the indexed folder, which no index lists.
+            let of_index = built_from.and_then(|files| of_the_index(&read.base, files));
+            of_index
+                .as_deref()
+                .map_or(Ok(()), |files| code_inside(&read.base, files))?;
+            let mut newer =
+                scip_dates::newer_inputs(path, root, analysed, read, of_index.as_deref());
             newer.extend(shown_again(&read.base, root, gone_documents(read)));
             newer.sort();
             newer.dedup();
@@ -171,24 +176,39 @@ pub(super) fn newer_inputs(
     }
 }
 
-/// Whether the code of the workspace of the index at `base` lies inside
-/// `base`: by cargo's `built_from` (manifests, each by its folder, and the
-/// roots of targets), where cargo answered for that workspace, else by
-/// asking cargo there (a nested workspace indexed on its own, in a run over
-/// the package around it); where cargo cannot answer there, nothing is
-/// known and nothing is refused.
-/// Operation: the check over cargo's answer, own calls in closures.
-fn code_inside(base: &Path, built_from: &[PathBuf]) -> Result<(), String> {
+/// What cargo builds the workspace of the index at `base` from (its
+/// manifest first, then each package's manifest and target roots): the
+/// analysis's `built_from` where cargo answered for that workspace, else
+/// cargo's answer there (a nested workspace indexed on its own, in a run
+/// over the package around it); none where cargo cannot answer there, and
+/// the path rules judge its dates.
+/// Operation: comparison, cargo's answer in a closure.
+fn of_the_index(base: &Path, built_from: &[PathBuf]) -> Option<Vec<PathBuf>> {
+    let asked = || {
+        let inputs = super::cargo_metadata::build_inputs(base).ok()?;
+        let packages = inputs.packages.into_iter();
+        let files = packages.flat_map(|p| std::iter::once(p.manifest).chain(p.target_roots));
+        let manifest = inputs.workspace_root.join("Cargo.toml");
+        Some(std::iter::once(manifest).chain(files).collect())
+    };
+    match is_for(built_from, base) {
+        true => Some(built_from.to_vec()),
+        false => asked(),
+    }
+}
+
+/// Whether the code of the workspace of the index at `base`, as cargo
+/// builds it from `files` (manifests, each by its folder, and target roots),
+/// lies inside `base`.
+/// Operation: the check, a closure.
+fn code_inside(base: &Path, files: &[PathBuf]) -> Result<(), String> {
     let folder = |path: &PathBuf| match path.file_name().is_some_and(|n| n == "Cargo.toml") {
         true => path
             .parent()
             .map_or_else(|| path.clone(), Path::to_path_buf),
         false => path.clone(),
     };
-    match is_for(built_from, base) {
-        true => outside_the_index(base, built_from.iter().map(folder)),
-        false => super::scip_covered::members_of(base).unwrap_or(Ok(())),
-    }
+    outside_the_index(base, files.iter().map(folder))
 }
 
 /// Whether cargo's `built_from`, the workspace's manifest first, is of the

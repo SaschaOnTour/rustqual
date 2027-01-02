@@ -73,6 +73,12 @@ fn an_import_of_test_no_build_has_or_of_the_prelude_s_leaves_the_built_in() {
     for import in [
         "#[cfg(any())] use nowhere::test;\n",
         "#[cfg(any())] mod unused { use nowhere::test; }\n",
+        "#[cfg(test)] mod unused { #[cfg(not(test))] use nowhere::test; }\n",
+        "#[cfg(feature = \"x\")] mod a { #[cfg(not(feature = \"x\"))] mod b { use nowhere::test; } }\n",
+        "const _: () = { #[cfg(any())] { use nowhere::test; } };\n",
+        "#[allow(dead_code)] trait T { #[cfg(any())] fn f() { use nowhere::test; } }\n",
+        "#[allow(dead_code)] fn f() { #[cfg(any())] let _x = { use nowhere::test; }; }\n",
+        "#[allow(dead_code)] fn f(x: u8) { match x { #[cfg(any())] 0 => { use nowhere::test; } _ => {} } }\n",
         "use core::prelude::v1::test;\n",
         "use std::prelude::rust_2021::{test as test};\n",
     ] {

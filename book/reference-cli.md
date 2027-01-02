@@ -52,7 +52,9 @@ folder of another package (`[[test]] path = "checks/src/lib.rs"` beside
 `checks/Cargo.toml`), in a sibling package, behind a linked folder; where
 several packages declare one root at different levels, the most permissive
 counts. Known limits: the file a link to a target leads to, under its own
-name, and a second link to it are not that target; a
+name, and a second link to it are not that target; a module in a linked
+folder is read where the link leads, since the walk enters no linked folder,
+and judged there; a
 run over one file that a nearer project stands around is answered for that
 project, which may not know the target an outer package declares (analyse the
 outer package's folder); a `.rs` file a test module brings in with

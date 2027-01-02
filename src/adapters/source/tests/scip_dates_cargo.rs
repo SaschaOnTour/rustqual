@@ -314,3 +314,35 @@ fn linked_out(elsewhere: &Path, here: &Path, file: &str) {
     std::fs::rename(here.join(file), &name).expect("move");
     std::os::unix::fs::symlink(&name, here.join(file)).expect("a link");
 }
+
+#[test]
+fn the_dates_of_a_nested_workspace_s_index_go_by_cargo_s_answer_there() {
+    // `nested` is a workspace of its own inside the analysed package: its
+    // library in a hidden folder the walk passes over counts, a file in
+    // `tests/` no target builds (`autotests = false`) does not.
+    let (_dir, here, _path) = project();
+    let nested = here.join("nested");
+    written_later(&nested.join(".private/pick.rs"), "", 0);
+    let manifest = "[package]\nname = \"inner\"\nversion = \"0.1.0\"\nedition = \"2021\"\nautotests = false\n[lib]\npath = \".private/pick.rs\"\n[workspace]\nmembers = [\".\"]\n";
+    std::fs::write(nested.join("Cargo.toml"), manifest).expect("write");
+    later(&nested.join("Cargo.toml"), 0);
+    lock(&nested, &["inner"]);
+    let path = nested.join("index.scip").display().to_string();
+    // The index lists another file: an indexer lists where a linked root
+    // leads, or nothing for a root that is no `.rs` file.
+    written_later(&nested.join("keep.rs"), "", 0);
+    index_of(&nested, &path, &["keep.rs"]);
+    written_later(&nested.join(".private/pick.rs"), "pub fn pick() {}", 5);
+    written_later(&nested.join("tests/unused.rs"), "", 5);
+    let cargo = read(&here, None).expect("cargo answers");
+    let unbuilt = |file: &std::path::PathBuf| !file.ends_with("tests/unused.rs");
+    let analysed: Vec<_> = collect_rust_files(&here)
+        .into_iter()
+        .filter(unbuilt)
+        .collect();
+    let paths = [path.clone()];
+    let read = ScipIndex::read(&paths, &here, &analysed, Some(&cargo.built_from));
+    let outdated = read.expect("an index").outdated;
+    let named = |end: &str| outdated.iter().any(|name| name.ends_with(end));
+    assert!(named("pick.rs") && !named("unused.rs"), "{outdated:?}");
+}

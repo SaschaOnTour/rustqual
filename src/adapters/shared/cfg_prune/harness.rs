@@ -6,6 +6,7 @@ use syn::visit::Visit;
 
 use super::super::cfg_formula::{Formula, TEST};
 use super::super::cfg_test::{cfg_attr_parts, present};
+use super::super::item_shape;
 
 /// What names the built-in `#[test]` in one file.
 pub(super) struct Harness {
@@ -18,9 +19,12 @@ pub(super) struct Harness {
 impl Harness {
     /// Operation: one walk over the file's `use`s.
     pub(super) fn of(file: &syn::File) -> Self {
-        let mut uses = TestUses(false);
+        let mut uses = TestUses {
+            found: false,
+            under: present(&file.attrs),
+        };
         uses.visit_file(file);
-        Self { bare: !uses.0 }
+        Self { bare: !uses.found }
     }
 
     /// When a node with `attrs` is there: its `cfg`s, and `test` where it
@@ -71,20 +75,62 @@ const PRELUDES: [&str; 5] = ["v1", "rust_2015", "rust_2018", "rust_2021", "rust_
 /// Whether a `use` gives the name `test` to something other than the
 /// built-in attribute: one no build has gives nothing, and one of the
 /// prelude's `test` (`use core::prelude::v1::test;`) gives the built-in.
-struct TestUses(bool);
+struct TestUses {
+    found: bool,
+    /// Where the node being visited is: the conditions of every node around
+    /// it, together (`#[cfg(test)] mod m { #[cfg(not(test))] use x::test; }`
+    /// is in no build).
+    under: Formula,
+}
 
+impl TestUses {
+    /// `visit` under the condition of `attrs` too, not at all where no build
+    /// has the node.
+    /// Operation: formula, then the walk.
+    fn within(&mut self, attrs: &[syn::Attribute], visit: impl FnOnce(&mut Self)) {
+        let here = self.under.clone().and(present(attrs));
+        if here.can_hold() {
+            let outer = std::mem::replace(&mut self.under, here);
+            visit(self);
+            self.under = outer;
+        }
+    }
+}
+
+/// Every node that carries attributes and may hold a `use`.
 impl<'ast> Visit<'ast> for TestUses {
     fn visit_item(&mut self, node: &'ast syn::Item) {
-        // What no build has (`#[cfg(any())] mod m { use x::test; }`) gives
-        // nothing.
-        if present(super::super::item_shape::item_attrs(node)).can_hold() {
-            syn::visit::visit_item(self, node);
-        }
+        let attrs = item_shape::item_attrs(node);
+        self.within(attrs, |v| syn::visit::visit_item(v, node));
+    }
+
+    fn visit_impl_item(&mut self, node: &'ast syn::ImplItem) {
+        let attrs = item_shape::impl_item_attrs(node);
+        self.within(attrs, |v| syn::visit::visit_impl_item(v, node));
+    }
+
+    fn visit_trait_item(&mut self, node: &'ast syn::TraitItem) {
+        let attrs = item_shape::trait_item_attrs(node);
+        self.within(attrs, |v| syn::visit::visit_trait_item(v, node));
+    }
+
+    fn visit_stmt(&mut self, node: &'ast syn::Stmt) {
+        let attrs = item_shape::stmt_attrs(node);
+        self.within(attrs, |v| syn::visit::visit_stmt(v, node));
+    }
+
+    fn visit_expr(&mut self, node: &'ast syn::Expr) {
+        let attrs = item_shape::expr_attrs(node);
+        self.within(attrs, |v| syn::visit::visit_expr(v, node));
+    }
+
+    fn visit_arm(&mut self, node: &'ast syn::Arm) {
+        self.within(&node.attrs, |v| syn::visit::visit_arm(v, node));
     }
 
     fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
-        let in_some_build = present(&node.attrs).can_hold();
-        self.0 |= in_some_build && gives_test(&node.tree, &mut Vec::new());
+        // Reached through `visit_item`, under its own condition too.
+        self.found |= gives_test(&node.tree, &mut Vec::new());
     }
 }
 
