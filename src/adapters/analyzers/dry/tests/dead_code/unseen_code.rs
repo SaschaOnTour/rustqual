@@ -158,6 +158,11 @@ const INCLUDES_BY_NAME: &[Case] = &[
         &[("src/lib.rs", "#[cfg(test)] mod t { fn helper() -> u8 { 1 } #[test] fn run() { assert_eq!(core::include!(\"a.inc\"), 1); } }")],
         &[],
     ),
+    (
+        "a_comparison_is_no_invocation",
+        &[("src/lib.rs", "#[cfg(test)] mod t { macro_rules! nonzero { ($v:expr) => { { let include = $v; include != 0 } }; } fn helper() {} #[test] fn run() { assert!(nonzero!(1)); } }")],
+        &["helper"],
+    ),
 ];
 
 #[test]

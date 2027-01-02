@@ -86,6 +86,7 @@ fn a_stamp_of_another_index_keeps_the_index_from_use_until_it_is_stamped_again()
     assert!(refused(&path, &here).is_empty());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_name_is_stamped_as_it_is() {
     let (_dir, here, path) = project();

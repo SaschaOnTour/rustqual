@@ -94,12 +94,14 @@ struct Scope<'a> {
 }
 
 /// The walk's shared state: the parsed ASTs, the shared module resolver, the
-/// scopes already visited, and the facts gathered so far. Bundled so the
-/// traversal functions carry one context instead of five parameters.
+/// scopes already visited, the files on the way down to the current one, and
+/// the facts gathered so far. Bundled so the traversal functions carry one
+/// context instead of five parameters.
 struct Walk<'a> {
     asts: HashMap<&'a str, &'a syn::File>,
     resolver: ChildPathResolver<'a>,
     visited: HashSet<String>,
+    ancestry: Vec<String>,
     tree: ModuleTree,
 }
 
@@ -114,6 +116,7 @@ pub(super) fn walk_from<'a>(
         asts: refs.iter().copied().collect(),
         resolver: ChildPathResolver::from_parsed(refs, roots),
         visited: HashSet::new(),
+        ancestry: Vec::new(),
         tree: ModuleTree::default(),
     };
     starts.into_iter().for_each(|(root, exposed)| {
@@ -135,9 +138,15 @@ impl Walk<'_> {
     /// The visit key carries the crate root, matching a module's identity: one
     /// file can be pulled into two crates at the same logical path, and each
     /// crate decides its visibility for itself.
+    /// A file already on the way down is not entered again: mounts of
+    /// builds that exclude each other can lead back to it (no one build has
+    /// the cycle), and each step gives a new module path.
     /// Integration: registration + item traversal.
     // qual:recursive
     fn file(&mut self, scope: Scope<'_>) {
+        if self.ancestry.iter().any(|file| file == scope.file) {
+            return;
+        }
         if !self.visited.insert(format!(
             "{}|{}",
             module_key(scope.root, scope.mod_path),
@@ -155,7 +164,9 @@ impl Walk<'_> {
             ..scope
         };
         register_module(scope, &mut self.tree);
+        self.ancestry.push(scope.file.to_string());
         self.items(scope, &syntax.items);
+        self.ancestry.pop();
     }
 
     /// The items of one scope.

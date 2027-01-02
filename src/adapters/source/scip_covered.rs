@@ -262,11 +262,13 @@ fn settings_of(base: &Path, inputs: &BuildInputs) -> Result<BTreeMap<String, Pat
     Ok(settings)
 }
 
-/// Where cargo keeps its own settings.
+/// Where cargo keeps its own settings: `$CARGO_HOME`, else `.cargo` in the
+/// user's home, which Windows names `%USERPROFILE%`.
 /// Operation: environment lookup.
 fn cargo_home() -> Option<PathBuf> {
     let home = std::env::var_os("CARGO_HOME").map(PathBuf::from);
-    home.or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cargo")))
+    let user = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    home.or_else(|| std::env::var_os(user).map(|home| PathBuf::from(home).join(".cargo")))
 }
 
 /// `path` with its folder resolved where it exists (so `base`, resolved, is

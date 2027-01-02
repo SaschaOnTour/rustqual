@@ -238,14 +238,17 @@ fn a_run_over_one_file_names_it_as_given() {
     let alone = Some(("given/main.rs".to_string(), "src/main.rs".to_string()));
     assert_eq!(read.alone, alone);
     // A link stands where it is written, not where it leads.
-    write(dir.path(), &[("extra/mod.txt", ""), ("tests/other.rs", "")]);
-    std::os::unix::fs::symlink("../extra/mod.txt", dir.path().join("tests/smoke.rs")).unwrap();
-    let linked = crate::adapters::source::cargo_metadata::read(
-        &dir.path().join("tests/smoke.rs"),
-        Some("t.rs"),
-    );
-    let alone = Some(("t.rs".to_string(), "tests/smoke.rs".to_string()));
-    assert_eq!(linked.expect("cargo answers").alone, alone);
+    #[cfg(unix)]
+    {
+        write(dir.path(), &[("extra/mod.txt", ""), ("tests/other.rs", "")]);
+        std::os::unix::fs::symlink("../extra/mod.txt", dir.path().join("tests/smoke.rs")).unwrap();
+        let linked = crate::adapters::source::cargo_metadata::read(
+            &dir.path().join("tests/smoke.rs"),
+            Some("t.rs"),
+        );
+        let alone = Some(("t.rs".to_string(), "tests/smoke.rs".to_string()));
+        assert_eq!(linked.expect("cargo answers").alone, alone);
+    }
 }
 
 #[test]

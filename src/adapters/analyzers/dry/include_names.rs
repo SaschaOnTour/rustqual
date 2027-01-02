@@ -115,7 +115,7 @@ fn bindings(tree: &syn::UseTree) -> Vec<(String, Vec<String>)> {
 }
 
 /// Whether tokens invoke a macro `is_name` accepts, at any depth: the name
-/// before a `!`.
+/// before a `!` and the group it is handed.
 /// Operation: token walk over a stack.
 fn invokes(tokens: &proc_macro2::TokenStream, is_name: &dyn Fn(&str) -> bool) -> bool {
     use proc_macro2::TokenTree;
@@ -127,6 +127,8 @@ fn invokes(tokens: &proc_macro2::TokenStream, is_name: &dyn Fn(&str) -> bool) ->
                 TokenTree::Ident(name) => {
                     let bang = trees.get(at + 1);
                     let bang = matches!(bang, Some(TokenTree::Punct(p)) if p.as_char() == '!');
+                    // `include!(..)`, not `include != 0`.
+                    let bang = bang && matches!(trees.get(at + 2), Some(TokenTree::Group(_)));
                     if bang && is_name(&name.unraw().to_string()) {
                         return true;
                     }
