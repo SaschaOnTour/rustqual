@@ -120,6 +120,7 @@ fn a_package_lint_level_excuses_its_dead_code() {
     let targets = || vec![target(TargetKind::Lib, "src/lib.rs")];
     assert_eq!(dead(&lib, Some(package(targets(), Some("warn")))).len(), 1);
     assert_eq!(dead(&lib, Some(package(targets(), Some("allow")))), []);
+    assert_eq!(dead(&lib, Some(package(targets(), Some("expect")))), []);
     // `forbid` reports, as rustc does.
     assert_eq!(
         dead(&lib, Some(package(targets(), Some("forbid")))).len(),

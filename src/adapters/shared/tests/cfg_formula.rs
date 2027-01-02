@@ -18,6 +18,10 @@ fn beyond_the_atoms_tried_one_by_one_test_still_decides() {
     assert!(test_and_many_features(Formula::True).can_hold());
     let contradiction = test_and_many_features(Formula::atom("test").not());
     assert!(contradiction.never_holds());
+    // A build without `test` is tried too.
+    let features = (0..20).map(|i| Formula::atom(&format!("feature=\"{i}\"")));
+    let without = features.fold(Formula::atom("test").not(), Formula::and);
+    assert!(without.can_hold());
 }
 
 fn attrs(code: &str) -> Vec<syn::Attribute> {

@@ -86,7 +86,7 @@ flat array. Top-level keys:
     "tq_no_assertion_warnings": 1, "architecture_warnings": 0,
     "orphan_suppressions": 0, "all_suppressions": 3,
     "suppression_ratio_exceeded": false,
-    "index_not_used": false
+    "index_not_used": false, "crate_targets": "cargo"
     /* ... per-dimension counters ... */
   },
   "functions": [
@@ -255,7 +255,7 @@ The HTML report includes:
   Architecture).
 - A "Measured values" section: every function and file with what it measures against its limit.
 - Per-module coupling table (afferent / efferent / instability, and each limit the module exceeds).
-- Orphan-suppression table when stale or too-loose `qual:allow` markers exist (with a Status column).
+- Orphan-suppression table when stale, too-loose or duplicate markers exist (`qual:allow`, `qual:api`, `qual:test_helper`, `qual:allow(unsafe)`; with a Status column).
 
 The artifact is fully self-contained — no external CSS, no scripts,
 no sortable/filterable interactions. Open it in a browser or embed

@@ -228,3 +228,40 @@ fn a_retargeted_link_breaks_the_stamp() {
         assert_eq!(outdated(&path, &here), [format!("{link} (link)")]);
     }
 }
+
+#[test]
+fn settings_at_a_virtual_workspace_s_root_and_above_it_break_the_stamp() {
+    // The root holds no package: cargo reads `.cargo/config.toml` there and
+    // in every folder above it all the same.
+    for above in [false, true] {
+        let (_dir, here, path) = project();
+        let manifest = std::fs::read_to_string(here.join("Cargo.toml")).expect("read");
+        let first = here.join("first");
+        std::fs::create_dir_all(first.join("src")).expect("a directory");
+        std::fs::rename(here.join("src/lib.rs"), first.join("src/lib.rs")).expect("move");
+        std::fs::write(first.join("Cargo.toml"), manifest).expect("write");
+        later(&first.join("Cargo.toml"), 0);
+        std::fs::write(
+            here.join("Cargo.toml"),
+            "[workspace]\nmembers = [\"first\"]\n",
+        )
+        .expect("write");
+        later(&here.join("Cargo.toml"), 0);
+        let bytes = index(&address(&here), &[document("first/src/lib.rs", &[])]);
+        std::fs::write(&path, bytes).expect("write");
+        later(Path::new(&path), 1);
+        stamp(&path, &here).expect("stamped");
+        let folder = match above {
+            true => here.parent().expect("a folder").join(".cargo"),
+            false => here.join(".cargo"),
+        };
+        std::fs::create_dir_all(&folder).expect("a directory");
+        std::fs::write(folder.join("config.toml"), "").expect("write");
+        later(&folder.join("config.toml"), 5);
+        let outdated = outdated(&path, &here);
+        let named = outdated
+            .iter()
+            .any(|name| name.ends_with(".cargo/config.toml"));
+        assert!(named, "{above}: {outdated:?}");
+    }
+}

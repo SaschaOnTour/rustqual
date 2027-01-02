@@ -44,6 +44,10 @@ fail_on_warnings = false
 # of the same name apart in the dead-code checks.
 # scip_index = ["index.scip"]
 
+# Where the crate targets come from: "auto" asks `cargo metadata` and uses
+# the paths where it cannot answer, "required" stops then, "off" uses the paths.
+# cargo_metadata = "auto"
+
 # ── Complexity Analysis ──────────────────────────────────────────────────
 
 [complexity]
@@ -121,9 +125,9 @@ enabled = true
 # coverage_file = "coverage.json"
 
 # ── Test-Code Thresholds ───────────────────────────────────────────────
-# A curated subset of checks also runs on test code: DRY-001/003/005, LONG_FN
-# (function length), cognitive and cyclomatic complexity, nesting, unsafe,
-# SRP file-length, and the god-struct check (SRP-001). Each
+# A curated subset of checks also runs on test code: DRY-001/002/003/005/006/007,
+# LONG_FN (function length), cognitive and cyclomatic complexity, nesting,
+# unsafe, SRP file-length, and the god-struct check (SRP-001). Each
 # key below overrides the matching production threshold FOR TEST CODE ONLY; an
 # unset key inherits the production value. Which checks apply is fixed.
 
@@ -131,6 +135,9 @@ enabled = true
 # max_function_lines   = 60      # overrides [complexity].max_function_lines
 # file_length          = 300     # overrides [srp].file_length
 # min_tokens           = 100     # overrides [duplicates].min_tokens (duplicates and fragments)
+# Files tests share that are no test code (a crate of test helpers): checked
+# like production code, their items count as marked `// qual:test_helper`.
+# helper_paths         = ["crates/test-support/**"]
 
 # ── Quality Score Weights ──────────────────────────────────────────────
 # Weights for each dimension in the overall quality score.
@@ -267,6 +274,10 @@ fail_on_warnings = false
 # Optional: what `rust-analyzer scip . --output index.scip` wrote. Tells items
 # of the same name apart in the dead-code checks.
 # scip_index = ["index.scip"]
+
+# Where the crate targets come from: "auto" asks `cargo metadata` and uses
+# the paths where it cannot answer, "required" stops then, "off" uses the paths.
+# cargo_metadata = "auto"
 
 # ── Complexity Analysis ──────────────────────────────────────────────────
 

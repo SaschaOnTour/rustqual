@@ -32,9 +32,11 @@ pub(super) const CARDS: &[RuleCard] = &[
     RuleCard {
         id: "DRY-002",
         title: "Dead code detected",
-        detects: "A production function never called from production code: \
-            'uncalled' (no callers at all) or 'testonly' (only tests reach \
-            it). Macro bodies are scanned, so calls inside vec!/format!/rsx! \
+        detects: "A function never called: in production code 'uncalled' (no \
+            callers at all) or 'testonly' (only tests reach it), in test code \
+            'uncalled' (no test reaches it; test code calling test code is a \
+            use, and the roots are the tests and functions an attribute macro \
+            stands on). A name starting with _ is deliberately unused. Macro bodies are scanned, so calls inside vec!/format!/rsx! \
             count as references. A macro that applies a metavariable \
             ($test(&$make())), or forwards one to a macro that does, calls \
             what its invocation names at that position — the functions a \
@@ -59,7 +61,9 @@ pub(super) const CARDS: &[RuleCard] = &[
             what the system does.",
         fix: "Delete the function, or wire it to its intended caller. Public \
             API entry points: mark // qual:api. Integration-test helpers \
-            living in src/: mark // qual:test_helper. What the linker, \
+            living in src/: mark // qual:test_helper, or name their files in \
+            [tests] helper_paths. In test code a marker excuses nothing: \
+            delete the helper or #[allow(dead_code)] it. What the linker, \
             the compiler or the test harness calls (#[no_mangle], \
             #[proc_macro], #[bench], …) is already exempt, and so is what \
             a framework's macro exports (#[wasm_bindgen], #[pymethods], …).",
@@ -74,7 +78,8 @@ pub(super) const CARDS: &[RuleCard] = &[
         title: "Dead type or constant detected",
         detects: "A struct, enum, union, type alias, const or static that \
             nothing reaches: 'unused type' (no reference anywhere) or 'type test-only' \
-            (only test code reaches it). References are counted by name across \
+            (only test code reaches it; in test code, a type no test reaches \
+            is unused). References are counted by name across \
             the whole workspace, including inside macro bodies and attribute \
             arguments, and inside doc-test fences (that code is compiled by \
             cargo test). Being mentioned is not enough: a reference counts \
@@ -169,9 +174,9 @@ pub(super) const CARDS: &[RuleCard] = &[
     RuleCard {
         id: "DRY-007",
         title: "Field filled but never read",
-        detects: "A named field of a struct or an enum variant that no production \
-            code reads: 'unread field' (nothing does) or 'field test-only' (only \
-            tests do). Reading is an access (config.timeout, also to call a method \
+        detects: "A named field of a struct or an enum variant that no code \
+            reads: 'unread field' (nothing does) or 'field test-only' (only \
+            tests do, for a type of production code). Test code is judged too. Reading is an access (config.timeout, also to call a method \
             on it), taking it out in a pattern, Serialize, naming it in an \
             attribute of its type (#[error(\"no {path}\")]) and any derive not known \
             to leave the fields alone. Not reading is filling it in a struct \
