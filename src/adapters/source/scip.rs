@@ -9,6 +9,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use super::protobuf::{fields, Field};
+use super::scip_inputs::{newer_inputs, read_one};
 
 /// Who uses what, as far as the index knows.
 #[derive(Debug, Default)]
@@ -28,6 +29,9 @@ pub struct ScipIndex {
     pub outdated: Vec<String>,
     /// The indexes made from other code.
     pub foreign: Vec<String>,
+    /// Why an index is not used where the file beside it that would be its
+    /// stamp cannot vouch for it: a sentence each.
+    pub refused: Vec<String>,
 }
 
 /// The number of a symbol in its index.
@@ -55,28 +59,33 @@ impl ScipIndex {
     /// Read the indexes at `paths` into one. Each is of another build, so a place
     /// may have a meaning in one only, or several. The files are named as seen
     /// from `root`, the directory under analysis, in which `analysed` lie.
+    /// `built_from`: what cargo says the workspace is built from, where it
+    /// was asked (`CargoTargets::built_from`).
     /// Operation: read, decode, compare the times, own calls in closures.
-    pub fn read(paths: &[String], root: &Path, analysed: &[PathBuf]) -> Result<Self, String> {
+    pub fn read(
+        paths: &[String],
+        root: &Path,
+        analysed: &[PathBuf],
+        built_from: Option<&[PathBuf]>,
+    ) -> Result<Self, String> {
         let mut reader = Reader::default();
         let mut foreign = Vec::new();
         let mut outdated = Vec::new();
-        let mut decode = |bytes: Vec<u8>| reader.read(&bytes, root);
-        let newer = |path, files: Vec<PathBuf>| {
-            files_newer_than(Path::new(path), root, &[analysed, &files].concat())
-        };
+        let mut refused = Vec::new();
         for path in paths {
-            let files = std::fs::read(path)
-                .map_err(|e| e.to_string())
-                .and_then(&mut decode)
-                .map_err(|e| format!("cannot use the SCIP index {path}: {e}"))?;
-            foreign.extend(files.is_empty().then(|| path.clone()));
-            outdated.extend(newer(path, files));
+            let read = read_one(&mut reader, path, root)?;
+            match newer_inputs(path, root, analysed, &read, built_from) {
+                Ok(newer) => outdated.extend(newer),
+                Err(why) => refused.push(why),
+            }
+            foreign.extend(read.files.is_empty().then(|| path.clone()));
         }
         outdated.sort();
         outdated.dedup();
         Ok(Self {
             outdated,
             foreign,
+            refused,
             ..reader.index
         })
     }
@@ -119,63 +128,6 @@ impl ScipIndex {
     }
 }
 
-/// What a folder may say about how its code is built.
-const SETTINGS: [&str; 2] = ["Cargo.toml", ".cargo/config.toml"];
-
-/// The settings above `root` it is built by: those up to its workspace, or up to
-/// its package if there is none.
-/// Operation: search upwards, no own calls.
-fn settings_above(root: &Path) -> Vec<PathBuf> {
-    let root = root.canonicalize().unwrap_or_default();
-    let all: Vec<PathBuf> = root.ancestors().map(|dir| dir.join("Cargo.toml")).collect();
-    let is_workspace = |manifest: &PathBuf| {
-        let text = std::fs::read_to_string(manifest).unwrap_or_default();
-        text.lines()
-            .any(|line| line.trim_start().starts_with("[workspace"))
-    };
-    let last = all.iter().position(is_workspace);
-    let last = last.or_else(|| all.iter().position(|manifest| manifest.exists()));
-    let above = root.ancestors().take(last.map_or(0, |last| last + 1));
-    let settings = |folder: &Path| SETTINGS.map(|name| folder.join(name));
-    above.skip(1).flat_map(settings).collect()
-}
-
-/// What was written after the file at `path`: of the `files` under `root` or
-/// outside of it, and of the manifests they are built by. A feature may change what a name means, too. Without times
-/// there are none.
-/// Operation: filter over the files, own calls in closures.
-fn files_newer_than(path: &Path, root: &Path, files: &[PathBuf]) -> Vec<String> {
-    let written = |path: &Path| path.metadata().and_then(|m| m.modified()).ok();
-    // A build writes some of its own.
-    let by_hand = |file: &&PathBuf| !file.components().any(|c| c.as_os_str() == "target");
-    let Some(index) = written(path) else {
-        return Vec::new();
-    };
-    let above = || settings_above(root);
-    let folders = files.iter().flat_map(|file| file.ancestors().skip(1));
-    let folders = folders.filter(|folder| folder.starts_with(root));
-    let folders: BTreeSet<&Path> = folders.chain([root]).collect();
-    let settings = |folder: &Path| SETTINGS.map(|name| folder.join(name));
-    let here = folders.into_iter().flat_map(settings);
-    let files = files.iter().filter(by_hand).cloned();
-    let files = files.chain(here).chain(above());
-    let newer = files.filter(|f| written(f) > Some(index));
-    let full_root = root.canonicalize().unwrap_or_default();
-    // A file analysed alone is the root itself and goes by the name the
-    // analysis gives it, however it arrived (as analysed or from the index).
-    let alone = super::filesystem::display_path(root, root);
-    let shown = |file: PathBuf| {
-        let below = file.strip_prefix(root);
-        let below = below.or_else(|_| file.strip_prefix(&full_root)).ok();
-        match below {
-            Some(rest) if rest.as_os_str().is_empty() => alone.clone(),
-            Some(rest) => rest.to_string_lossy().replace('\\', "/"),
-            None => file.to_string_lossy().replace('\\', "/"),
-        }
-    };
-    newer.map(shown).collect()
-}
-
 /// The numbers of the fields read, by message.
 mod index {
     pub(super) const METADATA: u64 = 1;
@@ -209,6 +161,14 @@ pub(crate) struct Reader {
     pub(crate) index: ScipIndex,
     /// What the index being read has declared so far.
     declared: HashSet<SymbolId>,
+    /// The folder the index last read was made in, where it names one that
+    /// exists: what its file names are relative to.
+    pub(crate) project: Option<PathBuf>,
+    /// Where the stamp of the index to read says its project lies: taken
+    /// before the folder the index names, as a project moves with its index.
+    pub(crate) stamped_base: Option<PathBuf>,
+    /// The names of the documents of the index last read, as it gives them.
+    pub(crate) documents: Vec<String>,
 }
 
 impl Reader {
@@ -223,17 +183,33 @@ impl Reader {
         let metadata = read(metadata.ok_or_else(not_an_index)?)?;
         let project = metadata.iter().find_map(|f| f.text(metadata::PROJECT_ROOT));
         let project = Path::new(project.unwrap_or_default().trim_start_matches("file://"));
-        let project = project.canonicalize().ok();
-        let place = Placement::of(project.as_deref(), root);
+        let names_a_project = !project.as_os_str().is_empty();
+        let documents = || message.iter().filter_map(|f| f.message(index::DOCUMENT));
+        let stamped = self
+            .stamped_base
+            .take()
+            .and_then(|base| base.canonicalize().ok());
+        let project = stamped
+            .or_else(|| project.canonicalize().ok())
+            .or_else(|| moved_to(documents(), root));
+        // A project the index names that is gone, and no one folder that holds
+        // its files: it cannot be told where its names belong.
+        let place = match (&project, names_a_project) {
+            (None, true) => Placement::Elsewhere,
+            _ => Placement::of(project.as_deref(), root),
+        };
         let base = project.as_deref().unwrap_or(root);
         self.declared.clear();
-        let documents = message.iter().filter_map(|f| f.message(index::DOCUMENT));
+        self.project = project.clone();
+        let mut names = Vec::new();
         let mut add = |document| self.add(document, &place);
         let mut files = Vec::new();
-        for document in documents {
+        for document in documents() {
             let path = add(document).ok_or_else(not_an_index)?;
             files.push(base.join(path));
+            names.push(path.to_string());
         }
+        self.documents = names;
         files.retain(|file| file.exists() && !matches!(place, Placement::Elsewhere));
         Ok(files)
     }
@@ -246,7 +222,7 @@ impl Reader {
         let path = message.iter().find_map(|f| f.text(document::PATH))?;
         let occurrences = message.iter();
         let occurrences = occurrences.filter_map(|f| f.message(document::OCCURRENCE));
-        let name = place.seen_from_root(&path.replace('\\', "/"));
+        let name = place.seen_from_root(&super::filesystem::slashed_text(path));
         let mut places = self.index.documents.remove(&name).unwrap_or_default();
         let symbols = message.iter();
         let symbols = symbols.filter_map(|f| f.message(document::SYMBOL));
@@ -345,6 +321,26 @@ impl Reader {
     }
 }
 
+/// Where a project whose folder is gone lies now (a checkout elsewhere, a
+/// cache): the one folder at or above `root` below which every file the
+/// `documents` name exists. None where no folder or more than one holds them
+/// all: a package inside the project may have files of the same names, and
+/// taking the nearest took it for the project.
+/// Operation: test each folder, own calls in closures.
+fn moved_to<'a>(documents: impl Iterator<Item = &'a [u8]>, root: &Path) -> Option<PathBuf> {
+    let path = |document: &'a [u8]| {
+        let fields = fields(document)?;
+        fields.iter().find_map(|f| f.text(document::PATH))
+    };
+    let paths: Vec<&str> = documents.filter_map(path).collect();
+    let root = root.canonicalize().ok()?;
+    let holds_all =
+        |folder: &&Path| !paths.is_empty() && paths.iter().all(|p| folder.join(p).is_file());
+    let mut holding = root.ancestors().filter(holds_all);
+    let found = holding.next()?;
+    holding.next().is_none().then(|| found.to_path_buf())
+}
+
 /// Where the directory under analysis lies, seen from the one that was indexed.
 enum Placement {
     /// Below it, at this path; `alone` is the name a file analysed on its
@@ -369,7 +365,7 @@ impl Placement {
         let (Some(project), Ok(root)) = (project, root.canonicalize()) else {
             return Self::Same;
         };
-        let slashed = |path: &Path| path.to_string_lossy().replace('\\', "/");
+        let slashed = super::filesystem::slashed;
         match (root.strip_prefix(project), project.strip_prefix(&root)) {
             (Ok(below), Err(_)) => Self::Below {
                 at: slashed(below),

@@ -109,7 +109,7 @@ fn keyed_by_analysed_file(
 /// the root.
 /// Operation: path arithmetic.
 fn seen_from_root(file: &str, root: &Path, base: Option<&Path>, cwd: Option<&Path>) -> String {
-    let slashed = |path: &Path| path.to_string_lossy().replace('\\', "/");
+    let slashed = |path: &Path| crate::adapters::source::filesystem::slashed(path);
     let written = Path::new(file);
     let absolute = match written.is_absolute() {
         true => Some(written.to_path_buf()),

@@ -126,12 +126,8 @@ fn a_ring_through_a_trait_is_missed_known_limit() {
 
 /// A case, what goes wrong, and the functions reported untested.
 const UNTESTED_BY_NAME: &[(&str, &str, &[&str])] = &[
-    // `invoke()` after `use crate::lib::q as invoke` counts for an unrelated `fn invoke`.
-    ("prod_alias_false", "pub mod lib{\npub fn q()->u8{1}}\npub mod decoy{\npub fn invoke()->u8{2}}\nuse crate::lib::q as invoke;\n// qual:api\npub fn run()->u8{invoke()}\n#[test]fn t(){assert_eq!(lib::q(),1);}", &["decoy::invoke"]),
     // `.q()` counts for every method `q`, also an uncalled one in another body.
     ("method_decoy_dot", "// qual:api\npub fn run()->u8{struct S;impl S{fn q(&self)->u8{1}}S.q()}\n// qual:api\npub fn other(){struct S;impl S{fn q(&self)->u8{2}}}\n// qual:api\npub fn third()->u8{1}\n#[test]fn t(){assert_eq!(third(),1);}", &["S::q", "S::q"]),
-    // a call in a `#[cfg(test)]` helper no test runs counts as tested.
-    ("unused_test", "pub struct B(pub u8);\nimpl B{pub fn q(&self)->u8{self.0}}\n// qual:api\npub fn run()->u8{B(1).q()}\n// qual:api\npub fn other()->u8{1}\n#[cfg(test)]fn unused(){B(1).q();}\n#[test]fn t(){assert_eq!(other(),1);}", &[]),
 ];
 
 #[test]

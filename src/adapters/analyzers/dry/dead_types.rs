@@ -13,7 +13,7 @@
 
 use std::collections::HashSet;
 
-use super::dead_code::NAMESAKE;
+use super::dead_code::namesake;
 use super::liveness::{self, ReferenceGraph};
 use super::resolved::{Resolved, Verdict};
 use super::split_names::ContextRefs;
@@ -55,13 +55,14 @@ pub(crate) fn detect_dead_types(usage: &Usage<'_>) -> Vec<DeadTypeWarning> {
     let mut alive = liveness::resolve(
         graph,
         &owner_candidates(declared.iter()),
-        &excused_names(declared),
+        &excused_names(declared, usage.helper_files()),
     );
     let alone = helpers_without_a_user(graph, declared);
     alive.production.retain(|name| !alone.contains(name));
     let users = Users {
         alive,
         resolved: usage.resolved(),
+        helper_files: usage.helper_files(),
     };
     let mut found = find_unused(declared, &users);
     found.extend(find_test_only(declared, &users));
@@ -73,6 +74,7 @@ pub(crate) fn detect_dead_types(usage: &Usage<'_>) -> Vec<DeadTypeWarning> {
 struct Users<'a> {
     alive: ContextRefs,
     resolved: &'a Resolved,
+    helper_files: &'a HashSet<String>,
 }
 
 impl Users<'_> {
@@ -90,10 +92,11 @@ impl Users<'_> {
         let verdict = self
             .resolved
             .verdict((&d.file, (d.line, d.column), &d.name));
+        let verdict = verdict.in_helper_file(self.helper_files.contains(&d.file));
         let by_name = self.by_name(d, by);
         let in_tests = by == Verdict::Nobody && self.alive.tests.contains(&d.name);
         let is_other = self.alive.production.contains(&d.name) || in_tests;
-        let hint = if is_other { NAMESAKE } else { "" };
+        let hint = if is_other { namesake(by) } else { "" };
         verdict.only(by, by_name).then_some(hint)
     }
 }
@@ -157,12 +160,16 @@ fn owner_candidates<'a>(declared: impl Iterator<Item = &'a DeclaredType>) -> Has
 /// `unused` — the marker says the tests are its users, and marking a fixture
 /// must not then send the author to annotate every type the fixture names, one
 /// by one. They contribute their references, not their own name: being excused
-/// from a finding is not the same as being alive.
+/// from a finding is not the same as being alive. A type of a helper file
+/// (`[tests] helper_paths`) is not among them: what it names counts for the
+/// tests already, and only a user of its own makes it one (else `struct Cell
+/// { next: Option<Box<Cell>> }` there keeps itself alive).
 /// Operation: filter + collect, own calls hidden in the closures.
-fn excused_names(declared: &[DeclaredType]) -> HashSet<String> {
+fn excused_names(declared: &[DeclaredType], helper_files: &HashSet<String>) -> HashSet<String> {
+    let marked = |d: &DeclaredType| d.is_test_helper && !helper_files.contains(&d.file);
     declared
         .iter()
-        .filter(|d| excluded(d) || d.is_test_helper)
+        .filter(|d| excluded(d) || marked(d))
         .map(|d| d.name.clone())
         .collect()
 }
@@ -178,12 +185,13 @@ fn find_unused(declared: &[DeclaredType], users: &Users<'_>) -> Vec<DeadTypeWarn
     })
 }
 
-/// Declarations only test code refers to.
+/// Declarations only test code refers to. Never one in test code, which is
+/// what tests are for.
 /// Operation: one condition, own calls in the closure.
 fn find_test_only(declared: &[DeclaredType], users: &Users<'_>) -> Vec<DeadTypeWarning> {
     warnings_where(declared, DeadTypeKind::TestOnly, |d| {
         let hint = users.are_only(Verdict::Tests, d)?;
-        (!d.is_test_helper).then(|| {
+        (!d.is_test_helper && !d.is_test).then(|| {
             let advice = format!(
                 "only used from test code (a doc example counts){hint}; annotate with \
                  // qual:api if it is public API, // qual:test_helper if it serves \
@@ -211,15 +219,17 @@ fn warnings_where(
 /// Exemptions shared by both findings. A leading underscore is the language's
 /// own "deliberately unused" convention — rustc's `dead_code` lint honours it,
 /// and a check that argued with the compiler here would just be noise.
+/// `// qual:api` excuses nothing in test code, which no consumer outside can
+/// name: a type there is judged like one in production.
 /// Operation: boolean combination, no own calls.
 fn excluded(d: &DeclaredType) -> bool {
-    d.is_api || excused_unmarked(d)
+    (d.is_api && !d.is_test) || excused_unmarked(d)
 }
 
 /// The exemptions that need no marker.
 /// Operation: boolean combination, no own calls.
 fn excused_unmarked(d: &DeclaredType) -> bool {
-    d.is_test || d.dead_code_exempt || d.name.starts_with('_')
+    d.dead_code_exempt || d.name.starts_with('_')
 }
 
 /// Build one warning, naming the kind of declaration it is about.

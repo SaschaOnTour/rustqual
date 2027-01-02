@@ -63,7 +63,8 @@ pub(crate) struct JsonArchitectureFinding {
 /// — a per-reporter view type on the public `ReporterImpl` trait.
 #[derive(serde::Serialize)]
 pub struct JsonOrphanSuppression {
-    /// Which annotation is stale: `"allow"`, `"api"`, or `"test_helper"` —
+    /// Which annotation is reported: `"allow"`, `"api"`, `"test_helper"`, or
+    /// `"allow_unsafe"` (only as a duplicate) —
     /// without it a consumer cannot tell a bare `qual:api` marker (no
     /// dimensions, no target) from a blanket `qual:allow`.
     pub(crate) marker: &'static str,
@@ -148,4 +149,7 @@ pub(crate) struct JsonSummary {
     pub(crate) suppression_ratio_exceeded: bool,
     /// Whether a SCIP index was given that does not fit the code.
     pub(crate) index_not_used: bool,
+    /// `cargo` where `cargo metadata` gave the crate targets, `paths`
+    /// where the path rules did.
+    pub(crate) crate_targets: &'static str,
 }

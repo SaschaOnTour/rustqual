@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 use quote::ToTokens;
 use syn::visit::Visit;
 
-use crate::adapters::shared::crate_roots::{crate_root_of, CrateRootKind};
+use crate::adapters::shared::crate_roots::CrateRoots;
 use crate::adapters::shared::macro_params;
 use crate::adapters::shared::macro_tokens::all_idents;
 use crate::adapters::shared::use_tree::{leaves, UseLeaves};
@@ -60,6 +60,8 @@ pub(crate) struct DeclaredNames {
     pub(crate) other_types: HashSet<String>,
     /// Every `use … as`, (alias, original).
     pub(crate) renames: Vec<(String, String)>,
+    /// The names a `use … as` gives, anywhere in the workspace.
+    pub(crate) aliases: HashSet<String>,
 }
 
 impl DeclaredNames {
@@ -79,7 +81,10 @@ const PATH_ROOTS: [&str; 3] = ["crate", "self", "super"];
 /// One pass over every file for `DeclaredNames`, wherever the items sit — a
 /// nested module, a function body.
 /// Integration: one visit over the files, then the result.
-pub(crate) fn collect_declared_names(parsed: &[(String, String, syn::File)]) -> DeclaredNames {
+pub(crate) fn collect_declared_names(
+    parsed: &[(String, String, syn::File)],
+    roots: &CrateRoots,
+) -> DeclaredNames {
     let mut collector = DeclaredNamesCollector::default();
     collector
         .names
@@ -89,7 +94,7 @@ pub(crate) fn collect_declared_names(parsed: &[(String, String, syn::File)]) -> 
         .iter()
         .for_each(|(_, _, file)| collector.visit_file(file));
     // Before any `use` adds the crates themselves to the modules.
-    collector.names.std_crates = collector.untaken_std_crates(parsed);
+    collector.names.std_crates = collector.untaken_std_crates(roots);
     // A `use` path starts at a module, an external crate, or a type in scope
     // — and the last of these cannot be told from a same-named crate here, so
     // every root counts as a module. Aliases resolve below, not here.
@@ -109,6 +114,8 @@ pub(crate) fn collect_declared_names(parsed: &[(String, String, syn::File)]) -> 
         .traits
         .retain(|name| !std_imports.contains(name));
     collector.names.renames.clone_from(&collector.renames);
+    let aliases = collector.renames.iter().map(|(alias, _)| alias.clone());
+    collector.names.aliases = aliases.collect();
     // "If the original is a module, so is the alias" — the pairs reversed,
     // to a fixpoint, so an alias of an alias resolves too.
     let aliased: Vec<(String, String)> = collector
@@ -140,17 +147,13 @@ struct DeclaredNamesCollector {
 }
 
 impl DeclaredNamesCollector {
-    /// The crates of the standard library whose name nothing here takes. The
-    /// package name of a library is not in the sources, its directory is.
+    /// The crates of the standard library whose name nothing here takes: a
+    /// module, a rename, a library of the workspace (its crate name where
+    /// cargo says it, its directory otherwise).
     /// Operation: one filter, own call in the closure.
-    fn untaken_std_crates(&self, parsed: &[(String, String, syn::File)]) -> HashSet<String> {
+    fn untaken_std_crates(&self, roots: &CrateRoots) -> HashSet<String> {
         let is_std = |name: &str| STD_CRATES.contains(&name);
-        let libraries: HashSet<&str> = parsed
-            .iter()
-            .filter_map(|(path, _, _)| crate_root_of(path))
-            .filter(|(_, kind)| *kind == CrateRootKind::Lib)
-            .filter_map(|(package, _)| package.rsplit('/').next())
-            .collect();
+        let libraries = roots.libraries();
         let renamed = |name: &str| {
             let mut renames = self.renames.iter();
             renames.any(|(alias, original)| alias == name && !is_std(original))

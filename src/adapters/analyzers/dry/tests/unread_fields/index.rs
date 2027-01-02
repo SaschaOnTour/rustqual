@@ -39,7 +39,7 @@ fn a_field_of_the_same_name_hides_nothing() {
     ] {
         let [with, without] = both(&with_body(body), OTHER);
         assert_eq!(names(&with), ["unread S.x"], "{body}");
-        assert!(with[0].1.contains("another item"), "{}", with[0].1);
+        assert!(with[0].1.contains("its name is in use"), "{}", with[0].1);
         assert!(without.is_empty(), "{body}: {without:?}");
     }
 }
@@ -47,7 +47,7 @@ fn a_field_of_the_same_name_hides_nothing() {
 #[test]
 fn without_another_one_none_is_blamed() {
     let [with, _] = both(&with_body(""), "");
-    assert!(!with[0].1.contains("another item"), "{}", with[0].1);
+    assert!(!with[0].1.contains("its name is in use"), "{}", with[0].1);
 }
 
 #[test]
@@ -303,4 +303,24 @@ fn without_one_the_field_is_reported_with_a_hint() {
     );
     let [with, _] = both(&(DERIVED.to_string() + &with_body("") + &in_a_test), OTHER);
     assert_eq!(names(&with), ["tests S.x"]);
+}
+
+/// A type in test code is there for its tests, which compare its values.
+#[test]
+fn a_derived_partial_eq_reads_the_fields_of_test_code() {
+    // Tests compare through `prop_assert_eq!`, `assert_matches!` and generic
+    // helpers the syntax does not see, so in test code the derive reads, as it
+    // does for rustc.
+    let compared = "assert_eq!(‹e=~e: &E›, ‹e=~e: &E›);";
+    let by_a_helper = "go(‹e=~e: &E›);";
+    let by_a_foreign_macro = "prop_assert_eq!(‹e=~e: &E›, ‹e=~e: &E›);";
+    let read = "go(‹e=~e: &E›.‹y=t/E#y.@b›);";
+    for body in [compared, by_a_helper, by_a_foreign_macro, read] {
+        let code = format!(
+            "#[cfg(test)] mod t {{\n\
+             #[derive(PartialEq)] pub struct ‹+E=t/E#@b› {{ pub ‹+y=t/E#y.@b›: u8 }}\n\
+             #[test] fn ‹+t@b›(‹+e=~e: &E›: &E) {{ {body} }} }}"
+        );
+        assert_eq!(both(&code, OTHER), [vec![], vec![]], "{body}");
+    }
 }

@@ -11,7 +11,8 @@
 //! It is deliberately lenient: `proptest!`'s `x in <strategy>` parameter
 //! grammar is not valid Rust, so the inner functions are reconstructed with
 //! an empty parameter list (the body — what length/complexity/DRY measure —
-//! is preserved verbatim). Anything that fails to parse is left as the
+//! is preserved verbatim). The parameters are kept in an attribute of their
+//! own (`STRATEGIES`), as the strategies they draw from are functions in use. Anything that fails to parse is left as the
 //! original opaque macro: a blind spot, never a regression.
 
 use syn::parse::{Parse, ParseStream};
@@ -79,6 +80,46 @@ fn is_test_macro(mac: &syn::Macro) -> bool {
         .is_some_and(|seg| seg.ident == "proptest" || seg.ident == "quickcheck")
 }
 
+/// The attribute that keeps the parameters of a test a macro declares
+/// (`x in small()`): what the dead-code checks read in an attribute's
+/// arguments is a use of the strategies they name.
+const STRATEGIES: &str = "rustqual_test_parameters";
+
+/// The strategies of a test a macro declares, as its `STRATEGIES` attribute
+/// keeps them: the expression after each `in` (`x in (0..5).prop_map(f)`),
+/// which runs for every case drawn. `None` for any other attribute; empty
+/// where the parameters do not read.
+/// Operation: path test, the parse delegated.
+pub(crate) fn strategies(meta: &syn::Meta) -> Option<Vec<syn::Expr>> {
+    let syn::Meta::List(list) = meta else {
+        return None;
+    };
+    if !list.path.is_ident(STRATEGIES) {
+        return None;
+    }
+    Some(list.parse_args_with(strategy_list).unwrap_or_default())
+}
+
+/// `pat in expr` or `pat: Type`, separated by commas: the expressions.
+/// Operation: sequential parsing.
+fn strategy_list(input: ParseStream) -> syn::Result<Vec<syn::Expr>> {
+    let mut found = Vec::new();
+    while !input.is_empty() {
+        syn::Pat::parse_single(input)?;
+        match input.parse::<Option<syn::Token![in]>>()? {
+            Some(_) => found.push(input.parse()?),
+            None => {
+                input.parse::<syn::Token![:]>()?;
+                input.parse::<syn::Type>()?;
+            }
+        }
+        if !input.is_empty() {
+            input.parse::<syn::Token![,]>()?;
+        }
+    }
+    Ok(found)
+}
+
 /// Parse the macro body into the `fn` items it declares. Returns an empty
 /// vec on any parse failure (the caller then keeps the macro opaque).
 /// Operation: delegates to the lenient `MacroTestFns` parser.
@@ -98,12 +139,13 @@ struct MacroTestFns {
 
 impl Parse for MacroTestFns {
     fn parse(input: ParseStream) -> syn::Result<Self> {
-        // Drain a leading inner-attribute block such as proptest's
-        // `#![proptest_config(Config { .. })]` — it is config, not a fn.
-        let _config = input.call(syn::Attribute::parse_inner)?;
+        // A leading inner-attribute block such as proptest's
+        // `#![proptest_config(Config { .. })]` is config, not a fn: each fn
+        // carries it as an outer attribute, so what it names is in use.
+        let config = input.call(syn::Attribute::parse_inner)?;
         let mut fns = Vec::new();
         while !input.is_empty() {
-            fns.push(parse_one_test_fn(input)?);
+            fns.push(parse_one_test_fn(input, &config)?);
         }
         Ok(Self { fns })
     }
@@ -111,18 +153,24 @@ impl Parse for MacroTestFns {
 
 /// Parse a single inner function shape and rebuild it as a `#[test] fn`
 /// with an empty parameter list. The original parameters (which may use
-/// `proptest`'s non-Rust `x in <strategy>` grammar) are intentionally
-/// dropped; the body, attributes, generics and return type are preserved.
+/// `proptest`'s non-Rust `x in <strategy>` grammar) move to an attribute
+/// (`STRATEGIES`), the macro's `config` attributes join its own; the body,
+/// attributes, generics and return type are preserved.
 /// Operation: sequential token parsing + struct construction.
-fn parse_one_test_fn(input: ParseStream) -> syn::Result<syn::Item> {
+fn parse_one_test_fn(input: ParseStream, config: &[syn::Attribute]) -> syn::Result<syn::Item> {
     let mut attrs = input.call(syn::Attribute::parse_outer)?;
+    let outer = |attr: &syn::Attribute| syn::Attribute {
+        style: syn::AttrStyle::Outer,
+        ..attr.clone()
+    };
+    attrs.extend(config.iter().map(outer));
     let _vis: syn::Visibility = input.parse()?;
     let fn_token: syn::Token![fn] = input.parse()?;
     let ident: syn::Ident = input.parse()?;
     let mut generics: syn::Generics = input.parse()?;
     let params;
     syn::parenthesized!(params in input);
-    let _ignored: proc_macro2::TokenStream = params.parse()?;
+    let params: proc_macro2::TokenStream = params.parse()?;
     let output: syn::ReturnType = input.parse()?;
     generics.where_clause = input.parse()?;
     let block: syn::Block = input.parse()?;
@@ -130,6 +178,10 @@ fn parse_one_test_fn(input: ParseStream) -> syn::Result<syn::Item> {
     if !has_test_attr(&attrs) {
         // At the function, not at line 1: the place of an item counts.
         attrs.push(syn::parse_quote_spanned!(fn_token.span=> #[test]));
+    }
+    if !params.is_empty() {
+        let name = syn::Ident::new(STRATEGIES, fn_token.span);
+        attrs.push(syn::parse_quote_spanned!(fn_token.span=> #[#name(#params)]));
     }
     let sig = syn::Signature {
         constness: None,

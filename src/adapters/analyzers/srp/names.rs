@@ -2,7 +2,7 @@
 //! `misc`, `part2`. Such a name is usually where a too-long file was cut in
 //! two, and it gives the next piece of code no reason to go elsewhere.
 
-use crate::adapters::shared::crate_roots::crate_root_of;
+use crate::adapters::shared::crate_roots::CrateRoots;
 use crate::config::sections::SrpConfig;
 use std::collections::HashSet;
 
@@ -17,10 +17,10 @@ const TARGET_DIRS: [&str; 3] = ["tests", "examples", "benches"];
 /// Integration: exemption + name + judgement.
 pub(crate) fn topicless_module(
     path: &str,
-    package_roots: &HashSet<String>,
+    roots: &CrateRoots,
     config: &SrpConfig,
 ) -> Option<String> {
-    let judged = crate_root_of(path).is_none() && !is_target_file(path, package_roots);
+    let judged = !roots.is_root(path) && !is_target_file(path, roots.packages());
     let name = module_name(path).filter(|_| judged)?;
     is_topicless(name, config).then(|| name.to_string())
 }

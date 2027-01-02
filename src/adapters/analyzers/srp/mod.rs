@@ -123,6 +123,7 @@ pub fn analyze_srp(
     config: &SrpConfig,
     file_call_graph: &std::collections::HashMap<String, Vec<(String, Vec<String>)>>,
     test_file_length: usize,
+    workspace: &crate::adapters::shared::workspace::Workspace,
 ) -> SrpAnalysis {
     let mut structs = Vec::new();
     let mut struct_collector = StructCollector {
@@ -143,22 +144,13 @@ pub fn analyze_srp(
     visit_all_files(parsed, &mut method_collector);
 
     let struct_warnings = cohesion::build_struct_warnings(&structs, &methods, &bridges, config);
-    let cfg_test_files =
-        crate::adapters::shared::cfg_test_files::collect_cfg_test_file_paths(parsed);
-    let (module_warnings, file_lengths) = module::measure_modules(
-        parsed,
-        config,
-        file_call_graph,
-        &cfg_test_files,
-        test_file_length,
-    );
+    let (module_warnings, file_lengths) =
+        module::measure_modules(parsed, config, file_call_graph, workspace, test_file_length);
     let param_warnings = Vec::new();
-    let refs: Vec<(&str, &syn::File)> = parsed.iter().map(|(p, _, f)| (p.as_str(), f)).collect();
-    let package_roots = crate::adapters::shared::cfg_test_files::package_roots(&refs);
     let name_warnings = parsed
         .iter()
         .filter_map(|(path, _, _)| {
-            let module = names::topicless_module(path, &package_roots, config)?;
+            let module = names::topicless_module(path, &workspace.roots, config)?;
             Some(NameSrpWarning {
                 module,
                 file: path.clone(),

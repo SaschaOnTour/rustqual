@@ -5,6 +5,360 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.15.0] - 2026-12-31
+
+### Changed
+- **Dead code is reported in test code too (#48):** DRY-002, DRY-006 and DRY-007
+  judge test code like production code. A helper no test calls, a fixture type no
+  test builds, a field no test reads is dead; an LLM reading the tests takes it for
+  something that matters. The roots of the test build are its entry points: test
+  attributes, and in test code any attribute outside a list of those that call
+  nothing (`allow`, `cfg`, `inline`, `should_panic`, …), since an attribute macro
+  such as `#[fixture]` or `#[component]` may call what it stands on; on a module,
+  `impl` or trait around it as well, since such a macro may write the tests. Test code
+  calling test code is a use, so nothing in test code is reported as used by tests
+  only, and a `// qual:api` excuses nothing there. Across the registry the change
+  adds 66 dead functions, 173 dead types and 53 unread fields, nearly all in test
+  code.
+- **A name starting with `_` is deliberately unused for functions as well:** DRY-002
+  no longer reports `fn _assert_send<T: Send>() {}`, as DRY-006 and rustc already
+  did for types. That takes 143 findings away in the registry, all checks that only
+  have to compile.
+- **The SCIP index counts as outdated after a change to `Cargo.lock`,
+  `rust-toolchain` or `rust-toolchain.toml` too**, beside the Rust files,
+  `Cargo.toml` and `.cargo/config.toml`.
+- **Every crate root keeps its modules beside it:** `mod common;` in `tests/it.rs`
+  is `tests/common.rs`, as Cargo builds it, not `tests/it/common.rs`; the same for
+  `examples/`, `benches/` and `src/bin/x.rs`. A module of a binary in
+  `src/bin/x.rs` was taken for an unmounted file before, and its items were
+  reported as used by tests only.
+
+### Added
+- **The crate targets come from `cargo metadata` (#100):** which files are the
+  roots of a library, a binary, a test, an example, a bench or a build script is
+  what Cargo builds, no longer guessed from paths: a `[[test]] path =
+  "checks/smoke.rs"` is a test, a `tests/` file with `autotests = false` and no
+  `[[test]]` is built by nothing, a `[lib] path = "lib/mod.rs"` starts the module
+  tree there, and a binary of another package a test mounts is a binary, not a
+  fixture. The `dead_code` level of a package's `[lints.rust]` (or
+  `[workspace.lints]` through `lints.workspace = true`) is where each of its
+  targets starts: `dead_code` or the group `unused`, whichever has the higher
+  `priority` (with the same one `dead_code`, as cargo passes it last; a `forbid`
+  of either holds; `dead-code` is `dead_code`, and where both spellings stand,
+  the higher priority decides, at the same one the more permissive), and in a
+  run over one file the level of the package nearest it. A root cargo lists is
+  the target it is wherever it lies, at the level of the package declaring it
+  (a `[[bin]]` in `tests/` is production code, and `[[test]] path =
+  "checks/src/lib.rs"` makes no package `checks`, nor does a file beside it,
+  not even a `checks/Cargo.toml` of its own; a sibling's `[[test]] path =
+  "../checks/src/lib.rs"` is found in a run over that file), and a build script
+  has no test build. A target and a package folder are read where the walk
+  reads them: a folder through links (a member folder `sub` linking to
+  `physical`, a test in a linked folder), a file by the name cargo gives it,
+  whose modules rustc finds beside that name (`tests/smoke.rs` linking to
+  `ui/real.rs` mounts `tests/cases.rs`). The file such a link leads to, under
+  its own name, and a second link to it are not the target (a known limit:
+  as a target, a name starts a module tree in its own folder, which cargo
+  never builds). A module in a linked folder (`tests/cases` linking to `ui`)
+  is read where the link leads, as the walk enters no linked folder, and
+  judged there (a known limit). A run over one file places it in its package
+  however it is named (a relative or an absolute path alike), where it stands,
+  not where a link leads, with that package's lint level. A run over a
+  directory whose files cargo places by a package outside it cannot name that
+  package's targets, modules and lint level: one inside a package that holds no
+  package of its own (`rustqual src`), or one holding a target of a package
+  outside it (`[lib] path = "extra/lib.rs"` beside a member in `extra/`);
+  `auto` warns and uses the path rules, `required` stops; analyse the package
+  folder. A directory holding packages (`crates/`) is theirs; a module the
+  package around mounts into it by `#[path]` is judged without that package's
+  lint level (a known limit). rustqual runs `cargo metadata --no-deps --offline` for the
+  `Cargo.toml` above the analysed path (no network, no `Cargo.lock` written, a
+  30 s limit); a package it does not list (a nested project, a vendored crate)
+  and a run without a `Cargo.toml` keep the path rules. `cargo_metadata = "auto"`
+  (the default) warns and uses the path rules where cargo fails, `"required"`
+  stops the run with exit 2, `"off"` never asks for the targets (a stamp is
+  written and checked through cargo in every mode); `--cargo-metadata <MODE>`
+  overrides it. The JSON summary says where the targets came from
+  (`crate_targets`: `cargo` or `paths`).
+- **`[tests] helper_paths`:** globs of files that tests share but that are no test
+  code, such as a crate of test helpers. Code there is checked like production
+  code, its items count as marked `// qual:test_helper` (a marker there is reported
+  as having no effect), and what it uses counts as used by tests.
+- **An index is used only where it was made for the whole workspace:** one made
+  for a member (`ridx scip first`) lists that member's files alone, and a change
+  in another member (a return type, a feature) gives its names another meaning
+  unseen; it is not used, and the warning says where to make it. The workspace
+  is found as cargo finds it, from the manifests (`package.workspace`,
+  `exclude`, and a `members` entry that outranks it).
+- **`--stamp-index`:** writes `<index>.stamp` beside each SCIP index: JSON with a
+  hash of the index, where its project lies seen from the index, and a hash of
+  every document the index lists (made at the workspace, that is the code of
+  every member) and of every setting cargo reads to build its
+  workspace (as `cargo metadata` describes it: manifests, build scripts,
+  `Cargo.lock`, cargo, toolchain and rust-analyzer settings up the tree, and
+  `$CARGO_HOME`), read through links and hidden directories alike. While those
+  contents hold, the index is used whatever the file dates say, so a fresh
+  checkout or a restored cache no longer makes it outdated; once one differs, it
+  is outdated whatever the dates say. The stamp covers the whole workspace
+  however much of it is analysed, and places a moved project by the index's own
+  location. Once a stamp stands there, the dates are not trusted: anything at its
+  place that is no stamp of this version, a stamp of another index, or one whose
+  files cannot be read keeps the index from use, and the warning says why. It
+  refuses an index that is already older than the code, that lists a document
+  that is gone, that knows none of the
+  analysed files, whose workspace cargo cannot describe or has no `Cargo.lock`,
+  that is built with a local package outside the workspace, or that is one of the
+  indexes given as the stamp's path; it overwrites nothing that is not a stamp of
+  this version (a link or a pipe is never opened), writes through a temporary
+  file of its own and renames it, refuses before it writes any stamp, and reads
+  no coverage report. Where the stamp says a file changed but the index written
+  again comes out the same, delete the stamp: the message says so. A workspace
+  with code outside the indexed folder (a member beside it, a member folder
+  that links there, a `[lib] path` there) is not stamped, and without a stamp
+  its index is not used where cargo was asked (for the index's own workspace,
+  also where the analysis is of a package around it, whose dates then go by
+  cargo's answer for that workspace too): an indexer lists no file there. A manifest or a target file that links elsewhere is no such code (a
+  manifest is a setting, a file's modules lie beside its name). A module
+  that lies outside the indexed folder by any other way (a `#[path]`, an
+  `include!`, a module file or folder that links there) is none of this:
+  neither a stamp nor the dates see a change there (a known limit; keep the
+  code of the workspace inside it).
+  Where packages declaring one target root give different `dead_code` levels,
+  the most permissive counts. The stamp
+  covers the roots of every target (a new test, binary or build script changes
+  it) and where every link in the workspace that leads to a listed document
+  points (an index lists where a link led, not the link; links in hidden
+  folders and in build output folders are not looked at); a link retargeted to a folder of older files is seen by
+  the stamp only, and a change in a `path` dependency outside the workspace or
+  in a file a build script reads (`rerun-if-changed`) by none: write the index
+  again then. Without a stamp, a new target root outdates the index by its
+  date: as `cargo metadata` names them where it was asked (it is now read
+  before the index), so a new `build.rs` of a member in a folder named
+  `target` or hidden counts, and a file outside the analysed ones in `tests/`
+  where `autotests = false` does not; for a package cargo does not list (an
+  excluded path dependency) and without metadata, the files cargo would find
+  by their paths (`build.rs`, `tests/x.rs`, `src/bin/x.rs`, …).
+  Without a stamp, a document the index lists that is gone outdates it, with or
+  without cargo (not one in the default `target` folder of its project, which a
+  `cargo clean` removes; a module in another folder named `target` counts), and the
+  dates of the settings of every package of the workspace count too, read
+  through links,
+  the workspace found as cargo reads its manifest (`[ workspace ]`,
+  `workspace.members`, `package.workspace` or the older `project.workspace`),
+  and a manifest that is no regular file is not opened.
+- **A moved index is placed only where that is certain:** without a stamp, the
+  project of an index whose directory is gone is the one directory above the
+  analysed one that holds every file the index lists; where none or several do,
+  the index is taken for one of other code, not for a package inside the project
+  that has files of the same names.
+- **`\` is part of a file name on Unix:** only on Windows is it read as a
+  separator, in findings, index paths and stamps alike.
+- **A note when the index does not know a crate of the analysed code:** what that
+  crate uses is judged by names, which can miss dead code. A fixture project in
+  `tests/` is left out of it.
+- **Duplicate markers are reported (ORPHAN-001):** the same `qual:allow`,
+  `qual:api`, `qual:test_helper` or `qual:allow(unsafe)` twice for one item, in one
+  comment block or in two, is named on the line where the one that does no work
+  stands, in every format that lists findings, also with `[test_quality]`
+  disabled. Two pins of one
+  target (`max_function_lines=5` and `=8`) are two markers: which one works
+  depends on the value.
+
+### Fixed
+- **Files of a `tests/` folder that no test target mounts are not judged:** the
+  inputs of trybuild and compiletest are compiled on their own, and reporting
+  their items dead was false.
+- **What a `proptest!` test draws from and is configured by is in use:** the
+  parameters `x in small()` and `#![proptest_config(config())]` are read.
+- **A helper a `test_case` or `test_matrix` hands its result to is in use**
+  (`1 => using check`): every name in the arguments of a test case may be a
+  function it runs.
+- **A function named in the strings of a derive that follows serde is in use:**
+  borsh, darling, der, schemars and proptest-derive take a function under a key
+  `default`, `with` or `…_with` (`#[darling(default = "jane")]`,
+  `#[borsh(serialize_with = "m::write")]`), and a string that calls one or names it
+  by a path under any other key (`#[proptest(strategy = "small()")]`); a lone word
+  under another key (`rename = "work"`) still names nothing. A path among
+  attribute arguments that do not read as keys and values counts too
+  (`formats = { "email" => crate::is_email }`). In the registry these were 24 of
+  the new findings in test code.
+- **Test code beside code no one sees is not judged:** another crate's macro
+  handed no name (`libyaml_test_suite::test_parser!()`, `cases!("cases.yaml")`)
+  and an `include!` anywhere in the file, also inside another macro, may use any
+  item of the file's test code, methods, types and fields included, so none of
+  them is reported dead, with an index or without. A file of
+  `[tests] helper_paths` counts as test code here. Nothing beyond the file is
+  taken as used. In production such a macro is a doctest of the README or a
+  generated table (`doc_comment::doctest!`), which uses nothing of its file:
+  taking it as a user there hid 3,400 dead functions in the registry.
+- **A derived `PartialEq` reads the fields of a type in test code:** tests compare
+  through `prop_assert_eq!` and generic helpers the syntax does not see, and rustc
+  counts the derive as a reader.
+- **A dioxus component spelled in snake case is possibly in use where markup
+  renders it** (`child_component { .. }`): no element of markup holds an
+  underscore. Possibly only, since other macros look alike
+  (`diesel::table! { user_roles { .. } }`): it silences dead code, asks for no
+  test and spends no marker.
+- **A marker in test code or above a name starting with `_` gets the right
+  reason:** in test code a marker excuses nothing, which the message now says; a
+  leading `_` excuses dead code but not the untested check, so a `qual:api` there
+  is judged by its use like any other.
+- **SARIF says "Reason:"** for an orphan marker, as GitHub does; both share one
+  message now.
+- **A type declared in test code only owns no production code:** a test's
+  `struct Vec` made every `impl Vec` look like test code, and what production
+  used there was reported as used by tests only.
+- **An `#[allow(dead_code)]` on an inline module covers the files it mounts**,
+  as rustc applies it.
+- **A `proptest` strategy is read as code:** `prop_map(build)` uses `build`, and
+  a field it reads is read.
+- **What a helper of `[tests] helper_paths` uses is tested only once a test
+  reaches the helper:** what a helper no test calls used was counted as tested,
+  and helpers that only called each other counted as in use. The ring check of
+  DRY-002 now judges them, with its excuses (`#[allow(dead_code)]`, `qual:api`,
+  a leading `_`, exports, `main`).
+- **What a function declared in a test uses is used by tests:** a function only
+  such a local function called (`#[test] fn t() { fn local() { crate::rec() } }`)
+  was reported never called when it called itself; a `use … as` in a helper's
+  body or in such a local function was lost to the ring check as well.
+- **A file of a `tests/` folder that a library's unit tests mount is judged**, and
+  a module a file mounted by `#[path]` declares is looked for beside that file.
+- **A file the binary or the library mounts is production code**, also where a
+  test mounts it as well (`#[path = "../src/support.rs"] mod support;`): what
+  `main` used there was reported as used by tests only. So is a file an example
+  mounts; one a bench mounts stays test code, as the test harness builds it.
+- **`cfg` conditions are evaluated:** `cfg(test,)`, `cfg(r#test)`,
+  `cfg(all(test, true))`, `cfg(not(not(test)))`, `cfg(any(test, doctest))`,
+  `cfg(all(test, not(doctest)))`,
+  `cfg_attr(all(), cfg(test))` and `cfg_attr(not(test), cfg(any()))` are test
+  code; a `cfg_attr` whose condition no build satisfies (`any()`, `false`)
+  applies nothing, so `#[cfg_attr(any(), test)]` makes no test; one whose
+  condition does not parse (`version("1.80")`) applies what it names; and
+  `#[r#test]` is a test.
+- **A type a `#[cfg(test)]` block declares is test code**, as a function there
+  already was.
+- **A `qual:api` on a type named with a leading `_` is reported as having no
+  effect** unless it may excuse one of its fields.
+- **What the parameters of a `quickcheck!` test name stays in use** beside
+  the strategies read as code (`xs: Map` keeps its type in contact with the
+  test).
+- **A file mounted both plainly and by `#[path]` compiles the modules of each
+  mount**, and a `#[path]` in a file a `#[path]` loads starts from where that file
+  keeps its modules. A `#[path]` behind a `cfg_attr` or written `r#path` is
+  taken, the first a build has, as rustc takes it; a file only a test build's `#[path]` names is test code. An inline
+  `mod`'s `#[path]` is followed in every build it holds in, beside its name
+  where a build goes without it (`cfg_attr(test, path = "mock")`, whose
+  modules are then test code), and joins the directory the file's modules
+  would be in without its name, as rustc does (`#[path = "gen"] mod g { mod
+  t; }` in `src/foo.rs` is `src/gen/t.rs`, where `src/foo/gen/t.rs` was read;
+  this was wrong on 1.14 too). With an index, the names in a file a test target mounts twice are
+  judged by names, as in a file two crates mount.
+- **A lint level counts in the build it is in:** `#[cfg_attr(test,
+  allow(dead_code))]` excuses test code, which only the test build has, and not
+  production code; an `allow` nested in `cfg_attr`s whose conditions never hold
+  together applies nothing; `r#allow` and `r#dead_code` are what they say; an
+  `allow` on a block in a test covers the types there as well as the functions.
+  A file mounted twice is excused only where every mount excuses it, whatever
+  other files the analysis holds, and an `allow` on one mount reaches the modules
+  of that mount only.
+- **A function only a test build makes a test** (`#[cfg_attr(test, test)]`) is
+  production code too: what a binary calls through it is not used by tests only,
+  and it needs no test of its own, as the test harness runs it.
+  A test no build has (`#[cfg(any())] #[test]`) is no test.
+- **The root of a binary a test of its own package mounts is production code**,
+  with what it mounts; a fixture package only another package's test mounts
+  stays test code, and so, without `cargo metadata`, does a binary of another
+  package a test mounts.
+- **With an index, helpers of `[tests] helper_paths` that only refer to each
+  other are dead as without one**, functions and types alike, and a `const` or
+  `static` there tests what it names only once a test names it.
+- **An `include!` in a test block of a production file**, or `include` imported
+  under another name, counts as code no one sees for the test code around it.
+- **Code no build has is gone for every dimension:** `cfg` and `cfg_attr`
+  conditions are evaluated as formulas over their predicates, with and without
+  `test`, and an item, statement, expression, arm, field or variant no build has
+  is taken out before anything is collected, as rustc strips it
+  (`#[cfg(any())] #[test] fn gone() { compute() }` calls nothing, and
+  `#[cfg(not(test))] #[cfg_attr(test, test)]` is no test). A file only such
+  modules mount is empty. An attribute that only a build with an optional
+  feature makes a test (`#[cfg_attr(feature = "x", test)]`) leaves the function
+  production code whose calls count. The file's text stays as it was: the
+  index's open places leave out where such code stood, it counts no line of a
+  file's length (a build script's `#[cfg(test)] mod tests;` file is empty), and
+  a marker above it stays with it (and is stale). What a macro is handed is left alone: a `cfg`
+  there is the macro's business (one may consume the attribute itself), so
+  `assert_eq!([#[cfg(any())] f(), 1], …)` still calls `f`, a missed finding. A
+  function with the built-in `#[test]` exists with `test` only, so
+  `#[cfg(not(test))] #[test] fn gone()` is in no build; also written
+  `#[r#test]`, by its prelude path (`core|std::prelude::<edition>::test`), or
+  given by a `cfg_attr` (`#[cfg_attr(not(test), test)]` leaves an ordinary
+  function of test code); a bare `test` is not the built-in one in a file where
+  a `use` some build has gives that name (`use mac::passthrough as test;`, not
+  `use core::prelude::v1::test;`; one in an item no build has gives nothing),
+  which keeps the item; known limits: that is one answer for the whole file,
+  by name, so an import in another module or of a type keeps it too, and so
+  does one no build has only by the conditions of the nodes around it
+  together or by one on a statement, method or arm (a gap missed, and a test
+  no build has reported dead), and a
+  module of one's own named `std` or `core` with a `prelude` is taken for the
+  standard library's. A doc example counts wherever it stands, also on code no build has
+  (`cargo test --doc` runs those of a `#[cfg(doctest)]` item; a known limit
+  for `#[cfg(any())]`).
+- **Helpers of test code that only call each other or themselves are dead:**
+  the ring search of DRY-002 takes test code in, so a recursive helper no test
+  calls is reported without an index. With one, the index sees the calls
+  inside the ring as uses, and test code is never reported as used by tests
+  only: such a ring stays unreported (letting the ring decide there reported
+  helpers a test reaches through an `include!` of a file the index lists).
+  A helper a file the index lists and the analysis does not read uses (an
+  `include!`d file) starts the search for what tests reach, so what it calls
+  is tested; a use the analysis reads is an edge, reached or not, so an
+  unreachable helper makes nothing tested with an index either (a known limit:
+  the index does not tell an import there from a call). A function
+  declared in a test's body that only calls itself is not reported without an
+  index (rustc warns about it). Where the index reports what the names call used,
+  the message says *its name is in use, but the index finds no use of this item
+  outside itself*; for a test-only finding, *its name is in use in production,
+  but the index finds no production use of this item*.
+- **A lint level is what it is in each build the code is in:** an `allow` is
+  needed only in the builds the item is in (`#[cfg(not(test))]
+  #[cfg_attr(not(test), allow(dead_code))]` is excused), the attributes of one
+  `cfg_attr` apply in source order, and a file mounted by modules of
+  complementary conditions is excused where each mount that has it excuses it.
+- **Each mount of a file carries the builds it is in:** a `tests/` file that is a
+  target of its own and a module of another test keeps its modules beside it in
+  the first role and in a directory of its name in the second; a root's own
+  level starts fresh rather than inheriting an `allow` of a test that mounts it;
+  a module only a test build mounts (`#[cfg_attr(test, path = "real.rs")] mod
+  common;` in a test target) mounts nothing in a build without `test`. A file
+  named `lib.rs` or `main.rs` that is no crate root keeps its modules in a
+  directory of its name.
+- **A bench is test code:** `cargo bench` builds it with `cfg(test)`, as the test
+  harness builds tests, so what only benches use is used by tests only.
+- **The untested check starts from what may run under test:** the tests, and
+  each function of test code something unseen may run: one an attribute stands
+  on, a trait implements, the `main` of a test target without the harness, or
+  one excused from DRY-002 (`allow(dead_code)`, an export, code no one sees).
+  Any other helper is reached through a caller or not at all, so a helper no
+  test calls, however it calls itself or another one, makes nothing tested, with
+  DRY-002 switched on or off; a `static` of test code the linker keeps (`#[used]`,
+  `#[global_allocator]`) runs what it holds, in a body too. A `const` or `static`
+  of test code or of `[tests] helper_paths`, and one declared in a body, is
+  reached through its name only; one in a test's own body is part of the test
+  (a known limit: an unused one there may hide what the test misses).
+- **A call through a `use … as` alias is a possible call:** which item an alias
+  names is a resolver's question, so a call of a name some `use … as` gives is a
+  possible use of every original of that alias: it keeps them from being dead
+  and counts for the tests, but asks for no test and spends no marker (known
+  limits; an index does not change that yet, see #95).
+- **`include!` goes by every name the workspace gives it:** its own, a name a
+  `use` anywhere gives what ends in one of them (`std::include`, a chain of
+  renames, a re-export), and a macro of the workspace that invokes one, also
+  inside another macro (`assert_eq!(std::include!("a.inc"), 1)`). A macro of the
+  same name elsewhere counts as one too (a known limit: only findings go).
+- **The duplicate-marker check is linear:** 6,000 markers in one file take a
+  tenth of a second.
+
 ## [1.14.0] - 2026-12-28
 
 ### Removed

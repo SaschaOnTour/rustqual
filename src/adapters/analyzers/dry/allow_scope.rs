@@ -10,78 +10,95 @@
 //! DRY-002 (functions) and DRY-006 (types) each collect declarations with their
 //! own visitor, so the inherited context lives here rather than in either.
 
-use super::dead_code_level;
-use crate::adapters::shared::cfg_test::applied_metas;
+use crate::adapters::shared::cfg_formula::{Formula, TEST};
+use crate::adapters::shared::cfg_test::{applied_metas, is_test_code, present};
+use crate::adapters::shared::lint_levels::Levels;
+use crate::adapters::shared::mount_conditions::Arrival;
 
-/// The `dead_code` lint level in force. Rust resolves levels innermost-first,
-/// so an inner `deny` really does revoke an outer `allow` — modelling the
-/// context as a one-way flag would keep suppressing what the author re-armed.
-/// Only `allow` excuses a declaration; `warn` and `deny` both mean "report it",
-/// which is what rustqual does anyway. `forbid` is `Report` that a narrower
-/// scope may not relax: for rustc an inner `allow` under it is an error, so
-/// honouring one would silence something the compiler never would.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DeadCodeLevel {
-    Allow,
-    Report,
-    Forbid,
+/// A walk that declares things: whether it stands in test code, and the
+/// lint level in force, both set by the attributes of what it enters.
+pub(crate) trait DeclarationScope: Sized {
+    /// Its test flag and its lint level.
+    fn scope(&mut self) -> (&mut bool, &mut AllowScope);
+
+    /// Walk what `attrs` stand on as test code if only a test build has it,
+    /// under the lint level they set.
+    /// Operation: context swap around the walk.
+    fn scoped(&mut self, attrs: &[syn::Attribute], is_fn: bool, walk: impl FnOnce(&mut Self)) {
+        let (in_test, allow) = self.scope();
+        let previous = (*in_test, allow.enter(attrs));
+        *in_test |= is_test_code(attrs, is_fn);
+        walk(self);
+        let (in_test, allow) = self.scope();
+        *in_test = previous.0;
+        allow.leave(previous.1);
+    }
 }
 
-/// The level in force, tracked down the lexical scopes.
+/// The builds the walk is in and the level in force there, tracked down the
+/// lexical scopes.
 pub(crate) struct AllowScope {
-    inherited: DeadCodeLevel,
+    present: Formula,
+    levels: Levels,
 }
 
 impl Default for AllowScope {
     fn default() -> Self {
         Self {
-            inherited: DeadCodeLevel::Report,
+            present: Formula::True,
+            levels: Levels::REPORT,
         }
     }
 }
 
 impl AllowScope {
-    /// Start with the level this file inherits from the module that declares
-    /// it — see `inherited_allow`. `Report` for a file no module chain reaches.
+    /// Start with the builds and the level this file arrives with from the
+    /// modules that declare it — see `inherited_allow`.
     /// Operation: struct construction, no own calls.
-    pub(crate) fn with_baseline(inherited: DeadCodeLevel) -> Self {
-        Self { inherited }
+    pub(crate) fn with_baseline(inherited: Arrival) -> Self {
+        Self {
+            present: inherited.present,
+            levels: inherited.levels,
+        }
     }
 
-    /// Start a file: its inner attributes (`#![allow(dead_code)]`) apply to
-    /// everything below, over whatever it inherited — a file's own `#[deny]`
-    /// revokes an `#[allow]` on the module that declares it, exactly as it
-    /// would one item up in the same file.
-    /// Trivial: delegates to `effective`.
+    /// Start a file: its inner attributes (`#![allow(dead_code)]`,
+    /// `#![cfg(…)]`) apply to everything below, over whatever it inherited —
+    /// a file's own `#[deny]` revokes an `#[allow]` on the module that
+    /// declares it, exactly as it would one item up in the same file.
+    /// Trivial: delegates to `enter`.
     pub(crate) fn enter_file(&mut self, attrs: &[syn::Attribute]) {
-        self.inherited = self.effective(attrs);
+        self.enter(attrs);
     }
 
-    /// Enter a scope-forming item, returning the level to restore afterwards.
-    /// An explicit level on the item wins over the inherited one.
-    /// Trivial: delegates to `effective`.
-    pub(crate) fn enter(&mut self, attrs: &[syn::Attribute]) -> DeadCodeLevel {
-        let previous = self.inherited;
-        self.inherited = self.effective(attrs);
-        previous
+    /// Enter a scope-forming item, returning what to restore afterwards: its
+    /// `cfg`s narrow the builds, its lint attributes set the level.
+    /// Operation: two updates.
+    pub(crate) fn enter(&mut self, attrs: &[syn::Attribute]) -> (Formula, Levels) {
+        let present = self.present.clone().and(present(attrs));
+        let levels = self.levels.under(attrs);
+        (
+            std::mem::replace(&mut self.present, present),
+            std::mem::replace(&mut self.levels, levels),
+        )
     }
 
-    /// Operation: level restore, no own calls.
-    pub(crate) fn leave(&mut self, previous: DeadCodeLevel) {
-        self.inherited = previous;
+    /// Operation: restore, no own calls.
+    pub(crate) fn leave(&mut self, previous: (Formula, Levels)) {
+        self.present = previous.0;
+        self.levels = previous.1;
     }
 
-    /// Whether a declaration carrying `attrs` is excused — by its own lint
-    /// level, by the one it inherits, or by being an export.
+    /// Whether a declaration carrying `attrs`, in test code or not, is
+    /// excused: by its own lint level or the one it inherits, in every build
+    /// it is in (test code only in builds with `test`), or by being an export.
     /// Operation: two conditions, own calls in the operands.
-    pub(crate) fn covers(&self, attrs: &[syn::Attribute]) -> bool {
-        self.effective(attrs) == DeadCodeLevel::Allow || is_export_root(attrs)
-    }
-
-    /// The level in force for a declaration carrying `attrs`.
-    /// Trivial: delegates to the free form.
-    fn effective(&self, attrs: &[syn::Attribute]) -> DeadCodeLevel {
-        level_under(self.inherited, attrs)
+    pub(crate) fn covers(&self, attrs: &[syn::Attribute], in_test: bool) -> bool {
+        let mut there = self.present.clone().and(present(attrs));
+        if in_test {
+            there = there.and(Formula::atom(TEST));
+        }
+        self.levels.under(attrs).excuses(&there) || is_export_root(attrs)
     }
 }
 
@@ -177,18 +194,4 @@ fn wraps_export(meta: &syn::Meta) -> bool {
     };
     crate::adapters::shared::macro_tokens::all_idents(&list.tokens)
         .any(|ident| EXPORT_ATTRS.contains(&ident.as_str()))
-}
-
-/// The level `attrs` set under an `inherited` one: their own, unless the
-/// surrounding scope forbids, which nothing narrower may relax.
-///
-/// Free rather than a method because the same rule applies one level up, where
-/// there is no scope object yet — `inherited_allow` combines a parent module's
-/// level with a `mod` declaration's attributes before any file is walked.
-/// Operation: inherited-level dispatch, own call in the arm.
-pub(crate) fn level_under(inherited: DeadCodeLevel, attrs: &[syn::Attribute]) -> DeadCodeLevel {
-    match inherited {
-        DeadCodeLevel::Forbid => DeadCodeLevel::Forbid,
-        inherited => dead_code_level(attrs).unwrap_or(inherited),
-    }
 }

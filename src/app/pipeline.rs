@@ -1,5 +1,7 @@
 use super::architecture::collect_architecture_findings;
 use super::secondary::{run_secondary_analysis, SecondaryContext, SecondaryResults};
+use crate::adapters::shared::crate_roots::CrateRoots;
+use crate::adapters::shared::workspace::Workspace;
 
 use crate::adapters::source::filesystem::{collect_filtered_files, read_and_parse_files};
 use crate::adapters::source::markers;
@@ -28,7 +30,7 @@ struct PrimaryResults {
 fn run_primary_analysis(
     parsed: &[(String, String, syn::File)],
     config: &Config,
-    cfg_test_files: &std::collections::HashSet<String>,
+    workspace: &Workspace,
 ) -> PrimaryResults {
     let scope_refs: Vec<(&str, &syn::File)> = parsed
         .iter()
@@ -36,7 +38,7 @@ fn run_primary_analysis(
         .collect();
     let scope = ProjectScope::from_files(&scope_refs);
     let suppression_lines = markers::collect_suppression_lines(parsed);
-    let analyzer = Analyzer::new(config, &scope).with_cfg_test_files(cfg_test_files);
+    let analyzer = Analyzer::new(config, &scope).with_cfg_test_files(&workspace.cfg_test_files);
     let mut all_results: Vec<_> = parsed
         .iter()
         .flat_map(|(path, _, syntax)| {
@@ -54,7 +56,7 @@ fn run_primary_analysis(
         .collect();
     exclude_test_violations(&mut all_results);
     let recursive_lines = markers::collect_recursive_lines(parsed);
-    let modules = crate::adapters::shared::reachability::module_places(parsed);
+    let modules = crate::adapters::shared::reachability::module_places(parsed, &workspace.roots);
     let mut calls = super::call_targets::CallTargets::of(&all_results, &modules);
     super::recursion::apply_recursive_annotations(&mut all_results, &recursive_lines, &mut calls);
     super::leaf_reclassification::apply_leaf_reclassification(&mut all_results, &calls);
@@ -86,23 +88,31 @@ pub(crate) fn run_analysis(
     // `quickcheck!`) before any dimension runs, so every pass — including
     // cfg-test classification below — sees them as ordinary `#[test]` fns.
     crate::adapters::shared::macro_expansion::expand_test_macros(&mut parsed);
+    // What no build has is gone for every dimension, as rustc strips it.
+    // The crate targets, from `cargo metadata` where it answered.
+    let roots = CrateRoots::of_parsed(&parsed, config.cargo.as_deref());
+    let absent = crate::adapters::shared::cfg_prune::prune_absent_code(&mut parsed, &roots);
     let parsed = parsed.as_slice();
-    // Compute once and thread through both passes — IOSP uses it to mark
+    // Compute once and thread through every pass — IOSP uses it to mark
     // in-cfg-test functions as test code; DRY dead-code uses it to split
-    // prod vs test calls. Previously built twice.
-    let cfg_test_files =
-        crate::adapters::shared::cfg_test_files::collect_cfg_test_file_paths(parsed);
+    // prod vs test calls.
+    let cfg_test_files = crate::adapters::shared::cfg_test_files::cfg_test_files(parsed, &roots);
+    let workspace = Workspace {
+        roots,
+        cfg_test_files,
+        absent,
+    };
     let PrimaryResults {
         mut all_results,
         mut summary,
         suppression_lines,
-    } = run_primary_analysis(parsed, config, &cfg_test_files);
+    } = run_primary_analysis(parsed, config, &workspace);
     let secondary_ctx = SecondaryContext {
         parsed,
         config,
         all_results: &all_results,
         suppression_lines: &suppression_lines,
-        cfg_test_files: &cfg_test_files,
+        workspace: &workspace,
     };
     let mut secondary = run_secondary_analysis(&secondary_ctx, &mut summary);
     let architecture_findings =
@@ -127,18 +137,37 @@ pub(crate) fn run_analysis(
         architecture_findings,
         config,
     );
-    let invalid_qual_allow_lines = markers::collect_invalid_qual_allow_lines(parsed);
-    let mut orphans = crate::app::orphan_suppressions::detect_orphan_suppressions(
-        &suppression_lines,
-        &invalid_qual_allow_lines,
-        &result,
-        config,
-    );
-    orphans.extend(stale_markers);
-    orphans.sort_by(|a, b| a.file.cmp(&b.file).then(a.line.cmp(&b.line)));
+    let orphans = collect_orphans(parsed, &suppression_lines, &result, config, stale_markers);
     result.summary.orphan_suppressions = orphans.len();
     result.findings.orphan_suppressions = orphans;
     result
+}
+
+/// Every marker to report: the `qual:allow` orphans, the stale bare markers
+/// found in the TQ pass, and the `qual:allow(unsafe)` that stand twice; by
+/// place.
+/// Operation: three sources joined and sorted.
+fn collect_orphans(
+    parsed: &[(String, String, syn::File)],
+    suppression_lines: &std::collections::HashMap<String, Vec<crate::findings::Suppression>>,
+    result: &AnalysisResult,
+    config: &Config,
+    stale_markers: Vec<crate::domain::findings::OrphanSuppression>,
+) -> Vec<crate::domain::findings::OrphanSuppression> {
+    let invalid_qual_allow_lines = markers::collect_invalid_qual_allow_lines(parsed);
+    let mut orphans = crate::app::orphan_suppressions::detect_orphan_suppressions(
+        suppression_lines,
+        &invalid_qual_allow_lines,
+        result,
+        config,
+    );
+    orphans.extend(stale_markers);
+    let unsafe_allow_lines = markers::collect_unsafe_allow_lines(parsed);
+    orphans.extend(crate::app::orphan_suppressions::duplicate_unsafe_markers(
+        &unsafe_allow_lines,
+    ));
+    orphans.sort_by(|a, b| a.file.cmp(&b.file).then(a.line.cmp(&b.line)));
+    orphans
 }
 
 /// Assemble the final AnalysisResult. The `_results` parameter is &mut to

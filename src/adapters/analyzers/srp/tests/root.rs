@@ -84,6 +84,14 @@ fn collect_methods(parsed: &[(String, String, syn::File)]) -> Vec<MethodFieldDat
     result
 }
 
+/// `analyze_srp` at the default settings, with no call graph and the
+/// workspace by the path rules.
+fn analyze_default(parsed: &[(String, String, syn::File)]) -> SrpAnalysis {
+    let workspace = crate::adapters::shared::workspace::Workspace::by_paths(parsed);
+    let no_calls = std::collections::HashMap::new();
+    analyze_srp(parsed, &SrpConfig::default(), &no_calls, 300, &workspace)
+}
+
 /// Run the full `analyze_srp` path over a single in-memory source and return
 /// just its struct warnings — the shared arrange for the source-level
 /// struct-SRP tests, so each test body is only its own source + oracle.
@@ -94,6 +102,7 @@ fn struct_warnings_for(path: &str, code: &str) -> Vec<SrpWarning> {
         &SrpConfig::default(),
         &std::collections::HashMap::new(),
         300,
+        &crate::adapters::shared::workspace::Workspace::by_paths(&parsed),
     )
     .struct_warnings
 }
@@ -211,9 +220,7 @@ fn test_method_body_visitor_call_targets() {
 #[test]
 fn test_analyze_srp_empty() {
     let parsed: Vec<(String, String, syn::File)> = vec![];
-    let config = SrpConfig::default();
-    let call_graph = std::collections::HashMap::new();
-    let analysis = analyze_srp(&parsed, &config, &call_graph, 300);
+    let analysis = analyze_default(&parsed);
     assert!(analysis.struct_warnings.is_empty());
     assert!(analysis.module_warnings.is_empty());
 }
@@ -245,9 +252,7 @@ fn test_analyze_srp_multiple_files() {
         ("a.rs".to_string(), code1.to_string(), syntax1),
         ("b.rs".to_string(), code2.to_string(), syntax2),
     ];
-    let config = SrpConfig::default();
-    let call_graph = std::collections::HashMap::new();
-    let analysis = analyze_srp(&parsed, &config, &call_graph, 300);
+    let analysis = analyze_default(&parsed);
     // Both structs are simple → no warnings
     assert!(analysis.struct_warnings.is_empty());
 }
@@ -256,9 +261,7 @@ fn test_analyze_srp_multiple_files() {
 fn test_analyze_srp_returns_empty_param_warnings() {
     // param_warnings are now populated by the pipeline, not analyze_srp
     let parsed: Vec<(String, String, syn::File)> = vec![];
-    let config = SrpConfig::default();
-    let call_graph = std::collections::HashMap::new();
-    let analysis = analyze_srp(&parsed, &config, &call_graph, 300);
+    let analysis = analyze_default(&parsed);
     assert!(analysis.param_warnings.is_empty());
 }
 

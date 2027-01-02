@@ -128,16 +128,23 @@ fn a_type_marker_is_not_spent_by_an_alias_implication() {
 
 #[test]
 fn a_marker_is_not_spent_by_a_call_through_an_alias_known_limit() {
-    // Production calls `w()`, which is `work`; a resolver would report the
-    // `qual:api` on `work` spent. The marker check reads what production
-    // literally calls, because the alias implications pool by bare name and
-    // an invented "spent" is the expensive mistake there — so a marker on a
-    // function only reached through its alias is left standing, and TQ-003
-    // likewise does not see such a function as having production callers.
-    // Both err toward a missed finding.
+    // Production calls `w()`, which is `work`; a call through an alias is a
+    // possible one only, and a marker is spent by certain calls: it stays (a
+    // missed finding).
     let analysis = analysed(
-        "// qual:api\npub fn work() { let x = 1; }\nuse crate::work as w;\npub fn entry() { w(); }\n\
-         pub mod inner {\n// qual:api\npub struct Real; }\npub use inner::Real as Alias;\npub fn takes(_: Alias) {}",
+        "// qual:api\npub fn work() { let x = 1; }\nuse crate::work as w;\npub fn entry() { w(); }",
+    );
+    let orphans = &analysis.findings.orphan_suppressions;
+    assert!(orphans.is_empty(), "{orphans:?}");
+}
+
+#[test]
+fn a_marker_is_not_spent_by_a_type_named_through_an_alias_known_limit() {
+    // `Alias` is `Real`; the references to types pool by bare name, and an
+    // invented "spent" is the expensive mistake there — so a marker on a type
+    // only named through its alias is left standing (a missed finding).
+    let analysis = analysed(
+        "pub mod inner {\n// qual:api\npub struct Real; }\npub use inner::Real as Alias;\npub fn takes(_: Alias) {}",
     );
     let orphans = &analysis.findings.orphan_suppressions;
     assert!(orphans.is_empty(), "{orphans:?}");

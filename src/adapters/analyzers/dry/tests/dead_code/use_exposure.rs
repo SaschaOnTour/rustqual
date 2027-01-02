@@ -52,6 +52,12 @@ const CONSUMED_THROUGH_EXPOSURE: &[(&str, &str)] = &[
         "renamed re-export",
         "mod foo { pub fn do_work() { let x = 1; } }\npub use foo::do_work as w;\nfn main() { w(); }",
     ),
+    // A test calling it too: the production call through the alias is a
+    // possible one, which still keeps it out of "test only".
+    (
+        "renamed import called by production and a test",
+        "mod foo { pub fn do_work() { let x = 1; } }\nuse foo::do_work as w;\nfn main() { w(); }\n#[test] fn t() { foo::do_work(); }",
+    ),
     (
         "renamed private import",
         "mod foo { pub fn do_work() { let x = 1; } }\nuse foo::do_work as w;\nfn main() { w(); }",

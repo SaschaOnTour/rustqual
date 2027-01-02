@@ -47,5 +47,6 @@ pub(crate) fn build_summary(s: &super::super::Summary) -> JsonSummary {
         dimension_scores: s.dimension_scores,
         suppression_ratio_exceeded: s.suppression_ratio_exceeded,
         index_not_used: s.index_not_used,
+        crate_targets: s.crate_targets,
     }
 }

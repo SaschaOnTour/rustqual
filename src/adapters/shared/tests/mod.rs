@@ -1,6 +1,8 @@
+mod cfg_formula;
 mod cfg_test;
 mod cfg_test_files;
 mod cfg_test_inline_mods;
+mod crate_roots;
 mod file_to_module;
 mod fragment_match;
 mod item_shape;
@@ -12,4 +14,5 @@ mod normalize_coverage;
 mod path_segments;
 mod reachability;
 mod scope;
+mod snake_renders;
 mod use_tree;

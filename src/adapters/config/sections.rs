@@ -246,17 +246,18 @@ impl Default for SrpConfig {
     }
 }
 
-/// Per-test-code threshold overrides.
+/// Per-test-code threshold overrides, and where test helpers live.
 ///
 /// rustqual applies a curated subset of checks to test code — DRY-001/003/005
 /// (duplicate fns / fragments / repeated matches; `min_tokens` below applies to
-/// the first two), LONG_FN (function length),
+/// the first two), DRY-002/006/007 (dead functions, types and fields: a test
+/// entry point is a root, what nothing uses is dead, and nothing in test code
+/// is "only used by tests"), LONG_FN (function length),
 /// and SRP file-length (SRP_MODULE). The god-struct check (SRP-001) also fires
 /// on test structs — a god-fixture is a real smell — but at production
 /// thresholds, with no separate test knob (`// qual:allow(srp, god_struct)`
 /// covers the rare legitimate fixture). The remaining checks stay test-exempt:
-/// ERROR_HANDLING, MAGIC_NUMBER, IOSP, DRY-002 dead code, DRY-004 wildcard
-/// imports, Coupling,
+/// ERROR_HANDLING, MAGIC_NUMBER, IOSP, DRY-004 wildcard imports, Coupling,
 /// all Structural detectors, and the SRP *module*-cohesion (independent-cluster)
 /// check — a test file's independent `#[test]` fns are its purpose, not a smell.
 /// **This split is fixed — only the thresholds below are configurable.**
@@ -275,6 +276,13 @@ pub struct TestsConfig {
     /// Overrides `[duplicates].min_tokens` for test fns (DRY-001 duplicates
     /// and DRY-003 fragments).
     pub min_tokens: Option<usize>,
+    /// Globs of production code that exists for the tests: a crate of test
+    /// fixtures, a `testing` module. Checked like production code in every
+    /// dimension; its items behave as if marked `// qual:test_helper` (no
+    /// test-only and no untested finding, a helper nothing uses is still
+    /// dead), and what it uses counts as used by tests, so production code
+    /// only a helper uses is reported test-only.
+    pub helper_paths: Vec<String>,
 }
 
 /// Configuration for suppression-marker quality checks.

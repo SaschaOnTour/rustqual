@@ -124,9 +124,9 @@ fn a_module_in_a_body_calls_its_own_functions() {
     assert_eq!(super::dead_and_stale(code), (0, 0));
 }
 
-/// A production call through an alias does not make the original a function
-/// production calls, so no TQ-003 finding asks for its test (#89 R3-17, a
-/// known limit, `book/test-quality.md`).
+/// A production call through an alias is a possible call of the original
+/// only: TQ-003 does not ask for its test (a missed finding; which item a
+/// `use … as` names is a resolver's question).
 #[test]
 fn a_production_call_through_an_alias_asks_for_no_test_known_limit() {
     let code =

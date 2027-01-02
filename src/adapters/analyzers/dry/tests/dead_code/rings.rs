@@ -307,3 +307,30 @@ fn a_ring_only_tests_enter_gets_the_marker_offered_only_if_public() {
         assert!(advice.contains("qual:test_helper"), "{file}");
     }
 }
+
+#[test]
+fn helpers_of_test_code_that_only_call_each_other_are_dead() {
+    let module = |body: &str| format!("fn main() {{}} #[cfg(test)] mod t {{ {body} }}");
+    for (body, expected) in [
+        ("fn first(n: u8) { if n > 0 { first(n - 1) } }", "first"),
+        (
+            "fn first() { second(); } fn second() { first(); }",
+            "first second",
+        ),
+    ] {
+        let expected: Vec<&str> = expected.split(' ').collect();
+        assert_eq!(
+            dead(&module(body)),
+            (expected.iter().map(|s| s.to_string()).collect(), vec![]),
+            "{body}"
+        );
+    }
+    // A test entering the ring keeps it, and so does an attribute that may run one.
+    for body in [
+        "fn first() { second(); } fn second() { first(); } #[test] fn t() { first(); }",
+        "fn first() { second(); } fn second() { first(); } #[fixture] fn f() { first(); }",
+        "fn first() { second(); } fn second() { first(); } const F: fn() = first;",
+    ] {
+        assert_eq!(dead(&module(body)), (vec![], vec![]), "{body}");
+    }
+}

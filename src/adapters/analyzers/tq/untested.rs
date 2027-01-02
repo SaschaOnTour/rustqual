@@ -53,6 +53,20 @@ pub(crate) fn answers(keys: &HashSet<String>, f: &DeclaredFunction) -> bool {
     by(&f.name) || f.scope_key.as_ref().is_some_and(by)
 }
 
+/// Whether a function is none TQ-003 asks for a test: a test itself, one the
+/// test harness runs in some build, an entry point, or one excused as dead
+/// code, API, test helper or trait method.
+/// Operation: flag checks.
+fn is_excused(f: &DeclaredFunction) -> bool {
+    f.is_test
+        || f.runs_as_test
+        || f.is_main
+        || f.dead_code_exempt
+        || f.is_api
+        || f.is_test_helper
+        || f.is_trait_impl
+}
+
 /// Detect production functions that are called from prod but never from any test (TQ-003).
 ///
 /// `runs` say how often each function the coverage run measured ran, by
@@ -78,12 +92,7 @@ pub(crate) fn detect_untested_functions(
     declared_fns
         .iter()
         .filter(|f| {
-            !f.is_test
-                && !f.is_main
-                && !f.dead_code_exempt
-                && !f.is_api
-                && !f.is_test_helper
-                && !f.is_trait_impl
+            !is_excused(f)
                 && !dead.contains(&(&f.file, f.line, f.column))
                 && answers(prod_calls, f)
                 && !answers(transitive_tested, f)

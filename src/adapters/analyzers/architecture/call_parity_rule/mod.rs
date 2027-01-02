@@ -50,7 +50,8 @@ use crate::adapters::analyzers::architecture::compiled::{
 };
 use crate::adapters::analyzers::architecture::rendering::build_architecture_finding;
 use crate::adapters::analyzers::architecture::{MatchLocation, ViolationKind};
-use crate::adapters::shared::cfg_test_files::collect_cfg_test_file_paths_from_refs;
+use crate::adapters::shared::cfg_test_files::cfg_test_files_from_refs;
+use crate::adapters::shared::crate_roots::CrateRoots;
 use crate::adapters::shared::use_tree::{gather_alias_map, AliasMap};
 use crate::config::architecture::SingleTouchpointMode;
 use crate::domain::{Finding, Severity};
@@ -83,7 +84,7 @@ pub fn collect_findings(
         .iter()
         .map(|f| (f.path.as_str(), &f.ast))
         .collect();
-    let data = build_workspace_data(&refs);
+    let data = build_workspace_data(&refs, ctx.config);
     let workspace = local_symbols::WorkspaceLookup {
         cfg_test_files: &data.cfg_test_files,
         crate_root_modules: &data.crate_root_modules,
@@ -145,13 +146,17 @@ struct WorkspaceData {
 /// Build the per-analysis workspace setup. Extracted so
 /// `collect_findings` stays under the LONG_FN budget; every entry
 /// point that needs workspace metadata reads it from one helper.
-fn build_workspace_data(refs: &[(&str, &syn::File)]) -> WorkspaceData {
+fn build_workspace_data(
+    refs: &[(&str, &syn::File)],
+    config: &crate::config::Config,
+) -> WorkspaceData {
+    let roots = CrateRoots::of(refs.iter().map(|(path, _)| *path), config.cargo.as_deref());
     WorkspaceData {
         aliases_per_file: refs
             .iter()
             .map(|(p, f)| (p.to_string(), gather_alias_map(f)))
             .collect(),
-        cfg_test_files: collect_cfg_test_file_paths_from_refs(refs),
+        cfg_test_files: cfg_test_files_from_refs(refs, &roots),
         crate_root_modules: workspace_graph::collect_crate_root_modules(refs),
         workspace_module_paths: local_symbols::collect_workspace_module_paths(refs),
     }

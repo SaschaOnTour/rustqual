@@ -24,6 +24,13 @@ const POSSIBLE: &[(&str, &[&str])] = &[
         "#[component]\nfn my_card() {}",
         &["view! { <MyCard /> };", "let r: Renderer<MyCard> = x();"],
     ),
+    (
+        "fn user_roles() {}",
+        &[
+            "rsx! { div { user_roles { key: 1 } } };",
+            "diesel::table! { user_roles { id -> Integer, } }",
+        ],
+    ),
 ];
 
 #[test]

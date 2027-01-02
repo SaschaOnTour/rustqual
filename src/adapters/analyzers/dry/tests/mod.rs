@@ -1,3 +1,4 @@
+mod attribute_refs;
 mod dead_code;
 mod dead_types;
 mod declared_types;

@@ -148,6 +148,9 @@ pub struct Summary {
     /// Whether a SCIP index was asked for and does not fit the code. Every output
     /// says so, since names decide then.
     pub index_not_used: bool,
+    /// Where the crate targets came from: `cargo` (`cargo metadata`) or
+    /// `paths` (the path rules).
+    pub crate_targets: &'static str,
     /// Number of reported `// qual:allow(...)` markers: stale (matched no
     /// finding in their annotation window — a fixed/moved finding or a
     /// misplaced annotation) plus too-loose metric pins (sitting further

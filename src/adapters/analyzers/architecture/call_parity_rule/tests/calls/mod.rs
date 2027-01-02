@@ -21,10 +21,6 @@ pub(super) fn parse_file(src: &str) -> syn::File {
     syn::parse_str(src).expect("parse file")
 }
 
-pub(super) fn parse_type(src: &str) -> syn::Type {
-    syn::parse_str(src).expect("parse type")
-}
-
 /// Build a context from a full file source plus the name of the fn whose
 /// body we want to analyse. Picks up the fn's signature + alias map
 /// automatically.

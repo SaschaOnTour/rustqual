@@ -42,8 +42,12 @@ pub(crate) fn detect_dead_code(usage: &Usage<'_>) -> Vec<DeadCodeWarning> {
     // alive; what a `use` implies once its binding is consumed is in here.
     // See `call_targets::visit_item_use`.
     let mut used = usage.used_functions().any.clone();
-    // A test helper has its user in the tests, if one of them names it.
-    let serves = |d: &DeclaredFunction| d.is_test_helper && used.tests.contains(&d.name);
+    // A test helper has its user in the tests, if one of them names it; one
+    // of a helper file only if a test reaches it, which the rings decide.
+    let in_helper_file = |d: &DeclaredFunction| usage.helper_files().contains(&d.file);
+    let serves = |d: &DeclaredFunction| {
+        d.is_test_helper && !in_helper_file(d) && used.tests.contains(&d.name)
+    };
     let judged = |d: &DeclaredFunction| !should_exclude_uncalled(d) && !serves(d);
     let rings = CallRings::among(usage, judged);
     rings.take_out_of(&mut used);
@@ -52,6 +56,7 @@ pub(crate) fn detect_dead_code(usage: &Usage<'_>) -> Vec<DeadCodeWarning> {
         used,
         rings,
         resolved,
+        helper_files: usage.helper_files(),
     };
     let uncalled = find_uncalled(declared, &callers);
     let test_only = find_test_only(declared, &callers);
@@ -86,6 +91,7 @@ struct Callers<'a> {
     used: ContextRefs,
     rings: CallRings,
     resolved: &'a Resolved,
+    helper_files: &'a HashSet<String>,
 }
 
 impl Callers<'_> {
@@ -102,6 +108,7 @@ impl Callers<'_> {
     /// Operation: verdict dispatch, own calls in closures.
     fn are_only(&self, by: Verdict, d: &DeclaredFunction) -> bool {
         let verdict = self.resolved.verdict((&d.file, d.place(), &d.name));
+        let verdict = verdict.in_helper_file(self.helper_files.contains(&d.file));
         let by_name = self.by_name(d, by);
         let called = verdict == Verdict::Production && !self.rings.contains(&d.name);
         !called && verdict.only(by, by_name)
@@ -113,14 +120,24 @@ impl Callers<'_> {
         let named = |names: &HashSet<String>| is_named(names, d);
         let in_tests = by == Verdict::Nobody && named(&self.used.tests);
         match named(&self.used.production) || in_tests {
-            true => NAMESAKE,
+            true => namesake(by),
             false => "",
         }
     }
 }
 
-/// Why a finding the index made names something that stands elsewhere.
-pub(crate) const NAMESAKE: &str = " (what is used is another item of this name)";
+/// Why the index reports what the names call used: the name stands
+/// somewhere, as another item's, or in the item's own body (a recursion);
+/// for a test-only finding, in production.
+/// Operation: lookup.
+pub(crate) fn namesake(by: Verdict) -> &'static str {
+    match by {
+        Verdict::Tests => {
+            " (its name is in use in production, but the index finds no production use of this item)"
+        }
+        _ => " (its name is in use, but the index finds no use of this item outside itself)",
+    }
+}
 
 /// Find functions that are never called from anywhere.
 /// `// qual:test_helper` does NOT exclude here — a helper marker on a
@@ -203,22 +220,33 @@ fn warnings_where(
 /// Check if a declared function should be excluded from the Uncalled
 /// dead-code check. `// qual:test_helper` is NOT in this list — a
 /// helper marker on a function with no callers at all is still worth
-/// flagging so the user sees that their annotation is stale.
+/// flagging so the user sees that their annotation is stale. `// qual:api`
+/// excuses nothing in test code, which no consumer outside can call.
 /// Operation: boolean logic combining multiple exclusion criteria.
 fn should_exclude_uncalled(d: &DeclaredFunction) -> bool {
-    d.is_api || is_excused_unmarked(d)
+    (d.is_api && !d.is_test) || is_excused_unmarked(d)
 }
 
-/// The exclusions that need no marker.
+/// Whether a function is excused whatever its markers say: `main`, a root of
+/// the test build (a test entry point, or test code an attribute macro may
+/// call; a test in some build, which the harness runs, in production code
+/// too), a trait-impl method, an `#[allow(dead_code)]` or an export, or a
+/// name with a leading `_` (rustc's "deliberately unused"). Any other
+/// function in test code is judged like production code.
 /// Operation: boolean logic, no own calls.
 pub(crate) fn is_excused_unmarked(d: &DeclaredFunction) -> bool {
-    d.is_main || d.is_test || d.is_trait_impl || d.dead_code_exempt
+    d.is_main
+        || (d.is_test && d.is_test_entry)
+        || d.runs_as_test
+        || d.is_trait_impl
+        || d.dead_code_exempt
+        || d.name.starts_with('_')
 }
 
 /// Check if a declared function should be excluded from the TestOnly
-/// dead-code check. `// qual:test_helper` IS in this list — silencing
-/// the testonly finding is the whole point of the annotation.
-/// Operation: delegates to should_exclude_uncalled + test_helper check.
+/// check: test code (its callers are tests, which is no finding there),
+/// test helpers, and whatever is excused from Uncalled.
+/// Operation: boolean logic, own call.
 fn should_exclude_test_only(d: &DeclaredFunction) -> bool {
-    d.is_test_helper || should_exclude_uncalled(d)
+    d.is_test || d.is_test_helper || should_exclude_uncalled(d)
 }

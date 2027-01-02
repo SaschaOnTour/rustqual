@@ -70,6 +70,25 @@ impl ReferenceGraph {
             .insert(name);
     }
 
+    /// Make what production code attributes to each of `names` rooted: a
+    /// type of test code alone owns no production code (a production build
+    /// has no such type), so an `impl` of that name there is another type's,
+    /// a foreign one (`impl Ext for Vec<u8>` beside a test `struct Vec`).
+    /// Operation: move the production half of each bucket to the roots.
+    pub(crate) fn root_production_of(&mut self, names: &HashSet<String>) {
+        for name in names {
+            let moved = self
+                .owners
+                .get_mut(name)
+                .map(|refs| std::mem::take(&mut refs.production));
+            self.roots.production.extend(moved.into_iter().flatten());
+            let heads = self.heads.get_mut(&Some(name.clone()));
+            let moved = heads.map(|refs| std::mem::take(&mut refs.production));
+            let rooted = self.heads.entry(None).or_default();
+            rooted.production.extend(moved.into_iter().flatten());
+        }
+    }
+
     /// Record everything `owner` (or rooted code) names.
     /// Integration: two merges.
     pub(crate) fn add_all(&mut self, owner: Option<&str>, names: &SplitNames) {
@@ -200,15 +219,26 @@ struct Edges<'a> {
 }
 
 impl<'a> Edges<'a> {
+    /// The edges among `names`; of those in `of_tests`, the uses of test
+    /// code count too.
     /// Operation: one insert each way per edge, no own calls.
-    fn among(graph: &'a ReferenceGraph, names: &HashSet<&'a str>) -> Self {
+    fn among(
+        graph: &'a ReferenceGraph,
+        names: &HashSet<&'a str>,
+        of_tests: &HashSet<String>,
+    ) -> Self {
         let mut edges = Self {
             from: HashMap::new(),
             to: HashMap::new(),
         };
         for user in names {
+            let with_tests = of_tests.contains(*user);
             let uses = graph.owners.get(*user).into_iter();
-            let named = uses.flat_map(|refs| &refs.production).map(String::as_str);
+            let sets = uses.flat_map(|refs| {
+                let tests = with_tests.then_some(&refs.tests);
+                std::iter::once(&refs.production).chain(tests)
+            });
+            let named = sets.flatten().map(String::as_str);
             for used in named.filter(|name| names.contains(name)) {
                 edges.from.entry(user).or_default().push(used);
                 edges.to.entry(used).or_default().push(user);
@@ -265,11 +295,26 @@ fn ways_in<'a>(mut names: Vec<&'a str>, next: &HashMap<&'a str, Vec<&'a str>>) -
 /// however long the chains between them are.
 /// Operation: selection of the unreached, own calls in closures.
 pub(crate) fn rings(graph: &ReferenceGraph, candidates: &HashSet<String>) -> Vec<HashSet<String>> {
-    let resolved = || resolve(graph, candidates, &HashSet::new()).production;
+    rings_with(graph, candidates, &HashSet::new())
+}
+
+/// The rings among the `candidates`, where of those in `of_tests` what test
+/// code uses counts as well, and a test reaching one reaches it: a helper of
+/// `[tests] helper_paths` is there for the tests.
+/// Operation: selection of the unreached, own calls in closures.
+pub(crate) fn rings_with(
+    graph: &ReferenceGraph,
+    candidates: &HashSet<String>,
+    of_tests: &HashSet<String>,
+) -> Vec<HashSet<String>> {
+    let resolved = || resolve(graph, candidates, &HashSet::new());
     let alive = resolved();
-    let names = candidates.iter().filter(|name| !alive.contains(*name));
+    let reached = |name: &&String| {
+        alive.production.contains(*name) || of_tests.contains(*name) && alive.tests.contains(*name)
+    };
+    let names = candidates.iter().filter(|name| !reached(name));
     let unreached: HashSet<&str> = names.map(String::as_str).collect();
-    let edges = || Edges::among(graph, &unreached);
+    let edges = || Edges::among(graph, &unreached, of_tests);
     let edges = edges();
     let ways_in = || ways_in(unreached.iter().copied().collect(), &edges.from);
     // Whatever leads to a way in, it leads to as well, or it were none.

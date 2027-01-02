@@ -8,6 +8,7 @@
 //! about the names in it, if the user hands that over, and `protobuf` is the
 //! format that comes in.
 
+pub mod cargo_metadata;
 pub mod coverage_file;
 pub mod filesystem;
 mod literal_spans;
@@ -15,6 +16,11 @@ mod marker_spots;
 pub mod markers;
 mod protobuf;
 pub mod scip;
+mod scip_covered;
+mod scip_dates;
+pub mod scip_inputs;
+mod scip_stamp;
+mod scip_workspace;
 pub mod watch;
 
 #[cfg(test)]

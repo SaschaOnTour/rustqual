@@ -36,7 +36,10 @@ fn collect<T>(
         if found.is_empty() {
             return None;
         }
-        let literals = literal_spans(syntax);
+        // The literals of the text as written: the syntax tree has lost what
+        // no build has, whose strings are still in the text.
+        let written = syn::parse_file(source).ok();
+        let literals = literal_spans(written.as_ref().unwrap_or(syntax));
         let places = Places::of(source, syntax);
         let found = found.into_iter();
         let genuine: Vec<_> = found
@@ -48,15 +51,14 @@ fn collect<T>(
     parsed.iter().filter_map(of_file).collect()
 }
 
-/// The spots of the annotations `is_marker` recognises, each block once.
+/// The spots of the annotations `is_marker` recognises, one for each: two in
+/// one comment block share its spot, and the second is reported as standing
+/// there again.
 /// Operation: projection, own call in the closure.
 fn collect_bare(parsed: &Parsed, is_marker: fn(&str) -> bool) -> MarkerLines {
     let found = || collect(parsed, |_, text| is_marker(text).then_some(()));
-    let spots = |markers: Vec<(MarkerSpot, ())>| {
-        let mut spots: Vec<MarkerSpot> = markers.into_iter().map(|(spot, ())| spot).collect();
-        spots.dedup();
-        spots
-    };
+    let spots =
+        |markers: Vec<(MarkerSpot, ())>| markers.into_iter().map(|(spot, ())| spot).collect();
     let files = found().into_iter();
     files.map(|(path, m)| (path, spots(m))).collect()
 }

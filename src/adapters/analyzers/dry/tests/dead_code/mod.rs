@@ -14,7 +14,10 @@ mod markers;
 mod name_resolution;
 mod rings;
 mod serde_attrs;
+mod shared_test_code;
+mod test_code;
 mod test_scope;
+mod unseen_code;
 mod use_exposure;
 mod value_uses;
 mod value_uses_in_macros;
@@ -34,7 +37,10 @@ fn dead_code_in(
     test_helper: &MarkerLines,
     cfg_test_files: &HashSet<String>,
 ) -> Vec<DeadCodeWarning> {
-    let usage = Usage::of(parsed, api, test_helper, cfg_test_files);
+    let workspace =
+        crate::adapters::shared::workspace::Workspace::with_tests(parsed, cfg_test_files);
+
+    let usage = Usage::of(parsed, api, test_helper, &workspace);
     detect_dead_code(&usage)
 }
 
@@ -68,8 +74,12 @@ fn parse2(
 fn collected_calls(code: &str) -> (HashSet<String>, HashSet<String>) {
     let parsed = parse(code);
     let cfg_test_files = collect_cfg_test_file_paths(&parsed);
-    let names = collect_declared_names(&parsed).into();
-    let calls = collect_function_uses(&parsed, &cfg_test_files, &names).calls;
+    let names = collect_declared_names(
+        &parsed,
+        &crate::adapters::shared::crate_roots::CrateRoots::of_parsed(&parsed, None),
+    )
+    .into();
+    let calls = collect_function_uses(&parsed, &cfg_test_files, &HashSet::new(), &names).calls;
     (calls.refs.production, calls.refs.tests)
 }
 

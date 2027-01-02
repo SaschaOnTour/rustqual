@@ -184,31 +184,7 @@ pub(crate) fn format_orphan_suppressions(
 ) -> String {
     let mut out = String::new();
     orphans.iter().for_each(|w| {
-        let dims: String = if w.dimensions.is_empty() {
-            "<all>".into()
-        } else {
-            w.dimensions
-                .iter()
-                .map(|d| d.to_string())
-                .collect::<Vec<_>>()
-                .join(",")
-        };
-        use crate::domain::findings::OrphanKind;
-        let spec = w.marker_spec(&dims);
-        let msg = match w.kind {
-            OrphanKind::Stale => match &w.reason {
-                Some(r) => {
-                    format!("Stale {spec} marker — no finding in window. Reason: {r}")
-                }
-                None => format!("Stale {spec} marker — no finding in window."),
-            },
-            OrphanKind::PinTooLoose => format!(
-                "Too-loose {spec} pin — {}",
-                w.reason
-                    .as_deref()
-                    .unwrap_or("tighten the pin or remove it")
-            ),
-        };
+        let msg = w.message("<all>");
         out.push_str(&located("warning", (&w.file, w.line, None), &msg));
     });
     out

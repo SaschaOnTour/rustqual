@@ -82,6 +82,7 @@ declaration *production never uses*, so rustqual reports it as
 | Production uses the function (calls it, or takes it as a value) / refers to the type | *spent* — remove the marker (an `untested` finding may surface; that is the point). Not if only the item itself does, or others that nothing but it uses: a recursive `pub fn walk` needs its marker. Nor on a type with a public field production does not read. If the names leave open whether it reads a field, because another type in the workspace has one of that name, the marker is left alone, too. Without an index, a field of that name in another crate is not seen |
 | Item can't be named from outside (private `mod`, not `pub`, a private field, or in a binary). A public field of a type that only a function hands out counts as not nameable, too | *never applied* — remove the marker; if nothing in the crate uses the item either, a dead-code finding surfaces |
 | The marker reaches no declaration at all (a `pub use`, a module, a trait, an `impl`) | *not attached* — it silences nothing; move it to the function or type it is meant for, or remove it |
+| The item is test code (since 1.15.0) | *no effect* — a marker excuses nothing there: what tests use is in use, and the untested check leaves test code out; remove it, or `#[allow(dead_code)]` what is kept on purpose |
 
 Reachability is derived from the sources alone: the `mod` visibility chain
 from a library root plus `pub use` re-exports. Anything rustqual cannot
@@ -106,6 +107,10 @@ test-only, and the marker is reported as *spent*. Being unreachable from
 outside the crate is normal here and never reported. A helper that *nothing*
 calls — not even a test — still surfaces as `DRY-002` dead code, because this
 marker deliberately does not silence the `uncalled` variant.
+
+In test code it has no effect and is reported (since 1.15.0), as is
+`qual:api`; so is one in a file `[tests] helper_paths` names, whose items count
+as test helpers already.
 
 ## `// qual:inverse(<fn>)` — inverse method pairs
 
@@ -175,6 +180,8 @@ The detector reads raw complexity metrics against config thresholds, not the `*_
 **Target-aware.** A *targeted* marker is checked against a finding of its **own** kind: a `// qual:allow(srp, file_length=400)` parked next to a god-struct finding (but no module-length finding) is still an orphan — the unrelated finding doesn't satisfy it. A blanket marker (where the dimension allows one, i.e. `iosp`) still matches any finding of its dimension.
 
 **Too-loose pins.** A metric pin that *does* cover its finding but sits too far above the actual value is reported as a too-loose orphan: *"pin N sits >10% above the actual value V — tighten to ~V or remove."* The threshold is `[suppression].pin_headroom` (default `0.10`). This stops a pin parked far above the real metric from silently absorbing regressions up to its ceiling. A pin *below* its value (one that re-fires) is left alone — it is legitimately limiting, not stale.
+
+**Duplicates.** The same marker twice for the same item, in one comment block or in two, is reported as a *duplicate* orphan on the one that does no work: *"the same marker stands again …, nearer to the item, and does the work — remove one"*. That holds for `qual:allow`, `qual:api`, `qual:test_helper` and `qual:allow(unsafe)`, also with `[test_quality]` disabled, and the finding stands on the line of the marker that does no work.
 
 `ORPHAN-001` is visible in every output format and counts toward `total_findings()`, `--fail-on-warnings`, and default-fail.
 

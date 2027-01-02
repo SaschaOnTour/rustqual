@@ -10,7 +10,7 @@
 ///   named from outside the analysis root (a run over one file) counts from
 ///   its last `src/`, or is its own module.
 pub fn file_to_module(file_path: &str) -> String {
-    let path = file_path.replace('\\', "/");
+    let path = crate::adapters::source::filesystem::slashed_text(file_path);
     let outside = path.starts_with('/') || path.starts_with("../");
     let inner = |p: &str| match p.rsplit_once("/src/") {
         Some((_, rest)) => rest.to_string(),

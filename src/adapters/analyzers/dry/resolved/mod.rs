@@ -30,6 +30,9 @@ use uses::Uses;
 
 use super::field_uses::FieldUses;
 use super::split_names::ContextRefs;
+use crate::adapters::shared::cfg_test_files::unmounted_test_files;
+use crate::adapters::shared::crate_roots::CrateRoots;
+use crate::adapters::shared::workspace::Workspace;
 use crate::adapters::source::scip::ScipIndex;
 
 /// Who uses a declaration.
@@ -43,6 +46,18 @@ pub(crate) enum Verdict {
 }
 
 impl Verdict {
+    /// The verdict as a declaration of a helper file (`[tests] helper_paths`)
+    /// reads it: its uses are test uses, as code for the tests, so "tests"
+    /// says there what "production" says elsewhere: in use, unless it is a
+    /// ring of its own.
+    /// Operation: one match.
+    pub(crate) fn in_helper_file(self, helper: bool) -> Self {
+        match (self, helper) {
+            (Verdict::Tests, true) => Verdict::Production,
+            (verdict, _) => verdict,
+        }
+    }
+
     /// Whether nothing but `by` uses it. Where the index does not say so, the
     /// names do: what only a dead type uses is found by them.
     /// Operation: one match, no own calls.
@@ -58,18 +73,49 @@ impl Verdict {
 /// characters) and the name: two declarations of one name may share a line.
 pub(crate) type Declaration<'a> = (&'a str, Place, &'a str);
 
+/// A declaration by owned file, place and name.
+type DeclaredAt = (String, Place, String);
+
 #[derive(Default)]
 pub(crate) struct Resolved {
     /// By file, place and name.
     verdicts: HashMap<String, HashMap<(Place, String), Verdict>>,
+    /// What a document the analysis does not read uses, by file, place and
+    /// name.
+    used_unseen: HashSet<DeclaredAt>,
     /// The types that are compared with a derived `PartialEq`.
     compared: ContextRefs,
     /// The files the index was made from in another state.
     pub(crate) outdated: Vec<String>,
     /// The indexes made from other code.
     pub(crate) foreign: Vec<String>,
+    /// Why the index is not used where the file at its stamp's place cannot
+    /// vouch for it.
+    pub(crate) refused: Vec<String>,
     /// The number of files it was made from as they are.
     pub(crate) fitting: usize,
+    /// The crate roots among the analysed files that no index knows: what
+    /// their crates use is judged by names.
+    pub(crate) unindexed_roots: Vec<String>,
+}
+
+/// The crate roots among `parsed` that `index` has no document of, sorted;
+/// not those in a `tests/` folder that no test target mounts (a fixture
+/// project), which are not judged.
+/// Operation: filter over the paths, own calls in closures.
+fn unindexed_roots(
+    index: &ScipIndex,
+    parsed: &[(String, String, syn::File)],
+    roots: &CrateRoots,
+) -> Vec<String> {
+    let refs: Vec<(&str, &syn::File)> = parsed.iter().map(|(p, _, f)| (p.as_str(), f)).collect();
+    let fixtures = unmounted_test_files(&refs, roots);
+    let is_root = |path: &&String| roots.is_root(path) && !fixtures.contains(*path);
+    let unknown = |path: &&String| index.places(path).is_none();
+    let roots = parsed.iter().map(|(path, _, _)| path).filter(is_root);
+    let mut found: Vec<String> = roots.filter(unknown).cloned().collect();
+    found.sort();
+    found
 }
 
 impl Resolved {
@@ -80,14 +126,17 @@ impl Resolved {
         (parsed, cfg_test_files): (&[(String, String, syn::File)], &HashSet<String>),
         fields: &FieldUses,
         declared: &[Declaration<'_>],
+        workspace: &Workspace,
     ) -> Self {
         let uses = || Uses::of(index, (parsed, cfg_test_files), fields);
         let compared = |uses: &Uses<'_>| uses.compared();
-        let verdicts = |uses: &Uses<'_>| uses.verdicts(parsed, declared);
-        if !index.outdated.is_empty() || !index.foreign.is_empty() {
+        let verdicts = |uses: &Uses<'_>| uses.verdicts(parsed, declared, workspace);
+        let not_used = [&index.outdated, &index.foreign, &index.refused];
+        if not_used.iter().any(|reasons| !reasons.is_empty()) {
             return Self {
                 outdated: index.outdated.clone(),
                 foreign: index.foreign.clone(),
+                refused: index.refused.clone(),
                 ..Self::default()
             };
         }
@@ -96,12 +145,20 @@ impl Resolved {
             true => verdicts(&uses),
             false => HashMap::new(),
         };
+        // Where an analysed file no longer fits, its old uses read as unseen.
+        let used_unseen = match uses.outdated.is_empty() {
+            true => uses.used_unseen(declared),
+            false => HashSet::new(),
+        };
         Self {
             verdicts,
+            used_unseen,
             compared: compared(&uses),
             outdated: uses.outdated,
             foreign: Vec::new(),
+            refused: Vec::new(),
             fitting: uses.fitting,
+            unindexed_roots: unindexed_roots(index, parsed, &workspace.roots),
         }
     }
 
@@ -123,6 +180,15 @@ impl Resolved {
             production: with_contents(&self.compared.production),
             tests: with_contents(&self.compared.tests),
         }
+    }
+
+    /// Whether a document the index lists and the analysis does not read
+    /// uses the item declared there: an `include!`d file, another member's
+    /// code. Such a use is no edge of the call graph.
+    /// Operation: lookup.
+    pub(crate) fn used_unseen(&self, (file, place, name): Declaration<'_>) -> bool {
+        let key = (file.to_string(), place, name.to_string());
+        self.used_unseen.contains(&key)
     }
 
     /// Operation: lookup, no own calls.

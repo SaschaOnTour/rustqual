@@ -25,6 +25,8 @@ fn test_file_to_module_src_prefix() {
     assert_eq!(file_to_module("src/analyzer/types.rs"), "analyzer");
 }
 
+// Only on Windows is `\\` a separator; on Unix it is part of a name.
+#[cfg(windows)]
 #[test]
 fn test_file_to_module_backslash() {
     assert_eq!(file_to_module("src\\config\\mod.rs"), "config");

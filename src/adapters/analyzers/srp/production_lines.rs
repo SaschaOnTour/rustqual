@@ -1,24 +1,26 @@
 //! Counting a file's production lines for the `file_length` check.
 //!
 //! Two passes over the source text. The first blanks out every item marked
-//! `#[cfg(test)]`, located in the AST because where an item ends is not a
-//! question a line scan can answer. The second counts the lines that still hold
+//! `#[cfg(test)]` and what no build has, located in the AST because where an
+//! item ends is not a question a line scan can answer. The second counts the lines that still hold
 //! code, telling comments apart from comment marks inside literals.
 
 use syn::spanned::Spanned;
 use syn::visit::Visit;
 
+use crate::adapters::shared::cfg_prune::Extent;
 use crate::adapters::shared::cfg_test::has_cfg_test;
 use crate::adapters::shared::item_shape::{
     foreign_item_attrs, impl_item_attrs, item_attrs, trait_item_attrs,
 };
 
-/// Count the lines that hold production code: not blank, not only comment, and
-/// not part of an item marked `#[cfg(test)]`.
-/// Integration: blank the test items, count what is left.
-pub(crate) fn count_production_lines(source: &str) -> usize {
+/// Count the lines that hold production code: not blank, not only comment,
+/// not part of an item marked `#[cfg(test)]`, and not in `absent`, where the
+/// code no build has stood.
+/// Integration: blank the test items and the absent code, count what is left.
+pub(crate) fn count_production_lines(source: &str, absent: &[Extent]) -> usize {
     let source = source.trim_start_matches('\u{feff}');
-    count_code_lines(&without_cfg_test_items(source))
+    count_code_lines(&without_cfg_test_items(source, absent))
 }
 
 /// A region of source text, as the parser reports it.
@@ -104,13 +106,21 @@ fn cfg_test_regions(source: &str) -> Vec<Region> {
     items.regions
 }
 
-/// `source` with every `#[cfg(test)]` item overwritten by spaces. Line breaks
-/// stay, and so does anything sharing a line with such an item.
+/// `source` with every `#[cfg(test)]` item and every extent of `absent`
+/// overwritten by spaces. Line breaks stay, and so does anything sharing a
+/// line with such an item.
 /// Operation: position tracking over the characters, own call in a closure.
-fn without_cfg_test_items(source: &str) -> String {
+fn without_cfg_test_items(source: &str, absent: &[Extent]) -> String {
     let find = |s: &str| cfg_test_regions(s);
-    // In source order and never overlapping, so one cursor is enough.
-    let regions = find(source);
+    let place = |at: proc_macro2::LineColumn| (at.line, at.column);
+    let mut regions: Vec<Extent> = find(source)
+        .into_iter()
+        .map(|(start, end)| (place(start), place(end)))
+        .chain(absent.iter().copied())
+        .collect();
+    // By where they start, so one cursor is enough: a region that ended
+    // stays behind one that did not, and is dropped with it.
+    regions.sort_unstable();
     let mut pending = regions.iter().peekable();
     let (mut line, mut column) = (1, 0);
     source
@@ -122,13 +132,8 @@ fn without_cfg_test_items(source: &str) -> String {
                 return c;
             }
             column += 1;
-            while pending
-                .next_if(|(_, end)| (end.line, end.column) <= here)
-                .is_some()
-            {}
-            let inside = pending
-                .peek()
-                .is_some_and(|(start, _)| (start.line, start.column) <= here);
+            while pending.next_if(|(_, end)| *end <= here).is_some() {}
+            let inside = pending.peek().is_some_and(|(start, _)| *start <= here);
             if inside {
                 ' '
             } else {

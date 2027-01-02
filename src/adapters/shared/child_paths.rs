@@ -2,88 +2,239 @@
 //!
 //! One place owns rustc's file-layout rules. A module's children live in its
 //! *module directory*: the declaring file's directory when that file is
-//! `mod.rs` / `lib.rs` / `main.rs`, otherwise a directory named after the
+//! `mod.rs` / `lib.rs` / `main.rs` or another crate root (a binary under
+//! `src/bin/`, a test, example or bench target), otherwise a directory named after the
 //! file's stem — extended by every inline `mod {}` block between the file's
 //! top level and the declaration. `mod name;` is then `{dir}/{name}.rs` or
 //! `{dir}/{name}/mod.rs`.
 //!
-//! `#[path = "…"]` overrides the name but not the base, and its base is the
-//! one place the two chains differ: at a file's top level it is relative to
-//! the *file's own directory*, inside an inline block to that block's module
-//! directory. `..` and `.` segments are resolved, since the result is compared
-//! against recorded paths as a string.
+//! `#[path = "…"]` overrides the name but not the base, and its base is where
+//! the modules would be *without* the file's stem (rustc's `dir_path`): at a
+//! file's top level the *file's own directory*, inside an inline block that
+//! block's module directory. On an inline block, `#[path]` gives the
+//! directory of its modules, joined to that same base. `..` and `.` segments are resolved, since the result is compared
+//! against recorded paths as a string. A file a `#[path]` loads keeps its
+//! modules beside it, as a `mod.rs` does.
+//!
+//! So where a file's modules are depends on how it is mounted, and a file
+//! may be mounted both ways (a plain `mod` and a `#[path]`), each mount
+//! compiling its own children. The resolver walks the module tree once with
+//! each mount's way (`Beside`) and answers for a file with the children of
+//! every way it is mounted. A `#[path]` is read in every build the `mod` is
+//! in (`cfg_attr(test, path = …)`), each giving its file, on an inline block
+//! too: each way through the blocks is followed with the builds it holds in.
 //!
 //! Every pass that needs the module tree (cfg-test classification, external
 //! reachability) resolves through this, so the rules cannot drift apart.
 
-use std::collections::HashSet;
+use super::cfg_formula::Formula;
+use super::crate_roots::CrateRoots;
+use super::path_attributes::path_attributes;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// The parsed set as `(path, ast)` pairs.
 pub(crate) type ParsedRefs<'a> = [(&'a str, &'a syn::File)];
+
+/// How a file is mounted: `true` where it keeps its modules beside it (a
+/// crate root, a file a `#[path]` loads), `false` where in a directory of
+/// its name.
+pub(crate) type Beside = bool;
+
+/// One file a `mod` names: how that mounts it, and in which builds (those
+/// of the `mod` item, its way and the blocks around it; not those of the
+/// file it stands in).
+pub(crate) struct Child {
+    pub(crate) file: String,
+    pub(crate) beside: Beside,
+    pub(crate) builds: Formula,
+}
 
 /// Resolves `mod name;` declarations to child file paths by probing the
 /// candidate `{parent_dir}/{name}.rs` and `{parent_dir}/{name}/mod.rs`
 /// locations against the set of known file paths.
 pub(crate) struct ChildPathResolver<'a> {
     known_paths: HashSet<&'a str>,
+    /// The files Cargo compiles as the root of a crate, which keep their
+    /// modules beside them.
+    crate_roots: HashSet<&'a str>,
+    /// The ways each file is mounted, found by walking the module tree from
+    /// the crate roots, then from each file nothing reached (mounted as it
+    /// stands).
+    mounts: HashMap<String, BTreeSet<Beside>>,
 }
 
 impl<'a> ChildPathResolver<'a> {
-    pub(crate) fn from_parsed(parsed: &'a ParsedRefs<'a>) -> Self {
-        Self {
-            known_paths: parsed.iter().map(|(p, _)| *p).collect(),
+    /// Operation: two sets from the paths, own calls in closures.
+    pub(crate) fn from_parsed(parsed: &'a ParsedRefs<'a>, roots: &CrateRoots) -> Self {
+        let paths = || parsed.iter().map(|(p, _)| *p);
+        let is_root = |path: &&str| roots.is_root(path);
+        let mut resolver = Self {
+            known_paths: paths().collect(),
+            crate_roots: paths().filter(is_root).collect(),
+            mounts: HashMap::new(),
+        };
+        resolver.mounts = resolver.walked(parsed);
+        resolver
+    }
+
+    /// The files Cargo compiles as the root of a crate.
+    /// Operation: iteration.
+    pub(crate) fn crate_roots(&self) -> impl Iterator<Item = &str> + '_ {
+        self.crate_roots.iter().copied()
+    }
+
+    /// The ways each file is mounted: the crate roots beside, what their
+    /// `mod`s name as each says, and so on; then each file nothing reached,
+    /// as it stands, and what it names.
+    /// Operation: worklist over the mounts, own calls in closures.
+    fn walked(&self, parsed: &ParsedRefs<'_>) -> HashMap<String, BTreeSet<Beside>> {
+        let files: HashMap<&str, &syn::File> = parsed.iter().map(|(p, f)| (*p, *f)).collect();
+        let mut mounts: HashMap<String, BTreeSet<Beside>> = HashMap::new();
+        let mut roots: Vec<&str> = self.crate_roots.iter().copied().collect();
+        roots.sort_unstable();
+        let mut open: Vec<(String, Beside)> =
+            roots.into_iter().map(|r| (r.to_string(), true)).collect();
+        let mut unreached = self.alone_first(parsed).into_iter();
+        loop {
+            while let Some((path, beside)) = open.pop() {
+                if !mounts.entry(path.clone()).or_default().insert(beside) {
+                    continue;
+                }
+                let Some(file) = files.get(path.as_str()) else {
+                    continue;
+                };
+                for declared in super::cfg_test_files::external_mods(&file.items) {
+                    let inline = &declared.enclosing;
+                    let children = self.children(&path, beside, inline, declared.item);
+                    open.extend(children.into_iter().map(|c| (c.file, c.beside)));
+                }
+            }
+            match unreached.find(|path| !mounts.contains_key(*path)) {
+                Some(path) => open.push((path.to_string(), stands_alone(path))),
+                None => break,
+            }
+        }
+        mounts
+    }
+
+    /// The files in the order a walk starts the ones it did not reach: first
+    /// those no `mod` of any file names, read either way (a crate root the
+    /// path rules do not know, a file a macro mounts), so a file such a one
+    /// mounts is reached through it; then the rest (a ring of `#[path]`s).
+    /// Operation: one pass over the declarations, then a stable sort.
+    pub(crate) fn alone_first<'p>(&self, parsed: &ParsedRefs<'p>) -> Vec<&'p str> {
+        let mut named: HashSet<String> = HashSet::new();
+        for (path, file) in parsed {
+            for declared in super::cfg_test_files::external_mods(&file.items) {
+                for beside in [false, true] {
+                    let children = self.children(path, beside, &declared.enclosing, declared.item);
+                    named.extend(children.into_iter().map(|c| c.file));
+                }
+            }
+        }
+        let mut paths: Vec<&str> = parsed.iter().map(|(p, _)| *p).collect();
+        paths.sort_unstable();
+        paths.sort_by_key(|path| named.contains(*path));
+        paths
+    }
+
+    /// The ways `path` is mounted; a file the walk did not see stands as it
+    /// is.
+    /// Operation: lookup with a default.
+    pub(crate) fn mounts_of(&self, path: &str) -> Vec<Beside> {
+        match self.mounts.get(path) {
+            Some(ways) => ways.iter().copied().collect(),
+            None => vec![self.crate_roots.contains(path) || stands_alone(path)],
         }
     }
 
-    /// Resolve one `mod name;`. `inline_mods` names the inline `mod {}` blocks
-    /// between the declaring file's top level and this declaration, outermost
-    /// first — empty for a declaration at the file's top level.
-    /// Integration: dispatch on the presence of a `#[path]`.
+    /// Resolve one `mod name;` in every way its file is mounted: the files it
+    /// names in any build, once each. `enclosing` are the inline `mod {}`
+    /// blocks between the declaring file's top level and this declaration,
+    /// outermost first — empty for a declaration at the file's top level.
+    /// Integration: delegation.
     pub(crate) fn resolve(
         &self,
         parent_path: &str,
-        inline_mods: &[String],
+        enclosing: &[&syn::ItemMod],
         mod_item: &syn::ItemMod,
-    ) -> Option<String> {
-        // A raw identifier names its file without the `r#`: `mod r#type`
-        // lives in `type.rs`, `mod r#type { mod x; }` puts `x` under `type/`.
-        let inline: Vec<String> = inline_mods.iter().map(|m| unraw(m)).collect();
-        match path_attribute(&mod_item.attrs) {
-            Some(explicit) => self.resolve_explicit_path(parent_path, &inline, &explicit),
-            None => {
-                let name = unraw(&mod_item.ident.to_string());
-                self.resolve_by_convention(parent_path, &inline, &name)
+    ) -> Vec<String> {
+        let mut found: Vec<String> = Vec::new();
+        for beside in self.mounts_of(parent_path) {
+            let children = self.children(parent_path, beside, enclosing, mod_item);
+            for child in children {
+                if !found.contains(&child.file) {
+                    found.push(child.file);
+                }
             }
         }
+        found
     }
 
-    /// `#[path = "custom.rs"]` against the base rustc uses for its position.
-    /// Integration: base + join, existence check delegated.
-    fn resolve_explicit_path(
-        &self,
-        parent_path: &str,
-        inline_mods: &[String],
-        relative: &str,
-    ) -> Option<String> {
-        let base = explicit_path_base(parent_path, inline_mods);
-        self.first_known(&[join_lexical(&base, relative)])
+    /// Whether `path` is the root of a crate.
+    /// Operation: lookup.
+    pub(crate) fn is_crate_root(&self, path: &str) -> bool {
+        self.crate_roots.contains(path)
     }
 
-    /// Naming-convention resolution: try `{dir}/{name}.rs` then
-    /// `{dir}/{name}/mod.rs` under the declaring module's directory.
-    /// Integration: candidate construction, existence check delegated.
-    fn resolve_by_convention(
+    /// Resolve one `mod name;` of a file mounted `beside` or not: each file it
+    /// may name, over the builds it is in, with how that mounts it. Each way
+    /// through the inline blocks around it is followed with its builds.
+    /// Operation: one candidate per place and way it names its file, own
+    /// calls in closures.
+    pub(crate) fn children(
         &self,
         parent_path: &str,
-        inline_mods: &[String],
-        mod_name: &str,
-    ) -> Option<String> {
-        let dir = module_dir(parent_path, inline_mods);
-        self.first_known(&[
-            join_lexical(&dir, &format!("{mod_name}.rs")),
-            join_lexical(&dir.join(mod_name), "mod.rs"),
-        ])
+        beside: Beside,
+        enclosing: &[&syn::ItemMod],
+        mod_item: &syn::ItemMod,
+    ) -> Vec<Child> {
+        // A raw identifier names its file without the `r#`: `mod r#type`
+        // lives in `type.rs`, `mod r#type { mod x; }` puts `x` under `type/`.
+        let name = unraw(&mod_item.ident.to_string());
+        let start = vec![Place::of_file(parent_path, beside)];
+        let within = |places: Vec<Place>, block: &&syn::ItemMod| {
+            places
+                .iter()
+                .flat_map(|place| place.within(block))
+                .collect()
+        };
+        let places: Vec<Place> = enclosing.iter().fold(start, within);
+        let ways = path_attributes(&mod_item.attrs);
+        let named = |place: &Place, (explicit, builds): &(Option<String>, Formula)| {
+            // Kept where no build takes it: the file is there in none.
+            let builds = place.builds.clone().and(builds.clone());
+            let (file, beside) = match explicit {
+                // A `#[path]` starts where the modules would be, without the
+                // file's name (rustc's `dir_path`).
+                Some(relative) => (
+                    self.first_known(&[join_lexical(&place.dir, relative)])?,
+                    true,
+                ),
+                // Mounted by its name, it is a module like any other, a
+                // crate root of its own too (`tests/common.rs` under
+                // `tests/it.rs`): its modules are where that puts them.
+                None => {
+                    let dir = place.modules_dir();
+                    let candidates = [
+                        join_lexical(&dir, &format!("{name}.rs")),
+                        join_lexical(&dir.join(&name), "mod.rs"),
+                    ];
+                    (self.first_known(&candidates)?, false)
+                }
+            };
+            Some(Child {
+                file,
+                beside,
+                builds,
+            })
+        };
+        let per_place = |place: &Place| {
+            let children = ways.iter().filter_map(|way| named(place, way));
+            children.collect::<Vec<_>>()
+        };
+        places.iter().flat_map(per_place).collect()
     }
 
     /// The first candidate that names a file in the parsed set.
@@ -96,44 +247,61 @@ impl<'a> ChildPathResolver<'a> {
     }
 }
 
-/// The directory an inline `mod name { … }` opens for the modules in it: its
-/// `#[path]`, or its name.
-/// Operation: one choice, own call in the closure.
-pub(crate) fn inline_dir(block: &syn::ItemMod) -> String {
-    let explicit = || path_attribute(&block.attrs);
-    explicit().unwrap_or_else(|| block.ident.to_string())
+/// Where the modules of a scope go in the builds `builds`, as rustc's
+/// `mod_dir_path` has it: `dir`, plus the name of a file still to add for a
+/// file that keeps its modules in a directory of its name (`relative`),
+/// which a `#[path]` on an inline block drops.
+struct Place {
+    dir: PathBuf,
+    relative: Option<String>,
+    builds: Formula,
 }
 
-/// The directory a module's children live in: the declaring file's module
-/// directory, extended by the inline `mod {}` blocks around the declaration.
-/// `mod.rs` / `lib.rs` / `main.rs` keep their own directory; any other file
-/// opens one named after its stem.
-/// Operation: path arithmetic, no own calls.
-fn module_dir(parent_path: &str, inline_mods: &[String]) -> PathBuf {
-    let parent = Path::new(parent_path);
-    let opens_own_dir = !parent
-        .file_stem()
-        .is_some_and(|s| s == "mod" || s == "lib" || s == "main");
-    let mut dir = match opens_own_dir {
-        true => parent.with_extension(""),
-        false => parent.parent().unwrap_or(Path::new("")).to_path_buf(),
-    };
-    dir.extend(inline_mods);
-    dir
-}
+impl Place {
+    /// The top level of the file at `path`, mounted `beside` or not:
+    /// `mod.rs` and every file mounted beside (a crate root, a file a
+    /// `#[path]` loads) keep their modules in their own directory, any other
+    /// file in one named after its stem — a `lib.rs` a `mod lib;` mounts too.
+    /// Operation: path arithmetic, no own calls.
+    fn of_file(path: &str, beside: Beside) -> Self {
+        let file = Path::new(path);
+        let stem = file.file_stem().map(|s| s.to_string_lossy().to_string());
+        let own = stem.filter(|s| !beside && s != "mod");
+        Self {
+            dir: file.parent().unwrap_or(Path::new("")).to_path_buf(),
+            relative: own,
+            builds: Formula::True,
+        }
+    }
 
-/// The base a `#[path]` resolves against: the declaring file's own directory
-/// at its top level, the surrounding inline block's module directory inside
-/// one. The two coincide only for `mod.rs`-style files.
-/// Operation: selects between two bases, own call hidden in the closure.
-fn explicit_path_base(parent_path: &str, inline_mods: &[String]) -> PathBuf {
-    let file_dir = Path::new(parent_path)
-        .parent()
-        .unwrap_or(Path::new(""))
-        .to_path_buf();
-    inline_mods
-        .first()
-        .map_or(file_dir, |_| module_dir(parent_path, inline_mods))
+    /// The directory the modules of this scope are in.
+    /// Operation: path arithmetic, no own calls.
+    fn modules_dir(&self) -> PathBuf {
+        let mut dir = self.dir.clone();
+        dir.extend(&self.relative);
+        dir
+    }
+
+    /// The places inside the inline `block`, one per way it is in: its
+    /// `#[path]` joined to `dir`, or its name to the modules' directory.
+    /// Operation: one place per way, own calls in closures.
+    fn within(&self, block: &syn::ItemMod) -> Vec<Place> {
+        let name = unraw(&block.ident.to_string());
+        let inside = |(explicit, builds): (Option<String>, Formula)| {
+            let builds = self.builds.clone().and(builds);
+            let dir = match explicit {
+                Some(path) => self.dir.join(path),
+                None => self.modules_dir().join(&name),
+            };
+            Place {
+                dir,
+                relative: None,
+                builds,
+            }
+        };
+        let ways = path_attributes(&block.attrs).into_iter();
+        ways.map(inside).collect()
+    }
 }
 
 /// Join and resolve `.` / `..` textually: the result is compared against
@@ -143,7 +311,7 @@ fn explicit_path_base(parent_path: &str, inline_mods: &[String]) -> PathBuf {
 /// it. Also normalises the separators `Path::join` produces on Windows.
 /// Operation: fold over the segments, no own calls.
 fn join_lexical(base: &Path, relative: &str) -> String {
-    let joined = base.join(relative).to_string_lossy().replace('\\', "/");
+    let joined = crate::adapters::source::filesystem::slashed(&base.join(relative));
     let mut out: Vec<&str> = Vec::new();
     for segment in joined.split('/') {
         match segment {
@@ -157,24 +325,13 @@ fn join_lexical(base: &Path, relative: &str) -> String {
     out.join("/")
 }
 
-/// Extract the string value of a `#[path = "..."]` attribute if present.
-/// Operation: attribute lookup + literal parsing, no own calls.
-fn path_attribute(attrs: &[syn::Attribute]) -> Option<String> {
-    attrs.iter().find_map(|attr| {
-        if !attr.path().is_ident("path") {
-            return None;
-        }
-        match &attr.meta {
-            syn::Meta::NameValue(nv) => match &nv.value {
-                syn::Expr::Lit(expr_lit) => match &expr_lit.lit {
-                    syn::Lit::Str(s) => Some(s.value()),
-                    _ => None,
-                },
-                _ => None,
-            },
-            _ => None,
-        }
-    })
+/// How a file nothing mounts is read: a `lib.rs` or `main.rs` as the root of
+/// a crate whose `Cargo.toml` names it (a `[lib] path`), its modules beside
+/// it; any other file as a module.
+/// Operation: path comparison.
+pub(crate) fn stands_alone(path: &str) -> Beside {
+    let stem = Path::new(path).file_stem().and_then(|s| s.to_str());
+    matches!(stem, Some("lib" | "main"))
 }
 
 /// A module name as it appears in a file path: `r#type` → `type`.

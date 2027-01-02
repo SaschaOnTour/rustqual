@@ -46,6 +46,8 @@ use crate::adapters::shared::declared_type::DeclaredType;
 use crate::adapters::shared::marked_declaration::{marker_of, MarkerLines};
 use crate::adapters::shared::reachability::ExternalReach;
 use crate::domain::findings::{MarkerKind, OrphanKind, OrphanSuppression};
+use crate::domain::MarkerSpot;
+use crate::findings::ANNOTATION_WINDOW;
 
 /// Everything the check needs about the analysed code. Bundled because the
 /// two declaration kinds each bring their own "is it used" evidence.
@@ -62,6 +64,9 @@ pub(crate) struct MarkerContext<'a> {
     pub api_lines: &'a MarkerLines,
     pub test_helper_lines: &'a MarkerLines,
     pub reach: &'a ExternalReach,
+    /// The files of `[tests].helper_paths`, whose items are test helpers
+    /// without a marker.
+    pub helper_files: &'a HashSet<String>,
     /// What an index says about a declaration the names cannot tell from its
     /// namesakes.
     pub resolved: &'a Resolved,
@@ -75,8 +80,11 @@ pub(crate) fn detect_stale_marker_orphans(ctx: &MarkerContext<'_>) -> Vec<Orphan
             return Vec::new();
         }
         let marked = collect_marked(ctx, marker);
-        let mut out = attached_orphans(&marked, ctx, marker);
-        out.extend(unattached_orphans(&marked, lines_for(ctx, marker), marker));
+        let lines = lines_for(ctx, marker);
+        let owners = nearest_owners(&marked, lines, marker);
+        let blocks = Blocks::of(lines);
+        let mut out = attached_orphans(&owners, &blocks, ctx, marker);
+        out.extend(unattached_orphans(&marked, &owners, &blocks, lines, marker));
         out
     };
     // A declaration can carry BOTH markers; each is judged on its own, or the
@@ -90,15 +98,21 @@ pub(crate) fn detect_stale_marker_orphans(ctx: &MarkerContext<'_>) -> Vec<Orphan
 /// Markers a declaration claims, with the verdict for each.
 /// Integration: nearest-owner resolution + per-owner classification.
 fn attached_orphans(
-    marked: &[Marked<'_>],
+    owners: &[(usize, &Marked<'_>)],
+    blocks: &Blocks<'_>,
     ctx: &MarkerContext<'_>,
     marker: MarkerKind,
 ) -> Vec<OrphanSuppression> {
-    let lines = lines_for(ctx, marker);
-    nearest_owners(marked, lines, marker)
-        .into_iter()
-        .filter_map(|(line, m)| {
-            classify(m, ctx.reach, marker).map(|verdict| orphan(m, line, marker, verdict))
+    owners
+        .iter()
+        .filter_map(|&(line, m)| {
+            let line = blocks.first(m.file, line);
+            let by_path = marker == MarkerKind::TestHelper && ctx.helper_files.contains(m.file);
+            let verdict = match by_path {
+                true => Some(Verdict::NoEffectOnExempt { why: BY_PATH }),
+                false => classify(m, ctx.reach, marker),
+            };
+            verdict.map(|verdict| orphan(m, line, marker, verdict))
         })
         .collect()
 }
@@ -155,41 +169,145 @@ fn carries(m: &Marked<'_>, marker: MarkerKind) -> bool {
 /// level checks (DRY-002 for functions, DRY-006 for types and constants, DRY-007
 /// for fields, TQ-003), so one sitting on a `pub use` re-export, a module or a trait
 /// provably changes nothing — and would otherwise stay an unverified silencer
-/// forever.
+/// forever. And markers that stand again where one of their kind already
+/// does the work.
 ///
 /// Attachment is the one of the marking passes (`marker_of`): a marker counts
 /// as claimed precisely when `mark_annotated` picked it up, so this can never
 /// call a working marker unattached.
-/// Operation: set difference over the claimed lines.
+/// Operation: one pass over the spots, own calls in closures.
 fn unattached_orphans(
     marked: &[Marked<'_>],
+    owners: &[(usize, &Marked<'_>)],
+    blocks: &Blocks<'_>,
     lines: &MarkerLines,
     marker: MarkerKind,
 ) -> Vec<OrphanSuppression> {
     let what = marker_word(marker);
     // Only a declaration that actually carries THIS marker claims its line — one
     // marked `qual:api` must not make a neighbouring `qual:test_helper` look
-    // attached.
-    let claimed: HashSet<(&str, usize)> = marked
-        .iter()
-        .filter(|m| carries(m, marker))
-        .filter_map(|m| marker_of(lines, m.file, (m.line, Some(m.column))).map(|l| (m.file, l)))
-        .collect();
-    lines
-        .iter()
-        .flat_map(|(file, file_lines)| file_lines.iter().map(move |l| (file, l.line)))
-        .filter(|(file, line)| !claimed.contains(&(file.as_str(), *line)))
-        .map(|(file, line)| OrphanSuppression {
-            marker,
-            file: file.clone(),
-            line,
-            dimensions: Vec::new(),
-            target: None,
-            reason: Some(reason_for(Verdict::NotAttached, what, "", FUNCTION)),
-            kind: OrphanKind::Stale,
-        })
-        .collect()
+    // attached. Each block's owner is found once (`nearest_owners`).
+    let claimed = owners.iter().map(|&(line, m)| ((m.file, line), m.display));
+    let owners = Owners {
+        marked: marked.iter().filter(|m| carries(m, marker)).collect(),
+        claimed: claimed.collect(),
+        lines,
+        blocks,
+    };
+    let bare = |file: &String, line, reason, kind| OrphanSuppression {
+        marker,
+        file: file.clone(),
+        line,
+        dimensions: Vec::new(),
+        target: None,
+        reason: Some(reason),
+        kind,
+    };
+    // Markers of one comment block share its last line: the first claims the
+    // declaration, any other of them stands there again.
+    let mut seen: HashSet<(&str, usize)> = HashSet::new();
+    let mut out = Vec::new();
+    for (file, spots) in lines {
+        for spot in spots {
+            let first = seen.insert((file.as_str(), spot.line));
+            let judged = judge_spot(&owners, what, (file, spot), first);
+            out.extend(judged.map(|(reason, kind)| bare(file, spot.annotation, reason, kind)));
+        }
+    }
+    out
 }
+
+/// Why the marker at `spot` is reported, if it is: the first of its comment
+/// block where it claims nothing (another marker nearer to the declaration
+/// claims it, or there is none), any other one always, as it stands there
+/// again.
+/// Operation: one decision over the owners.
+fn judge_spot(
+    owners: &Owners<'_>,
+    what: &str,
+    (file, spot): (&str, &MarkerSpot),
+    first: bool,
+) -> Option<(String, OrphanKind)> {
+    let of_block = owners.claimed.get(&(file, spot.line)).copied();
+    let again = |name, line| Some((duplicate_reason(what, name, line), OrphanKind::Duplicate));
+    let first_of_block = owners.blocks.first(file, spot.line);
+    match (first, of_block) {
+        (true, Some(_)) => None,
+        (false, Some(name)) => again(name, first_of_block),
+        (false, None) => again("", first_of_block),
+        (true, None) => match owners.nearer(file, spot) {
+            Some((name, line)) => again(name, line),
+            None => Some((
+                reason_for(Verdict::NotAttached, what, "", FUNCTION),
+                OrphanKind::Stale,
+            )),
+        },
+    }
+}
+
+/// The declarations carrying a marker, to find the one a marker belongs to.
+struct Owners<'a> {
+    marked: Vec<&'a Marked<'a>>,
+    /// The declaration each comment block (file, last line) claims.
+    claimed: HashMap<(&'a str, usize), &'a str>,
+    lines: &'a MarkerLines,
+    blocks: &'a Blocks<'a>,
+}
+
+impl Owners<'_> {
+    /// The declaration `spot` reaches though a nearer marker of its kind
+    /// took it: its name and the line of that marker.
+    /// Operation: search, the attachment delegated.
+    fn nearer(&self, file: &str, spot: &MarkerSpot) -> Option<(&str, usize)> {
+        let named = |m: &&&Marked<'_>| {
+            m.file == file && spot.names(m.line, Some(m.column), ANNOTATION_WINDOW)
+        };
+        let owner = self.marked.iter().find(named)?;
+        let line = marker_of(self.lines, owner.file, (owner.line, Some(owner.column)))?;
+        (line != spot.line).then_some((owner.display, self.blocks.first(file, line)))
+    }
+}
+
+/// The line of the first marker of each comment block, by file and the
+/// block's last line: where a finding about the block's marker points.
+struct Blocks<'a> {
+    first: HashMap<(&'a str, usize), usize>,
+}
+
+impl<'a> Blocks<'a> {
+    /// Operation: one pass over the spots.
+    fn of(lines: &'a MarkerLines) -> Self {
+        let mut first: HashMap<(&str, usize), usize> = HashMap::new();
+        for (file, spots) in lines {
+            for spot in spots {
+                let entry = first
+                    .entry((file.as_str(), spot.line))
+                    .or_insert(spot.annotation);
+                *entry = (*entry).min(spot.annotation);
+            }
+        }
+        Self { first }
+    }
+
+    /// The first marker of the block ending on `line`, or that line.
+    /// Operation: lookup.
+    fn first(&self, file: &str, line: usize) -> usize {
+        self.first.get(&(file, line)).copied().unwrap_or(line)
+    }
+}
+
+/// The remedy for a marker that stands twice above one declaration.
+/// Operation: message assembly, no own calls.
+fn duplicate_reason(what: &str, name: &str, nearer: usize) -> String {
+    let above = match name.is_empty() {
+        true => String::new(),
+        false => format!(" above {name}"),
+    };
+    format!("{what} stands again{above} (as on line {nearer}) — remove one")
+}
+
+/// Why a `qual:test_helper` in a file of `[tests].helper_paths` does nothing.
+const BY_PATH: &str = "its file is in `[tests] helper_paths`, which makes it a test helper already";
 
 /// Why a marker is being reported — each variant maps to a different remedy,
 /// so the message can tell the author exactly what to do.
@@ -285,18 +403,18 @@ fn never_applied_reason(what: &str, name: &str, called: Option<bool>, kind: Kind
 /// and what will happen once they do it.
 /// Operation: verdict → message, own call hidden in the arm.
 fn reason_for(verdict: Verdict, what: &str, name: &str, kind: Kind) -> String {
-    let (verb, finding) = (kind.verb, kind.finding);
+    let verb = kind.verb;
     match verdict {
         Verdict::NotAttached => format!(
             "{what} is not attached to any declaration — it only affects the \
              declaration-level checks (dead code, dead types, unread fields, untested), so above a \
-             `pub use` re-export, a module, a trait or an `impl` it does nothing: put \
+             `pub use` re-export, a module, a trait or an `impl` it does nothing, nor \
+             above code no build compiles (a `cfg` no build satisfies, `cfg(doc)`): put \
              it directly above the function or type it is meant for, or remove it"
         ),
-        Verdict::NoEffectOnExempt { why } => format!(
-            "{what} changes nothing for {name}: it is already exempt from the \
-             {finding} and untested checks ({why}) — remove the marker"
-        ),
+        Verdict::NoEffectOnExempt { why } => {
+            format!("{what} changes nothing for {name}: {why} — remove the marker")
+        }
         Verdict::NeverApplied { called } => never_applied_reason(what, name, called, kind),
         Verdict::Spent => format!(
             "production {verb} {name}, so {what} excuses nothing — remove the marker \

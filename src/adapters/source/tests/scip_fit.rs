@@ -6,7 +6,7 @@ use crate::adapters::source::scip::ScipIndex;
 use std::path::Path;
 
 fn read(paths: &[String], root: &Path) -> Result<ScipIndex, String> {
-    ScipIndex::read(paths, root, &collect_rust_files(root))
+    ScipIndex::read(paths, root, &collect_rust_files(root), None)
 }
 
 /// Two projects beside each other, each with an index that knows its file.
@@ -83,6 +83,10 @@ fn a_file_outside_of_what_is_analysed_may_have_changed() {
     let documents = files.map(|file| document(file, &[]));
     std::fs::write(&path, index(&address(&project), &documents)).expect("write");
     std::fs::create_dir_all(project.join("target")).expect("a directory");
+    // There when the index was made: a document gone since outdates it.
+    let old = std::fs::File::create(project.join("other.rs")).expect("create");
+    old.set_modified(std::time::UNIX_EPOCH)
+        .expect("set the time");
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
     let change = |file: &str| {
         let file = std::fs::File::create(project.join(file)).expect("create");
@@ -106,10 +110,28 @@ fn a_file_outside_of_what_is_analysed_may_have_changed() {
 fn one_file_alone_needs_an_index_of_its_project() {
     let (dir, write) = projects();
     let own = write("here", "src/lib.rs");
-    let gone = write("gone", "src/lib.rs");
+    let other = write("there", "src/lib.rs");
     let file = dir.path().join("here/src/lib.rs");
-    let found = read(&[own, gone.clone()], &file).expect("an index");
-    assert_eq!(found.foreign, [gone]);
+    let found = read(&[own, other.clone()], &file).expect("an index");
+    assert_eq!(found.foreign, [other]);
+}
+
+#[test]
+fn a_part_of_a_moved_project_fits_its_index() {
+    // Made where the project was before (a cache, another checkout): its
+    // folder is found again where most of its files are.
+    let (dir, write) = projects();
+    let moved = write("gone", "src/lib.rs");
+    for (part, name) in [("here", "src/lib.rs"), ("here/src", "lib.rs")] {
+        let found = read(std::slice::from_ref(&moved), &dir.path().join(part));
+        let found = found.expect("an index");
+        assert!(found.foreign.is_empty(), "{part}");
+        assert!(found.places(name).is_some(), "{part}");
+    }
+    let file = dir.path().join("here/src/lib.rs");
+    let found = read(std::slice::from_ref(&moved), &file).expect("an index");
+    assert!(found.foreign.is_empty());
+    assert_eq!(found.files().count(), 1);
 }
 
 #[test]
@@ -161,13 +183,15 @@ fn a_manifest_newer_than_the_index_counts_as_changed_code() {
             .expect("set the time");
         assert!(outdated("here").is_empty() && outdated("here/src").is_empty());
     }
-    std::fs::write(&above, "[workspace]").expect("write");
-    let file = std::fs::File::options()
-        .write(true)
-        .open(&above)
-        .expect("open");
-    file.set_modified(later).expect("set the time");
-    assert_eq!(outdated("here").len(), 1);
+    // A workspace above the package: the index made in it is of a part, and
+    // not used whatever the times say.
+    std::fs::write(&above, "[workspace]\nmembers = [\"here\"]").expect("write");
+    let found = read(std::slice::from_ref(&own), &dir.path().join("here"));
+    let refused = found.expect("an index").refused;
+    assert!(
+        refused.len() == 1 && refused[0].contains("a part of the workspace"),
+        "{refused:?}"
+    );
 }
 
 #[test]

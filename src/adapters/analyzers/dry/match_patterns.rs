@@ -65,7 +65,7 @@ impl FileVisitor for MatchPatternCollector {
     fn reset_for_file(&mut self, file_path: &str) {
         // Normalise separators for deterministic findings across OSes,
         // matching the other DRY collectors (e.g. wildcards.rs).
-        self.file = file_path.replace('\\', "/");
+        self.file = crate::adapters::source::filesystem::slashed_text(file_path);
         self.current_fn = String::new();
         self.current_fn_at = (0, 0);
         self.current_impl_type = String::new();

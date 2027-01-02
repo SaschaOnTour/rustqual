@@ -27,6 +27,35 @@ fn a_function_a_serde_attribute_names_is_in_use() {
 }
 
 #[test]
+fn a_function_another_derive_names_in_a_string_is_in_use() {
+    // borsh, darling, der, schemars and proptest-derive follow serde: a key
+    // `default`, `with` or `…_with` names a function, and so does a string
+    // that calls one or names it by a path.
+    check(
+        &[
+            "mod m { pub fn work() {} } struct S { #[borsh(serialize_with = \"m::work\")] p: u8 } fn main() {}",
+            "fn work() {} struct S { #[borsh(deserialize_with_bounded = \"work\")] p: u8 } fn main() {}",
+            "fn work() {} struct S { #[darling(default = \"work\")] p: u8 } fn main() {}",
+            "fn work() {} struct S { #[darling(skip, with = \"work\")] p: u8 } fn main() {}",
+            "fn work() {} struct S { #[asn1(type = \"BOOLEAN\", default = \"work\")] p: u8 } fn main() {}",
+            "fn work<T>() {} struct S { #[schemars(schema_with = \"work::<T>\")] p: u8 } fn main() {}",
+            "fn work() {} struct S { #[proptest(strategy = \"work()\")] p: u8 } fn main() {}",
+            "mod m { pub fn work() {} } struct S { #[proptest(value = \"m::work(1)\")] p: u8 } fn main() {}",
+            // A path among arguments that do not read as keys and values.
+            "fn work() {} #[validator(formats = { \"email\" => crate::work })] struct V; fn main() {}",
+        ],
+        None,
+    );
+    // Where only a test build gives the attribute, only tests use it.
+    check(
+        &[
+            "fn work() {} struct S { #[cfg_attr(test, proptest(strategy = \"work()\"))] p: u8 } fn main() {}",
+        ],
+        Some(DeadCodeKind::TestOnly),
+    );
+}
+
+#[test]
 fn a_path_in_an_attribute_is_a_use() {
     check(
         &[
@@ -54,6 +83,8 @@ fn a_path_in_an_attribute_is_a_use() {
             "fn work() {} fn main() {} #[rstest] #[case::named(work)] fn t(#[case] f: F) {}",
             "fn work() {} fn main() {} #[rstest] #[case(work(1), 1)] fn t(#[case] f: F) {}",
             "fn work() {} fn main() {} #[rstest] fn t(#[values(work)] f: F) {}",
+            "fn work() {} fn main() {} #[test_case(1 => using work)] fn t(x: u8) {}",
+            "fn work() {} fn main() {} #[test_matrix([1, 2] => using work)] fn t(x: u8) {}",
         ],
         Some(DeadCodeKind::TestOnly),
     );
@@ -67,6 +98,10 @@ fn a_word_in_an_attribute_is_no_use() {
             "fn work() {} struct S { #[arg(work = 3)] p: u8 } fn main() {}",
             "fn work() {} struct S { #[serde(work(serialize = \"p\"))] p: u8 } fn main() {}",
             "fn work() {} struct S { #[serde(rename = \"work\")] p: u8 } fn main() {}",
+            "fn work() {} struct S { #[darling(rename = \"work\")] p: u8 } fn main() {}",
+            "fn work() {} #[zerocopy(crate = \"work\")] struct S; fn main() {}",
+            "fn work() {} extern \"C\" { #[bindgen(method, getter = \"work\")] fn other(); } fn main() {}",
+            "fn work() {} struct S { #[proptest(name = \"work\")] p: u8 } fn main() {}",
             "fn work() {} #[cfg(work)] fn other() {} fn main() { other(); }",
             "fn work() {} #[derive(work)] struct S; fn main() {}",
             "fn work() {} #[repr(work(8))] struct S; fn main() {}",

@@ -13,7 +13,7 @@ use proc_macro2::TokenStream;
 use syn::ext::IdentExt;
 use syn::visit::Visit;
 
-use super::body_uses::{invocation_of, TEST_CODE, WRITTEN_ITEM};
+use super::body_uses::{invocation_of, Sets, TEST_CODE, WRITTEN_ITEM};
 use super::call_targets::CallTargetCollector;
 use super::expr_shape::bare_path;
 use super::macro_input::{macro_input, MacroInput, Surroundings};
@@ -227,6 +227,13 @@ impl CallTargetCollector {
         form: CallForm,
         inner: impl FnOnce(&mut Self),
     ) {
+        let (owners, at) = self.impl_item_owners(name, form);
+        self.of_one_function(owners, at, inner);
+    }
+
+    /// What leads to an item of an `impl` block, and where its name stands.
+    /// Operation: owner selection, no own calls.
+    fn impl_item_owners(&self, name: &syn::Ident, form: CallForm) -> (Vec<String>, (usize, usize)) {
         let mut owners = self.implementing.clone();
         owners.extend(item_owners(name, form));
         // A function of an `impl` a block declares is also reached by its key.
@@ -235,13 +242,19 @@ impl CallTargetCollector {
         if self.locals.declares(at) {
             owners.push(scoped_key(&name.unraw().to_string(), &self.file, at));
         }
-        self.of_one_function(owners, inner);
+        (owners, at)
     }
 
     /// Walk an associated `const` or `type`: what names its type leads there.
-    /// Trivial: one walk.
+    /// In test code or a helper file it is reached by its name alone, as a
+    /// `const` there is (see `of_one_value`).
+    /// Operation: owner selection around the walk, own calls in closures.
     pub(super) fn of_associated(&mut self, name: &syn::Ident, inner: impl FnOnce(&mut Self)) {
-        self.of_impl_item(name, CallForm::Associated, inner);
+        let (owners, _) = self.impl_item_owners(name, CallForm::Associated);
+        match self.reached_by_name() {
+            true => self.of_a_helper(inner, |own: &Sets| own.record(owners, None)),
+            false => self.of_impl_item(name, CallForm::Associated, inner),
+        }
     }
 
     /// Walk a macro invocation that stands for items. What it declares leads to

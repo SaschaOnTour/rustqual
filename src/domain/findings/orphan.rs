@@ -26,6 +26,9 @@ pub enum OrphanKind {
     /// A metric pin that *does* cover a finding, but sits more than
     /// `pin_headroom` above that finding's value — tighten or remove.
     PinTooLoose,
+    /// The same marker stands again, nearer to the same item, and does the
+    /// work — remove this one.
+    Duplicate,
 }
 
 impl OrphanKind {
@@ -33,19 +36,23 @@ impl OrphanKind {
     /// `too-loose` for a metric pin above its headroom. Centralised so every
     /// reporter renders the same word for the same kind.
     pub fn status_word(self) -> &'static str {
-        match self {
-            OrphanKind::Stale => "stale",
-            OrphanKind::PinTooLoose => "too-loose",
-        }
+        self.words().0
     }
 
     /// Stable snake_case token for structured output (JSON/AI), so machine
     /// consumers can branch on the remedy — `stale` → delete the marker,
     /// `too_loose` → tighten the pin — without parsing the human message.
     pub fn json_kind(self) -> &'static str {
+        self.words().1
+    }
+
+    /// The word for people and the token for machines, in one place.
+    /// Operation: one match, no own calls.
+    fn words(self) -> (&'static str, &'static str) {
         match self {
-            OrphanKind::Stale => "stale",
-            OrphanKind::PinTooLoose => "too_loose",
+            OrphanKind::Stale => ("stale", "stale"),
+            OrphanKind::PinTooLoose => ("too-loose", "too_loose"),
+            OrphanKind::Duplicate => ("duplicate", "duplicate"),
         }
     }
 }
@@ -67,6 +74,9 @@ pub enum MarkerKind {
     Api,
     /// `// qual:test_helper` — test-helper exclusion.
     TestHelper,
+    /// `// qual:allow(unsafe)` — the CX-006 exclusion, reported only where it
+    /// stands twice.
+    AllowUnsafe,
 }
 
 impl MarkerKind {
@@ -79,6 +89,7 @@ impl MarkerKind {
             MarkerKind::Allow => "allow",
             MarkerKind::Api => "api",
             MarkerKind::TestHelper => "test_helper",
+            MarkerKind::AllowUnsafe => "allow_unsafe",
         }
     }
 }
@@ -114,6 +125,36 @@ pub struct OrphanSuppression {
 }
 
 impl OrphanSuppression {
+    /// The one-line message of the line-annotating formats (SARIF, GitHub):
+    /// the marker, why it is reported and what to do. `all` names the
+    /// dimensions of a marker without any.
+    /// Operation: one match, the spec delegated.
+    pub fn message(&self, all: &str) -> String {
+        let dims: Vec<String> = self.dimensions.iter().map(|d| d.to_string()).collect();
+        let dims = match dims.is_empty() {
+            true => all.to_string(),
+            false => dims.join(","),
+        };
+        let spec = self.marker_spec(&dims);
+        let reason = self.reason.as_deref();
+        match self.kind {
+            OrphanKind::Stale => match reason {
+                Some(r) => format!("Stale {spec} marker — no finding in window. Reason: {r}"),
+                None => format!("Stale {spec} marker — no finding in window."),
+            },
+            OrphanKind::Duplicate => {
+                format!(
+                    "Duplicate {spec} marker — {}",
+                    reason.unwrap_or("remove one")
+                )
+            }
+            OrphanKind::PinTooLoose => format!(
+                "Too-loose {spec} pin — {}",
+                reason.unwrap_or("tighten the pin or remove it")
+            ),
+        }
+    }
+
     /// The marker's target as a `qual:allow` argument — `"file_length=400"`
     /// for a metric pin, `"god_struct"` for a boolean target, `None` for a
     /// blanket/invalid marker. The structured form for JSON-style output.
@@ -144,6 +185,7 @@ impl OrphanSuppression {
         match self.marker {
             MarkerKind::Api => "qual:api".to_string(),
             MarkerKind::TestHelper => "qual:test_helper".to_string(),
+            MarkerKind::AllowUnsafe => "qual:allow(unsafe)".to_string(),
             MarkerKind::Allow => {
                 format!("qual:allow({allow_scope}{})", self.target_suffix())
             }

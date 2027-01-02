@@ -13,7 +13,7 @@ use super::paths::form_of_path;
 use super::scopes::Locals;
 use crate::adapters::analyzers::dry::attribute_refs::attribute_refs;
 use crate::adapters::analyzers::dry::split_names::{test_scoped_visits, SplitNames};
-use crate::adapters::shared::cfg_test::{applied_metas, is_test_scope};
+use crate::adapters::shared::cfg_test::{applied_metas, is_test_code};
 use crate::adapters::shared::item_shape::item_attrs;
 
 /// A line, from 1, and a column, from 0 and counted in characters.
@@ -192,7 +192,7 @@ impl Collector {
     fn record_tests_in(&mut self, tokens: &TokenStream) {
         let is_test = |item: &&syn::Item| {
             let is_fn = matches!(item, syn::Item::Fn(_));
-            is_test_scope(item_attrs(item), is_fn)
+            is_test_code(item_attrs(item), is_fn)
         };
         let names = |item: &syn::Item| {
             let tokens = item.to_token_stream();

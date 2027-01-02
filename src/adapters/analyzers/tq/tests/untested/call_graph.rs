@@ -92,7 +92,9 @@ fn full_call_graph_recovers_repeat_form_macro_call_edge() {
     let ast = syn::parse_file(src).expect("parse");
     let parsed = vec![("lib.rs".to_string(), src.to_string(), ast)];
     let (no_markers, no_files) = Default::default();
-    let usage = Usage::of(&parsed, &no_markers, &no_markers, &no_files);
+    let workspace = crate::adapters::shared::workspace::Workspace::with_tests(&parsed, &no_files);
+
+    let usage = Usage::of(&parsed, &no_markers, &no_markers, &workspace);
     let graph = &usage.used_functions().call_graph;
     let uses_of = |name: &String| graph.get(name).cloned().unwrap_or_default();
     let body = uses_of(&"caller".to_string());

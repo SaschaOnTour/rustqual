@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use crate::adapters::report::measured_rows::{file_rows, function_rows};
 use crate::domain::analysis_data::{FileRecord, FunctionRecord, ModuleCouplingRecord};
 use crate::domain::findings::{
-    ArchitectureFinding, ComplexityFinding, CouplingFinding, DryFinding, IospFinding, OrphanKind,
+    ArchitectureFinding, ComplexityFinding, CouplingFinding, DryFinding, IospFinding,
     OrphanSuppression, SrpFinding, TqFinding,
 };
 use crate::ports::reporter::{ReporterImpl, Snapshot};
@@ -275,32 +275,7 @@ fn orphan_suppression_results(orphans: &[OrphanSuppression]) -> Vec<Value> {
     orphans
         .iter()
         .map(|w| {
-            let dims: String = if w.dimensions.is_empty() {
-                "all dims (wildcard)".to_string()
-            } else {
-                w.dimensions
-                    .iter()
-                    .map(|d| format!("{d}"))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            };
-            let spec = w.marker_spec(&dims);
-            let message = match w.kind {
-                OrphanKind::Stale => match &w.reason {
-                    Some(r) => {
-                        format!("Stale {spec} marker — no finding in window. Reason was: {r}")
-                    }
-                    None => {
-                        format!("Stale {spec} marker — no finding in window.")
-                    }
-                },
-                OrphanKind::PinTooLoose => format!(
-                    "Too-loose {spec} pin — {}",
-                    w.reason
-                        .as_deref()
-                        .unwrap_or("tighten the pin or remove it")
-                ),
-            };
+            let message = w.message("all dims (wildcard)");
             json!({
                 "ruleId": "ORPHAN-001",
                 "level": "warning",

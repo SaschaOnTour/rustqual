@@ -9,8 +9,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::super::child_paths::{inline_dir, ChildPathResolver, ParsedRefs};
-use super::super::crate_roots::{crate_root_of, CrateRootKind};
+use super::super::child_paths::{ChildPathResolver, ParsedRefs};
+use super::super::crate_roots::CrateRoots;
 use super::keys::{candidate_paths, module_key};
 
 /// One `pub use path::Name` (or `… as Alias`). `targets` holds every module
@@ -78,9 +78,9 @@ struct Scope<'a> {
     root: &'a str,
     /// Logical module path of the current (possibly inline) scope.
     mod_path: &'a [String],
-    /// The directories of the inline `mod {}` chain within this file, which the
-    /// resolver needs to know where a child module's files live.
-    inline_dirs: &'a [String],
+    /// The inline `mod {}` chain within this file, which the resolver needs
+    /// to know where a child module's files live.
+    inline_mods: &'a [&'a syn::ItemMod],
     /// Whether every `mod` from the crate root down to here is `pub` — this
     /// decides whether the *file* is externally reachable.
     chain_is_pub: bool,
@@ -94,52 +94,43 @@ struct Scope<'a> {
 }
 
 /// The walk's shared state: the parsed ASTs, the shared module resolver, the
-/// scopes already visited, and the facts gathered so far. Bundled so the
-/// traversal functions carry one context instead of five parameters.
+/// scopes already visited, the files on the way down to the current one, and
+/// the facts gathered so far. Bundled so the traversal functions carry one
+/// context instead of five parameters.
 struct Walk<'a> {
     asts: HashMap<&'a str, &'a syn::File>,
     resolver: ChildPathResolver<'a>,
     visited: HashSet<String>,
+    ancestry: Vec<String>,
     tree: ModuleTree,
 }
 
-/// Walk every crate's module tree.
+/// Walk the module trees of `roots`, each with whether it is exposed.
 /// Integration: resolver setup + per-root traversal.
-pub(super) fn walk_crate_tree(parsed: &[(String, String, syn::File)]) -> ModuleTree {
-    let refs: Vec<(&str, &syn::File)> = parsed.iter().map(|(p, _, f)| (p.as_str(), f)).collect();
+pub(super) fn walk_from<'a>(
+    refs: &ParsedRefs<'a>,
+    starts: Vec<(&'a str, bool)>,
+    roots: &CrateRoots,
+) -> ModuleTree {
     let mut walk = Walk {
         asts: refs.iter().copied().collect(),
-        resolver: ChildPathResolver::from_parsed(&refs),
+        resolver: ChildPathResolver::from_parsed(refs, roots),
         visited: HashSet::new(),
+        ancestry: Vec::new(),
         tree: ModuleTree::default(),
     };
-    roots_to_walk(&refs)
-        .into_iter()
-        .for_each(|(root, exposed)| {
-            walk.file(Scope {
-                file: root,
-                root,
-                mod_path: &[],
-                inline_dirs: &[],
-                chain_is_pub: exposed,
-                inline_is_pub: true,
-                gated: false,
-            });
+    starts.into_iter().for_each(|(root, exposed)| {
+        walk.file(Scope {
+            file: root,
+            root,
+            mod_path: &[],
+            inline_mods: &[],
+            chain_is_pub: exposed,
+            inline_is_pub: true,
+            gated: false,
         });
+    });
     walk.tree
-}
-
-/// The roots to walk, each with whether its tree is externally exposed.
-/// Library roots are; binary roots are walked only so their files count as
-/// known, since nothing in a binary is nameable from outside. Which files are
-/// roots at all is the shared [`crate_root_of`] rule — a file it does not
-/// claim (say `src/bin/tools/helper.rs`) starts no walk and stays unknown.
-/// Operation: filter over the parsed paths, own call hidden in the closure.
-fn roots_to_walk<'a>(refs: &ParsedRefs<'a>) -> Vec<(&'a str, bool)> {
-    refs.iter()
-        .map(|(p, _)| *p)
-        .filter_map(|p| crate_root_of(p).map(|(_, kind)| (p, kind == CrateRootKind::Lib)))
-        .collect()
 }
 
 impl Walk<'_> {
@@ -147,9 +138,15 @@ impl Walk<'_> {
     /// The visit key carries the crate root, matching a module's identity: one
     /// file can be pulled into two crates at the same logical path, and each
     /// crate decides its visibility for itself.
+    /// A file already on the way down is not entered again: mounts of
+    /// builds that exclude each other can lead back to it (no one build has
+    /// the cycle), and each step gives a new module path.
     /// Integration: registration + item traversal.
     // qual:recursive
     fn file(&mut self, scope: Scope<'_>) {
+        if self.ancestry.iter().any(|file| file == scope.file) {
+            return;
+        }
         if !self.visited.insert(format!(
             "{}|{}",
             module_key(scope.root, scope.mod_path),
@@ -167,7 +164,9 @@ impl Walk<'_> {
             ..scope
         };
         register_module(scope, &mut self.tree);
+        self.ancestry.push(scope.file.to_string());
         self.items(scope, &syntax.items);
+        self.ancestry.pop();
     }
 
     /// The items of one scope.
@@ -255,10 +254,10 @@ impl Walk<'_> {
         let gated = scope.gated || has_cfg(&m.attrs);
         match &m.content {
             Some((_, inner)) => {
-                let dirs = [scope.inline_dirs, &[inline_dir(m)]].concat();
+                let blocks = [scope.inline_mods, &[m]].concat();
                 let inner_scope = Scope {
                     mod_path: &nested,
-                    inline_dirs: &dirs,
+                    inline_mods: &blocks,
                     chain_is_pub,
                     inline_is_pub: scope.inline_is_pub && is_pub(&m.vis),
                     gated,
@@ -268,13 +267,14 @@ impl Walk<'_> {
                 self.items(inner_scope, inner);
             }
             None => {
-                if let Some(child) = self.resolver.resolve(scope.file, scope.inline_dirs, m) {
+                // Each file the `mod` names in some build or mount.
+                for child in self.resolver.resolve(scope.file, scope.inline_mods, m) {
                     self.file(Scope {
                         file: &child,
                         root: scope.root,
                         mod_path: &nested,
                         // A new file starts a fresh inline chain.
-                        inline_dirs: &[],
+                        inline_mods: &[],
                         inline_is_pub: true,
                         chain_is_pub,
                         gated,

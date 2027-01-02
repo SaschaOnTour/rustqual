@@ -16,7 +16,7 @@ use crate::adapters::shared::use_tree::UseLeaves;
 use super::call_kinds::{CallKind, ContextKinds};
 use super::use_bindings::ContextUses;
 
-use super::{has_cfg_test, is_test_scope};
+use super::{has_cfg_test, is_test_code};
 
 /// Names seen in production code and names seen only in test code.
 ///
@@ -134,7 +134,7 @@ impl SplitNames {
     /// Trivial: one flag.
     pub(crate) fn enter_item(&mut self, attrs: &[syn::Attribute], is_fn: bool) -> bool {
         let previous = self.in_test;
-        self.in_test = previous || is_test_scope(attrs, is_fn);
+        self.in_test = previous || is_test_code(attrs, is_fn);
         previous
     }
 

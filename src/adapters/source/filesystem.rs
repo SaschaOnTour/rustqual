@@ -57,7 +57,23 @@ pub(crate) fn display_path(file: &Path, base: &Path) -> String {
         .filter(|rest| !rest.as_os_str().is_empty())
         .unwrap_or(file);
     let relative = relative.strip_prefix(".").unwrap_or(relative);
-    relative.to_string_lossy().replace('\\', "/")
+    slashed(relative)
+}
+
+/// A path spelled with `/` between its parts, as findings, indexes and stamps
+/// name files. Only where `\\` separates parts (Windows) is it replaced: on
+/// Unix it is a character of a name, and `src\\driver.rs` a file beside `src/`.
+/// Integration: the text of the path.
+pub(crate) fn slashed(path: &Path) -> String {
+    slashed_text(&path.to_string_lossy())
+}
+
+/// `slashed` for a path already held as text.
+/// Operation: the platform's separator replaced.
+pub(crate) fn slashed_text(text: &str) -> String {
+    #[cfg(windows)]
+    let text = text.replace('\\', "/");
+    text.to_string()
 }
 
 /// Read and parse all Rust files, returning parsed syntax trees with source.

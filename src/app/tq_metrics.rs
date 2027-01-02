@@ -1,4 +1,4 @@
-use crate::adapters::analyzers::dry::body_uses::TEST_CODE;
+use crate::adapters::analyzers::dry::body_uses::{test_function_node, TEST_CODE};
 use crate::adapters::analyzers::dry::call_kinds::keyed;
 use crate::adapters::analyzers::dry::call_rings::CallRings;
 use crate::adapters::analyzers::dry::dead_code::is_excused_unmarked;
@@ -14,8 +14,8 @@ use crate::report::Summary;
 /// Compute test quality analysis if enabled, plus the `qual:api` /
 /// `qual:test_helper` markers that have gone stale. Both come from one pass
 /// because the staleness rule needs what TQ reads too — the marked
-/// declarations and what production uses. With TQ disabled the pass does
-/// not run, so no marker is reported (silence, never a false "delete me").
+/// declarations and what production uses. With TQ disabled only a marker
+/// that stands twice is reported (silence, never a false "delete me").
 /// Integration: the pass, if the config asks for it.
 pub(super) fn compute_tq(
     usage: &Usage<'_>,
@@ -28,7 +28,17 @@ pub(super) fn compute_tq(
 ) {
     let analyze = || analyze_tq(usage, config, all_results, dead_code);
     let (analysis, stale) = config.test_quality.enabled.then(analyze).unzip();
-    (analysis, stale.unwrap_or_default())
+    let twice = || duplicates_only(detect_stale_markers(usage));
+    (analysis, stale.unwrap_or_else(twice))
+}
+
+/// A marker that stands twice is one too many whatever the checks say.
+/// Operation: filter.
+fn duplicates_only(
+    mut found: Vec<crate::domain::findings::OrphanSuppression>,
+) -> Vec<crate::domain::findings::OrphanSuppression> {
+    found.retain(|o| o.kind == crate::domain::findings::OrphanKind::Duplicate);
+    found
 }
 
 /// The TQ analysis and the stale markers.
@@ -55,6 +65,22 @@ fn analyze_tq(
     // Each under its key: a test of the free `q` tests no method `q` (#91).
     let mut test_calls = keyed(&uses.reached_by_tests, &uses.test_kinds);
     test_calls.insert(TEST_CODE.to_string());
+    // A function of test code that is no test starts the search where
+    // something unseen may run it: an attribute, a trait's caller, the
+    // harness-less `main` of a test target, or what excuses it from DRY-002
+    // (`allow(dead_code)`, an export, code no one sees), or what a document
+    // the index lists and the analysis does not read uses (an `include!`d
+    // file): that use is no edge of the graph. A use the analysis sees is one,
+    // reached or not; starting at every use the index shows made an
+    // unreachable helper's calls count as tested (R6-11).
+    let resolved = usage.resolved();
+    let used_unseen = |f: &DeclaredFunction| resolved.used_unseen((&f.file, f.place(), &f.name));
+    let starts = usage
+        .functions()
+        .iter()
+        .filter(|f| f.is_test && (starts_the_search(f) || used_unseen(f)))
+        .map(|f| test_function_node(&f.file, (f.line, f.column)));
+    test_calls.extend(starts);
     let ctx = crate::adapters::analyzers::tq::TqContext {
         parsed,
         scope: &scope,
@@ -70,6 +96,12 @@ fn analyze_tq(
     };
     let analysis = crate::adapters::analyzers::tq::analyze_test_quality(&ctx);
     (analysis, detect_stale_markers(usage))
+}
+
+/// Whether a function of test code may run without a call rustqual sees.
+/// Operation: boolean logic.
+fn starts_the_search(f: &DeclaredFunction) -> bool {
+    f.is_test_entry || f.is_trait_impl || f.is_main || f.runs_as_test || f.dead_code_exempt
 }
 
 /// The `qual:api` / `qual:test_helper` markers that have gone stale. One on a
@@ -93,6 +125,7 @@ fn detect_stale_markers(usage: &Usage<'_>) -> Vec<crate::domain::findings::Orpha
             api_lines: usage.api,
             test_helper_lines: usage.test_helper,
             reach: usage.reach(),
+            helper_files: usage.helper_files(),
             resolved: usage.resolved(),
         },
     )

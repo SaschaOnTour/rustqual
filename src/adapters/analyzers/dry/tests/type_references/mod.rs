@@ -21,7 +21,11 @@ fn split_refs(path: &str, code: &str, test_files: &[&str]) -> (HashSet<String>, 
     let syntax = syn::parse_file(code).expect("fixture must parse");
     let parsed = vec![(path.to_string(), code.to_string(), syntax)];
     let cfg_test: HashSet<String> = test_files.iter().map(|f| f.to_string()).collect();
-    let names = collect_declared_names(&parsed).into();
+    let names = collect_declared_names(
+        &parsed,
+        &crate::adapters::shared::crate_roots::CrateRoots::of_parsed(&parsed, None),
+    )
+    .into();
     let mut graph = collect_reference_graph(&parsed, &cfg_test, &names);
     graph.widen();
     let all = graph.flatten();

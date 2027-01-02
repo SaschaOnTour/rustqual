@@ -2,6 +2,9 @@
 //! `--init`, `--completions`, `--save-baseline` / `--compare`, and the
 //! `cargo qual` binary. Each is run as a user runs it.
 
+#[path = "cli_commands/cargo.rs"]
+mod cargo;
+
 use std::path::Path;
 use std::process::{Command, Output};
 

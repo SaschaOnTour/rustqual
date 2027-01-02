@@ -63,9 +63,13 @@ impl CallTargetCollector {
     pub(super) fn named_bare(&self, name: &str) -> Named {
         let lookup = || self.locals.lookup(name, self.names.in_test);
         if self.surroundings.is_quotation() {
-            Named::Function
-        } else {
-            lookup()
+            return Named::Function;
+        }
+        match lookup() {
+            // Which item a `use … as` gives this name is a resolver's
+            // question (`--scip`): here any it may be, never certainly one.
+            Named::Function if self.declared.aliases.contains(name) => Named::Unclear,
+            named => named,
         }
     }
 

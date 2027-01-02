@@ -91,6 +91,8 @@ fn an_alias_of_a_component_names_it_as_a_type() {
 fn a_component_name_a_test_module_gives_serves_only_tests() {
     let code = "fn comp() {}\nfn main() { html! { <Comp /> }; }\n\
                 #[cfg(test)]\nmod t { #[function_component(Comp)]\nfn comp() {} }";
+    // The test module's component is not judged: in test code an attribute
+    // macro may call what it stands on.
     assert_eq!(dead(code), ["comp"]);
 }
 
@@ -101,6 +103,8 @@ fn a_component_of_a_test_module_names_no_production_type() {
     let code = "mod m { pub struct stat { pub x: u8 } }\nuse m::stat as Stat;\nfn stat() {}\n\
                 #[cfg(test)]\nmod t { #[function_component(Stat)]\nfn test_stat() {} }\n\
                 fn main() { let _: Option<Stat> = None; }";
+    // `test_stat` is not judged: in test code an attribute macro may call
+    // what it stands on.
     assert_eq!(dead(code), ["stat"]);
 }
 
@@ -237,4 +241,30 @@ fn a_component_with_a_given_name_has_no_pascal_case_one() {
             format!("#[{attr}(Card)]\nfn option() {{}}\nfn main() {{ let _: Option<u8> = None; }}");
         assert_eq!(dead(&code), ["option"], "{attr}");
     }
+}
+
+#[test]
+fn a_snake_case_component_rendered_in_markup_is_alive() {
+    // dioxus: a component is PascalCase or holds an underscore; an element
+    // never does, so `div { .. }` still renders nothing of the workspace.
+    for markup in [
+        "div { child_component { key: 1 } }",
+        "div { \"text\" child_component {} }",
+        "match x { 1 => child_component {}, _ => div {} }",
+    ] {
+        let code = format!(
+            "fn child_component() {{}}\nfn div() {{}}\nfn main() {{ rsx! {{ {markup} }}; }}"
+        );
+        assert_eq!(dead(&code), ["div"], "{markup}");
+    }
+}
+
+#[test]
+fn a_snake_case_field_or_variant_before_braces_is_no_render() {
+    let code = "fn limit_off() {}\nfn reserve_more() {}\n\
+                struct S { limit_off: bool }\n\
+                macro_rules! m { ($this:ident) => { if !$this.limit_off { } }; }\n\
+                fn main() { let s = S { limit_off: true }; m!(s); \
+                go! { match op { Self::reserve_more { n } => n, if s.limit_off { 1 } } }; }";
+    assert_eq!(dead(code), ["limit_off", "reserve_more"]);
 }

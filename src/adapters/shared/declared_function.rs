@@ -36,6 +36,15 @@ pub struct DeclaredFunction {
     /// 0-based column of the name: with file and line its identity.
     pub column: usize,
     pub is_test: bool,
+    /// A test entry point (`#[test]` and the other test attributes), or a
+    /// function an attribute macro rustqual does not know may call (an alias
+    /// of `#[test]`, a template that writes tests), on it or on the module,
+    /// `impl` or trait around it: in test code a root, which nothing in the
+    /// code calls.
+    pub is_test_entry: bool,
+    /// A test in some build (`#[test]`, also `#[cfg_attr(test, test)]`): the
+    /// test harness runs it, whatever else calls it.
+    pub runs_as_test: bool,
     pub is_main: bool,
     pub is_trait_impl: bool,
     /// How a call can mean it: by a bare or module path, as a method, or

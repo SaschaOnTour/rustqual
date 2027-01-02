@@ -4,8 +4,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::collect::walk_crate_tree;
 use super::keys::module_of_key;
+use super::walk_crate_tree;
 
 /// A module: its crate root and its logical path.
 pub(crate) type Module = (String, Vec<String>);
@@ -30,8 +30,11 @@ pub(crate) struct ModulePlaces {
 /// Build `ModulePlaces` from one walk of every crate's module tree.
 /// Operation: passes over the placements, extern functions and re-exports,
 /// own calls in closures.
-pub(crate) fn module_places(parsed: &[(String, String, syn::File)]) -> ModulePlaces {
-    let tree = walk_crate_tree(parsed);
+pub(crate) fn module_places(
+    parsed: &[(String, String, syn::File)],
+    roots: &crate::adapters::shared::crate_roots::CrateRoots,
+) -> ModulePlaces {
+    let tree = walk_crate_tree(parsed, roots);
     let split = |key: &str| module_of_key(key);
     let mut places: HashMap<String, Vec<Module>> = HashMap::new();
     tree.placements.iter().for_each(|(key, file, _)| {

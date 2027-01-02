@@ -215,3 +215,25 @@ fn a_method_call_on_a_foreign_receiver_is_matched_by_name_known_limit() {
     let found = violations_in(&[("src/lib.rs", code)]);
     assert_eq!(found, ["Cache::current", "Config::load"]);
 }
+
+/// Two roots that mount each other in builds that exclude each other: no
+/// build has a module cycle, the walk over all builds must still end.
+#[test]
+fn roots_mounting_each_other_in_different_builds_end_the_walk() {
+    let files = [
+        (
+            "src/lib.rs",
+            "#[cfg_attr(test, path = \"main.rs\")]\nmod a;",
+        ),
+        (
+            "src/main.rs",
+            "#[cfg(not(test))]\n#[path = \"lib.rs\"]\nmod back;\nfn main() {}",
+        ),
+        ("src/a.rs", "fn unused() {}"),
+    ];
+    let found = super::helper_paths::analysed(&files, &[]);
+    assert_eq!(
+        super::test_macro_uses::dead_in(&found),
+        ["dead code: unused — never called; consider removing"]
+    );
+}

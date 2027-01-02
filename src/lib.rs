@@ -76,7 +76,7 @@ fn strip_cargo_qual_arg(mut args: Vec<String>) -> Vec<String> {
 /// Normalise Windows backslash paths to forward slashes.
 /// Operation: string replace.
 fn normalize_path(path: &std::path::Path) -> std::path::PathBuf {
-    std::path::PathBuf::from(path.to_string_lossy().replace('\\', "/"))
+    std::path::PathBuf::from(crate::adapters::source::filesystem::slashed(path))
 }
 
 /// Early modes that need no loaded config (`--init`, `--completions`); returns
@@ -105,6 +105,11 @@ fn run_configured(cli: &Cli) -> Result<(), i32> {
 fn try_postconfig_modes(cli: &Cli, config: &config::Config) -> Option<Result<(), i32>> {
     if let Some(ref target) = cli.explain {
         return Some(crate::cli::explain::dispatch_explain(target, config));
+    }
+    if cli.stamp_index {
+        let written = app::setup::stamp_index(config, &cli.path);
+        let shown = |stamps: Vec<String>| stamps.iter().for_each(|s| println!("Wrote {s}"));
+        return Some(written.map(shown));
     }
     if cli.watch {
         let output_format = determine_output_format(cli);

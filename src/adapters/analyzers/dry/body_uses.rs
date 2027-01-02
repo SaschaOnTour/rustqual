@@ -2,17 +2,14 @@
 //! same walk that answers for the whole workspace, kept apart per body. From
 //! that come TQ-002's answer for each test and the call graph TQ-003 follows.
 
-use super::call_kinds::{answering_both, carry, free_key, key, CallKind, ContextKinds};
+use super::call_kinds::{answering_both, free_key, CallKind, ContextKinds};
 use std::collections::{HashMap, HashSet};
 
 use super::call_targets::CallTargetCollector;
-use super::function_uses::FunctionUses;
-use super::implicit_uses::type_node;
 use super::macro_input::Surroundings;
 use super::split_names::{ContextRefs, SplitCollector, SplitNames};
 use crate::adapters::shared::cfg_test::has_test_attr;
 use crate::adapters::shared::declared_function::scoped_key;
-use crate::adapters::shared::fragment_match::SUBSTITUTE;
 
 /// What using a name leads to: what the body of that function uses, or the
 /// initialiser of that `static`. Keyed by bare name, like every other set; a
@@ -23,6 +20,21 @@ pub(crate) type CallGraph = HashMap<String, Vec<String>>;
 
 /// The node that leads to what code only tests have uses.
 pub(crate) const TEST_CODE: &str = "test code";
+
+/// The node that leads to what the function of test code declared at `at` in
+/// `file` uses, where it is no test: TQ-003 starts there only where something
+/// unseen may run the function (`tq_metrics::starts_the_search`), else a test
+/// reaches it by calling it.
+/// Trivial: one format.
+pub(crate) fn test_function_node(file: &str, (line, column): (usize, usize)) -> String {
+    format!("{TEST_FUNCTION}{file}:{line}:{column}")
+}
+
+/// How the node of every body begins.
+pub(crate) const BODY: &str = "body ";
+
+/// How every `test_function_node` begins.
+pub(crate) const TEST_FUNCTION: &str = "test function ";
 
 /// The node that leads to nothing but stands for production: an item an own
 /// macro writes there has no declaration to be found by.
@@ -47,17 +59,17 @@ pub(crate) struct TestUses {
 pub(super) struct BodyRecord {
     /// The names that lead here: the function's, or that of each `static` a
     /// macro declares.
-    owners: Vec<String>,
+    pub(super) owners: Vec<String>,
     /// Functions and methods, however sure the use is, in any build.
-    functions: HashSet<String>,
+    pub(super) functions: HashSet<String>,
     /// What the calls of each say about what it runs.
-    kinds: HashMap<String, CallKind>,
-    heads: HashSet<String>,
-    types: HashSet<String>,
+    pub(super) kinds: HashMap<String, CallKind>,
+    pub(super) heads: HashSet<String>,
+    pub(super) types: HashSet<String>,
     /// Read for the graph alone.
     pub(super) leads: HashSet<String>,
     /// For a test: where it is.
-    test: Option<TestSite>,
+    pub(super) test: Option<TestSite>,
 }
 
 impl BodyRecord {
@@ -73,10 +85,10 @@ impl BodyRecord {
 }
 
 pub(super) struct TestSite {
-    file: String,
-    line: usize,
-    column: usize,
-    name: String,
+    pub(super) file: String,
+    pub(super) line: usize,
+    pub(super) column: usize,
+    pub(super) name: String,
 }
 
 /// How an invocation of the workspace's macro `name` is recorded among the
@@ -144,6 +156,7 @@ impl SplitCollector for CallTargetCollector {
 
     fn enter_file(&mut self, path: &str) {
         self.file = path.to_string();
+        self.in_helper = self.helper_files.contains(path);
     }
 }
 
@@ -176,7 +189,8 @@ impl CallTargetCollector {
                 let key = scoped_key(&plain, &self.file, (start.line, start.column));
                 owners.extend([free_key(&key), key]);
             }
-            self.of_function(name, |v| v.of_one_function(owners, inner));
+            let at = (start.line, start.column);
+            self.of_function(name, |v| v.of_one_function(owners, at, inner));
         }
     }
 
@@ -186,8 +200,59 @@ impl CallTargetCollector {
     /// Operation: the keys, then the walk; own calls in closures.
     pub(super) fn of_one_body(&mut self, owners: Vec<String>, inner: impl FnOnce(&mut Self)) {
         let mut owners = answering_both(owners);
-        owners.extend(self.names.in_test.then(|| TEST_CODE.to_string()));
-        self.within(inner, |own| own.record(owners, None));
+        let test_code = self.names.in_test && !self.in_helper;
+        owners.extend(test_code.then(|| TEST_CODE.to_string()));
+        let record = |own: &Sets| own.record(owners, None);
+        // One a helper file declares outside a body is a helper's body: a
+        // test reaches it only by naming it, an edge of the graph.
+        let helpers = self.in_helper && !self.in_body && self.surroundings == Surroundings::Code;
+        match helpers {
+            true => self.of_a_helper(inner, record),
+            false => self.within(inner, record),
+        }
+    }
+
+    /// Walk the initialiser of a `const` or `static`, reached by its name:
+    /// outside a body of test code or a helper file it is a node of its own,
+    /// no test's start (`of_a_helper`); in a body other than a test's own it
+    /// is one too, not part of the body around it, which does not evaluate
+    /// it unless it names it. In a test's own body it stays part of the test:
+    /// TQ-002 reads what the test itself uses. Elsewhere as `of_one_body`.
+    /// Operation: the case, then the walk; own calls in closures.
+    pub(super) fn of_one_value(&mut self, owners: Vec<String>, inner: impl FnOnce(&mut Self)) {
+        let code = self.surroundings == Surroundings::Code;
+        let record = |own: &Sets| own.record(answering_both(owners), None);
+        match (
+            self.reached_by_name(),
+            self.in_body && !self.in_a_test && code,
+        ) {
+            (true, _) => self.of_a_helper(inner, record),
+            (false, true) => self.on_its_own(inner, record, None),
+            (false, false) => self.within(inner, record),
+        }
+    }
+
+    /// Whether an item outside any body of test code or a helper file is
+    /// reached by its name alone: no test uses it by being compiled.
+    /// Operation: flags.
+    pub(super) fn reached_by_name(&self) -> bool {
+        let code = self.surroundings == Surroundings::Code;
+        (self.names.in_test || self.in_helper) && !self.in_body && code
+    }
+
+    /// Walk a body of a helper file, or an item reached by its name alone,
+    /// into sets of its own and record them; they are a use, roots of the
+    /// ring graph, but no test's own (`inside_tests`).
+    /// Operation: the recorded walk, then a union; own calls in closures.
+    pub(super) fn of_a_helper(
+        &mut self,
+        inner: impl FnOnce(&mut Self),
+        record: impl FnOnce(&Sets) -> BodyRecord,
+    ) {
+        let own = self.in_own_sets(inner);
+        self.bodies.push(record(&own));
+        self.root(&own);
+        self.inside_tests.absorb(own);
     }
 
     /// Walk a body that belongs to what `owners` name, the keys of a
@@ -196,15 +261,26 @@ impl CallTargetCollector {
     pub(super) fn of_one_function(
         &mut self,
         mut owners: Vec<String>,
+        at: (usize, usize),
         inner: impl FnOnce(&mut Self),
     ) {
-        // A function declared in a body is reached through a call alone.
-        let test_code = self.names.in_test && !self.in_body;
-        owners.extend(test_code.then(|| TEST_CODE.to_string()));
+        // A function declared in a body is reached through a call alone; one
+        // of test code also from its own node, a start where something unseen
+        // may run it.
+        let test_code = self.names.in_test && !self.in_body && !self.in_helper;
+        let owners_name = owners.first().cloned().unwrap_or_default();
+        owners.extend(test_code.then(|| test_function_node(&self.file, at)));
         let record = |own: &Sets| own.record(owners, None);
+        // Its body is no test's own, not even in a test's body.
+        let inner = |v: &mut Self| {
+            let outer = std::mem::replace(&mut v.in_a_test, false);
+            inner(v);
+            v.in_a_test = outer;
+        };
         // What a macro writes may run where it stands, a function too.
+        let node = test_code.then(|| owners_name.clone());
         match self.surroundings {
-            Surroundings::Code => self.on_its_own(inner, record),
+            Surroundings::Code => self.on_its_own(inner, record, node),
             _ => self.within(inner, record),
         }
     }
@@ -219,7 +295,12 @@ impl CallTargetCollector {
             name: name.to_string(),
         };
         let owners = vec![TEST_CODE.to_string()];
-        self.on_its_own(inner, |own| own.record(owners, Some(site)));
+        let inner = |v: &mut Self| {
+            let outer = std::mem::replace(&mut v.in_a_test, true);
+            inner(v);
+            v.in_a_test = outer;
+        };
+        self.on_its_own(inner, |own| own.record(owners, Some(site)), None);
     }
 
     /// Walk a body into sets of its own and record them; they are also those
@@ -235,12 +316,14 @@ impl CallTargetCollector {
     /// rest once the outermost body ends: not to the body around it, which
     /// does not run what it declares unless it calls it, and a call is an
     /// edge of its own. What a function declared in a body of test code uses
-    /// is kept apart (`inside_tests`): a test reaches it only by calling it.
+    /// is kept apart (`inside_tests`): a test reaches it only by calling it;
+    /// with `apart`, so is what the function itself uses (`test_functions`).
     /// Operation: sets swapped around the walk, own calls in closures.
     fn on_its_own(
         &mut self,
         inner: impl FnOnce(&mut Self),
         record: impl FnOnce(&Sets) -> BodyRecord,
+        apart: Option<String>,
     ) {
         let outer = self.nested.replace(Vec::new());
         let walk = |v: &mut Self| v.in_own_sets(inner);
@@ -252,13 +335,29 @@ impl CallTargetCollector {
             Some(nested) => nested.extend(done),
             None => {
                 let outermost = done.pop();
-                done.into_iter().for_each(|sets| match sets.calls.in_test {
-                    true => self.inside_tests.absorb(sets),
-                    false => self.absorb_sets(sets),
+                // In a helper file such a function is part of the helper
+                // around it; in a test what it uses is a root of the ring
+                // graph, as the test's own uses are.
+                let in_helper = self.in_helper;
+                done.into_iter()
+                    .for_each(|sets| match sets.calls.in_test && !in_helper {
+                        true => {
+                            self.root(&sets);
+                            self.inside_tests.absorb(sets)
+                        }
+                        false => self.absorb_sets(sets),
+                    });
+                // A function of test code that is no test keeps its own
+                // apart: no test's own use (see `test_function_node`).
+                // It is a node of the ring graph of its own, as a
+                // production function is.
+                outermost.into_iter().for_each(|sets| match &apart {
+                    Some(name) => {
+                        self.ring_node(&sets, name);
+                        self.test_functions.absorb(sets)
+                    }
+                    None => self.absorb_sets(sets),
                 });
-                outermost
-                    .into_iter()
-                    .for_each(|sets| self.absorb_sets(sets));
             }
         }
     }
@@ -288,7 +387,7 @@ impl CallTargetCollector {
     /// Remember the type a path names: its last segment if `itself` (a type, or
     /// a value built or taken apart), and what stands in front of it. What
     /// `stringify!` spells names nothing.
-    /// Operation: segment selection, no own calls.
+    /// Operation: segment selection.
     pub(super) fn mention_type(&mut self, path: &syn::Path, itself: bool) {
         let spelled = self.surroundings == Surroundings::Spelled;
         if !spelled && !self.declared.leads_to_std(path) {
@@ -298,66 +397,5 @@ impl CallTargetCollector {
             self.types
                 .extend(named.map(|s| syn::ext::IdentExt::unraw(&s.ident).to_string()));
         }
-    }
-}
-
-impl FunctionUses {
-    /// What each body uses, with what the imports imply resolved — the original
-    /// behind an alias, the enum behind an imported variant: the call graph,
-    /// and each test on its own.
-    /// Operation: a walk along the implications per body.
-    pub(super) fn by_body(&mut self) -> (CallGraph, Vec<TestUses>) {
-        let implied = self.calls.uses.implications(&self.declared.enums);
-        let mut behind: HashMap<String, Vec<String>> = HashMap::new();
-        for (name, implied) in implied.production.into_iter().chain(implied.tests) {
-            behind.entry(name).or_default().push(implied);
-        }
-        let node_of = |name: &String| type_node(name);
-        // What stands for a metavariable is nothing's name: one macro's `fn $n`
-        // is not the `$f` another one calls.
-        let is_real = |name: &String| !name.contains(SUBSTITUTE);
-        let mut graph = CallGraph::new();
-        let mut tests = Vec::new();
-        let renames: Vec<(String, String)> = behind
-            .iter()
-            .flat_map(|(name, implied)| implied.iter().map(move |i| (name.clone(), i.clone())))
-            .collect();
-        let renames: Vec<&(String, String)> = renames.iter().collect();
-        for (at, mut body) in std::mem::take(&mut self.bodies).into_iter().enumerate() {
-            let named = body.heads.iter().chain(&body.types);
-            let mut open: Vec<&String> = named.chain(&body.leads).collect();
-            let mut reached = HashSet::new();
-            while let Some(name) = open.pop() {
-                let next = behind.get(name).into_iter().flatten();
-                open.extend(next.filter(|name| reached.insert(*name)));
-            }
-            // Called as an alias, the original is called the same way.
-            carry(&mut body.kinds, &renames);
-            let mut functions = body.functions;
-            functions.extend(reached.into_iter().cloned());
-            // `R` and `R(1)` build a type and stand where a function would.
-            let built = functions
-                .iter()
-                .filter(|n| n.starts_with(char::is_uppercase));
-            let types = body.types.iter().chain(built);
-            let mut leads: HashSet<String> = types.map(node_of).collect();
-            leads.extend(body.leads);
-            let node = format!("body {at}");
-            for owner in body.owners.into_iter().filter(is_real) {
-                graph.entry(owner).or_default().push(node.clone());
-            }
-            let keyed = functions.iter().map(|name| key(name, &body.kinds));
-            let uses = keyed.chain(leads);
-            graph.insert(node, uses.filter(is_real).collect());
-            tests.extend(body.test.map(|site| TestUses {
-                file: site.file,
-                line: site.line,
-                column: site.column,
-                name: site.name,
-                functions,
-                types: body.types,
-            }));
-        }
-        (graph, tests)
     }
 }
