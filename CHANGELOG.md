@@ -53,7 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not even a `checks/Cargo.toml` of its own; a sibling's `[[test]] path =
   "../checks/src/lib.rs"` is found in a run over that file), and a build script
   has no test build. A target reached through a link is the file it names
-  under every name the analysis gives that file, a second link to it too. A run over one file places it in its package
+  under every name the analysis gives that file (a second link to it is not:
+  as a target it started a module tree in its own folder; a known limit). A run over one file places it in its package
   however it is named (a relative or an absolute path alike), where it stands,
   not where a link leads, with that package's lint level. A run over a
   directory whose files cargo places by a package outside it cannot name that
@@ -105,8 +106,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file of its own and renames it, refuses before it writes any stamp, and reads
   no coverage report. Where the stamp says a file changed but the index written
   again comes out the same, delete the stamp: the message says so. A workspace
-  with a member outside the indexed folder (`members = ["../second"]`) is not
-  stamped: an indexer lists no file there. The stamp
+  with code outside the indexed folder (a member beside it, a member folder
+  that links there, a `[lib] path` there) is not stamped, and without a stamp
+  its index is not used where cargo was asked: an indexer lists no file there.
+  Where packages declaring one target root give different `dead_code` levels,
+  the most permissive counts. The stamp
   covers the roots of every target (a new test, binary or build script changes
   it) and where every link in the workspace that leads to a listed document
   points (an index lists where a link led, not the link; links in hidden
@@ -276,9 +280,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   given by a `cfg_attr` (`#[cfg_attr(not(test), test)]` leaves an ordinary
   function of test code); a bare `test` is not the built-in one in a file where
   a `use` some build has gives that name (`use mac::passthrough as test;`, not
-  `use core::prelude::v1::test;`), which keeps the item. A module of one's own
-  named `std` or `core` with a `prelude` is taken for the standard library's (a
-  known limit). A doc example counts wherever it stands, also on code no build has
+  `use core::prelude::v1::test;`), which keeps the item; known limits: that is
+  one answer for the whole file, by name, so an import in a module no build
+  has, in another module or of a type keeps it too (a missed finding), and a
+  module of one's own named `std` or `core` with a `prelude` is taken for the
+  standard library's. A doc example counts wherever it stands, also on code no build has
   (`cargo test --doc` runs those of a `#[cfg(doctest)]` item; a known limit
   for `#[cfg(any())]`).
 - **Helpers of test code that only call each other or themselves are dead:**

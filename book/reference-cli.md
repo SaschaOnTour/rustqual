@@ -47,8 +47,12 @@ package's lint level, since which file a package mounts is known only from
 its own files. A target cargo lists is the target it is and starts at the
 lint level of the package that declares it, wherever its file lies: in the
 folder of another package (`[[test]] path = "checks/src/lib.rs"` beside
-`checks/Cargo.toml`), in a sibling package, behind a linked folder, under a
-second link. Known limits: a `.rs` file a test module brings in with
+`checks/Cargo.toml`), in a sibling package, behind a linked folder; where
+several packages declare one root at different levels, the most permissive
+counts. Known limits: a second link to a target file is not that target; a
+run over one file that a nearer project stands around is answered for that
+project, which may not know the target an outer package declares (analyse the
+outer package's folder); a `.rs` file a test module brings in with
 `include!` is judged as a file of its own, outside that module's test build;
 and a file that a nested project cargo does not list builds as its library
 while a package declares it as a test is judged as that test alone, since

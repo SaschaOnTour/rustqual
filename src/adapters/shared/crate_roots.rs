@@ -117,8 +117,8 @@ pub(crate) struct CrateRoots {
     /// The `dead_code` level each listed package's `[lints]` gives.
     lints: HashMap<String, String>,
     /// Each root metadata lists, with the `dead_code` level of the package
-    /// declaring it (`None` where it gives none, or where packages declaring
-    /// it give different ones): it decides for that file before any folder.
+    /// declaring it (`None` where it gives none; of several that differ, the
+    /// most permissive): it decides for that file before any folder.
     declared: HashMap<String, Option<String>>,
     /// The crate names of the libraries, and the directory names of those
     /// the path rules find.
@@ -350,8 +350,14 @@ fn listed_roots(packages: &[CargoPackage]) -> HashMap<&str, Vec<TargetKind>> {
     })
 }
 
+/// The `dead_code` levels, the most permissive first.
+const BY_LENIENCY: [&str; 5] = ["allow", "expect", "warn", "deny", "forbid"];
+
 /// Each root the listed packages name, with the `dead_code` level of the
-/// package declaring it; `None` where packages declaring one root disagree.
+/// package declaring it. Where packages declaring one root give different
+/// levels, the most permissive: which build each holds for is not kept, and
+/// reporting by the stricter one reported what only the permissive build has
+/// (a missed finding is the price).
 /// Operation: fold.
 fn declared_lints(packages: &[CargoPackage]) -> HashMap<String, Option<String>> {
     let targets = packages.iter().flat_map(|p| &p.targets);
@@ -360,9 +366,13 @@ fn declared_lints(packages: &[CargoPackage]) -> HashMap<String, Option<String>> 
         let entry = levels.entry(target.root.clone()).or_default();
         entry.push(target.dead_code.clone());
     }
+    let leniency = |level: &Option<String>| {
+        let level = level.as_deref().unwrap_or("warn");
+        let known = BY_LENIENCY.iter().position(|l| *l == level);
+        known.unwrap_or(BY_LENIENCY.len())
+    };
     let one = |(root, levels): (String, Vec<Option<String>>)| {
-        let agreed = levels.windows(2).all(|pair| pair[0] == pair[1]);
-        let level = levels.into_iter().next().flatten().filter(|_| agreed);
+        let level = levels.into_iter().min_by_key(leniency).flatten();
         (root, level)
     };
     levels.into_iter().map(one).collect()

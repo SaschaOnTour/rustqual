@@ -175,24 +175,38 @@ fn local_packages_known(inputs: &BuildInputs) -> Result<(), String> {
     }
 }
 
-/// Every package of the workspace must lie in the folder the index was made
-/// of: an indexer lists no file outside it (`members = ["../second"]`), so a
-/// module of such a member could change unseen.
-/// Operation: filter over the manifests.
+/// Every package of the workspace and every target root must lie in the
+/// folder the index was made of: an indexer lists no file outside it
+/// (`members = ["../second"]`, a member linked from elsewhere, `[lib] path =
+/// "../../lib.rs"`), so a module there could change unseen.
+/// Operation: the folders and roots, then the check.
 fn members_inside(base: &Path, inputs: &BuildInputs) -> Result<(), String> {
-    let base = resolved(base);
-    let folder = |p: &super::cargo_metadata::LocalPackage| p.manifest.parent().map(resolved);
-    let outside: Vec<String> = inputs
-        .packages
-        .iter()
-        .filter_map(folder)
-        .filter(|dir| !dir.starts_with(&base))
-        .map(|dir| dir.display().to_string())
+    let packages = inputs.packages.iter();
+    let paths = packages.flat_map(|p| {
+        let folder = p.manifest.parent().map(Path::to_path_buf);
+        folder.into_iter().chain(p.target_roots.iter().cloned())
+    });
+    outside_the_index(base, paths)
+}
+
+/// An error naming those of `paths` that lie outside the folder `base`, both
+/// followed through links (a member folder that is a link to elsewhere lies
+/// where it leads).
+/// Operation: filter.
+pub(super) fn outside_the_index(
+    base: &Path,
+    paths: impl Iterator<Item = PathBuf>,
+) -> Result<(), String> {
+    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| resolved(path));
+    let base = real(base);
+    let outside: Vec<String> = paths
+        .filter(|path| !real(path).starts_with(&base))
+        .map(|path| path.display().to_string())
         .collect();
     match outside.is_empty() {
         true => Ok(()),
         false => Err(format!(
-            "members lie outside the indexed folder {}, whose files no index lists: {}",
+            "code of the workspace lies outside the indexed folder {}, whose files no index lists: {}; an index is not used there",
             base.display(),
             outside.join(", ")
         )),

@@ -70,20 +70,41 @@ fn an_import_of_test_no_build_has_or_of_the_prelude_s_leaves_the_built_in() {
     // Neither gives `test` another meaning: `#[test]` is still the built-in,
     // the test counts and the statement only a build without `test` has
     // calls nothing.
-    let work = "pub fn compute() -> u8 { 1 }\n// qual:api\npub fn work() -> u8 { compute() }\n";
     for import in [
         "#[cfg(any())] use nowhere::test;\n",
         "use core::prelude::v1::test;\n",
         "use std::prelude::rust_2021::{test as test};\n",
     ] {
-        let code = format!(
-            "{import}{work}#[test] fn ok() {{ #[cfg(not(test))] compute(); assert!(true); }}"
-        );
-        let (found, tq) = judged(&code);
+        let (found, tq) = judged(&with_a_test_gap(import));
         assert!(found.is_empty(), "{import}: {found:?}");
         assert!(
             names(&tq, &["NoSut ok", "Untested compute"]),
             "{import}: {tq:?}"
         );
     }
+}
+
+#[test]
+fn an_import_of_test_elsewhere_in_the_file_hides_the_built_in_known_limit() {
+    // Whether a `use` gives the name `test` is one answer for the whole
+    // file, read before code no build has is taken out, and by name only: an
+    // import in a module no build has, in another module, or of a type
+    // keeps `#[test]` from being read as the built-in. The statement only a
+    // build without `test` has then stays, and the gap is missed.
+    for import in [
+        "#[cfg(any())] mod unused { use nowhere::test; }\n",
+        "mod unrelated { use std::fmt::Debug as test; }\n",
+        "use std::string::String as test;\n",
+    ] {
+        let (found, tq) = judged(&with_a_test_gap(import));
+        assert!(found.is_empty(), "{import}: {found:?}");
+        assert!(names(&tq, &[]), "{import}: {tq:?}");
+    }
+}
+
+/// `import`, then a test that runs nothing (its call is in a build without
+/// `test` only) beside the function it should test.
+fn with_a_test_gap(import: &str) -> String {
+    let work = "pub fn compute() -> u8 { 1 }\n// qual:api\npub fn work() -> u8 { compute() }\n";
+    format!("{import}{work}#[test] fn ok() {{ #[cfg(not(test))] compute(); assert!(true); }}")
 }

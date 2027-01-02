@@ -3,7 +3,9 @@
 //! none does. And writing that stamp.
 
 use super::scip::Reader;
-use super::scip_covered::{covered, hashes, lexical, relative_name, resolved, Covered};
+use super::scip_covered::{
+    covered, hashes, lexical, outside_the_index, relative_name, resolved, Covered,
+};
 use super::scip_dates;
 use super::scip_stamp::{self, Found, Hashes, StampFile};
 use super::scip_workspace::made_for_a_part;
@@ -153,6 +155,13 @@ pub(super) fn newer_inputs(
         Trust::Fits => Ok(Vec::new()),
         Trust::Changed(names) => Ok(shown_again(&read.base, root, names)),
         Trust::Unstamped => {
+            // What cargo names outside the indexed folder, no index lists;
+            // cargo's answer counts where it is for the index's workspace
+            // (not for a `fuzz/` project indexed on its own).
+            let of_the_index = built_from.filter(|files| is_for(files, &read.base));
+            let outside =
+                of_the_index.map(|files| outside_the_index(&read.base, files.iter().cloned()));
+            outside.unwrap_or(Ok(()))?;
             let mut newer = scip_dates::newer_inputs(path, root, analysed, read, built_from);
             newer.extend(shown_again(&read.base, root, gone_documents(read)));
             newer.sort();
@@ -165,6 +174,18 @@ pub(super) fn newer_inputs(
         )),
         Trust::Refused(why) => Err(why),
     }
+}
+
+/// Whether cargo's `built_from`, the workspace's manifest first, is of the
+/// workspace of the project at `base`.
+/// Operation: comparison of canonical folders.
+fn is_for(built_from: &[PathBuf], base: &Path) -> bool {
+    let canonical = |path: &Path| path.canonicalize().ok();
+    let answered = built_from
+        .first()
+        .and_then(|m| m.parent())
+        .and_then(canonical);
+    answered.is_some() && answered == canonical(&super::scip_workspace::workspace_of(base))
 }
 
 /// The documents the index `read` lists that are not there any more, by

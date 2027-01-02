@@ -152,9 +152,11 @@ fn a_test_in_a_linked_folder_outside_its_package_is_its_in_a_run_over_it() {
 
 #[cfg(unix)]
 #[test]
-fn a_second_link_to_a_test_file_is_that_test_too() {
+fn a_second_link_to_a_test_file_is_production_code_known_limit() {
     // `tests/smoke.rs` links to `src/fixture.rs`, and so does `src/linked.rs`:
-    // the analysis reads all three, each the test target.
+    // the analysis reads all three; the second link is no target (as a target
+    // its name started a module tree from its own folder, which pulled in a
+    // file cargo never builds), so `helper` is reported there as test-only.
     let (_dir, here) = folder(&[
         ("Cargo.toml", &manifest("p", "")),
         ("src/lib.rs", LIB),
@@ -173,7 +175,9 @@ fn a_second_link_to_a_test_file_is_that_test_too() {
     ];
     let found = dead_with_cargo(&here, None, &files);
     let uncalled = ("missed".to_string(), DryFindingKind::DeadCodeUncalled);
-    assert_eq!(found, vec![uncalled; 3]);
+    let mut expected = vec![("helper".to_string(), DryFindingKind::DeadCodeTestOnly)];
+    expected.extend(vec![uncalled; 3]);
+    assert_eq!(found, expected);
 }
 
 #[test]
@@ -197,4 +201,53 @@ fn a_nested_project_s_library_a_test_also_builds_is_judged_as_the_test_known_lim
     let mut expected = vec![api];
     expected.extend(missed());
     assert_eq!(dead_with_cargo(&here, None, &files), expected);
+}
+
+#[test]
+fn a_root_two_packages_declare_at_different_levels_takes_the_more_permissive() {
+    // `first` builds its library with `dead_code` allowed, `second` builds
+    // the same file as a test at the default level. Which build each level
+    // holds for is not kept: the more permissive one counts, so nothing is
+    // reported (`intonly` and `unused`, which the test build warns about,
+    // are missed; reporting by the stricter level reported `prodonly`, which
+    // only the library has).
+    let text = "#[cfg(not(test))] fn prodonly() {}\n#[cfg(test)] fn intonly() {}\nfn unused() {}";
+    let first = manifest("first", ALLOW);
+    let second = manifest(
+        "second",
+        "[[test]]\nname = \"smoke\"\npath = \"../first/src/lib.rs\"\n",
+    );
+    let (_dir, here) = folder(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"first\", \"second\"]\n",
+        ),
+        ("first/Cargo.toml", &first),
+        ("first/src/lib.rs", text),
+        ("second/Cargo.toml", &second),
+        ("second/src/lib.rs", ""),
+    ]);
+    let files = [("first/src/lib.rs", text), ("second/src/lib.rs", "")];
+    assert_eq!(dead_with_cargo(&here, None, &files), vec![]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_member_folder_that_is_a_link_is_the_member_s_in_a_run_over_it() {
+    // `sub` links to `physical`; the member builds `src/lib.rs` as a test.
+    // The workspace root is a package too, around the folder.
+    let root = manifest("top", "[workspace]\nmembers = [\"sub\"]\n");
+    let member = manifest(
+        "sub",
+        "autolib = false\n[[test]]\nname = \"smoke\"\npath = \"src/lib.rs\"\n",
+    );
+    let (_dir, here) = folder(&[
+        ("Cargo.toml", &root),
+        ("src/lib.rs", LIB),
+        ("physical/Cargo.toml", &member),
+        ("physical/src/lib.rs", CHECKS),
+    ]);
+    std::os::unix::fs::symlink("physical", here.join("sub")).unwrap();
+    let files = [("src/lib.rs", CHECKS)];
+    assert_eq!(dead_with_cargo(&here.join("sub"), None, &files), missed());
 }

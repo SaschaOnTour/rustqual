@@ -3,7 +3,7 @@
 //! (`sub/target`, a hidden one) outdates it, a file in `tests/` where
 //! `autotests = false` does not.
 
-use super::scip_stamp::{later, lock, package, project};
+use super::scip_stamp::{later, lock, package, project, stamp};
 use super::scip_stamp_trust::index_of;
 use crate::adapters::source::cargo_metadata::read;
 use crate::adapters::source::filesystem::collect_rust_files;
@@ -165,4 +165,100 @@ fn with_cargo_s_targets_a_package_cargo_does_not_list_goes_by_the_paths() {
     written_later(&foo.join("build.rs"), "fn main() {}", 3);
     let found = outdated_with_cargo(&path, &here.join("src/lib.rs"), Some("src/lib.rs"));
     assert!(found.iter().any(|f| f.ends_with("build.rs")), "{found:?}");
+}
+
+/// The ways code of a workspace at `ws` lies outside it: a member beside it,
+/// a member folder linking there, a library root there.
+#[cfg(unix)]
+const OUTSIDE: [&str; 3] = ["beside", "linked", "library"];
+
+/// A workspace at `here/ws` of `first` and `second`, `second`'s code outside
+/// `ws` as `how` says, indexed at `ws`; `ws`.
+#[cfg(unix)]
+fn with_code_outside(here: &Path, path: &str, how: &str) -> std::path::PathBuf {
+    std::fs::remove_file(here.join("Cargo.toml")).expect("remove");
+    let ws = here.join("ws");
+    let (second, member) = match how {
+        "library" => (ws.join("second"), "second"),
+        "linked" => (here.join("second"), "second"),
+        _ => (here.join("second"), "../second"),
+    };
+    for (dir, name) in [(&ws.join("first"), "first"), (&second, "second")] {
+        written_later(&dir.join("src/lib.rs"), "", 0);
+        package(dir, name);
+        std::fs::remove_file(dir.join("Cargo.lock")).expect("remove");
+    }
+    let more = match how {
+        "library" => {
+            written_later(&here.join("liboutdir/lib.rs"), "mod imp;", 0);
+            "[lib]\npath = \"../../liboutdir/lib.rs\"\n"
+        }
+        _ => "",
+    };
+    let manifest = std::fs::read_to_string(second.join("Cargo.toml")).expect("read");
+    let manifest = format!("{manifest}{more}");
+    // Beside the workspace, a member names it; a linked one is found through
+    // its link's path.
+    let manifest = match how {
+        "beside" => manifest.replace("[package]\n", "[package]\nworkspace = \"../ws\"\n"),
+        _ => manifest,
+    };
+    std::fs::write(second.join("Cargo.toml"), manifest).expect("write");
+    later(&second.join("Cargo.toml"), 0);
+    if how == "linked" {
+        std::os::unix::fs::symlink("../second", ws.join("second")).expect("a link");
+    }
+    let members = format!("[workspace]\nmembers = [\"first\", \"{member}\"]\n");
+    std::fs::write(ws.join("Cargo.toml"), members).expect("write");
+    later(&ws.join("Cargo.toml"), 0);
+    lock(&ws, &["first", "second"]);
+    index_of(&ws, path, &["first/src/lib.rs"]);
+    ws
+}
+
+#[cfg(unix)]
+#[test]
+fn code_of_the_workspace_outside_the_indexed_folder_keeps_the_index_from_use() {
+    // An indexer lists no file there, so a module of it could change unseen:
+    // a stamp is refused, and an index without one is not used.
+    for how in OUTSIDE {
+        let (_dir, here, path) = project();
+        let ws = with_code_outside(&here, &path, how);
+        let said = stamp(&path, &ws).expect_err(how);
+        assert!(said.contains("outside the indexed folder"), "{how}: {said}");
+        let first = ws.join("first");
+        let cargo = read(&first, None).expect("cargo answers");
+        let paths = [path.clone()];
+        let analysed = collect_rust_files(&first);
+        let read = ScipIndex::read(&paths, &first, &analysed, Some(&cargo.built_from));
+        let refused = read.expect("an index").refused;
+        assert!(
+            refused
+                .iter()
+                .any(|why| why.contains("outside the indexed folder")),
+            "{how}: {refused:?}"
+        );
+    }
+}
+
+#[test]
+fn an_index_of_a_nested_workspace_is_not_judged_by_the_outer_one_s_targets() {
+    // `fuzz` is a workspace of its own inside the analysed package, indexed
+    // on its own: cargo's answer for the analysis is the outer package's,
+    // whose code lies outside `fuzz` and says nothing about its index.
+    let (_dir, here, _path) = project();
+    let fuzz = here.join("fuzz");
+    written_later(&fuzz.join("src/lib.rs"), "", 0);
+    let manifest = "[package]\nname = \"fuzz\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[workspace]\nmembers = [\".\"]\n";
+    std::fs::write(fuzz.join("Cargo.toml"), manifest).expect("write");
+    later(&fuzz.join("Cargo.toml"), 0);
+    lock(&fuzz, &["fuzz"]);
+    let path = fuzz.join("index.scip").display().to_string();
+    index_of(&fuzz, &path, &["src/lib.rs"]);
+    let cargo = read(&here, None).expect("cargo answers");
+    let paths = [path.clone()];
+    let analysed = collect_rust_files(&here);
+    let read = ScipIndex::read(&paths, &here, &analysed, Some(&cargo.built_from));
+    let read = read.expect("an index");
+    assert!(read.refused.is_empty(), "{:?}", read.refused);
 }

@@ -144,7 +144,7 @@ fn targets_of(value: &serde_json::Value, root: &Path, base: &Base) -> CargoTarge
         };
         Some((depth, package))
     });
-    let manifest_dirs = root.is_dir().then(|| base.links.manifest_dirs.clone());
+    let manifest_dirs = root.is_dir().then(|| base.manifest_dirs.clone());
     CargoTargets {
         packages: nearest_lints(packages.collect()),
         alone,
@@ -249,9 +249,8 @@ struct Base {
     /// following the file itself (a `tests/smoke.rs` that links elsewhere is
     /// in `tests/`).
     written: Option<PathBuf>,
-    /// In a run over a directory, what its walk finds: the folders holding a
-    /// manifest, and each linked `.rs` file by its name under the root.
-    links: manifests::Found,
+    /// In a run over a directory, the folders below it holding a manifest.
+    manifest_dirs: std::collections::HashSet<String>,
 }
 
 impl Base {
@@ -268,15 +267,15 @@ impl Base {
             let folder = std::path::absolute(root).ok()?;
             Some(canonical(folder.parent()?)?.join(root.file_name()?))
         };
-        let links = match root_canon.is_dir() {
-            true => manifests::walk(root),
-            false => manifests::Found::default(),
+        let manifest_dirs = match root_canon.is_dir() {
+            true => manifests::manifest_dirs(root),
+            false => Default::default(),
         };
         Self {
             root: root_canon,
             workspace,
             written: file.as_ref().and_then(|_| in_folder()),
-            links,
+            manifest_dirs,
             file,
         }
     }
@@ -326,18 +325,22 @@ impl Base {
     /// lint level, a documented limit: which file a package mounts is known
     /// only from its own files, and refusing every directory with a Rust file
     /// outside its packages refused a folder of members beside a `trybuild`
-    /// input.
+    /// input. Folders and roots are compared where links lead, as the root
+    /// is (a member folder `sub` linking to `physical` is the member's).
     /// Operation: filter, maximum.
     fn package_above(&self, value: &serde_json::Value) -> Option<String> {
         if self.file.is_some() {
             return None;
         }
+        let real = |path: &Path| {
+            let rebased = self.rebased(path);
+            std::fs::canonicalize(&rebased).unwrap_or(rebased)
+        };
         let packages = value.get("packages").and_then(|v| v.as_array());
         let roots = |package: &serde_json::Value| {
             let targets = package.get("targets").and_then(|v| v.as_array());
             let roots = targets.into_iter().flatten();
-            let roots =
-                roots.filter_map(|t| Some(self.rebased(Path::new(t.get("src_path")?.as_str()?))));
+            let roots = roots.filter_map(|t| Some(real(Path::new(t.get("src_path")?.as_str()?))));
             roots.collect::<Vec<_>>()
         };
         let packages: Vec<(PathBuf, Vec<PathBuf>)> = packages
@@ -345,7 +348,7 @@ impl Base {
             .flatten()
             .filter_map(|package| {
                 let manifest = Path::new(package.get("manifest_path")?.as_str()?);
-                Some((self.rebased(manifest.parent()?), roots(package)))
+                Some((real(manifest.parent()?), roots(package)))
             })
             .collect();
         let reaches_in = |(dir, roots): &&(PathBuf, Vec<PathBuf>)| {
@@ -378,10 +381,11 @@ impl Base {
     /// Each name the analysis gives the file at `path`: the file a target
     /// names is that target under every name it is analysed by. In a run
     /// over one file, the file if it is the one at `path`, through links;
-    /// otherwise `path` under the root as written, each link under the root
-    /// that leads to the same file, and, where a link leads elsewhere under
-    /// the root, where it leads (the walk reads a linked file by its link's
-    /// name and does not enter a linked folder).
+    /// otherwise `path` under the root as written and, where a link leads
+    /// elsewhere under the root, where it leads (the walk reads a linked
+    /// file by its link's name and does not enter a linked folder). Another
+    /// link to that file is not the target: its name would start a module
+    /// tree from its own folder, which cargo never builds.
     /// Operation: canonicalisation, lexical rebase.
     fn names(&self, path: &Path) -> Vec<String> {
         let real = std::fs::canonicalize(path).ok();
@@ -394,10 +398,7 @@ impl Base {
             Some(super::filesystem::slashed(rest))
         };
         let mut names: Vec<String> = self.relative(path).into_iter().collect();
-        let linked = real.as_ref().and_then(|real| self.links.linked.get(real));
-        names.extend(linked.into_iter().flatten().cloned());
         names.extend(real.and_then(under_root));
-        names.sort();
         names.dedup();
         names
     }
